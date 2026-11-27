@@ -317,6 +317,7 @@ def potw_log() -> dict:
 
 def inputs(p: dict) -> dict:
     import awards_fixture as AF
+    import hub_mv1_fixture as MV1
     from modules.data_loader import results_from
     from modules.hub_v2 import league
     teams = {m: {k: p["v2"]["teams"][m][k] for k in ("slot", "mono", "team")} for m in MGRS}
@@ -407,6 +408,7 @@ def inputs(p: dict) -> dict:
                                      "from_team": "Pick & Roll Call", "to_team": "Fast Break Bros"}]}],
         "potw": potw, "potw_fill": league.potw_from_log(potw, potw_log()),
         "banked": {}, "cup_weeks": {**{s: [] for s in YAHOO}, "2026-27": [22, 23]},
+        "latest": MV1.latest(),                 # MV1: League > Money's made-up run and ledger
         "awards_rec": AF.races(odds=True),
         "awards_past": AF.past_blob(), "awards_past_error": None,
         "records_alltime": records_alltime(),

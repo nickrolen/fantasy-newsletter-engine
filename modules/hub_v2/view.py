@@ -890,7 +890,19 @@ def league(payload: dict, teams: dict, mode: str, archive_href: str) -> dict:
         issues.append(dict(i, attr=attr))
     return {"segs": lg["segs"], "standings": st, "chart": title_chart(lg["chart"], teams, order),
             "chart_note": lg["chart"]["note"], "power": pw, "awards": aw,
+            "money": money(lg.get("money"), teams),
             "archive": dict(lg["archive"], issues=issues), "chips": lg["chips"], "history": None, "parts": None}
+
+
+def money(mv: Optional[dict], teams: dict) -> Optional[dict]:
+    """MV1: League > Money (modules/hub_v2/money_view.py): each card and finish
+    row joined to its manager's team mark. None: a payload built before MV1
+    (the segment says so)."""
+    if mv is None:
+        return None
+    fin = mv.get("finish")
+    return dict(mv, cards=[dict(c, team=teams[c["m"]]) for c in mv.get("cards") or []],
+                finish=None if fin is None else dict(fin, rows=[dict(r, team=teams[r["m"]]) for r in fin["rows"]]))
 
 
 def league_history(payload: dict, teams: dict) -> dict:

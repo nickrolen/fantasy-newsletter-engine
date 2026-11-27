@@ -1086,6 +1086,8 @@ def render(vm: dict, *, cards: dict = None) -> str:
     # ---------------------------------------------------------------- league (4c4)
     if vm["mode"] == "preview" and vm["league"].get("awards") is not None:    # 4c5: Awards, a template
         vm["league"]["awards_html"] = pl.awards_html(vm["league"]["awards"], _mono, _chart, INFO)
+    if vm["mode"] == "preview" and vm["league"].get("money") is not None:     # MV1: Money, a template
+        vm["league"]["money_html"] = pl.money_html(vm["league"]["money"], _mono)
     o.append(pl.league_screen(vm, ids, _info, _mono, _chart, DOC, CHEV))
 
     # ---------------------------------------------------------------- the manager cards (MC2)

@@ -16,7 +16,10 @@ so there is one path (HANDOFF_STEP1C1 s.3):
                                          rankings need: odds, expected records,
                                          finish distributions, the records the
                                          run saw, its seed and as-of. The hub
-                                         reads THIS, not stats_report_weekN.json
+                                         reads THIS, not stats_report_weekN.json.
+                                         MV1: "ledger" (ledger_block), the money
+                                         League > Money shows; null unless the
+                                         pass went through the Cup
       output/stakes.json                 each team's leverage in each remaining
                                          week (INJURED_DROP_DESIGN s.3.1), for
                                          task 18b; nothing reads it yet
@@ -335,8 +338,149 @@ def _records_after_banked(sp) -> dict:
     return recs
 
 
+# =============================================================================
+# MV1: the money ledger (the hub's League > Money)
+# =============================================================================
+
+class LedgerCheck(ValueError):
+    """The pass's dollars broke a rule of the payouts (named)."""
+
+
+LEDGER_TOL = 1e-6
+
+
+def ledger_block(sp):
+    """The money ledger for the hub's Money view (MV1), read off the pass's own
+    iterations (season_sim.ledger and races_exact): no extra simulation.
+
+    None unless the pass played through the Cup (the nightly's pass): only
+    then are both pots and the 6th keeper all in it. Otherwise SOFT: a pass
+    whose dollars break a check gives {"error": why} -- the run is never failed
+    over it (the view and the run row say why). The block:
+
+      season, schema
+      payouts       money.table(season): each pot's net by finish
+      outcomes      money.outcomes(season): every net both pots can make, high
+                    to low, with its words
+      windows       {"regular_season", "playoffs", "semifinals", "cup"}: [first, last] week
+      keepers_next  {"season", "base", "cup_winner": base + bonus}: next season's keepers
+      managers      {m: {"expected", "min", "max",
+                         "distribution": {str(net): P} over EVERY outcome (0.0 if none),
+                         "p_league_champion", "p_pays_league_pot", "p_playoff_champion",
+                         "p_pays_playoff_pot", "p_win_regular_season_lose_semifinal",
+                         "p_sixth_keeper_next_season" (never added to a dollar),
+                         "exact": races_exact's five races,
+                         "settled": {"regular_season": net or None, "playoffs": net or None,
+                                     "won_semifinal": bool}}}
+      regular_season_decided / semifinals_decided   every manager's pot is settled
+
+    Checks (each raises LedgerCheck inside, so the block is {"error"}):
+      every iteration's net is one of the outcomes; each distribution sums to
+      1; the four expected nets sum to 0 (LEDGER_TOL); a settled pot agrees
+      with the sample (an exact clinch is a sampled 1.0)."""
+    if sp.through != "cup":
+        return None
+    try:
+        return _ledger_block(sp)
+    except Exception as e:                       # noqa: BLE001 -- soft: the view and the run row say why
+        return {"error": f"{type(e).__name__}: {e}".splitlines()[0][:400]}
+
+
+def _ledger_block(sp) -> dict:
+    from . import money
+    from .data_loader import CURRENT_SEASON, stage_weeks, keeper_rules_for
+    from .season_sim import apply_tiebreakers
+    from .simulator_playoff_odds import bracket_rounds, SEMIFINAL_ROUND
+    season = CURRENT_SEASON
+    t = money.table(season)
+    money.check_engine_payouts(season)
+    outs = money.outcomes(season)
+    nets = [o["net"] for o in outs]
+    rs, po = t["regular_season"], t["playoffs"]
+    L = sp.ledger()
+    ex = sp.exact()
+    order = (apply_tiebreakers(sp.current_records, sp.current_h2h, sp.current_points)
+             if not sp.remaining_pairs else None)
+    managers = {}
+    for m in sp.managers:
+        d = L[m]["dollars"]
+        dist = {}
+        for v, pr in d["distribution"].items():
+            if float(v) != int(round(float(v))) or int(round(float(v))) not in nets:
+                raise LedgerCheck(f"{m} finishes an iteration on {v}, which no regular-season finish and "
+                                  f"bracket result make ({nets})")
+            dist[int(round(float(v)))] = float(pr)
+        tot = sum(dist.values())
+        if abs(tot - 1.0) > LEDGER_TOL:
+            raise LedgerCheck(f"{m}'s outcome chances sum to {tot}, not 1")
+        e = ex[m]
+        # the regular-season pot, settled by arithmetic (races_exact), or by the order once every game is played
+        if order is not None:
+            reg = rs[str(order.index(m) + 1)]
+        elif e["title"] == "clinched":
+            reg = rs["1"]
+        elif e["league_pot"] == "will_pay" and len({rs[k] for k in ("3", "4")}) == 1:
+            reg = rs["3"]
+        elif e["league_pot"] == "safe" and e["title"] == "eliminated":
+            reg = rs["2"]
+        else:
+            reg = None
+        if e["playoff_champion"] == "clinched":
+            pos = po["champion"]
+        elif e["playoff_pot"] == "will_pay":
+            pos = po["semifinal_loser"]
+        elif e["playoff_pot"] == "safe" and e["playoff_champion"] == "eliminated":
+            pos = po["runner_up"]
+        else:
+            pos = None
+        if reg is not None:
+            want = {"p_league_champion": 1.0 if reg == rs["1"] else 0.0,
+                    "p_pays_league_pot": 1.0 if reg in (rs["3"], rs["4"]) else 0.0}
+            bad = {k: d[k] for k, v in want.items() if abs(d[k] - v) > LEDGER_TOL}
+            if bad:
+                raise LedgerCheck(f"{m}'s regular-season pot is settled at {reg} but the sample says {bad}")
+        if pos is not None:
+            want = {"p_playoff_champion": 1.0 if pos == po["champion"] else 0.0,
+                    "p_pays_playoff_pot": 1.0 if pos == po["semifinal_loser"] else 0.0}
+            bad = {k: d[k] for k, v in want.items() if abs(d[k] - v) > LEDGER_TOL}
+            if bad:
+                raise LedgerCheck(f"{m}'s playoff pot is settled at {pos} but the sample says {bad}")
+        managers[m] = {
+            "expected": float(d["expected"]), "min": int(round(d["min"])), "max": int(round(d["max"])),
+            "distribution": {str(n): float(dist.get(n, 0.0)) for n in nets},
+            **{k: float(d[k]) for k in ("p_league_champion", "p_pays_league_pot", "p_playoff_champion",
+                                        "p_pays_playoff_pot", "p_win_regular_season_lose_semifinal")},
+            "p_sixth_keeper_next_season": float(L[m]["keeper"]["p_sixth_keeper_next_season"]),
+            "exact": dict(e),
+            "settled": {"regular_season": reg, "playoffs": pos, "won_semifinal": e["playoff_pot"] == "safe"},
+        }
+    total = sum(v["expected"] for v in managers.values())
+    if abs(total) > LEDGER_TOL:
+        raise LedgerCheck(f"the four expected nets sum to {total}, not 0: money only moves between managers")
+    rnds = bracket_rounds(season)
+    reg_w, po_w, cup_w = (stage_weeks(season, k) for k in ("regular_season", "playoffs", "cup"))
+    if not (reg_w and po_w and cup_w and SEMIFINAL_ROUND in rnds):
+        raise LedgerCheck(f"{season} has no regular season, bracket or Cup weeks in the config")
+    nxt = f"{int(season[:4]) + 1}-{str(int(season[:4]) + 2)[2:]}"
+    kr = keeper_rules_for(nxt)
+    if int(kr.get("cup_winner_bonus") or 0) < 1:
+        raise LedgerCheck(f"keeper_rules for {nxt} give the Cup winner no extra keeper")
+    return {
+        "schema": 1, "season": season, "payouts": t, "outcomes": outs,
+        "windows": {"regular_season": list(reg_w), "playoffs": list(po_w),
+                    "semifinals": list(rnds[SEMIFINAL_ROUND]), "cup": list(cup_w)},
+        "keepers_next": {"season": nxt, "base": int(kr["base"]),
+                         "cup_winner": int(kr["base"]) + int(kr["cup_winner_bonus"])},
+        "managers": managers,
+        "regular_season_decided": all(v["settled"]["regular_season"] is not None for v in managers.values()),
+        "semifinals_decided": all(v["settled"]["playoffs"] is not None or v["settled"]["won_semifinal"]
+                                  for v in managers.values()),
+    }
+
+
 def readouts(sp) -> dict:
-    """The pass's readouts, as plain numbers."""
+    """The pass's readouts, as plain numbers. MV1: "ledger" (ledger_block),
+    the hub's Money view; null unless the pass went through the Cup."""
     tr = sp.title_result()
     out = {"title_odds": {m: float(v) for m, v in tr.title_odds.items()},
            "expected_record": {m: [float(x) for x in tr.expected_record[m]] for m in sp.managers},
@@ -351,6 +495,7 @@ def readouts(sp) -> dict:
             m: {str(k): float(v) for k, v in pr.finish_distribution[m].items()} for m in sp.managers}
     if sp.through == "cup":
         out["cup_odds"] = {m: float(v) for m, v in sp.cup_result().cup_odds.items()}
+    out["ledger"] = ledger_block(sp)
     return out
 
 

@@ -64,7 +64,7 @@ def _inputs():
 def test_segments_and_chips_in_order():
     h = _league_html(render())
     seg = re.search(r'data-seg="league".*?</div>', h, re.S).group(0)
-    assert re.findall(r'data-pane="(\w+)"', seg) == ["standings", "history", "awards", "archive"]
+    assert re.findall(r'data-pane="(\w+)"', seg) == ["standings", "money", "history", "awards", "archive"]   # MV1: Money
     assert re.findall(r'data-lhchip="(\w+)"', h) == ["champions", "alltime", "h2h", "records", "draft", "trades"]
     assert view.PLACEHOLDER not in h
 
@@ -479,7 +479,7 @@ def test_history_is_published_as_encrypted_parts_and_never_in_the_page(tmp_path)
     # 5d1 s.8: + one part per past season of a picker list (Draft, Trades, Player of the week)
     seasons = [k for k in rep["league_parts"]["bytes"] if ":" in k]
     assert seasons and all(k.split(":")[0] in ("draft", "trades", "potw") for k in seasons)
-    assert rep["league_parts"]["parts"] == 8 + len(seasons) and rep["served_bytes"] <= budget_bytes()       # 4c5: + Awards; 5b: + the odds chart
+    assert rep["league_parts"]["parts"] == 9 + len(seasons) and rep["served_bytes"] <= budget_bytes()       # 4c5: + Awards; 5b: + the odds chart; MV1: + Money
     assert hub_publish.scan_dir(out, TERMS)["hits"] == {}
     inner = v2pub.open_inner(PASS, json.loads(re.search(r'id="hub-bundle">(.*?)</script>',
                                                         (out / "index.html").read_text(encoding="utf-8"), re.S).group(1)))
@@ -647,8 +647,9 @@ def test_real_league_in_every_segment_and_chip_the_preview_and_publish(tmp_path)
     assert "2016-17" in seasons and seasons[0] == "2026-27"
     h = page.render(view.build(p, mode="preview", now=datetime.fromisoformat(p["generated_at"]),
                                pictures=tp.data_uris(ROOT, p["v2"]["team_order"])[0]))
-    for key in ("standings", "history", "awards", "archive"):
+    for key in ("standings", "money", "history", "awards", "archive"):
         assert f'data-pane-of="{key}"' in h
+    assert '<template id="v2-lg-money">' in h                # MV1 (soft: its own line if the run has no ledger yet)
     for k in ("champions", "alltime", "h2h", "records", "draft", "trades"):
         assert f'<template id="v2-lg-{k}">' in h
     terms = hub_publish.scan_terms(ROOT)
@@ -657,5 +658,5 @@ def test_real_league_in_every_segment_and_chip_the_preview_and_publish(tmp_path)
                       iterations=1000, terms=terms)
     assert rep["served_bytes"] <= budget_bytes()
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)       # 5d1 s.8: each past season's part
-    assert rep["league_parts"]["parts"] == 8 + n_seasons and rep["league_parts"]["largest"] <= 60_000          # 5b: + the odds chart
+    assert rep["league_parts"]["parts"] == 9 + n_seasons and rep["league_parts"]["largest"] <= 60_000          # 5b: + the odds chart; MV1: + Money
     assert hub_publish.scan_dir(out, terms)["hits"] == {}

@@ -28,11 +28,14 @@ does, before Nick flips hub.version to "v2" (5a; scripts/build_hub.py --v2
              object text ("{'", "'cls':", "True}", "False}", "None",
              "[object", "undefined", "NaN") and no empty value ("( )",
              "\u00b7  \u00b7", two middle dots with nothing between). Empty cells and lone dashes are counted for the report;
+          6c. (MV1) League > Money: every dollar line names its pot and window
+             (money_audit) and the numbers behind it hold (money_numbers:
+             the expected nets sum to zero, each distribution to one);
           7. the banners the page carries (stale, engine mismatch, the H52
              closing-line note, the line header) and the sizes: the first
              load against hub.first_load_budget_kb, each lazy file against
              the 60 KB cap (the issues, whole newsletters, are exempt).
-        report["ok"] is True only when 1-6b pass and the first load is within
+        report["ok"] is True only when 1-6c pass and the first load is within
         the budget.
 """
 
@@ -186,6 +189,65 @@ def rule_audit(pieces: dict) -> list:
         for m in RULE_NUMBER.finditer(t):
             out.append((where, t[max(0, m.start() - 40):m.end() + 40]))
     return out
+
+
+# MV1 (LEAGUE_RULES Language rule): League > Money's published text. Every
+# line there with a dollar figure (data-mline) names its pot and its window --
+# claim_check's own words (POT_WORDS, WINDOW_WORDS), plus "both pots" and "this
+# season" for a figure over both pots, the whole season -- and nothing in the
+# view says "safe", "certain" or "guaranteed". The bars' and the outcome list's
+# figures sit under their card's lines and are not lines of their own.
+MONEY_SECTION = 'data-section="money"'
+MONEY_LINE = re.compile(r"<(p|div)\b[^>]*\bdata-mline\b[^>]*>(.*?)</\1>", re.S)
+MONEY_POT_EXTRA = re.compile(r"\bboth pots\b", re.I)
+MONEY_WINDOW_EXTRA = re.compile(r"\bthis season\b", re.I)
+MONEY_FORBIDDEN = re.compile(r"\b(?:safe|certain(?:ly)?|guaranteed?)\b", re.I)
+
+
+def money_audit(pieces: dict) -> list:
+    """[(where, the line)] for every Money line with a dollar figure that does
+    not name its pot and its window, and every forbidden word in the view."""
+    from ..claim_check import POT_WORDS, WINDOW_WORDS
+    out = []
+    for where, html in pieces.items():
+        if MONEY_SECTION not in html:
+            continue
+        i = html.index(MONEY_SECTION)
+        part = html[html.rfind("<", 0, i):]
+        for m in MONEY_LINE.finditer(part):
+            t = " ".join(_html.unescape(re.sub(r"<[^>]*>", " ", m.group(2))).split())
+            if "$" not in t:
+                continue
+            pot = POT_WORDS.search(t) or MONEY_POT_EXTRA.search(t)
+            win = WINDOW_WORDS.search(t) or MONEY_WINDOW_EXTRA.search(t)
+            if not (pot and win):
+                out.append((where, t[:160]))
+        vt = " ".join(visible_text(part).split())
+        for m in MONEY_FORBIDDEN.finditer(vt):
+            out.append((where, vt[max(0, m.start() - 40):m.end() + 40]))
+    return out
+
+
+def money_numbers(payload: dict, tol: float = 1e-6) -> list:
+    """The numbers behind League > Money (payload v2.league.money.check):
+    the four expected nets sum to zero; each manager's outcome chances sum to
+    1, over exactly the season's outcomes. [] when they hold, or when the view
+    has no numbers (it says why on the page)."""
+    mv = ((payload.get("v2") or {}).get("league") or {}).get("money") or {}
+    ck = mv.get("check")
+    if not ck:
+        return []
+    bad = []
+    tot = sum(float(v) for v in ck["expected"].values())
+    if abs(tot) > tol:
+        bad.append(f"the expected nets sum to {tot:.6f}, not 0")
+    outs = sorted(str(int(x)) for x in ck["outcomes"])
+    for m, d in ck["dist"].items():
+        if sorted(d) != outs:
+            bad.append(f"{m}'s outcomes {sorted(d)} are not the season's {outs}")
+        if abs(sum(float(v) for v in d.values()) - 1.0) > tol:
+            bad.append(f"{m}'s outcome chances sum to {sum(float(v) for v in d.values()):.6f}, not 1")
+    return bad
 
 
 def text_audit(pieces: dict) -> dict:
@@ -345,6 +407,15 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     audit["rule_hits"] = rules
     if rules:
         problems.append(f"a rule number on the page ({len(rules)}; say it in words): {rules[:5]}")
+    money = money_audit(shown)                       # MV1: the Money view's Language rule
+    audit["money_hits"] = money
+    if money:
+        problems.append(f"a Money line without its pot and window, or a forbidden word ({len(money)}; "
+                        f"LEAGUE_RULES Language rule): {money[:5]}")
+    mnum = money_numbers(payload)                    # MV1: zero-sum, on the real numbers
+    audit["money_numbers"] = mnum
+    if mnum:
+        problems.append(f"League > Money's numbers: {mnum[:5]}")
     orphans = sorted(set(rep["files"]) - reached)
     if orphans:
         problems.append(f"published files no key reaches: {orphans}")
@@ -407,7 +478,9 @@ def summary(rep: dict) -> list:
              f"{len(rep['text_audit']['empty_hits'])} empty value(s); {rep['text_audit']['empty_cells']} empty "
              f"cell(s), {rep['text_audit']['dash_cells']} dash cell(s) (counted, not failed); "
              f"{len(rep['text_audit'].get('champion_hits') or [])} unqualified champion/title word(s), "
-             f"{len(rep['text_audit'].get('rule_hits') or [])} rule number(s)",
+             f"{len(rep['text_audit'].get('rule_hits') or [])} rule number(s), "
+             f"{len(rep['text_audit'].get('money_hits') or [])} Money line(s) off the Language rule, "
+             f"{len(rep['text_audit'].get('money_numbers') or [])} Money number problem(s)",
              f"  banners: stale {'present' if rep['banners']['stale_banner'] else 'MISSING'}"
              f" ({'shown' if rep['banners']['stale_shown'] else 'hidden'}), engine mismatch "
              f"{'shown' if rep['banners']['engine_mismatch'] else 'not shown'}, closing-line note "

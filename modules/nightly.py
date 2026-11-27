@@ -1212,7 +1212,7 @@ class Run:
                + (f", first load {rep['served_bytes']:,} of {rep['budget_bytes']:,} bytes" if rep else "")
                + (" -- OVER BUDGET" if rep.get("over_budget") else "")
                + (f" -- lazy files over the cap: {rep['over_cap']}" if rep.get("over_cap") else "")) \
-            + "".join(f" -- {x}" for x in _v2data_notes(payload))      # 5e: the soft Home cards
+            + "".join(f" -- {x}" for x in _v2data_notes(payload, players_out))      # 5e: the soft Home cards
 
     def _ratings_record(self, rt: dict, published: bool) -> dict:
         """4c1: the ratings step's record (the run's "ratings" block), and the
@@ -1833,11 +1833,13 @@ def _no_closing_line(a) -> int:
     return 0
 
 
-def _v2data_notes(payload: dict) -> list:
+def _v2data_notes(payload: dict, side: dict = None) -> list:
     """5e: the new hub's soft failures for the hub step's line (a Home card
-    that couldn't update, Value to you): named in the run row, never fatal."""
+    that couldn't update, Value to you): named in the run row, never fatal.
+    side (MV1): the side file's object, where the manager cards and the Money
+    view ride once the payload is stored."""
     from .hub_v2 import data as _d
     try:
-        return _d.soft_notes(payload)
+        return _d.soft_notes(payload, side)
     except Exception:                            # noqa: BLE001 -- a note, never a failure
         return []

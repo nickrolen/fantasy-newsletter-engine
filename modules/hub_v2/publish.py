@@ -170,7 +170,8 @@ PART_DIR = "parts"
 
 def league_files(vm: dict, root_key: bytes, terms=()) -> tuple:
     """({relative path: bytes}, {chip: {"file", "key"}}, a size report) for
-    League's History chips (4c4) and its Awards segment (4c5), from the view model."""
+    League's History chips (4c4), its Awards segment (4c5) and its Money
+    segment (MV1), from the view model."""
     import hashlib
     from .. import hub_crypto, hub_cards
     from . import page as _page, page_league
@@ -194,6 +195,8 @@ def league_files(vm: dict, root_key: bytes, terms=()) -> tuple:
     if lg.get("awards") is not None:                 # 4c5: the Awards segment, one more part
         htmls["awards"] = page_league.awards_html(lg["awards"], _page._mono, _page._chart, _page.INFO,
                                                   season_refs(lg["awards"], "potw"))
+    if lg.get("money") is not None:                  # MV1: the Money segment, one more part
+        htmls["money"] = page_league.money_html(lg["money"], _page._mono)
     if lg.get("chart") is not None:                  # 5b: the title-odds chart, one more
         htmls["odds"] = page_league.odds_html(lg, _page._chart)
     for chip, _lab in (h["chips"] if h else []):
@@ -398,6 +401,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     vm["players"]["parts"] = plrefs
     vm["league"]["history"] = None                # never in the page itself: only its encrypted files
     vm["league"]["awards_html"] = None            # 4c5: nor the Awards segment
+    vm["league"]["money_html"] = None             # MV1: nor the Money segment
     vm["lazy_screens"] = lazy_routes(vm)
     html = page.render(vm)
     try:

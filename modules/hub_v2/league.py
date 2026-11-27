@@ -33,6 +33,8 @@ league (payload v2.league, the first load):
              were not recorded (2025-26 weeks 1-13) gets them from the league
              log: his started games that week (potw_from_log). The whole
              segment is lazy (its own encrypted part, publish.league_files)
+  money      MV1: League > Money (modules/hub_v2/money_view.py), from the latest
+             title-odds run's ledger; soft ({"error"}), its own encrypted part
   archive    every archived issue, newest first (payload newsletter): the week,
              the dates, the headline when an issue has one (from 4d)
 
@@ -56,7 +58,8 @@ DOT = " \u00b7 "
 UP, DOWN = "\u25b2", "\u25bc"
 CHIPS = [("champions", "Champions"), ("alltime", "All-time"), ("h2h", "Head to head"), ("records", "Records"),
          ("draft", "Draft"), ("trades", "Trades")]
-SEGS = [("standings", "Standings"), ("history", "History"), ("awards", "Awards"), ("archive", "Archive")]
+SEGS = [("standings", "Standings"), ("money", "Money"), ("history", "History"), ("awards", "Awards"),
+        ("archive", "Archive")]
 TOP_SWINGS = 2
 EVENT_MOVE = 0.05          # percentage points: a cause that moved no line gets no marker (as hub_v2.data's)
 
@@ -180,7 +183,8 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
     # 4c5 (4c4 decision 9): a week the latest title-odds run banked whole from
     # the logs counts here exactly as Home's record column counts it
     try:
-        banked = tor.banked_results(tor.load_latest(base), data.schedule.get("weeks") or [])
+        latest = tor.load_latest(base)
+        banked = tor.banked_results(latest, data.schedule.get("weeks") or [])
     except (FileNotFoundError, ValueError) as e:
         raise LeagueError(f"the latest title-odds run cannot be read: {e}") from None
     seasons = sorted({r["season"] for r in _json(hist / "all_matchups.json")} | {CURRENT_SEASON})
@@ -206,6 +210,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         "trades_now": trades_cfg["trades"], "potw": potw_seasons,
         "potw_fill": potw_from_log(potw_seasons, live[0].log if live is not None else {}),
         "banked": banked, "cup_weeks": cup_weeks,
+        "latest": latest,                        # MV1: League > Money reads the run's ledger
         "awards_rec": awards,
         **_awards_past_input(base),
         "records_alltime": data.records.get("all_time") or {},
@@ -1633,6 +1638,7 @@ def trades(inp: dict) -> dict:
 def build(inp: dict) -> tuple:
     """(league, history) from gather()'s inputs. RAISES LeagueError."""
     from ..league_clock import league_tz
+    from . import money_view
     tz = league_tz()
     for m in inp["managers"]:
         if m not in inp["teams"]:
@@ -1640,7 +1646,9 @@ def build(inp: dict) -> tuple:
     res = week_results(inp)
     league = {"segs": [list(x) for x in SEGS], "chips": [list(x) for x in CHIPS],
               "standings": standings(inp, res), "chart": chart(inp, res, tz), "power": power_history(inp),
-              "awards": awards(inp), "archive": archive(inp)}
+              "awards": awards(inp), "archive": archive(inp),
+              # MV1: League > Money, soft (its own one-line error; the run row names it)
+              "money": money_view.build_soft(inp.get("latest"), list(inp["managers"]))}
     history = {"chips": [list(x) for x in CHIPS], "champions": champions(inp), "alltime": alltime(inp, res),
                "h2h": h2h(inp, res), "records": records(inp, res), "draft": draft(inp), "trades": trades(inp),
                # 4c6: Awards' Past winners ride in the side file with the rest of the history

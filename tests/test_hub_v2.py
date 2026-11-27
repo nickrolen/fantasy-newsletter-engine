@@ -367,6 +367,7 @@ def dyn_route(href: str) -> str:
 
 ALL_CSS = page.LAYOUT_CSS + page.pp.CSS + page.pm.CSS + page.pl.CSS   # the renderer's own CSS (4c1: Players, the card, Compare; 4c3: Market; 4c4: League)
 ALL_CSS += page.pmg.MGR_LINK_CSS + page.pmg.CSS   # MC2: the manager card (its CSS rides in each card's lazy part)
+ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
 
 
 def visible_text(h: str) -> str:
@@ -525,7 +526,7 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     assert len(rep["screen_parts"]) == n_screens and "odds" in rep["league_parts"]["bytes"]
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)     # 5d1 s.8: past seasons' parts
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
-        9 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons
+        9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
         + len(rep["players_parts"]) + len(rep["market_range_parts"]))   # 5d2: Players groups, Market ranges
     assert rep["files"][1] == f"issues/{e['enc']}"
     assert (out / "issues" / e["enc"]).read_bytes() == (tmp_path / "output" / "hub_archive" / e["enc"]).read_bytes()

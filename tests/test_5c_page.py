@@ -141,5 +141,5 @@ def test_the_tap_sweep_of_the_published_synthetic_league(tmp_path):
     for w, W in rep["widths"].items():
         routes = {s["state"].split(" [")[0] for s in W["states"]}
         assert {"home", "matchups", "teams", "players", "market", "league", "league/history/champions",
-                "league/awards"} <= routes, routes
+                "league/awards", "league/money"} <= routes, routes                    # MV1: League > Money
         assert any(r.startswith("teams/") for r in routes) and any(r.startswith("players/compare/") for r in routes)

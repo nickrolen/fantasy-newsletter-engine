@@ -522,10 +522,18 @@ def home_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
     return out
 
 
-def soft_notes(payload: dict) -> list:
+def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     """5e: the new hub's soft failures for the run row: a Home card that
-    couldn't update, Value to you."""
+    couldn't update, Value to you. side (MV1): the side file's object
+    (players_file), where SIDE_KEYS ride by the time the nightly writes its
+    row -- the manager cards and the Money view are read there when the
+    payload no longer carries them."""
     v2 = payload.get("v2") or {}
+    moved = (side or {}).get("moved") or {}
+
+    def league_key(k):
+        lg = v2.get("league") or {}
+        return lg[k] if k in lg else moved.get(f"league.{k}")
     out = []
     for k, label in (("nightly", "Last night \u00b7 Tonight"), ("window", "Moves window")):
         e = ((v2.get("home") or {}).get(k) or {}).get("error")
@@ -534,9 +542,12 @@ def soft_notes(payload: dict) -> list:
     e = (v2.get("fa_value") or {}).get("error")
     if e and e != "no window left this season":
         out.append(f"Value to you couldn't update: {e}")
-    e = ((v2.get("league") or {}).get("managers") or {}).get("error")       # MC2
+    e = (league_key("managers") or {}).get("error")       # MC2
     if e:
         out.append(f"Manager cards couldn't update: {e}")
+    e = (league_key("money") or {}).get("error")          # MV1
+    if e:
+        out.append(f"Money view couldn't update: {e}")
     return out
 
 
@@ -642,7 +653,8 @@ PLAYERS_SCHEMA = 1
 SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("sched", "teams"),                 # 5d2: Team > Schedule's per-team weeks (~30 KB a team)
              ("market", "ranges"),               # 5d2: Market's range tables (~50 KB)
-             ("league", "managers"))             # MC2: the manager cards (~25 KB a manager)
+             ("league", "managers"),             # MC2: the manager cards (~25 KB a manager)
+             ("league", "money"))                # MV1: League > Money (~10 KB)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"

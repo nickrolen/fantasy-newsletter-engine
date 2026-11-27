@@ -15,6 +15,8 @@ currencies": money and the keeper have no exchange rate):
 
 table(season) -> the season's range (RAISES for a season outside every range)
 nets(season, reg_order, bracket) -> {manager: {"regular": int, "playoffs": int|None}}
+outcomes(season) -> every net both pots can make, high to low, with its words
+                    (MV1: the hub's Money view)
 
 A pot that has not been decided is not on the card: the caller passes only
 finished pots (no projection here; projections are the hub's Money view).
@@ -133,6 +135,66 @@ def check_engine_payouts(season: str, cfg: Optional[dict] = None) -> None:
     if (po["champion"], po["semifinal_loser"], po["runner_up"]) != (int(pc["total"]), -int(pc["per_payer"]), 0):
         raise MoneyError(f"payouts_by_season {season} playoffs {po} disagree with payouts.playoff_champion "
                          f"({pc['total']}, {pc['per_payer']} each from the semifinal losers)")
+
+
+# MV1 (the hub's Money view): every way a season can end, both pots together,
+# from the season's table. A manager's season is one regular-season finish and
+# one bracket result; his net is the sum of the two pots' nets. The words for
+# each are here, once, and a description reproduces its dollars (tests).
+PLAYOFF_WORDS = {"champion": "Playoff Champion", "runner_up": "loses the final",
+                 "semifinal_loser": "loses his semifinal"}
+_ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
+
+
+def _places_text(places: list) -> str:
+    """[1] -> "League Champion"; [2] -> "2nd"; [3, 4] -> "3rd or 4th"."""
+    if places == [1]:
+        return "League Champion"
+    if 1 in places:
+        raise MoneyError(f"the League Champion shares a regular-season net with {places}: no words for that")
+    w = [_ORD[p] for p in places]
+    return w[0] if len(w) == 1 else ", ".join(w[:-1]) + " or " + w[-1]
+
+
+def outcomes(season: str, cfg: Optional[dict] = None) -> list:
+    """Every net a manager can finish a season on, both pots, high to low:
+    [{"net": int, "ways": [{"places": [regular-season finishes], "playoffs":
+    PO_KEYS key}], "text": words}]. Regular-season places with the same net
+    are one way ("3rd or 4th"). RAISES (MoneyError) through table()."""
+    t = table(season, cfg)
+    rs, po = t["regular_season"], t["playoffs"]
+    groups = []                                   # [[places], net], adjacent places with one net merged
+    for k in REG_KEYS:
+        p, v = int(k), rs[k]
+        if groups and groups[-1][1] == v:
+            groups[-1][0].append(p)
+        else:
+            groups.append([[p], v])
+    by_net = {}
+    for places, v in groups:
+        for key in PO_KEYS:
+            by_net.setdefault(v + po[key], []).append({"places": list(places), "playoffs": key})
+    out = []
+    for net in sorted(by_net, reverse=True):
+        ways = by_net[net]
+        text = (way_text(ways[0]) if len(ways) == 1 else
+                ", or ".join(way_text(w, alone=False) for w in ways))
+        out.append({"net": int(net), "ways": ways, "text": text})
+    return out
+
+
+def way_text(way: dict, alone: bool = True) -> str:
+    """One way's words: "League Champion, loses the final"; with others in
+    one outcome (alone=False) every part is joined by "and"."""
+    sep = " and " if (way["playoffs"] == "champion" or not alone) else ", "
+    return _places_text(way["places"]) + sep + PLAYOFF_WORDS[way["playoffs"]]
+
+
+def way_net(way: dict, season: str, cfg: Optional[dict] = None) -> set:
+    """The nets one way can make ({one} unless its places differ): what a
+    description reproduces (tests)."""
+    t = table(season, cfg)
+    return {t["regular_season"][str(p)] + t["playoffs"][way["playoffs"]] for p in way["places"]}
 
 
 def dollars(v: int) -> str:

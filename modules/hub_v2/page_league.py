@@ -1,6 +1,6 @@
 """
-hub_v2/page_league.py -- the new hub's League tab (4c4): Standings . History .
-Awards . Archive, printed from the view model (view.league, view.league_
+hub_v2/page_league.py -- the new hub's League tab (4c4): Standings . Money (MV1) .
+History . Awards . Archive, printed from the view model (view.league, view.league_
 history), which carries payload strings only (modules/hub_v2/league.py made
 them).
 
@@ -15,6 +15,7 @@ published page carries only each chip's encrypted file and key (in the
 encrypted page), and HUB.part fetches and opens it on the chip's first tap.
 AWARDS ARE LAZY TOO (4c5): the whole segment (the races and Player of the
 Week, awards_html) is one more part, opened on the segment's first show.
+MONEY TOO (MV1): League > Money (page_money.money_html) is one more part.
 
 CSS rules: tokens only (var(--...)); no hex colour, no px literal.
 """
@@ -23,14 +24,18 @@ from __future__ import annotations
 
 import json
 
+from . import page_money
 from .text import clean, colh_btn
 
-TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile")
-PARTS = ("awards",)                     # League's lazy segments beside History's chips (4c5)
+TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile") \
+    + page_money.TAP_CLASSES
+PARTS = ("awards", "money")             # League's lazy segments beside History's chips (4c5; MV1)
 DOT = " &middot; "
 
 CSS = """
 .v2-lg-pane{display:flex;flex-direction:column;gap:var(--space-20)}
+.lh-seg[data-seg="league"]{grid-auto-columns:auto}
+.lh-seg[data-seg="league"] button{padding:0 var(--space-4)}
 .v2-lg-team{display:flex;align-items:center;gap:var(--space-8);min-width:0;text-decoration:none;color:var(--ink)}
 .v2-lg-team b{font-size:var(--type-row-size);font-weight:800;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2-lg-rank{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700;min-width:var(--space-14);text-align:center}
@@ -226,7 +231,7 @@ window.lgRoute=function(parts){
       if(parts[1]){var sec=document.querySelector('[data-award="'+parts[1]+'"]')||
         document.querySelector('[data-section="'+parts[1]+'"]');
       if(sec&&sec.scrollIntoView){sec.scrollIntoView();}}});}return;}
-  if(s!=='history'){return;}
+  if(s!=='history'){var lp=document.querySelector('[data-lhpart-of="'+s+'"]');if(lp){lgPart(lp);}return;}
   var c=parts[1]||LG.chip;
   lgChip(c).then(function(){
     if(c==='h2h'&&parts.length>3){lgPair(decodeURIComponent(parts[2])+'|'+decodeURIComponent(parts[3]));}
@@ -239,8 +244,8 @@ document.addEventListener('click',function(e){
   if(t){setTimeout(function(){lgChip(LG.chip);},0);}
   t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane="standings"]');
   if(t){setTimeout(lgOdds,0);}
-  t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane="awards"]');
-  if(t){setTimeout(function(){var ap=document.querySelector('[data-lhpart-of="awards"]');if(ap){lgPart(ap);}},0);}
+  t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane]');
+  if(t){var pn=t.getAttribute('data-pane');setTimeout(function(){var ap=document.querySelector('[data-lhpart-of="'+pn+'"]');if(ap){lgPart(ap);}},0);}
   t=e.target.closest('[data-lhchip]');
   if(t){lgChip(t.getAttribute('data-lhchip'));return;}
   t=e.target.closest('[data-lhphase]');
@@ -995,6 +1000,8 @@ def templates(lg: dict, mono) -> str:
     out = ""
     if lg.get("awards_html"):
         out += f'<template id="v2-lg-awards">{lg["awards_html"]}</template>'
+    if lg.get("money_html"):                                     # MV1
+        out += f'<template id="v2-lg-money">{lg["money_html"]}</template>'
     h = lg.get("history")
     if not h:
         return out
@@ -1010,8 +1017,15 @@ def league_screen(vm: dict, ids, info, mono, chart, doc: str, chev: str) -> str:
                  f"{clean(lab)}</button>")
     o.append("</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="standings">' + _standings(lg, ids, info, mono, chart) + "</div>")
+    o.append('<div class="v2-lg-pane" data-pane-of="money" hidden>' + page_money.money_pane(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="history" hidden>' + _history(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="awards" hidden>' + _awards_pane(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="archive" hidden>' + _archive(lg["archive"], doc, chev) + "</div>")
     o.append("</div></div></section>")
     return "".join(o)
+
+
+def money_html(mv: dict, mono) -> str:
+    """MV1: League > Money's part (page_money.money_html), the team cells as
+    every League table prints them (_mgr)."""
+    return page_money.money_html(mv, lambda t: _mgr(t, mono))
