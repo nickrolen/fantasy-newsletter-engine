@@ -523,6 +523,25 @@ only when it cannot find his NBA team. It reads a cached list of NBA names
 Editing the file by hand still works; `verify_project_integrity` checks every
 entry's shape against the schedules either way.
 
+**The other way: a "plays" entry (IA1, 11-28).** When Yahoo's tag is stale and
+you're sure he plays (Kyrie, O after one missed game), turn the tag off from a
+date. From the phone: `Injury: Kyrie Irving plays from 11/30` (remove it with
+`Injury remove: Kyrie Irving plays`); from the desk:
+
+```cmd
+python scripts\overrides.py plays "Kyrie Irving" --from 2026-11-30
+python scripts\overrides.py remove-plays "Kyrie Irving"
+```
+
+From that date his Q/D/O tag does not apply (the baseline rate only), and the
+hub shows "Commissioner's call: plays from Mon 11-30" to the league. It never
+overrules the NBA report's Out or OFS, and it expires on its own: when Yahoo's
+tag changes, when the NBA report lists him Out on or after its date, or 7 days after its date
+(`absence_plays_entry.expires_after_days`); the nightly drops it and says so.
+It refuses a player with no Q/D/O tag, an OFS player, a past date, and a date
+his injury entry keeps him out. The NBA report itself decides every game it
+covers both ways (available, Q, D, Out) without any entry.
+
 **Then set `"last_updated": "YYYY-MM-DD"` to today**, even if nothing changed.
 It is the review stamp: an empty `players` list can be correct, an empty
 `last_updated` means nobody looked. This file is the engine's only

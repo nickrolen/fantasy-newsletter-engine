@@ -710,8 +710,11 @@ def test_the_outs_are_part_of_the_lines_cache_key_only_when_there_are_any():
 
 def test_the_line_and_the_season_pass_read_the_outs():
     rl_src = (ROOT / "scripts" / "refresh_lines.py").read_text()
-    assert "nba_outs = dict(live.nba_outs)" in rl_src and "nba_outs=nba_outs)" in rl_src
-    assert "nba_outs=getattr(p, \"nba_outs\", None) or {})" in rl_src
+    assert "nba_outs = dict(live.nba_outs)" in rl_src and "nba_outs=nba_outs, decided=decided)" in rl_src
+    assert "nba_outs=getattr(p, \"nba_outs\", None) or {}," in rl_src
+    # IA1: the report's verdicts and the plays entries ride beside them
+    assert 'decided = dict(getattr(live, "decided", None) or {})' in rl_src
+    assert "decided=getattr(p, \"decided\", None) or {})" in rl_src
     ss = (ROOT / "modules" / "season_sim.py").read_text()
     assert 'outs = getattr(injury_statuses, "nba_outs", None) or {}' in ss
     # passed to the remainder only when there are any (the chain's anchors ride beside them, s.3 of

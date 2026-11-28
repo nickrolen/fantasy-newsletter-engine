@@ -225,7 +225,8 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     # ---------------------------------------------------------------- hero
     bio = " \u00b7 ".join(x for x in (card.get("positions") or row["pos"] or "", card.get("nba_team") or "",
                                        f"Age {age_t}" if age is not None else "") if x)
-    notes = [c["text"] for c in card.get("status") or [] if c.get("kind") == "new"]
+    # "new": since MM-DD; "note" (IA1): the NBA report's call on his next game, the commissioner's call
+    notes = [c["text"] for c in card.get("status") or [] if c.get("kind") in ("new", "note")]
     hero = {"name": name, "bio": bio, "ini": row["ini"], "chip": row["chip"], "m": row["m"],
             "chips": row["chips"], "healthy": row["healthy"], "notes": notes,
             "ovr": row["ovr"], "ovr_d": (row["ovr_d"] or {}).get("long", ""),

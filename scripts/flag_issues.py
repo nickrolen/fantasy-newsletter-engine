@@ -19,7 +19,8 @@ nudge (label o-no-entry; modules/o_nudge, the nightly run's "nudges" block):
   would open a new issue every night. A changed count edits the title; an open
   one the night no longer lists (he has an entry, or is no longer O) is closed.
   The block is only on nightly rows; no block, no plan.
-nba (label nba-report; modules/nba_injury_report, the run's "nba_report" block):
+nba (label nba-report; modules/nba_injury_report, the run's "nba_report" block;
+  IA1: its "conflicts" too -- an injury entry the report disagrees with):
   ONE ISSUE PER PLAYER PER GAME: deduped by the whole title, which carries the
   game's day ("NBA report: Zion Williamson out Tue 11-10 (Yahoo: Q)"). An open
   one whose day is before the run's league day is closed (the game is over).
@@ -91,6 +92,13 @@ def nba_titles(block: dict) -> list:
                                           "to do; an injury entry (`Injury: <name> <notes>, back MM/DD`) "
                                           "is for a longer absence.")}
            for f in block.get("flags") or []]
+    for c in block.get("conflicts") or []:          # IA1: an injury entry the report disagrees with
+        out.append({"title": c["title"],
+                    "body": (f"{c['text']} The entry wins until you change it: the engine keeps him "
+                             f"out that day. If the report is right, move his return "
+                             f"(`Injury: {c['player']} back MM/DD`) or remove the entry "
+                             f"(`Injury remove: {c['player']}`); if the entry is right, nothing to do. "
+                             "This issue closes by itself after the game.")})
     for x in block.get("loud") or []:
         d = date.fromisoformat(x["game_date"])
         out.append({"title": f"NBA report name {x['name']} ({x['team']}) not matched; is it "

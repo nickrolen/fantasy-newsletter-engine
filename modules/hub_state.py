@@ -216,6 +216,7 @@ def nba_note(base: Path, block: dict = None) -> dict:
     flags = [f["text"] for f in block.get("flags") or []]
     flags += [f"NBA report lists {x['name']} ({x['team']}), not matched: is it {x['maybe']}?"
               for x in block.get("loud") or []]
+    flags += [c["text"] for c in block.get("conflicts") or []]       # IA1: the entry wins; ask Nick
     return {"text": text, "flags": flags}
 
 
@@ -477,15 +478,25 @@ def override_out_on(entry: dict, d: date, week: int, week_start: date) -> bool:
 class Availability:
     """Who of a roster has a game on a day and will play it."""
 
+    # IA1: nothing decided unless __init__ says so (an instance built without it reads none)
+    _report: dict = {}
+    _plays: dict = {}
+    decided: dict = {}
+
     def __init__(self, rosters: dict, il_slots: dict, tags: dict, overrides: dict,
                  this_week: int, player_info: dict, team_dates: dict, weeks: dict, today: date,
-                 nba_outs: dict = None):
+                 nba_outs: dict = None, decided: dict = None):
         """team_dates: {NBA team: its game dates}; weeks: {fantasy week:
         (first day, last day)}. from_data() reads both from the engine.
         today: the league day; an O tag counts its games from here.
         nba_outs (step 3b): {player: "YYYY-MM-DD"}, the NBA report's Outs the
         run applied (Tags.nba_outs, kept in the tag record): the grid shows
-        that game out, marked (grid_status). Nothing else here reads it."""
+        that game out, marked (grid_status). Nothing else here reads it.
+        decided (IA1): Tags.decided, kept in the tag record -- the NBA report's
+        verdict on each game it covers (it decides that game, ahead of the
+        tag: plays / Q's range / D out / Out marked) and Nick's live plays
+        entries (his tag does not count from their date). The same verdicts
+        the lines price through absence.plan_games."""
         from .data_loader import PlayerIndex
         from . import absence
         if not isinstance(today, date):
@@ -500,6 +511,10 @@ class Availability:
         self.weeks = dict(weeks)
         self.absence = absence
         self.nba_outs = PlayerIndex({k: date.fromisoformat(str(v)) for k, v in (nba_outs or {}).items()})
+        self.decided = absence.decided_checked(decided)
+        self._report = PlayerIndex({k: {date.fromisoformat(d): x for d, x in v.items()}
+                                    for k, v in (self.decided.get("nba_report") or {}).items()})
+        self._plays = PlayerIndex({k: date.fromisoformat(v) for k, v in (self.decided.get("plays") or {}).items()})
         for m, names in rosters.items():
             for n in names:
                 if (self.info.get(n) or {}).get("nba_team") is None:
@@ -508,13 +523,13 @@ class Availability:
 
     @classmethod
     def from_data(cls, data, rosters, il_slots, tags, overrides, this_week, player_info, today,
-                  nba_outs: dict = None):
+                  nba_outs: dict = None, decided: dict = None):
         from .simulator_betting import team_season_dates
         weeks = {int(w["week"]): (date.fromisoformat(str(w["start_date"])[:10]),
                                   date.fromisoformat(str(w["end_date"])[:10]))
                  for w in data.schedule.get("weeks", [])}
         return cls(rosters, il_slots, tags, overrides, this_week, player_info,
-                   team_season_dates(data), weeks, today, nba_outs)
+                   team_season_dates(data), weeks, today, nba_outs, decided)
 
     def week_of(self, d: date) -> int:
         for w, (a, b) in self.weeks.items():
@@ -531,7 +546,54 @@ class Availability:
         across a week boundary if need be (Nick, 11-03: "maximum of 3 missed
         games into the future"). Longer absences go in INJURY_OVERRIDES."""
         dates = sorted(x for x in self.team_dates.get(self.info[name]["nba_team"], ()) if x >= self.today)
-        return set(dates[:self.absence.MAX_TAG_GAMES])
+        out = set()
+        pf = self.plays_from(name)
+        for d in dates[:self.absence.MAX_TAG_GAMES]:
+            if pf is not None and d >= pf:
+                break                       # IA1: the commissioner's call -- the tag stops here
+            if self.verdict(name, d) == "plays":
+                break                       # IA1: the report has him playing: healthy after
+            out.add(d)
+        return out
+
+    # --- IA1: the NBA report's verdicts and Nick's plays entries
+    def verdict(self, name: str, d: date):
+        """The NBA report's verdict on his game on d ("plays", "Q", "D", "O"), or None."""
+        v = self._report.get(name)
+        return v.get(d) if v else None
+
+    def plays_from(self, name: str):
+        """His live plays entry's date, or None."""
+        return self._plays.get(name)
+
+    def tag_on(self, name: str, d: date):
+        """His Yahoo tag as it counts on d: None from a live plays entry's date."""
+        pf = self.plays_from(name)
+        if pf is not None and d >= pf:
+            return None
+        return self.tags.get(name)
+
+    def decided_chips(self, name: str) -> list:
+        """The status line's IA1 text (Nick, 11-28: visible to the league):
+        "Commissioner's call: plays from Mon 11-30" for a live plays entry;
+        "NBA report: available for Mon 11-30" (or Questionable, Doubtful, Out)
+        when the report decides his next game -- for a player with a Q/D/O
+        tag, or any player the report has less than available."""
+        out = []
+        pf = self.plays_from(name)
+        if pf is not None:
+            out.append({"text": f"Commissioner's call: plays from {pf:%a} {pf.month:02d}-{pf.day:02d}",
+                        "kind": "note"})
+        nxt = self.next_game(name)
+        v = self.verdict(name, nxt) if nxt is not None else None
+        if v is not None:
+            tag = self.tags.get(name)
+            chained = tag is not None and self.absence.chain_tag(tag) is not None
+            if chained or v != "plays":
+                word = {"plays": "available", "Q": "Questionable", "D": "Doubtful", "O": "Out"}[v]
+                out.append({"text": f"NBA report: {word} for {nxt:%a} {nxt.month:02d}-{nxt.day:02d}",
+                            "kind": "note"})
+        return out
 
     def for_free_agents(self, names, tags: dict, extra_info: dict = None) -> "Availability":
         """The same rule for the listed free agents (task 39): this instance's
@@ -556,7 +618,7 @@ class Availability:
         ledger's pending moves applied): this instance's schedule, weeks,
         overrides, player info and today."""
         return Availability(rosters, il_slots, tags, self.overrides, self.this_week, self.info,
-                            self.team_dates, self.weeks, self.today, dict(self.nba_outs))
+                            self.team_dates, self.weeks, self.today, dict(self.nba_outs), self.decided)
 
     def plays(self, name: str, d: date) -> bool:
         """His team plays on d and he is not out (OFS, an O tag's next 3
@@ -594,18 +656,24 @@ class Availability:
         title odds read the report through the tags' chain, not this."""
         if self.out_firm(name, d):
             return True
+        v = self.verdict(name, d)
+        if v is not None:                    # IA1: the report decides the game it covers
+            return v in ("O", "D")
         if self.nba_outs.get(name) == d:
             return True
-        tag = self.tags.get(name)
+        tag = self.tag_on(name, d)
         return (tag is not None and self.absence.normalised_tag(tag) == "D"
                 and d == self.next_game(name))
 
     def out_firm(self, name: str, d: date) -> bool:
-        """OFS, an O tag's next 3 games, an injury entry's dates."""
+        """OFS, an O tag's next 3 games, an injury entry's dates. IA1: a game
+        the NBA report decides is not an O tag's (verdict), and a live plays
+        entry ends the O tag's games (o_tag_dates)."""
         tag = self.tags.get(name)
         if tag is not None and self.absence.season_out(tag):
             return True
-        if tag is not None and self.absence.normalised_tag(tag) == "O" and d in self.o_tag_dates(name):
+        if (tag is not None and self.absence.normalised_tag(tag) == "O" and self.verdict(name, d) is None
+                and d in self.o_tag_dates(name)):
             return True
         e = self.over.get(name)
         if e is not None:
@@ -639,13 +707,24 @@ class Availability:
                   player Out on the report shows the mark)."""
         if not self.has_game(name, d):
             return "none"
+        v = self.verdict(name, d)
+        if v == "O" and not self.out_firm(name, d):
+            tag = self.tags.get(name)
+            # an O-tagged player the report also has Out shows out, as since 3b
+            if tag is not None and self.absence.normalised_tag(tag) == "O" and \
+                    d in set(sorted(x for x in self.team_dates.get(self.info[name]["nba_team"], ())
+                                    if x >= self.today)[:self.absence.MAX_TAG_GAMES]):
+                return "out"
+            return "nba"
         if self.out_firm(name, d):
             return "out"
+        if v is not None:                    # IA1: the report decides the game it covers
+            return {"plays": "plays", "Q": "maybe", "D": "out"}[v]
         if self.nba_outs.get(name) == d:
             return "nba"
         if self.out(name, d):
             return "out"
-        tag = self.tags.get(name)
+        tag = self.tag_on(name, d)
         norm = self.absence.normalised_tag(tag) if tag is not None else None
         if norm == "Q" and d == self.next_game(name):
             return "maybe"
@@ -1175,7 +1254,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     proj = PlayerIndex({r["player_name"]: r for r in pl.to_dict("records")})
     av = Availability.from_data(data, rosters, il_slots, tags,
                                 data.injury_overrides or {"players": []}, week, info, today,
-                                nba_outs=(tag_row.get("tags") or {}).get("nba_outs") or {})
+                                nba_outs=(tag_row.get("tags") or {}).get("nba_outs") or {},
+                                decided=(tag_row.get("tags") or {}).get("decided") or {})
     il_cap = int(_LEAGUE_CONFIG["league_structure"]["il_slots"])
     # --- the matchup views (tasks 48a-48c): Summary, Win %, Game flow per card,
     # this week's and last week's
@@ -1275,6 +1355,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             elif st["source"] == "tag":
                 t = st["why"].split(" ")[0]
                 chips.append({"text": t, "kind": "out" if t == "O" else "q"})
+            if not in_il:
+                chips += av.decided_chips(n)       # IA1: the report's call and the commissioner's
             j = joined.get((m, n))
             if j:
                 chips.append({"text": f"since {_md(date.fromisoformat(j))}", "kind": "new"})

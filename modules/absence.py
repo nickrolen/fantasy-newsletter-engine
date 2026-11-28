@@ -42,13 +42,24 @@ player, tag), mark his first k team games out. Blocks by construction, no
 state carried across days. The distribution is DERIVED from the chain in
 code (missed_distribution) -- never typed in a second time.
 
-PRECEDENCE (callers implement steps 1-2 and 5; this module owns 3-4)
+PRECEDENCE (callers implement steps 1-2 and 6; this module owns 3-5;
+amended IA1, Nick 11-28)
 ------------------------------------------------------------------
   0. an OFS tag                            -> out, every remaining game.
   1. INJURY_OVERRIDES out_weeks / out_from -> out. The tag does not apply.
   2. return_date in return_week            -> out before the date.
-  3. otherwise a Q/D/O tag                 -> the chain.
-  4. otherwise the caller's per-game rate.
+  3. the NBA report, for a game it covers  -> that game: plays / Q's step /
+     (his team submitted)                     D's step / a certain miss.
+  4. Nick's "plays" entry                  -> from its date, the tag does not
+                                              apply (untagged: the rate only).
+  5. otherwise a Q/D/O tag                 -> the chain.
+  6. otherwise the caller's per-game rate.
+Steps 3-5 are ONE function, plan_games (DECIDED GAMES below); every engine
+calls it. Where an out entry (1-2) and the report disagree -- the entry has him
+out, the report lists him available, Q or D, or not at all -- the ENTRY wins and
+the run says so (nba_injury_report.assess "conflicts": a flag, an issue, a hub
+line asking whether to update the entry). An OFS tag with a live "plays" entry
+raises (PlaysEntryConflict).
 OFS is step 0, ahead of the overrides, because "out for season" is not a week
 an override can hand back -- and an override that states a RETURN for him is
 a contradiction between the two inputs, so it raises
@@ -135,7 +146,7 @@ a judgement for Nick (handoff 2026-10-22 sec.5), not this module's to make.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Iterable, Optional, Sequence
 
 import numpy as np
@@ -554,6 +565,351 @@ def override_governs(week, week_dates: Sequence[date], out_weeks=(), return_week
     """An INJURY_OVERRIDES entry touches this week, so it -- not the tag, not
     the baseline -- decides the player's availability in it."""
     return tag_suppressed(week, week_dates, out_weeks, return_week, out_from)
+
+
+# =============================================================================
+# DECIDED GAMES (IA1, Nick 11-28): the NBA report for the game it covers, and
+# Nick's "plays" entry -- the one place either becomes a chain
+# =============================================================================
+#
+# THE NBA REPORT DECIDES THE GAME IT COVERS (precedence step 3). The league
+# office files a report per game the day before and on game day
+# (modules/nba_injury_report). Once the report covering a game has been read
+# and his team SUBMITTED for it (it is not in the report's not_submitted list),
+# his status there decides that one game, ahead of Yahoo's tag:
+#
+#     not listed, Available, Probable  -> "plays"   (he plays it)
+#     Questionable                     -> "Q"       Q's chain step for that game
+#     Doubtful                         -> "D"       D's chain step for that game
+#     Out                              -> "O"       a certain miss
+#
+# A team that did not submit gives no information: Yahoo's tag stands. Only the
+# games a filed report covers are decided; later games keep Yahoo's tag and its
+# chain. A "plays" game is an observation in advance: the chain ends there (he
+# is healthy afterwards, as when the logs see him play). Q or D replace that
+# game's step and the chain goes on from it. The verdicts are worked out once a
+# run (nba_injury_report.assess), recorded with the run's tags (Tags.decided)
+# and read from there by every consumer.
+#
+# "PLAYS" ENTRIES (precedence step 4). Nick's call the other way: "<player>
+# plays from <date>". From that date Yahoo's Q/D/O tag does not apply -- the
+# player is untagged, the baseline rate only. It never overrules the report (a
+# filed report that has him Out still means out) or OFS (an entry plus OFS
+# raises, as an out entry's return plus OFS does). It expires on its own,
+# whichever comes first: Yahoo changes his tag (a new tag, or a cleared one),
+# a filed report lists him Out on or after its date, or absence_plays_entry.expires_after_days after
+# its date (plays_entry_state). Whether it is live is judged once a run, at the
+# report step, and recorded with the tags (Tags.decided["plays"]).
+
+REPORT_VERDICTS = ("plays", "Q", "D", "O")
+# the report's printed statuses (nba_injury_report.STATUSES) -> a verdict
+REPORT_STATUS_VERDICT = {"Available": "plays", "Probable": "plays", "Questionable": "Q",
+                         "Doubtful": "D", "Out": "O"}
+NOT_LISTED = "plays"            # his team submitted and he is not on it
+
+
+class PlaysEntryConflict(ValueError):
+    """A "plays" entry against OFS: one of Nick's inputs is stale."""
+
+
+def report_verdict(status) -> str:
+    """The NBA report's printed status -> "plays" | "Q" | "D" | "O". Anything
+    else RAISES: a status this reader does not know decides nothing."""
+    s = str(status or "").strip()
+    v = REPORT_STATUS_VERDICT.get(s)
+    if v is None:
+        raise UnmodelledTag(f"NBA report status {status!r} has no verdict; known: "
+                            f"{', '.join(REPORT_STATUS_VERDICT)} (and not listed: plays)")
+    return v
+
+
+def verdict_step(verdict: str, position: int) -> float:
+    """P(he plays this game | he missed every earlier game of its chain) when
+    the report decides it: 1 for "plays", 0 for "O", Q's or D's chain step at
+    the game's position (0 = the chain's first game)."""
+    if verdict == "plays":
+        return 1.0
+    if verdict == "O":
+        return 0.0
+    if verdict not in ("Q", "D"):
+        raise UnmodelledTag(f"report verdict {verdict!r} is not one of {REPORT_VERDICTS}")
+    if not 0 <= int(position) < MAX_TAG_GAMES:
+        raise ValueError(f"a {verdict} verdict at chain position {position}: a chain has "
+                         f"{MAX_TAG_GAMES} games")
+    return CHAIN_PLAY[verdict][int(position)]
+
+
+def missed_distribution_steps(probs: Sequence[float], observed: Sequence[bool] = ()) -> tuple:
+    """missed_distribution for an explicit chain: probs[k] = P(play g_{k+1} |
+    missed every earlier game), k = 0..MAX_TAG_GAMES-1. The same arithmetic,
+    term for term, so a tag's own steps give exactly missed_distribution(tag)."""
+    probs = tuple(float(p) for p in probs)
+    _validate_chain(probs)
+    n = 0
+    for played in observed:
+        if played:
+            return (1.0,) + (0.0,) * MAX_TAG_GAMES
+        n += 1
+    if n >= MAX_TAG_GAMES:
+        return (1.0,) + (0.0,) * MAX_TAG_GAMES
+    out = [0.0] * (MAX_TAG_GAMES + 1)
+    still_out = 1.0
+    for r, k in enumerate(range(n, MAX_TAG_GAMES)):
+        out[r] = still_out * probs[k]
+        still_out *= 1.0 - probs[k]
+    out[MAX_TAG_GAMES - n] += still_out
+    total = sum(out)
+    assert abs(total - 1.0) < 1e-12, (probs, observed, out)
+    return tuple(out)
+
+
+def missed_from_steps(u, probs: Sequence[float], observed: Sequence[bool] = ()):
+    """missed_from_uniform for an explicit chain (missed_distribution_steps)."""
+    cdf = np.cumsum(missed_distribution_steps(probs, observed))
+    cdf[-1] = 1.0
+    k = np.searchsorted(cdf, np.asarray(u, dtype=float), side="right")
+    k = np.minimum(k, MAX_TAG_GAMES)
+    return int(k) if np.ndim(k) == 0 else k
+
+
+@dataclass(frozen=True)
+class ChainRun:
+    """One absorbing chain over a block of his games: he misses the first k.
+    games: its dates, in order. probs: P(play | missed every earlier one),
+    padded with 1.0 to MAX_TAG_GAMES. observed: the logs' outcomes for its
+    first len(observed) games (the tag's own chain only). source: "tag" (Yahoo's
+    chain, drawn from its own key) or "report" (a chain the report starts,
+    keyed by its first game). custom: probs are not the tag's own steps."""
+    games: tuple
+    probs: tuple
+    observed: tuple = ()
+    source: str = "tag"
+    custom: bool = False
+
+
+@dataclass(frozen=True)
+class GamePlan:
+    """What decides each of one player's games beyond the baseline, for one
+    run. runs: the chains (Yahoo's first, then any the report starts). out:
+    the report's Outs (certain misses, ahead of everything but OFS and Nick's
+    out entries). plays: the report's "plays" games (he plays: no tag, no
+    baseline). tagged: whether Yahoo's chain is still live at his first open
+    game, for where his baseline chain starts (absence.tagged's role).
+    notes: one line per decision, for the line's basis."""
+    runs: tuple = ()
+    out: frozenset = frozenset()
+    plays: frozenset = frozenset()
+    tagged: bool = False
+    notes: tuple = ()
+
+
+def plan_games(tag: Optional[str], chain_games: Sequence[date], observed: Sequence[bool],
+               open_from: date, verdicts: dict = None, plays_from: Optional[date] = None) -> GamePlan:
+    """THE ONE FUNCTION: what decides each of one player's games, given
+
+      tag          Yahoo's chain tag (Q, D, O) or None -- after an
+                   INJURY_OVERRIDES entry suppressed it (tag_suppressed);
+      chain_games  his team's first MAX_TAG_GAMES games from the tag's anchor;
+      observed     the logs' outcomes for the chain games before open_from (all
+                   of them, or () when the logs miss one);
+      open_from    the first day not yet played (the window's start);
+      verdicts     {date: "plays"|"Q"|"D"|"O"}: the NBA report on his team's
+                   covered games (Tags.decided["nba_report"]); days before
+                   open_from are ignored (the logs decide them);
+      plays_from   a live "plays" entry's date, or None.
+
+    Yahoo's chain runs over its games before plays_from. On a game the report
+    covers, the verdict replaces that game's step; a "plays" ends the chain
+    (later uncovered chain games read as played, as after a game the logs saw
+    him play). Covered games the chain does not decide -- after the chain, after
+    a "plays" in it, on or after plays_from, or for an untagged player -- start
+    a chain of their own: consecutive Q/D/O games, each at its position's step,
+    a "plays" game played. With no verdicts and no plays entry this is Yahoo's
+    chain exactly (one run, its own steps, custom False)."""
+    V = {d: v for d, v in (verdicts or {}).items() if d >= open_from}
+    for d, v in V.items():
+        if v not in REPORT_VERDICTS:
+            raise UnmodelledTag(f"report verdict {v!r} on {d} is not one of {REPORT_VERDICTS}")
+    runs, used, notes = [], set(), []
+    out = {d for d, v in V.items() if v == "O"}
+    plays = {d for d, v in V.items() if v == "plays"}
+    tagged = False
+    if tag is not None:
+        own = CHAIN_PLAY[tag]
+        G = list(chain_games)
+        if plays_from is not None:
+            cut = [g for g in G if g >= plays_from]
+            G = [g for g in G if g < plays_from]
+            if cut:
+                notes.append(f"Commissioner's call: plays from {plays_from.isoformat()} "
+                             f"({tag} no longer applies)")
+        obs = tuple(bool(x) for x in observed)[:len(G)]
+        probs = list(own)
+        games, absorbed = [], any(obs)
+        first_open = None
+        for i, g in enumerate(G):
+            if i < len(obs):
+                games.append(g)
+                continue
+            if first_open is None:
+                first_open = g
+            v = V.get(g)
+            if absorbed:
+                if v is not None:
+                    continue                        # the report decides it below
+                games.append(g)                     # healthy after: reads as played
+                continue
+            games.append(g)
+            if v is not None:
+                used.add(g)
+                probs[i] = verdict_step(v, i)
+                notes.append(f"NBA report: {_verdict_text(v)} {g.isoformat()}")
+                if v == "plays":
+                    absorbed = True
+        if games:
+            custom = tuple(probs) != tuple(own)
+            runs.append(ChainRun(tuple(games), tuple(probs), obs, "tag", custom))
+        tagged = (bool(G) and not (plays_from is not None and plays_from <= open_from)
+                  and not (first_open is not None and V.get(first_open) == "plays"))
+    cur = None
+    for d in sorted(V):
+        if d in used:
+            continue
+        v = V[d]
+        if v == "plays":
+            cur = None
+            continue
+        if cur is None:
+            cur = ([], [])
+            runs.append(cur)
+        cur[0].append(d)
+        cur[1].append(verdict_step(v, len(cur[0]) - 1))
+        notes.append(f"NBA report: {_verdict_text(v)} {d.isoformat()}")
+    runs = [r if isinstance(r, ChainRun) else
+            ChainRun(tuple(r[0]), tuple(r[1]) + (1.0,) * (MAX_TAG_GAMES - len(r[1])), (), "report", True)
+            for r in runs]
+    for d in sorted(plays - used):
+        notes.append(f"NBA report: {_verdict_text('plays')} {d.isoformat()}")
+    return GamePlan(tuple(runs), frozenset(out), frozenset(plays), bool(tagged), tuple(notes))
+
+
+def _verdict_text(v: str) -> str:
+    return {"plays": "available", "Q": "questionable", "D": "doubtful", "O": "out"}[v]
+
+
+def plays_expiry_days(config: dict = None) -> int:
+    """config absence_plays_entry.expires_after_days; missing raises."""
+    if config is None:
+        from .data_loader import _LEAGUE_CONFIG as config
+    try:
+        n = config["absence_plays_entry"]["expires_after_days"]
+    except KeyError:
+        raise KeyError("config/league_config.json has no absence_plays_entry.expires_after_days: "
+                       "a plays entry's expiry has no built-in default") from None
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError(f"absence_plays_entry.expires_after_days must be a whole number of days >= 1, not {n!r}")
+    return n
+
+
+def plays_entry_state(entry: dict, tag_now, verdicts: dict, today: date,
+                      expires_after_days: int = None) -> tuple:
+    """("live" | "expired" | "inert", why). One "plays" entry on the run's day.
+
+      expired: today is expires_after_days or more after plays_from; Yahoo's
+               tag is not the one he had when the entry was set (a new tag or
+               a cleared one); or a filed report (verdicts, his covered games
+               from today and from plays_from) lists him Out;
+      inert:   his tag is unknown this run (not in Yahoo's lists): nothing
+               applies it and nothing expires it but the date;
+      live:    otherwise. An OFS tag with a live entry RAISES
+               (PlaysEntryConflict)."""
+    name = entry.get("player_name")
+    pf = parse_plays_from(entry.get("plays_from"), name)
+    n = plays_expiry_days() if expires_after_days is None else int(expires_after_days)
+    if today >= pf + timedelta(days=n):
+        return "expired", f"{n} days after {pf.isoformat()}"
+    # An Out before plays_from is what the entry already expects (he plays
+    # FROM that date): only an Out on or after it, from today, contradicts it
+    # (the reviewer's call, IA1 review 11-28; Nick to overrule).
+    outs = sorted(d for d, v in (verdicts or {}).items() if v == "O" and d >= max(today, pf))
+    if outs:
+        return "expired", f"the NBA report lists him Out for {outs[0].isoformat()}"
+    if "tag_at_entry" not in entry:
+        raise ValueError(f"the plays entry for {name} has no tag_at_entry (config/INJURY_OVERRIDES.json)")
+    then = normalised_tag(entry.get("tag_at_entry"))
+    if tag_now is None:
+        return "inert", "his Yahoo tag is unknown this run"
+    now = normalised_tag(tag_now)
+    if now != then:
+        return "expired", f"Yahoo's tag changed ({then} to {now})"
+    if season_out(tag_now):
+        raise PlaysEntryConflict(
+            f"{name} is tagged {now} (out for season) and has a plays entry from "
+            f"{pf.isoformat()} (config/INJURY_OVERRIDES.json): one is stale. Remove the entry "
+            "(`Injury remove: <player>`) if the season is over for him.")
+    return "live", None
+
+
+def parse_plays_from(value, player: str = None) -> date:
+    """A plays entry's plays_from: YYYY-MM-DD. Missing or malformed RAISES."""
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip()[:10])
+    except ValueError:
+        who = f" for {player}" if player else ""
+        raise ValueError(f"INJURY_OVERRIDES plays_from {value!r}{who} is not YYYY-MM-DD") from None
+
+
+def decided_checked(blob) -> dict:
+    """Tags.decided, checked: {"nba_report": {player: {YYYY-MM-DD: verdict}},
+    "plays": {player: YYYY-MM-DD}}. Empty parts are dropped; a malformed date
+    or verdict RAISES."""
+    if blob in (None, {}):
+        return {}
+    if not isinstance(blob, dict):
+        raise ValueError(f"decided must be a mapping, not {type(blob).__name__}")
+    unknown = set(blob) - {"nba_report", "plays"}
+    if unknown:
+        raise ValueError(f"decided has unknown part(s) {sorted(unknown)}")
+    out = {}
+    rep = {}
+    for name, days in (blob.get("nba_report") or {}).items():
+        if not isinstance(days, dict):
+            raise ValueError(f"decided nba_report for {name} must be {{date: verdict}}")
+        row = {}
+        for d, v in days.items():
+            date.fromisoformat(str(d))
+            if v not in REPORT_VERDICTS:
+                raise UnmodelledTag(f"decided nba_report verdict {v!r} for {name} on {d}")
+            row[str(d)] = str(v)
+        if row:
+            rep[str(name)] = dict(sorted(row.items()))
+    if rep:
+        out["nba_report"] = dict(sorted(rep.items()))
+    plays = {}
+    for name, d in (blob.get("plays") or {}).items():
+        date.fromisoformat(str(d))
+        plays[str(name)] = str(d)
+    if plays:
+        out["plays"] = dict(sorted(plays.items()))
+    return out
+
+
+def decided_for(decided: dict, name: str, index=None) -> tuple:
+    """({date: verdict}, plays_from or None) for one player from Tags.decided,
+    names through PlayerIndex (index: a prebuilt pair, decided_index)."""
+    rep, ply = index if index is not None else decided_index(decided)
+    v = rep.get(name) or {}
+    p = ply.get(name)
+    return ({date.fromisoformat(d): x for d, x in v.items()},
+            date.fromisoformat(p) if p is not None else None)
+
+
+def decided_index(decided: dict) -> tuple:
+    from .data_loader import PlayerIndex
+    d = decided or {}
+    return PlayerIndex(dict(d.get("nba_report") or {})), PlayerIndex(dict(d.get("plays") or {}))
 
 
 # =============================================================================
@@ -999,3 +1355,21 @@ class BaselineBlocks:
 
     def season_mask(self) -> np.ndarray:
         return np.unpackbits(self._packed, axis=1, count=len(self.dates)).astype(bool)
+
+
+def baseline_tagged(status, team_games: Iterable[date], start: date, verdicts: dict = None,
+                    plays_from: Optional[date] = None) -> bool:
+    """absence.tagged for the baseline's start (WHERE THE CHAIN STARTS), with
+    the decided games (plan_games' `tagged`): a chain tag, unless a live plays
+    entry dates from `start` or earlier, or the NBA report has him playing his
+    first game on or after `start` -- then he is known healthy there, like a
+    player with no tag."""
+    if not tagged(status):
+        return False
+    if plays_from is not None and plays_from <= start:
+        return False
+    if verdicts:
+        first = next((d for d in sorted(set(team_games)) if d >= start), None)
+        if first is not None and verdicts.get(first) == "plays":
+            return False
+    return True

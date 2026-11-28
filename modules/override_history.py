@@ -10,7 +10,8 @@ phone entry through scripts/apply_entry.py, or the nightly run's passed-return
 removal, decision 13b):
 
     {"schema": 1, "at": <league clock, with offset>, "action": "add" |
-     "set-return" | "set-notes" | "remove", "player": <the entry's name>,
+     "set-return" | "set-notes" | "remove" | "plays" | "plays-remove" (IA1),
+     "player": <the entry's name>,
      "before": <the entry, or null for an add>, "after": <the entry, or null
      for a remove>, ("replace": the desk's add --replace, before and after), "last_updated_before", "last_updated_after", "by": who
      ("overrides.py (desk)", "issue #12", "nightly (13b)"), "issue": N or null}
@@ -36,7 +37,12 @@ from pathlib import Path
 
 SCHEMA = 1
 HISTORY_FILE = Path("output") / "override_history.jsonl"
-ACTIONS = ("add", "replace", "set-return", "set-notes", "remove")
+ACTIONS = ("add", "replace", "set-return", "set-notes", "remove", "plays", "plays-remove")
+# IA1: a "plays" entry lives in the file's "plays" list, not "players"; its rows
+# are history like any other, and as_of (the closing line's overrides at the
+# tip, which only reads "players") passes over them. "plays": set (before: the
+# entry it replaces, or null); "plays-remove": removed (by Nick, or expired).
+PLAYS_ACTIONS = ("plays", "plays-remove")
 ROW_KEYS = ("schema", "at", "action", "player", "before", "after", "last_updated_before",
             "last_updated_after", "by", "issue")
 
@@ -66,6 +72,10 @@ def check_row(row: dict, where: str) -> None:
     if row["action"] not in ACTIONS:
         raise OverrideHistoryError(f"{where}: unknown action {row['action']!r}")
     _aware(row["at"], where)
+    if row["action"] == "plays" and row["after"] is None:
+        raise OverrideHistoryError(f"{where}: a plays entry has an after")
+    if row["action"] == "plays-remove" and (row["before"] is None or row["after"] is not None):
+        raise OverrideHistoryError(f"{where}: a plays-remove has a before and no after")
     if row["action"] == "add" and (row["before"] is not None or row["after"] is None):
         raise OverrideHistoryError(f"{where}: an add has no before and an after")
     if row["action"] == "remove" and (row["before"] is None or row["after"] is not None):
@@ -133,6 +143,8 @@ def as_of(blob: dict, rows: list, moment: datetime) -> tuple:
     players = list(out.get("players") or [])
     later = [r for r in rows if _aware(r["at"], "override history") > moment]
     for r in reversed(later):
+        if r["action"] in PLAYS_ACTIONS:
+            continue                    # the "plays" list: not an entry in "players"
         idx = PlayerIndex({str(e.get("player_name")): i for i, e in enumerate(players)})
         hit = idx.canonical(r["player"])
         cur = players[dict.__getitem__(idx, hit)] if hit is not None else None

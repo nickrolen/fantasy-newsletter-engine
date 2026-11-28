@@ -167,6 +167,11 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
             ch = ov.set_return_change(base, p["name"], back, now=now, by=by, issue=issue)
         elif f == "set-notes":
             ch = ov.set_notes_change(base, p["name"], p["notes"], now=now, by=by, issue=issue)
+        elif f == "plays":
+            ch = ov.plays_change(base, p["name"], pe.resolve_day(p["md"], now.date(), sched), now=now,
+                                 by=by, issue=issue)
+        elif f == "remove-plays":
+            ch = ov.remove_plays_change(base, p["name"], now=now, by=by, issue=issue)
         else:
             ch = ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
         ov.apply(base, ch)

@@ -446,6 +446,10 @@
         "hold_season_total": true,
         "_hold_season_total": "true (Nick, 11-25): h is scaled so that a season started healthy misses exactly (82 - pre-season GP) games in expectation (Yahoo's GP is a whole season, its healthy start included); the factor is computed from the chain (absence.healthy_start_scale, about 1.08 at this league's rates), not configured. false: h unscaled, the plateau is (82 - GP) / 82 and a healthy start loses about 6% of the projection's misses."
     },
+    "absence_plays_entry": {
+        "_comment": "Nick's \"plays\" entry (IA1, 11-28; modules/absence.py DECIDED GAMES): \"<player> plays from <date>\" turns Yahoo's Q/D/O tag off from that date (the player is untagged: the baseline rate only). It never overrules the NBA report's Out or OFS. It expires on its own, whichever comes first: Yahoo changes his tag (a new tag or a cleared one), a filed NBA report lists him Out on or after its date, or expires_after_days days after its date (plays_from). Required: a missing key raises.",
+        "expires_after_days": 7
+    },
     "keeper_rules": {
         "_comment": "Keeper counts are per-season and need NOT be uniform across managers. A manager's live picks = league_structure.total_rounds minus their keeper count, and keepers always occupy the LAST rounds. Any season after the last one listed in `seasons` inherits `default`.",
         "seasons": {

@@ -99,15 +99,34 @@ class Tags(PlayerIndex):
     free agents' tags so the closing line can bring a player added after the
     last pre-tip record in WITH his Out (closing_line.align_to_close). Absent
     from older records: none.
+
+    decided (IA1, Nick 11-28): {"nba_report": {rostered player: {"YYYY-MM-DD":
+    "plays"|"Q"|"D"|"O"}}, "plays": {rostered player: "YYYY-MM-DD"}} -- the NBA
+    report's verdict on every game it covers (his team submitted; not listed is
+    "plays"), and Nick's LIVE plays entries with their dates, both as judged at
+    this run (nba_injury_report.assess, absence.plays_entry_state). Every
+    engine reads it through absence.plan_games (simulator_betting.tag_blocks);
+    the tag record keeps it, so the closing line prices what the pre-tip line
+    priced. Absent from older records and when empty: nothing decided.
     """
 
     def __init__(self, rostered=None, free_agents=None, free_agents_assumed_healthy=False,
-                 nba_outs=None, free_agent_nba_outs=None):
+                 nba_outs=None, free_agent_nba_outs=None, decided=None):
         super().__init__(rostered or {})
         self.free_agents = PlayerIndex(free_agents) if free_agents is not None else None
         self.free_agents_assumed_healthy = bool(free_agents_assumed_healthy)
         self.nba_outs = nba_outs_checked(nba_outs)
         self.free_agent_nba_outs = nba_outs_checked(free_agent_nba_outs)
+        self.decided = decided
+
+    @property
+    def decided(self) -> dict:
+        return self._decided
+
+    @decided.setter
+    def decided(self, blob) -> None:
+        from .absence import decided_checked
+        self._decided = decided_checked(blob)
 
     @classmethod
     def none(cls) -> "Tags":
@@ -122,6 +141,8 @@ class Tags(PlayerIndex):
             out["nba_outs"] = dict(self.nba_outs)
         if self.free_agent_nba_outs:         # H52; absent when empty, as nba_outs
             out["free_agent_nba_outs"] = dict(self.free_agent_nba_outs)
+        if self.decided:                     # IA1; absent when empty, as nba_outs
+            out["decided"] = self.decided
         return out
 
     @classmethod
@@ -132,7 +153,7 @@ class Tags(PlayerIndex):
         if isinstance(blob, dict) and "rostered" in blob:
             return cls(blob.get("rostered") or {}, blob.get("free_agents"),
                        bool(blob.get("free_agents_assumed_healthy")), blob.get("nba_outs"),
-                       blob.get("free_agent_nba_outs"))
+                       blob.get("free_agent_nba_outs"), blob.get("decided"))
         return cls(blob or {}, None)
 
 

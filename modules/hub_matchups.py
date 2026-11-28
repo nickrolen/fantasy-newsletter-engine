@@ -532,10 +532,15 @@ def absence_text(av, manager: str, days) -> str:
             firm.append((len(miss), nme, f"{nme} ({n}{bt})"))
             continue
         nba_day = av.nba_outs.get(nme)
+        if nba_day is None:                  # IA1: the report's Out on any game it covers
+            nba_day = next((d for d in g if av.verdict(nme, d) == "O"), None)
         if nba_day is not None and nba_day in g:
             firm.append((1, nme, f"{nme} (out {nba_day.strftime('%A')}, per the NBA report)"))
             continue
-        if tag is not None and av.absence.normalised_tag(tag) == "O":
+        # IA1: not "listed as out" when the report has him playing his next game
+        # or the commissioner's call has his tag off by then
+        if (tag is not None and av.absence.normalised_tag(tag) == "O"
+                and av.tag_on(nme, g[0]) is not None and av.verdict(nme, g[0]) is None):
             listed.append(nme)
     out = []                     # one sentence per side, as before
     if firm:

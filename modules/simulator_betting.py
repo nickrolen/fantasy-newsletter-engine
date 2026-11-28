@@ -431,7 +431,7 @@ def chain_start_for(anchor: date, from_date: date = None, tag_chain=None,
 
 def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
                     managers=None, season: str = None, injury_statuses=None,
-                    prior=None, start: date = None) -> dict:
+                    prior=None, start: date = None, decided: dict = None) -> dict:
     """player -> absence.BaselineBlocks for every rostered player with a
     projection. Memoised on `draws` (one season chain per player per run).
 
@@ -448,7 +448,12 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
     keeps his chain's stationary start (absence.py, WHERE THE CHAIN STARTS).
     The tags' own blocks are tag_blocks'.
 
-    start: the day the chain starts (chain_start_for); None is the anchor."""
+    start: the day the chain starts (chain_start_for); None is the anchor.
+
+    decided (IA1; default: the tags' own, Tags.decided): a chain-tagged
+    player the NBA report has playing his first game from `start`, or whose
+    live plays entry dates from `start` or earlier, is known healthy there and
+    starts healthy like an untagged player (absence.baseline_tagged)."""
     params = data.__dict__.get("_baseline_params")
     if params is None:
         params = data.__dict__["_baseline_params"] = absence.baseline_params()
@@ -458,6 +463,9 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
         prior = getattr(data, "durability_prior", None) or DurabilityPrior({}, "")
     season = season or CURRENT_SEASON
     start = anchor if start is None else start
+    dec = absence.decided_checked(decided if decided is not None
+                                  else getattr(injury_statuses, "decided", None))
+    didx = absence.decided_index(dec) if dec else None
     dates = team_season_dates(data)
     weeks = schedule_week_dates(data)
     out = {}
@@ -477,6 +485,11 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
             miss_rate = absence.durability_miss_rate(gp, params)
             out_for_season = absence.season_out(status)
             is_tagged = absence.tagged(status)
+            if didx is not None and is_tagged:
+                verdicts, plays_from = absence.decided_for(dec, name, didx)
+                if verdicts or plays_from is not None:
+                    is_tagged = absence.baseline_tagged(status, dates.get(team, []), start,
+                                                        verdicts, plays_from)
             override = absence.override_absence(
                 weeks, dates.get(team, []), anchor, p.out_weeks, p.return_week, p.return_date,
                 p.out_from, p.return_games, p.total_week_games, player=name)
@@ -498,15 +511,20 @@ def entry_available(n: int, entry: tuple, d: date, u_rate, tag_block, base_block
     tag's block on the games it covers, else the baseline -- never the tag
     and the baseline on the same game, and no baseline in a week an override
     governs (entry[7] False). A date the NBA's injury report has him Out
-    (TagBlock.forced, step 3b) is a certain miss, ahead of all but OFS."""
+    (TagBlock.forced, step 3b) is a certain miss, ahead of all but OFS. A
+    game the report has him playing (TagBlock.plays, IA1) is played: no tag,
+    no baseline (an override's own pro-rate still applies: entries come
+    first, absence.py PRECEDENCE)."""
     if base_block is not None and base_block.season_out:
         return np.zeros(n, dtype=bool)      # OFS: every remaining game
     if tag_block is not None and d in tag_block.forced:
-        return np.zeros(n, dtype=bool)      # step 3b: the NBA report has him Out tonight
+        return np.zeros(n, dtype=bool)      # step 3b: the NBA report has him Out
     avail = np.ones(n, dtype=bool)
     rate = entry[4]
     if rate is not None:
         avail &= u_rate <= rate
+    if tag_block is not None and d in tag_block.plays:
+        return avail                        # IA1: the NBA report has him playing that game
     out_today = tag_block.missed(d) if tag_block is not None else None
     if out_today is not None:
         avail &= ~out_today
@@ -570,15 +588,20 @@ class TagBlock(NamedTuple):
     start: int = 0
     basis: str = "full chain"
     forced: frozenset = frozenset()   # step 3b: dates the NBA report has him Out -- certain misses
+    plays: frozenset = frozenset()    # IA1: dates the NBA report has him playing -- played
+    extra: tuple = ()                 # IA1: ((games, k), ...) chains the NBA report starts
 
     def missed(self, d: date):
         """bool over simulations, or None if d is not an open chain game."""
-        if d not in self.games:
-            return None
-        i = self.games.index(d)
-        if i < self.start:
-            return None
-        return self.k > (i - self.start)
+        if d in self.games:
+            i = self.games.index(d)
+            if i < self.start:
+                return None
+            return self.k > (i - self.start)
+        for games, k in self.extra:
+            if d in games:
+                return k > games.index(d)
+        return None
 
 
 def tag_blocks(
@@ -592,6 +615,7 @@ def tag_blocks(
     observed: dict = None,
     as_of: date = None,
     nba_outs: dict = None,
+    decided: dict = None,
 ) -> dict[str, TagBlock]:
     """player -> TagBlock.
 
@@ -630,12 +654,25 @@ def tag_blocks(
                      follow -- no double charge. A player with no chain tag
                      misses that game only. An O or OFS tag already covers it:
                      no change.
+    decided (IA1): {"nba_report": {player: {date: verdict}}, "plays": {player:
+                     date}} -- the NBA report for every game it covers, both
+                     ways, and Nick's live "plays" entries (Tags.decided;
+                     default: the tags' own). A player with either goes
+                     through absence.plan_games, the one function; everyone
+                     else is drawn exactly as before (Yahoo's chain, nba_outs).
+                     A Yahoo chain the report or an entry reshapes keeps its
+                     own key ("absence", player, anchor); a chain the report
+                     starts is keyed ("absence_report", player, its first game).
     """
     outs = nba_outs if nba_outs is not None else getattr(injury_statuses, "nba_outs", None)
-    if not injury_statuses and not outs:
+    dec = absence.decided_checked(decided if decided is not None
+                                  else getattr(injury_statuses, "decided", None))
+    if not injury_statuses and not outs and not dec:
         return {}
     out_idx = PlayerIndex({k: date.fromisoformat(str(v)) for k, v in (outs or {}).items()})
     obs_idx = PlayerIndex(observed or {})
+    didx = absence.decided_index(dec) if dec else None
+    open_from = as_of if as_of is not None else date.min
     out = {}
     tagged = (_tagged_players(data, team_projections, injury_statuses, tag_anchor, anchors,
                               tag_week_info) if injury_statuses else [])
@@ -650,6 +687,12 @@ def tag_blocks(
                 f"{g.isoformat()} {'played' if v else 'missed'}" for g, v in zip(resolved, obs))
         else:
             obs, basis = (), "not observed in the logs: unconditional block"
+        if didx is not None:
+            verdicts, plays_from = absence.decided_for(dec, name, didx)
+            if verdicts or plays_from is not None:
+                out[name] = _decided_block(draws, name, tag, games, anchor, obs, basis, open_from,
+                                           verdicts, plays_from)
+                continue
         forced = out_idx.get(name) if tag != "O" else None      # an O tag already covers it
         if forced is not None and len(obs) == len(resolved) and len(games) > len(obs) \
                 and games[len(obs)] == forced:
@@ -660,9 +703,28 @@ def tag_blocks(
         k = absence.missed_from_uniform(draws.uniforms("absence", name, anchor), tag, obs)
         out[name] = TagBlock(games, np.asarray(k), len(obs), basis,
                              frozenset({forced}) if forced is not None else frozenset())
+    st_idx = injury_statuses if isinstance(injury_statuses, PlayerIndex) else \
+        PlayerIndex(dict(injury_statuses or {}))
+    if didx is not None:
+        # IA1: everyone else the report or a plays entry decides -- no live chain
+        # tag (none, P, a note tag, or an override suppressed it)
+        for tp in team_projections.values():
+            for name in tp.players:
+                if name in out:
+                    continue
+                verdicts, plays_from = absence.decided_for(dec, name, didx)
+                if not verdicts and plays_from is None:
+                    continue
+                status = st_idx.get(name)
+                if plays_from is not None and status is not None and absence.season_out(status):
+                    raise absence.PlaysEntryConflict(
+                        f"{name} is tagged {status} (out for season) and has a live plays entry "
+                        f"from {plays_from.isoformat()}: one of the two is stale")
+                if status is not None and absence.season_out(status):
+                    continue                    # OFS: every remaining game, ahead of the report
+                out[name] = _decided_block(draws, name, None, [], None, (), "no chain tag",
+                                           open_from, verdicts, plays_from)
     if out_idx:
-        st_idx = injury_statuses if isinstance(injury_statuses, PlayerIndex) else \
-            PlayerIndex(dict(injury_statuses or {}))
         n = draws.n if draws is not None else 0
         for tp in team_projections.values():
             for name in tp.players:
@@ -675,6 +737,29 @@ def tag_blocks(
                 out[name] = TagBlock([d], np.zeros(n, dtype=int), 1, f"NBA report: out {d.isoformat()}",
                                      frozenset({d}))
     return out
+
+
+def _decided_block(draws, name: str, tag, games, anchor, obs: tuple, basis: str, open_from: date,
+                   verdicts: dict, plays_from) -> TagBlock:
+    """IA1: one player's TagBlock from absence.plan_games -- Yahoo's chain as
+    the report and a plays entry reshape it, and any chain the report starts.
+    The chain Yahoo's tag drives keeps its draw ("absence", player, anchor)."""
+    plan = absence.plan_games(tag, games, obs, open_from, verdicts, plays_from)
+    n = draws.n
+    main_games, main_k, start = [], np.zeros(n, dtype=int), 0
+    extra = []
+    for run in plan.runs:
+        if run.source == "tag":
+            u = draws.uniforms("absence", name, anchor)
+            k = (absence.missed_from_uniform(u, tag, run.observed) if not run.custom
+                 else absence.missed_from_steps(u, run.probs, run.observed))
+            main_games, main_k, start = list(run.games), np.asarray(k), len(run.observed)
+        else:
+            u = draws.uniforms("absence_report", name, run.games[0])
+            extra.append((list(run.games), np.asarray(absence.missed_from_steps(u, run.probs))))
+    note = "; ".join(plan.notes)
+    return TagBlock(main_games, main_k, start, f"{basis}; {note}" if note else basis,
+                    frozenset(plan.out), frozenset(plan.plays), tuple(extra))
 
 
 @dataclass(frozen=True)
@@ -909,9 +994,13 @@ def simulate_week_matrix(
     tag_chain: TagChain = None,
     started: dict = None,
     chain_start: date = None,
+    decided: dict = None,
 ) -> dict[str, dict]:
     """
     Simulate one fantasy week, all `draws.n` simulations at once.
+
+    decided (IA1): the NBA report's verdicts and Nick's live plays entries
+    (tag_blocks; default: the tags' own, Tags.decided).
 
     chain_start (handoff 32): the day the baseline chain starts
     (chain_start_for: given, else tag_chain's as_of, else a from_date after
@@ -980,15 +1069,17 @@ def simulate_week_matrix(
             raise ValueError("tag_chain replaces tag_anchor, anchors, tag_week_info and observed: "
                              "pass one or the other")
         blocks = tag_blocks(data, team_projections, injury_statuses, draws, None, tag_chain.anchors,
-                            tag_chain.week_info, tag_chain.observed, tag_chain.as_of, nba_outs)
+                            tag_chain.week_info, tag_chain.observed, tag_chain.as_of, nba_outs,
+                            decided)
     else:
         blocks = tag_blocks(data, team_projections, injury_statuses, draws, tag_anchor,
-                            anchors, tag_week_info, observed, from_date, nba_outs)
+                            anchors, tag_week_info, observed, from_date, nba_outs, decided)
     plan = _week_plan(data, team_projections, week_data, managers)
     h_anchor = hazard_anchor(data, tag_anchor, tag_week_info)
     base = baseline_blocks(data, team_projections, draws, h_anchor, managers,
                            injury_statuses=injury_statuses,
-                           start=chain_start_for(h_anchor, from_date, tag_chain, chain_start))
+                           start=chain_start_for(h_anchor, from_date, tag_chain, chain_start),
+                           decided=decided)
     noise_scale = remaining_noise_scale(data, dates, from_date)
     fills = data.__dict__.setdefault("_lineup_fills", {})
 
@@ -1331,6 +1422,7 @@ def simulate_week_remainder(
     il_mask: dict = None,
     nba_outs: dict = None,
     started: dict = None,
+    decided: dict = None,
 ) -> RemainderResult:
     """B2: the as-of line. Banked from the logs, the rest simulated.
 
@@ -1342,7 +1434,8 @@ def simulate_week_remainder(
     no completed day's result can move a remaining draw). Tags: `anchors`
     from week_state.reconcile_tags, chains conditioned on what the logs saw.
     nba_outs (step 3b): the NBA report's Outs (tag_blocks; default: the
-    tags' own, Tags.nba_outs).
+    tags' own, Tags.nba_outs). decided (IA1): the report's verdicts and the
+    live plays entries (tag_blocks; default: the tags' own, Tags.decided).
     seed is required: a live line that changes seed between refreshes moves
     for no reason.
 
@@ -1360,9 +1453,10 @@ def simulate_week_remainder(
     rem = simulate_week_matrix(data, team_projections, week_data, injury_statuses, draws,
                                from_date=state.as_of, anchors=anchors, tag_week_info=tw,
                                observed=state.observed, il_mask=il_mask, day_means=day_means,
-                               nba_outs=nba_outs, **({"started": started} if started is not None else {}))
+                               nba_outs=nba_outs, decided=decided,
+                               **({"started": started} if started is not None else {}))
     blocks = tag_blocks(data, team_projections, injury_statuses, draws, None, anchors, tw,
-                        state.observed, state.as_of, nba_outs)
+                        state.observed, state.as_of, nba_outs, decided)
     lines = []
     for m in week_data.get("matchups", []):
         a, b = m["manager_a"], m["manager_b"]

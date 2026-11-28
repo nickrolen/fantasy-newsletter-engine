@@ -469,6 +469,7 @@ class MondayInputs:
     # regular-season T, tie_win_value). The live path fills every bracket week
     tie_value: dict = field(default_factory=dict)
     nba_outs: dict = field(default_factory=dict)   # step 3b: {player: date} out tonight
+    decided: dict = field(default_factory=dict)    # IA1: the report's verdicts, live plays entries
     reserved: frozenset = frozenset()  # players claimed (pending) by anyone: never in the pool
     # the season pass's roster plan (PlanSpec): REQUIRED -- the horizon's
     # baseline and the later weeks are read off it (HANDOFF_ADVICE_TITLE_TERM)
@@ -594,7 +595,8 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
              joining: Mapping[str, frozenset] = None, reserved: frozenset = frozenset(),
              stakes: Mapping = None, drop_config: Optional[injured_drop.Config] = None,
              tie_value: Mapping = None, nba_outs: Mapping = None,
-             weekly_sd: Mapping = None, plan: Optional[PlanSpec] = None) -> MondayInputs:
+             weekly_sd: Mapping = None, plan: Optional[PlanSpec] = None,
+             decided: Mapping = None) -> MondayInputs:
     """MondayInputs from explicit parts, checked. rosters: {manager:
     (active, il)} in the horizon's first week, the ledger's pending moves
     applied; later: the same for the second week where it differs. The World's
@@ -620,7 +622,7 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
                        pool=tuple(pool), anchor=anchor, stakes=dict(stakes or {}), drop_config=drop_config,
                        kind=horizon.kind, il_eligible=frozenset(il_eligible),
                        tie_value=dict(tie_value or {}), nba_outs=dict(nba_outs or {}),
-                       reserved=frozenset(reserved), weekly_sd=dict(weekly_sd or {}), plan=plan)
+                       decided=dict(decided or {}), reserved=frozenset(reserved), weekly_sd=dict(weekly_sd or {}), plan=plan)
     inp.check()
     return inp
 
@@ -1065,6 +1067,8 @@ def _scores(inputs: MondayInputs, manager: str, players: frozenset, il: frozense
                                                                              DEFAULT_WEEKLY_STD_DEV)))}
     draws = sb.KeyedDraws(settings.seed, settings.price_sims)
     extra = {"nba_outs": dict(inputs.nba_outs)} if inputs.nba_outs else {}
+    if inputs.decided:                                 # IA1, as nba_outs
+        extra["decided"] = dict(inputs.decided)
     res = sb.simulate_week_matrix(inputs.world, tp, inputs.world.week(week), inputs.statuses, draws,
                                   tag_anchor=inputs.anchor, managers=[manager],
                                   il_mask={manager: set(il)}, **extra)[manager]

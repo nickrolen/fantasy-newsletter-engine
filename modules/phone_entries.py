@@ -10,6 +10,9 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Injury: <player> back MM/DD                move his return date         (set-return)
   Injury: <player> notes <text>              replace his notes            (set-notes)
   Injury remove: <player>                    remove his entry             (remove)
+  Injury: <player> plays from MM/DD          his Yahoo tag stops applying  (overrides.py plays;
+                                             from that day (IA1)            expires on its own)
+  Injury remove: <player> plays              remove his plays entry       (remove-plays)
 
   <Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]
   Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]
@@ -52,6 +55,8 @@ FORMS = (
     "Injury: <player> back MM/DD",
     "Injury: <player> notes <text>",
     "Injury remove: <player>",
+    "Injury: <player> plays from MM/DD",
+    "Injury remove: <player> plays",
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
     "Block: <Manager> untouchable <player>[, ...]",
@@ -63,6 +68,8 @@ FORMS = (
 
 _MD = r"(?P<m>\d{1,2})/(?P<d>\d{1,2})"
 RE_REMOVE = re.compile(r"^\s*injury\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
+RE_REMOVE_PLAYS = re.compile(r"^\s*injury\s+remove\s*:\s*(?P<name>\S.*?)\s+plays\s*$", re.I)
+RE_PLAYS = re.compile(r"^\s*injury\s*:\s*(?P<name>[^,]*?\S)\s+plays\s+from\s+" + _MD + r"\s*$", re.I)
 RE_SEASON = re.compile(r"^\s*injury\s*:\s*(?P<subject>\S.*?)\s*,\s*out\s+for\s+season\s*$", re.I)
 RE_ADD = re.compile(r"^\s*injury\s*:\s*(?P<subject>\S.*?)\s*,\s*back\s+" + _MD + r"\s*$", re.I)
 RE_RETURN = re.compile(r"^\s*injury\s*:\s*(?P<name>[^,]*?\S)\s+back\s+" + _MD + r"\s*$", re.I)
@@ -100,6 +107,12 @@ def parse_title(title: str, managers=None) -> dict:
     if "\n" in title.strip():
         raise _refuse("One entry per issue, on one line.")
     t = title.strip()
+    m = RE_REMOVE_PLAYS.match(t)
+    if m:
+        return {"kind": "injury", "form": "remove-plays", "name": m["name"]}
+    m = RE_PLAYS.match(t)
+    if m:
+        return {"kind": "injury", "form": "plays", "name": m["name"], "md": (int(m["m"]), int(m["d"]))}
     m = RE_REMOVE.match(t)
     if m:
         return {"kind": "injury", "form": "remove", "name": m["name"]}
@@ -189,6 +202,10 @@ def format_title(p: dict) -> str:
                                                 ("il_activate", "IL-")) for n in q[kind]]
         return f"{q['manager']} move: " + " ".join(parts)
     f = p["form"]
+    if f == "remove-plays":
+        return f"Injury remove: {p['name']} plays"
+    if f == "plays":
+        return f"Injury: {p['name']} plays from {p['md'][0]:02d}/{p['md'][1]:02d}"
     if f == "remove":
         return f"Injury remove: {p['name']}"
     if f == "season":
@@ -276,4 +293,9 @@ def cause_of(action: str, player: str, after: Optional[dict]) -> str:
         return f"injury notes: {player}"
     if action == "remove":
         return f"injury removed: {player}"
+    if action == "plays":
+        return (f"commissioner's call: {player} plays from "
+                f"{md_text(date.fromisoformat(after['plays_from']))}")
+    if action == "plays-remove":
+        return f"plays entry removed: {player}"
     raise ValueError(f"unknown action {action!r}")

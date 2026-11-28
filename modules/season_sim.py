@@ -483,6 +483,11 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         # the line's, passed only mid-week with chain tags.
         outs = getattr(injury_statuses, "nba_outs", None) or {}
         extra = {"nba_outs": outs} if outs else {}
+        # IA1: the report's verdicts and the live plays entries, the same way
+        # (every later week reads them from the tags, Tags.decided)
+        dec = getattr(injury_statuses, "decided", None) or {}
+        if dec:
+            extra["decided"] = dec
         if chain is not None and w == chain.week_info[0]:
             extra["anchors"] = chain_anchors
         if mvp:

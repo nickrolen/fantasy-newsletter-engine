@@ -738,6 +738,13 @@ class _AbsAv:
     def has_game(self, n, d):
         return True
 
+    # IA1: Availability's report verdicts and plays entries -- none in these worlds
+    def verdict(self, n, d):
+        return None
+
+    def tag_on(self, n, d):
+        return self.tags.get(n)
+
     def week_of(self, d):
         return next(w for w, (a, b) in self.weeks.items() if a <= d <= b)
 

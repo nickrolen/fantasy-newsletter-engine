@@ -584,9 +584,21 @@ class Run:
                            "body": f"{title}. Push the date (`Injury: {name} back MM/DD`) or remove him "
                                    f"(`Injury remove: {name}`). This issue closes by itself the night "
                                    "after it is answered."})
+        # IA1: plays entries the report step judged expired this run are dropped,
+        # recorded in the history (action plays-remove) and in this block
+        expired = []
+        for x in ((self.ctx.get("nba_report") or {}).get("plays") or {}).get("expired") or []:
+            ch = ov.remove_plays_change(self.base, x["player"], now=self.now, by="nightly (IA1 expiry)",
+                                        why=x["why"])
+            ov.apply(self.base, ch)
+            expired.append({"player": ch["player"], "plays_from": x["plays_from"], "why": x["why"]})
         self.ctx["returns"] = {"removed": removed, "issues": issues}
+        if expired:                     # IA1; absent when none, so older rows read the same
+            self.ctx["returns"]["plays_expired"] = expired
         bits = [f"removed {r['player']} (back {r['return_date'][5:]}, tag {r['tag']})" for r in removed]
         bits += [f"issue: {i['title']}" for i in issues]
+        bits += [f"plays entry dropped: {x['player']} (from {x['plays_from'][5:]}; {x['why']})"
+                 for x in expired]
         return "; ".join(bits) or "no passed return dates"
 
     # -- 2
@@ -735,7 +747,9 @@ class Run:
         from . import tag_records
         tags = self.ctx["tags"]
         info = {"read": None, "outcome": None, "filed_at": None, "applied": {}, "flags": [],
-                "loud": [], "unresolved": 0, "covered": [], "summary": None}
+                "loud": [], "unresolved": 0, "covered": [], "summary": None, "conflicts": [],
+                "decisions": []}
+        report_verdicts = {}
         try:
             row = None
             if self.mode in REPORT_READERS:
@@ -756,15 +770,27 @@ class Run:
                 tags.nba_outs = dict(assessed["applied"])
                 # H52: the free agents' Outs, recorded beside their tags for the closing line
                 tags.free_agent_nba_outs = dict(assessed.get("fa_applied") or {})
+                report_verdicts = dict(assessed.get("report") or {})
                 info.update(filed_at=report.get("filed_at"), applied=dict(assessed["applied"]),
                             flags=assessed["flags"], loud=assessed["loud"],
                             unresolved=len(assessed["unresolved"]), covered=assessed["covered"],
-                            stale=assessed["stale"], summary=nr.summary(attempt, assessed))
+                            stale=assessed["stale"], summary=nr.summary(attempt, assessed),
+                            conflicts=assessed.get("conflicts") or [],
+                            decisions=assessed.get("decisions") or [],
+                            decided_games=sum(len(v) for v in report_verdicts.values()))
         except Exception as e:                          # noqa: BLE001 -- never stops a run (s.4)
             tags.nba_outs = {}
             tags.free_agent_nba_outs = {}
+            report_verdicts = {}
             info.update(outcome="error", summary=f"NBA report unavailable ({type(e).__name__}: {e}); "
                                                  "Yahoo's tags stand")
+        # IA1: Nick's plays entries, judged once for this run (live / expired / inert),
+        # and the report's verdicts -- recorded with the tags, read by every engine
+        plays = self._plays_entries(tags, report_verdicts)
+        info["plays"] = plays
+        tags.decided = {"nba_report": report_verdicts, "plays": plays["live"]}
+        if plays["lines"]:
+            info["summary"] = f"{info['summary']}; " + "; ".join(plays["lines"])
         self.ctx["nba_report"] = info
         rec = tag_records.append(self.base, tags, run_id=self.run_id, mode=self.mode,
                                  week=self.week, now=self.now)
@@ -784,8 +810,59 @@ class Run:
         def out_today(name):
             e = over.get(name)
             return e is not None and override_out_on(e, self.today, wk, wstart)
+        def out_on(name, d):
+            e = over.get(name)
+            if e is None:
+                return False
+            w = week_for_date(data, d)
+            return override_out_on(e, d, w, date.fromisoformat(str(week_entry(data, w)["start_date"])[:10]))
+        from .simulator_betting import team_season_dates
         known = nr.known_players(self.base, rosters, data.playerlist)
-        return nr.assess(report, tags, rosters, out_today, self.today, known, now=self.now)
+        return nr.assess(report, tags, rosters, out_today, self.today, known, now=self.now,
+                         team_dates=team_season_dates(data), override_out_on_date=out_on)
+
+    def _plays_entries(self, tags, report_verdicts: dict) -> dict:
+        """IA1: every plays entry in config/INJURY_OVERRIDES.json, judged on the
+        run's day (absence.plays_entry_state): {"live": {rostered player:
+        plays_from}, "expired": [{player, plays_from, why}], "inert": [...],
+        "lines": [summary lines]}. A live entry for a player on no roster is
+        listed as inert (nothing prices a free agent's tag). Expired entries
+        are dropped by the nightly's returns step, recorded in the history."""
+        from . import absence
+        from .data_loader import PlayerIndex, load_all_data
+        out = {"live": {}, "expired": [], "inert": [], "lines": []}
+        from .data_loader import load_injury_overrides
+        # the loader's reading: no file is no entries (data_loader.load_injury_overrides)
+        blob = load_injury_overrides(self.base / "config" / "INJURY_OVERRIDES.json")
+        entries = list(blob.get("plays") or [])
+        if not entries:
+            return out
+        data = load_all_data(self.base, current_week=None)
+        roster = PlayerIndex({n: n for v in data.get_current_rosters().values() for n in v})
+        rep = PlayerIndex(dict(report_verdicts or {}))
+        fa = getattr(tags, "free_agents", None)
+        for e in entries:
+            name = str(e.get("player_name"))
+            key = roster.canonical(name)
+            if key is not None:
+                hit = tags.canonical(key)
+                tag_now = tags[hit] if hit is not None else None
+            else:
+                hit = fa.canonical(name) if fa is not None else None
+                tag_now = fa[hit] if hit is not None else None
+            verdicts = {date.fromisoformat(d): v for d, v in (rep.get(key or name) or {}).items()}
+            state, why = absence.plays_entry_state(e, tag_now, verdicts, self.today)
+            pf = str(e["plays_from"])[:10]
+            if state == "expired":
+                out["expired"].append({"player": name, "plays_from": pf, "why": why})
+                out["lines"].append(f"plays entry for {name} (from {pf[5:]}) expired: {why}")
+            elif state == "inert" or key is None:
+                out["inert"].append({"player": name, "plays_from": pf,
+                                     "why": why or "not on a roster"})
+            else:
+                out["live"][key] = pf
+                out["lines"].append(f"Commissioner's call: {key} plays from {pf[5:]}")
+        return out
 
     # -- poll (step 3b): the transactions the sync just logged name the cause
     def step_moves(self):
@@ -1706,7 +1783,7 @@ def main(argv=None) -> int:
     rep_ = row.get("nba_report") or {}
     if rep_.get("summary"):
         print(rep_["summary"])
-    if rep_.get("flags") or rep_.get("loud"):
+    if rep_.get("flags") or rep_.get("loud") or rep_.get("conflicts"):
         _gh_flag("nba_flags")
     for n_ in row.get("nudges") or []:
         print(f"NUDGE: {n_['title']}")

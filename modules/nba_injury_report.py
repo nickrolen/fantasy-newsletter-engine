@@ -488,7 +488,8 @@ def resolve(entries: list, known: dict, rostered) -> list:
 
 
 def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, known: dict,
-           now: datetime = None, cfg: dict = None) -> dict:
+           now: datetime = None, cfg: dict = None, *, team_dates: dict = None,
+           override_out_on_date=None) -> dict:
     """What tonight's report does. report: latest()["report"] (or None);
     tags: the run's Yahoo tags (rostered; a Tags also carries the free
     agents'); override_out_on_day(name) -> True when an injury entry keeps him
@@ -499,12 +500,30 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
     fa_applied (H52): the same rule for the PLAYERLIST free agents (tags.
     free_agents): Out tonight, no O/OFS from Yahoo, no entry keeping him out.
     Recorded only (Tags.free_agent_nba_outs), for the closing line's player
-    added after the last pre-tip record; no flag, no issue, nothing priced."""
+    added after the last pre-tip record; no flag, no issue, nothing priced.
+
+    IA1 (Nick, 11-28), with team_dates ({NBA team code: his team's game
+    dates}) and override_out_on_date(name, day):
+    "report": {rostered player: {"YYYY-MM-DD": "plays"|"Q"|"D"|"O"}} -- the
+      report's verdict on every game it covers from today: a day the report
+      lists (entries or not_submitted) where his team plays and SUBMITTED
+      (not in not_submitted). Listed: his status (absence.report_verdict);
+      not listed: "plays". No verdict where his team did not submit, where
+      his NBA team is unknown, or where an unmatched name on the report may be
+      him ("loud"): Yahoo's tag stands there.
+    "conflicts": [{player, game_date, status, text, title}] -- an injury entry
+      keeps him out that day and the report lists him available, Q, D or not
+      at all. THE ENTRY WINS (no verdict is recorded for that day) and the run
+      asks Nick whether to update it (a hub line, an issue).
+    "decisions": [{player, game_date, verdict, yahoo, text}] -- the verdicts
+      that change what a Yahoo chain tag would have done (the run summary).
+    Without team_dates none of the three is computed (the step-3b reading)."""
     from . import absence
     from .data_loader import PlayerIndex
     cfg = cfg or config()
     res = {"applied": {}, "fa_applied": {}, "flags": [], "covered": [], "unresolved": [], "loud": [],
-           "stale": None, "filed_at": None, "not_submitted": []}
+           "stale": None, "filed_at": None, "not_submitted": [], "report": {}, "conflicts": [],
+           "decisions": []}
     if not report:
         return res
     res["filed_at"] = report.get("filed_at")
@@ -560,7 +579,71 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
             res["covered"].append(f"{name} (injury entry)")
         else:
             res["applied"][name] = day
+    if team_dates is not None:
+        _verdicts(res, report, tidx, rostered, known, today, team_dates, override_out_on_date)
     return res
+
+
+def _verdicts(res: dict, report: dict, tidx, rostered, known: dict, today: date, team_dates: dict,
+              override_out_on_date) -> None:
+    """assess's IA1 part: res["report"], res["conflicts"], res["decisions"]."""
+    from . import absence
+    from .data_loader import PlayerIndex
+    entries = resolve(report.get("entries", []), known, rostered)
+    days = sorted({e["game_date"] for e in entries} | {x.get("game_date") for x in
+                                                       report.get("not_submitted", [])} - {None})
+    days = [d for d in days if d >= today.isoformat()]
+    not_sub = {(TEAMS.get(x["team"], x["team"]), x["game_date"]) for x in report.get("not_submitted", [])}
+    ridx = PlayerIndex({n: n for n in rostered})
+    listed, maybe = {}, set()
+    for e in entries:
+        if e["game_date"] not in days:
+            continue
+        if e["resolved"] is None:
+            if e["loud"]:
+                maybe.add((e["loud"], e["game_date"]))
+            continue
+        name = ridx.canonical(e["resolved"])
+        if name is None:
+            continue
+        prev = listed.get((name, e["game_date"]))
+        if prev is not None and prev != e["status"]:
+            raise ReportUnreadable(f"the NBA report lists {name} twice for {e['game_date']} "
+                                   f"({prev}, {e['status']})")
+        listed[(name, e["game_date"])] = e["status"]
+    kidx = PlayerIndex(dict(known))
+    team_sets = {str(t).upper(): {d.isoformat() if isinstance(d, date) else str(d)[:10] for d in v}
+                 for t, v in team_dates.items()}
+    for name in sorted(set(rostered)):
+        team = kidx.get(name)
+        if team is None:
+            continue
+        team = str(team).upper()
+        for day in days:
+            if day not in team_sets.get(team, ()) or (team, day) in not_sub or (name, day) in maybe:
+                continue
+            status = listed.get((name, day))
+            verdict = absence.report_verdict(status) if status is not None else absence.NOT_LISTED
+            d = date.fromisoformat(day)
+            if override_out_on_date is not None and override_out_on_date(name, d):
+                if verdict != "O":
+                    shown = status if status is not None else "not at all (available)"
+                    res["conflicts"].append({
+                        "player": name, "game_date": day, "status": status or "not listed",
+                        "text": (f"INJURY_OVERRIDES says {name} is out on {d:%a %m-%d}, but the NBA "
+                                 f"report lists him {shown}: update the entry?"),
+                        "title": f"Injury entry vs NBA report: {name} {d:%a %m-%d}"})
+                continue
+            res["report"].setdefault(name, {})[day] = verdict
+            tag = tidx.get(name)
+            chain = absence.chain_tag(tag) if tag is not None else None
+            if chain is not None and verdict != chain:
+                res["decisions"].append({
+                    "player": name, "game_date": day, "verdict": verdict, "yahoo": chain,
+                    "text": f"{name} {_VERDICT_WORD[verdict]} {d:%a %m-%d} (Yahoo: {chain})"})
+
+
+_VERDICT_WORD = {"plays": "available", "Q": "questionable", "D": "doubtful", "O": "out"}
 
 
 def summary(row: dict, assessed: dict) -> str:
@@ -585,6 +668,10 @@ def summary(row: dict, assessed: dict) -> str:
         bits.append(f"{len(assessed['unresolved'])} name(s) not matched to a known player: "
                     + ", ".join(f"{x['name']} ({TEAMS.get(x['team'], x['team'])})"
                                 for x in assessed["unresolved"]))
+    if assessed.get("decisions"):
+        bits.append("the report decides: " + ", ".join(x["text"] for x in assessed["decisions"]))
+    for c in assessed.get("conflicts") or []:
+        bits.append(f"FLAG {c['text']}")
     if assessed.get("not_submitted"):
         bits.append("not yet submitted tonight: " + ", ".join(sorted({x["team"] for x in
                                                                      assessed["not_submitted"]})))

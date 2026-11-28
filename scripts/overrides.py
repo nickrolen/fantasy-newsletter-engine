@@ -50,7 +50,20 @@ set-return  changes ONLY the return date and what is derived from it:
             date inside return_notes. Notes, nba_team and every other key are
             untouched. The same date checks as add.
 set-notes   changes only notes.
-remove      deletes the entry; a name with no entry refuses.
+remove      deletes the entry; a name with no entry refuses. A name with only
+            a plays entry removes that (IA1); one with both refuses.
+
+IA1 (Nick, 11-28), "plays" entries -- the override the other way:
+
+    python scripts/overrides.py plays "Kyrie Irving" --from 2026-11-30
+    python scripts/overrides.py remove-plays "Kyrie Irving"
+
+plays       from that date his Yahoo Q/D/O tag does not apply (the baseline
+            rate only); stored in the file's "plays" list with his tag now
+            (tag_at_entry), when and by whom. Expires on its own: a new or
+            cleared Yahoo tag, the NBA report listing him Out, or
+            absence_plays_entry.expires_after_days after its date (the nightly
+            drops it and says so). See plays_change for what refuses.
 
 NAMES: a full name as PlayerIndex matches it (accents, suffixes, initials),
 else a UNIQUE last name ("Tatum"); two or more refuse listing the candidates,
@@ -347,16 +360,162 @@ def set_notes_change(base: Path, name: str, notes: str, *, now: datetime = None,
 
 
 def remove_change(base: Path, name: str, *, now: datetime = None, by: str, issue=None) -> dict:
-    """The entry goes (remove). A name with no entry refuses."""
+    """The entry goes (remove). A name with no entry refuses. IA1: a name with
+    no injury entry but a plays entry removes the plays entry; one with both
+    refuses, naming the two forms."""
     now = now or league_now()
     blob = _read(base, OVERRIDES)
-    i, hit = resolve_entry(blob, name)
+    try:
+        i, hit = resolve_entry(blob, name)
+    except ie.EntryRefused:
+        if not blob.get("plays"):
+            raise
+        try:
+            resolve_plays_entry(blob, name)
+        except ie.EntryRefused:
+            raise ie.EntryRefused(f"{name!r} has no injury entry or plays entry") from None
+        return remove_plays_change(base, name, now=now, by=by, issue=issue)
+    try:
+        _j, phit = resolve_plays_entry(blob, name) if blob.get("plays") else (None, None)
+    except ie.EntryRefused:
+        phit = None
+    if phit is not None:
+        raise ie.EntryRefused(f"{hit} has an injury entry and a plays entry: `Injury remove: {hit}` "
+                              f"is ambiguous. Remove the plays entry with `Injury remove: {hit} plays`, "
+                              f"then the injury entry with `Injury remove: {hit}`.")
     old = dict(blob["players"][i])
     players = [e for j, e in enumerate(blob["players"]) if j != i]
     new = dict(blob, players=players, last_updated=now.date().isoformat())
     row = change_row(blob, new, "remove", hit, old, None, now=now, by=by, issue=issue)
     return {"action": "remove", "player": hit, "before": old, "after": None, "new": new, "row": row,
             "shown": []}
+
+
+# =============================================================================
+# IA1: "plays" entries (Nick, 11-28) -- the override the other way
+# =============================================================================
+#
+#     python scripts/overrides.py plays "Kyrie Irving" --from 2026-11-30
+#     python scripts/overrides.py remove-plays "Kyrie Irving"
+#
+# A plays entry turns Yahoo's Q/D/O tag off from its date (modules/absence.py
+# DECIDED GAMES). Stored in config/INJURY_OVERRIDES.json's "plays" list:
+#     {"player_name", "nba_team", "plays_from", "tag_at_entry", "set_at", "set_by"}
+# tag_at_entry is his Yahoo tag in the latest tag record when it is set: the
+# entry expires when Yahoo's tag is no longer that one. Refused: a date in the
+# past or outside the season; a player with no Q, D or O tag (nothing to turn
+# off) or tagged OFS; a player whose injury entry keeps him out on that date
+# (change or remove that first). A second plays entry for him replaces the first.
+
+PLAYS_KEYS = ("player_name", "nba_team", "plays_from", "tag_at_entry", "set_at", "set_by")
+
+
+def latest_tag(base: Path, name: str):
+    """(his tag in the latest tag record -- rostered first, then the free
+    agents' -- or None, that record's run id)."""
+    from modules import tag_records
+    row = tag_records.latest(base)
+    t = row["tags"]
+    for scope in ("rostered", "free_agents"):
+        idx = PlayerIndex(dict(t.get(scope) or {}))
+        hit = idx.get(name)
+        if hit is not None:
+            return str(hit), row["run_id"]
+    return None, row["run_id"]
+
+
+def resolve_plays_entry(blob: dict, name: str) -> tuple:
+    """(index in plays, the entry's own name), as resolve_entry for "plays"."""
+    from modules import move_ledger as ml
+    plays = list(blob.get("plays") or [])
+    names = [str(e.get("player_name")) for e in plays]
+    try:
+        hit = ml.resolve_name(name, names, "(among the plays entries)")
+    except ml.NameAmbiguous as e:
+        raise ie.EntryRefused(str(e)) from None
+    except ml.NameUnknown:
+        raise ie.EntryRefused(f"{name!r} has no plays entry (plays entries: "
+                              f"{', '.join(sorted(names)) or 'none'})") from None
+    return names.index(hit), hit
+
+
+def plays_change(base: Path, name: str, plays_from: date, *, now: datetime = None, by: str,
+                 issue=None, reference=None, tag_at_entry: str = None) -> dict:
+    """A plays entry: "<player> plays from <date>". Returns the change
+    (apply() writes). tag_at_entry: his tag now (default: the latest tag
+    record's)."""
+    from modules import absence
+    from modules.hub_state import override_out_on
+    now = now or league_now()
+    today = now.date()
+    ref = reference or nr.Reference(base)
+    name = resolve_player(name, ref)
+    schedule = _read(base, SCHEDULE)
+    weeks = ie.fantasy_weeks(schedule)
+    first, last = weeks[0][1], weeks[-1][2]
+    if not (first <= plays_from <= last):
+        raise ie.EntryRefused(f"plays from {plays_from} is outside the 2026-27 fantasy season "
+                              f"({first} to {last}).")
+    if plays_from < today:
+        raise ie.EntryRefused(f"plays from {plays_from} is in the past (today is {today}, league clock).")
+    if tag_at_entry is None:
+        tag_at_entry, run = latest_tag(base, name)
+        if tag_at_entry is None:
+            raise ie.EntryRefused(f"{name} has no Yahoo tag in the latest tag record ({run}): a plays "
+                                  "entry turns his tag off, so it needs to know which tag. Is he in "
+                                  "PLAYERLIST? The next run records it.")
+    tag = absence.normalised_tag(tag_at_entry)
+    if absence.season_out(tag_at_entry):
+        raise ie.EntryRefused(f"{name} is tagged {tag} (out for season) in Yahoo: a plays entry can't "
+                              "turn that off. If he is back, Yahoo will clear it.")
+    if absence.chain_tag(tag_at_entry) is None:
+        raise ie.EntryRefused(f"{name} has no Q, D or O tag in Yahoo (he shows {tag}): there is "
+                              "nothing for a plays entry to turn off.")
+    blob = _read(base, OVERRIDES)
+    inj = PlayerIndex({str(e.get("player_name")): e for e in blob.get("players") or []}).get(name)
+    if inj is not None:
+        w = ie.week_of(schedule, plays_from)
+        start, _end = ie.week_bounds(schedule, w)
+        if override_out_on(inj, plays_from, w, start) or (
+                not inj.get("return_week") and not inj.get("return_date")):
+            raise ie.EntryRefused(
+                f"{name}'s injury entry keeps him out on {plays_from} (an out entry comes first): "
+                f"move his return (`Injury: {name} back MM/DD`) or remove it "
+                f"(`Injury remove: {name}`) first.")
+    team, _source = ref.team_for(name)
+    entry = {"player_name": name, "nba_team": team, "plays_from": plays_from.isoformat(),
+             "tag_at_entry": tag, "set_at": now.isoformat(timespec="seconds"), "set_by": str(by)}
+    plays = list(blob.get("plays") or [])
+    idx = PlayerIndex({str(e.get("player_name")): i for i, e in enumerate(plays)})
+    hit = idx.canonical(name)
+    before = None
+    shown = [f"Yahoo shows {tag} now; from {plays_from:%a %m-%d} that tag does not apply (the "
+             f"baseline rate only). It expires when Yahoo's tag changes, when the NBA report lists "
+             f"him Out, or {absence.plays_expiry_days()} days after {plays_from:%m-%d}."]
+    if hit is not None:
+        before = plays[dict.__getitem__(idx, hit)]
+        plays[dict.__getitem__(idx, hit)] = entry
+        shown.append(f"REPLACES his plays entry from {before.get('plays_from')}")
+    else:
+        plays.append(entry)
+    new = dict(blob, plays=plays, last_updated=today.isoformat())
+    row = change_row(blob, new, "plays", name, before, entry, now=now, by=by, issue=issue)
+    return {"action": "plays", "player": name, "before": before, "after": entry, "new": new,
+            "row": row, "shown": shown}
+
+
+def remove_plays_change(base: Path, name: str, *, now: datetime = None, by: str, issue=None,
+                        why: str = None) -> dict:
+    """His plays entry goes (by Nick, or expired: `why`)."""
+    now = now or league_now()
+    blob = _read(base, OVERRIDES)
+    i, hit = resolve_plays_entry(blob, name)
+    old = dict(blob["plays"][i])
+    plays = [e for j, e in enumerate(blob["plays"]) if j != i]
+    new = dict(blob, plays=plays, last_updated=now.date().isoformat())
+    row = change_row(blob, new, "plays-remove", hit, old, None, now=now, by=by, issue=issue)
+    return {"action": "plays-remove", "player": hit, "before": old, "after": None, "new": new,
+            "row": row, "shown": [why] if why else []}
 
 
 def apply(base: Path, change: dict) -> dict:
@@ -405,6 +564,10 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
             ch = set_return_change(base, a.name, _day(a.back, "--back"), now=now, by="overrides.py (desk)")
         elif a.cmd == "set-notes":
             ch = set_notes_change(base, a.name, a.notes, now=now, by="overrides.py (desk)")
+        elif a.cmd == "plays":
+            ch = plays_change(base, a.name, _day(a.plays_from, "--from"), now=now, by="overrides.py (desk)")
+        elif a.cmd == "remove-plays":
+            ch = remove_plays_change(base, a.name, now=now, by="overrides.py (desk)")
         else:
             ch = remove_change(base, a.name, now=now, by="overrides.py (desk)")
     except (ie.EntryRefused, nr.ReferenceMissing) as e:
@@ -423,7 +586,8 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
             print("Not written.")
             return 2
     apply(base, ch)
-    print(f"Written ({len(ch['new']['players'])} entries); history: {oh.HISTORY_FILE.as_posix()}.")
+    print(f"Written ({len(ch['new']['players'])} entries, {len(ch['new'].get('plays') or [])} plays "
+          f"entries); history: {oh.HISTORY_FILE.as_posix()}.")
     return 0
 
 
@@ -565,10 +729,19 @@ def main(argv=None) -> int:
     rm = sub.add_parser("remove", help="remove one entry")
     rm.add_argument("name")
     rm.add_argument("--yes", action="store_true")
+    pl = sub.add_parser("plays", help="IA1: a plays entry -- his Yahoo tag does not apply from --from")
+    pl.add_argument("name")
+    pl.add_argument("--from", dest="plays_from", required=True, help="the first day he plays, YYYY-MM-DD")
+    pl.add_argument("--yes", action="store_true")
+    rp = sub.add_parser("remove-plays", help="IA1: remove one plays entry")
+    rp.add_argument("name")
+    rp.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     base = Path(a.base_path)
     if a.cmd == "add":
         return cmd_add(a, base)
+    if a.cmd in ("plays", "remove-plays"):
+        return cmd_edit(a, base)
     if a.cmd in ("set-return", "set-notes", "remove"):
         return cmd_edit(a, base)
     if a.cmd == "check":
