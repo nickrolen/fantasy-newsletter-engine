@@ -478,6 +478,11 @@ class MondayInputs:
     # opponent's roster -- and {manager: names a later step may not drop}
     prior: dict = field(default_factory=dict)
     locked: dict = field(default_factory=dict)
+    # AG3a: a horizon more than a week past the tags' anchor, ON PURPOSE: a chat claim for a
+    # later week, priced today (advice_goals.claim_inputs). The tags are still anchored at
+    # their fetch date and their games counted from it, as the far goals' weeks always were;
+    # check() then skips only its "tags too old" rule. False for every live horizon.
+    far: bool = False
     _standins: dict = field(default_factory=dict, repr=False)
     _sims: dict = field(default_factory=dict, repr=False)
     _ctx: dict = field(default_factory=dict, repr=False)
@@ -530,7 +535,7 @@ class MondayInputs:
         if self.anchor > first:
             raise ValueError(f"the tags' anchor {self.anchor} is after the horizon's first day {first}")
         aw = self.world.week_of(self.anchor)
-        if aw is None or aw < int(self.horizon[0]) - 1:
+        if aw is None or (aw < int(self.horizon[0]) - 1 and not self.far):
             raise ValueError(f"the tags' anchor {self.anchor} is more than a week before the horizon "
                              f"(week {self.horizon[0]}): the tags are too old to price it")
         seen = {}

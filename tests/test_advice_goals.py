@@ -81,11 +81,13 @@ def test_the_config_has_nicks_numbers_and_far_goals_start_hidden():
     assert ag.far_public(cfg) is False and ag.ros_public(cfg) is True               # Nick, 11-26
     wk = _league_weeks()
     shown = {g.key for g in ag.goals_for(7, wk) if ag.public(g, cfg)}
-    assert shown == {"balanced", "next", "next2", "next3", "ros"}
-    # the two switches are apart: Rest of season alone, or the single weeks alone
+    # Nick, 11-28 (AG3a): Wk 8 and Wk 9, the chat-claim weeks, are shown; Wk 10 and later stay hidden
+    assert shown == {"balanced", "next", "next2", "next3", "ros", "week:8", "week:9"}
+    # the switches are apart: Rest of season alone, or the single weeks alone
     goals = ag.goals_for(7, wk)
-    only_weeks = {"advice": {"goals": {"far_public": True, "ros_public": False}}}
+    only_weeks = {"advice": {"goals": {"far_public": True, "ros_public": False, "claim_weeks_public": False}}}
     shown_w = {g.key for g in goals if ag.public(g, only_weeks)}
+    assert "week:8" not in shown_w and "week:10" in shown_w
     assert "ros" not in shown_w and any(k.startswith("week:") for k in shown_w)
     with pytest.raises(ag.GoalError, match="ros_public"):
         ag.ros_public({"advice": {"goals": {"far_public": False}}})
@@ -420,6 +422,11 @@ def _run_step(tmp, mode="nightly", goals_raise=False, goals_on=True):
         mp.setattr(al, "plan_steps_max", lambda cfg=None: 1)
         g0 = ag.goals_for
         mp.setattr(ag, "goals_for", lambda first, wk, cfg=None, join_day=None: g0(first, wk, GF.CFG))
+        # AG3a: the two weeks after the first are claim weeks; their adds left come from the
+        # ledger (no ledger here): the fixture's three a week, less Balanced's when it shares the week
+        mp.setattr(al, "claim_adds_left", lambda base, now_, data, hz_, advice, weeks: {
+            int(k): {m: 3 - (len(advice[m].plan.adds) if int(hz_.budget_week) == int(k) - 1 else 0)
+                     for m in inp.managers} for k in weeks})
         if goals_raise:
             def boom(*a, **k):
                 raise RuntimeError("goals boom")
@@ -445,9 +452,14 @@ def test_the_goals_pass_writes_goals_and_leaves_balanced_unchanged():
     keys = [x["key"] for x in g["goals"]]
     assert keys[0] == "balanced" and "next" in keys and "week:3" in keys
     assert not any(k in keys for k in ("semis", "finals", "cup"))        # not priced yet: absent
-    assert {x["key"]: x["public"] for x in g["goals"]}["week:3"] is False   # far_public false
+    # AG3a: weeks 2 and 3 (the first week + 1 and + 2) are claim weeks, shown by claim_weeks_public
+    assert {x["key"]: (x["public"], x["claim"]) for x in g["goals"]}["week:3"] == (True, True)
+    assert g["claim_weeks_public"] is True
     nick = g["managers"]["Nick"]
-    assert nick["week:3"]["vs_balanced"] in ("different", "same", "noise") and nick["week:3"]["as_of"]
+    assert nick["week:3"]["vs_balanced"] in ("claim", "noise") and nick["week:3"]["as_of"]
+    assert nick["week:3"]["claim"]["budget_week"] == 2 and nick["week:3"]["claim"]["head"].startswith(
+        "Claim in the chat during week 2 (uses a week-2 add)")
+    assert nick["week:2"]["claim"]["balanced_same_week"] is True          # a Monday move spends week 1's adds too
     assert g["managers"]["Hayden"]["next"]["vs_balanced"] == "no_adds"
     assert g["managers"]["Hayden"]["next"]["texts"]["line"] == "No adds left. Resets Monday."
     assert out_on["block"]["goals"]["error"] is None and not any("GOALS FAILED" in x for x in out_on["lines"])

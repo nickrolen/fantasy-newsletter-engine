@@ -340,6 +340,28 @@ def budget_bytes(base=None) -> int:
     return int(_LEAGUE_CONFIG["hub"]["first_load_budget_kb"]) * 1000
 
 
+def target_bytes(cfg: dict = None) -> int:
+    """hub.first_load_target_bytes (AG3a): the first load's TARGET, in bytes,
+    below the budget -- the line the hub is kept under so the budget is never
+    the thing that stops a night's publish. Read by the publish check (which
+    prints it beside the budget) and by the two tests that hold the first load
+    to it. Required: missing, not a whole number above 0, or above the budget
+    RAISES."""
+    if cfg is None:
+        from ..data_loader import _LEAGUE_CONFIG as cfg
+    hub = cfg.get("hub") or {}
+    if "first_load_target_bytes" not in hub:
+        raise V2PublishError("config hub.first_load_target_bytes is missing (the first load's target, in bytes)")
+    v = hub["first_load_target_bytes"]
+    if isinstance(v, bool) or not isinstance(v, int) or v <= 0:
+        raise V2PublishError(f"config hub.first_load_target_bytes must be a whole number of bytes above 0, not {v!r}")
+    budget = int(hub["first_load_budget_kb"]) * 1000
+    if v > budget:
+        raise V2PublishError(f"config hub.first_load_target_bytes ({v:,}) is above the budget ({budget:,}): "
+                             "the target sits below it")
+    return v
+
+
 def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, iterations: int = None,
           terms=None, now: datetime = None, gz: bool = True, cards: dict = None, live: bool = False,
           pictures=None, strict_issues: bool = None) -> dict:

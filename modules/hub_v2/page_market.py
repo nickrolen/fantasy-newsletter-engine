@@ -252,7 +252,7 @@ function advGoal(key,push){
     if(on&&b.getAttribute('data-part')&&!b.getAttribute('data-loaded')&&window.HUB&&window.HUB.part){advLoad(b);}}
   var cs=document.querySelectorAll('[data-goal]');for(var k=0;k<cs.length;k++){
     cs[k].setAttribute('aria-pressed',String(cs[k].getAttribute('data-goal')===key));}
-  var wk=key.indexOf('week:')===0,sel=document.querySelector('[data-goalweek]');
+  var sel=document.querySelector('[data-goalweek]'),wk=!!(sel&&sel.querySelector('option[value="'+key+'"]'));
   if(sel){sel.value=wk?key:'';var lab=sel.parentNode;
     if(wk){lab.setAttribute('data-on','');}else{lab.removeAttribute('data-on');}
     var l=lab.querySelector('[data-goalwk-l]');if(l){l.textContent=wk?'Wk '+key.slice(5):'A week';}}
@@ -673,6 +673,8 @@ def _day_card(c: dict, ids) -> str:
     """AC1: Games (the day strip, or Rest of season's week chips), the depth
     line, the tiles; every string the engine's (market.DayCards)."""
     o = []
+    if c.get("head"):                                   # AG3a: a chat-claim week's "when and how"
+        o.append(f'<div class="adv-why"><b>{clean(c["head"])}</b></div>')
     for n in c.get("notes") or []:
         o.append(f'<div class="adv-why">{clean(n)}</div>')
     sv = c.get("strip")
@@ -741,6 +743,8 @@ def _adv_row(r: dict, ids) -> str:
         det.append(_foot(r["card"]["foot"]))
     if r["also"]:
         det.append('<div class="adv-tag">Also wanted by ' + "".join(_team_link(t) for t in r["also"]) + "</div>")
+    if r.get("risk"):                                   # AG3a: he may be claimed first (names, no odds)
+        det.append(f'<div class="adv-tag">{clean(r["risk"])}</div>')
     det.append(_cards(r["adds"] + r["lines"]))
     det.append("</div>")
     return head + "".join(det)

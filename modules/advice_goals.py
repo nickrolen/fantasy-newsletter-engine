@@ -34,6 +34,14 @@ THE GOALS (each one's definition in code is its `target`):
     week:K     "Wk K": the win-chance change in week K against its scheduled
                opponent (target "wins" over (K,)); K from the move's first
                week + 1 through the last regular-season week.
+    week:K, K = the move's first week + 1 or + 2 (AG3a, Nick 11-28): A CHAT-
+               CLAIM PLAN, not a move made now (Goal.claim). A move for week K
+               alone is a group-chat claim posted during week K-1: it joins
+               the roster on week K's Monday (LEAGUE_RULES: a midweek claim
+               takes effect the following Monday), so it costs nothing in the
+               weeks before, and it uses one of week K-1's adds. Priced by the
+               chat move's own pricer pointed at week K (claim_inputs, below):
+               never a second pricer. Later single weeks stay "made now".
 The weeks are counted from the MOVE'S FIRST WEEK (advice_v2.horizon_for),
 never the calendar, and the range goals' weeks and hiding come from
 hub_v2.ranges.ranges() -- the same ranges Market uses, never a second
@@ -72,6 +80,36 @@ summed); h is the weeks from the move's first week to the goal's first week
 Balanced moves, "noise" (the standing-pat line) when it doesn't. The numbers
 are config advice.goals (required; proposed in the mock doc, for Nick).
 
+A CLAIM WEEK'S PRICING (AG3a). claim_inputs builds the chat move's inputs for
+week K as advice_v2 builds them for next Monday:
+  baseline  the season pass's roster plan with BALANCED'S PLAN applied as
+            Balanced plans it (its steps as known moves at its own window,
+            or its hold) -- what the manager's roster is on week K's Monday
+            if he follows the default advice and makes no claim. Why: the
+            claim is made after Balanced's window, on the roster Balanced
+            leaves; pricing it on today's roster would count Balanced's
+            gain twice or drop a player who is already gone.
+  roster    the plan's roster through week K-1 (stand-ins in open spots
+            included: an open spot's claim replaces its stand-in);
+  horizon   (K, K+1), a CHAT move (advice_v2.CHAT): IL eligibility is the
+            plan's rule for week K (advice_v2.chat_il_eligible), the
+            activation step is the plan's at week K's window;
+  adds      week K-1's adds left as things stand (the ledger's count, less
+            Balanced's own adds when Balanced spends the same week's): given
+            by the caller (advice_live reads the ledger). None left: no plan,
+            and the card says so ("no_adds").
+  price     plan_goal on those inputs with the goal's own target (week K's
+            win chance): the same candidates, screen, finalists, plan rebuild,
+            seed and common random numbers. A claim is a known move at week
+            K's window, so every week before K is the baseline's, draw for
+            draw (tests/test_ag3a_claim_weeks.py).
+  noise     the plan's gain in week K over the baseline must clear the same
+            bar (NoiseRules.bar, h = K - the move's first week): "claim" when
+            it does, "noise" when not.
+A claim plan may drop a player Balanced adds (a one-week pickup, then the
+next): the baseline holds him in week K, so the claim's gain already nets him
+out.
+
 THE COST (Part C.4): the goal's plan minus Balanced's plan, in the card's
 units, every week from the move's first week through the goal's last (the
 in-between weeks included), the League Championship odds (always shown),
@@ -91,6 +129,10 @@ from . import advice_v2 as av
 
 NEAR, NIGHTLY = "move", "nightly"
 BRACKET_TARGETS = {"semis": "semifinal", "finals": "playoff_title", "cup": "cup"}
+# AG3a (Nick, 11-28: "I should be able to select for JUST week 8, or JUST week 9"): the
+# single weeks right after the move's first week that are chat-claim plans. Later weeks
+# stay "made now" (and hidden: advice.goals.far_public).
+CLAIM_WEEKS = 2
 
 
 class GoalError(RuntimeError):
@@ -114,10 +156,16 @@ class Goal:
     refresh: str          # NEAR (after every Monday move) | NIGHTLY
     target: str           # balanced | wins | rs_title | semifinal | playoff_title | cup
     long_weeks: tuple = ()  # weeks of more than 7 days among `weeks` (week 7: 14 days)
+    claim: bool = False     # AG3a: week:K as a chat claim posted during week K-1 (joins K's Monday)
 
     @property
     def near(self) -> bool:
         return self.refresh == NEAR
+
+    @property
+    def claim_week(self) -> Optional[int]:
+        """The week a claim goal's move joins (its one week); None otherwise."""
+        return int(self.weeks[0]) if self.claim else None
 
 
 def _chip_weeks(a: int, b: int) -> str:
@@ -153,7 +201,8 @@ def goals_for(first_week: int, wk_dates: Mapping[int, Sequence], league_config: 
     for k in range(first + 1, last_reg + 1):
         if k not in wk:
             raise GoalError(f"week {k} (a regular-season week) is not in the schedule")
-        out.append(Goal(f"week:{k}", f"Wk {k}", rg._sub([k], wk, False), (k,), NIGHTLY, "wins", long_of((k,))))
+        out.append(Goal(f"week:{k}", f"Wk {k}", rg._sub([k], wk, False), (k,), NIGHTLY, "wins", long_of((k,)),
+                        claim=(k - first) <= CLAIM_WEEKS))
     return out
 
 
@@ -217,12 +266,31 @@ def ros_public(cfg: dict = None) -> bool:
     return v
 
 
+def claim_weeks_public(cfg: dict = None) -> bool:
+    """config advice.goals.claim_weeks_public (required, true or false): whether
+    the chat-claim weeks' chips (the two single weeks after the move's first
+    week; AG3a, Nick 11-28) are shown. Apart from far_public, which still
+    hides the later single weeks."""
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    g = ((cfg or {}).get("advice") or {}).get("goals")
+    if not isinstance(g, dict) or "claim_weeks_public" not in g:
+        raise GoalError("config advice.goals.claim_weeks_public is missing (true or false)")
+    v = g["claim_weeks_public"]
+    if not isinstance(v, bool):
+        raise GoalError(f"config advice.goals.claim_weeks_public must be true or false, not {v!r}")
+    return v
+
+
 def public(goal: "Goal", cfg: dict = None) -> bool:
     """Whether the hub shows the goal's chip: Balanced and the near goals
-    always; Rest of season with ros_public; every other far goal (the single
-    weeks; Semifinals, Finals and Cup once priced) with far_public."""
+    always; Rest of season with ros_public; a chat-claim week with
+    claim_weeks_public (AG3a); every other far goal (the later single weeks;
+    Semifinals, Finals and Cup once priced) with far_public."""
     if goal.near:
         return True
+    if goal.claim:
+        return claim_weeks_public(cfg)
     return ros_public(cfg) if goal.key == "ros" else far_public(cfg)
 
 
@@ -506,6 +574,149 @@ def compare(inputs: av.MondayInputs, manager: str, gplan: GoalPlan, balanced: av
 
 
 # =============================================================================
+# AG3a: a single later week as a chat-claim plan
+# =============================================================================
+
+def balanced_known(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Plan]) -> dict:
+    """Balanced's plan for the manager as known moves, as Balanced priced it:
+    its steps at its own window (plan_known), or its hold (H54: the returners
+    kept in IL at this window only), each with the base mid-week decision held
+    (advice_v2._hold_midweek, as every priced plan carries it). {} when
+    Balanced stands pat: the plan as it stands is then the baseline."""
+    if balanced is None:
+        return {}
+    if balanced.held:
+        step = av.activation_step(inputs, manager)
+        if step is None:
+            raise GoalError(f"{manager}: Balanced keeps a returner in IL and the plan has no activation step")
+        known = av.hold_one_known(inputs, manager, step)
+    else:
+        moves = [s.priced for s in balanced.steps]
+        known = plan_known(inputs, manager, moves) if moves else {}
+    return av._hold_midweek(inputs, known) if known else {}
+
+
+def claim_inputs(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Plan], week: int, adds_left: int,
+                 opponents: Mapping[str, Mapping[int, Optional[str]]], ties: Mapping) -> av.MondayInputs:
+    """The chat move's inputs pointed at week `week` (K) for `manager`: the
+    module docstring's "A CLAIM WEEK'S PRICING". opponents: {manager: {week:
+    opponent or None}} for every manager over (K, K+1); ties: {(manager,
+    week): tie value}; adds_left: his adds left in week K-1 as things stand.
+    The simulation cache and the stand-ins are the run's own (the same roster
+    in the same week is the same draws); the valuation contexts are this
+    call's (its rosters differ). RAISES (GoalError) on a week at or before the
+    move's first, a week off the schedule, or a ledger move of his already
+    known at week K's window or later."""
+    from dataclasses import replace
+    K, w1 = int(week), int(inputs.horizon[0])
+    if K <= w1:
+        raise GoalError(f"a claim week ({K}) is after the move's first week ({w1})")
+    if K not in inputs.world._weeks:
+        raise GoalError(f"week {K} is not in the world's schedule")
+    if manager in inputs.prior:
+        raise GoalError(f"{manager}: claim_inputs starts from the run's inputs, not a plan step's")
+    base_known = inputs.plan.args.get("known") or {}
+    late = sorted(int(w) for w, by in base_known.items() if int(w) >= K and manager in by)
+    if late:
+        raise GoalError(f"{manager}: the ledger already has a move of his at week {late[0]}'s window; a week-{K} "
+                        "claim cannot be priced on top of it")
+    kb = balanced_known(inputs, manager, balanced)
+    spec = av.PlanSpec({**inputs.plan.args, "known": av.merge_known(base_known, kb)})
+    Pb = spec.plan()
+    if K not in Pb or (K - 1) not in Pb:
+        raise GoalError(f"the roster plan has no week {K - 1} or {K}: a week-{K} claim has no window")
+    stand = av.PlanSpec.standins(Pb)
+    hz = (K, K + 1 if (K + 1) in inputs.world._weeks and (K + 1) in Pb else None)
+    weeks = [w for w in hz if w is not None]
+    states, projections = {}, dict(inputs.projections)
+    for m, st0 in inputs.managers.items():
+        v = Pb[K - 1][m]
+        active, il = list(v["active"]), list(v["il"])
+        if m == manager:
+            # Balanced's own follow-up at week K's window (an IL move's returner comes back and
+            # its follow-up drop goes), applied to the roster the window opens on, as the plan does
+            e = (kb.get(K) or {}).get(m) or {}
+            for n in e.get("il_place") or []:
+                active.remove(n)
+                il.append(n)
+            for n in e.get("drop") or []:
+                (il if n in il else active).remove(n)
+            active += [n for n in e.get("add") or []]
+            for n in e.get("il_activate") or []:
+                il.remove(n)
+                active.append(n)
+        names = active + il
+        for n in names:
+            if n in stand:
+                projections[n] = stand[n]
+        missing = [n for n in names if n not in projections]
+        if missing:
+            raise GoalError(f"{m}'s week-{K - 1} roster in the plan has no projection for {missing}")
+        joined = {n for n in names if n not in st0.keep and (n in stand or n in st0.joining
+                                                             or n not in st0.all_names())}
+        if m not in opponents or any(w not in opponents[m] for w in weeks):
+            raise GoalError(f"{m}: no opponent given for weeks {weeks} (None means no matchup)")
+        states[m] = av.ManagerState(m, tuple(active), tuple(il), st0.active_capacity, st0.il_capacity,
+                                    int(adds_left) if m == manager else 0,
+                                    {n: c for n, c in st0.keep.items() if n in names},
+                                    {w: opponents[m][w] for w in weeks}, None, frozenset(joined))
+    rostered = {n for st in states.values() for n in st.roster()}
+    pool = tuple(n for n in inputs.pool if n not in rostered)
+    actives = [n for st in states.values() for n in st.active]
+    tie_value = dict(inputs.tie_value)
+    for m in states:
+        for w in weeks:
+            if (m, w) in ties:
+                tie_value[(m, w)] = float(ties[(m, w)])
+    out = replace(inputs, horizon=hz, kind=av.CHAT, managers=states, projections=projections, pool=pool,
+                  il_eligible=av.chat_il_eligible(actives, projections, K), tie_value=tie_value, plan=spec,
+                  prior={}, locked={}, far=True, _ctx={})
+    out.check()
+    return out
+
+
+def plan_claim(ci: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
+               opponents: Mapping[int, Optional[str]], ties: Mapping[int, float],
+               max_steps: Optional[int] = None) -> GoalPlan:
+    """The claim week's plan on its own inputs (claim_inputs): plan_goal, the
+    one planner -- up to his week K-1 adds left (and max_steps), each step
+    priced after the one before, the last add's bar as ever."""
+    if not goal.claim:
+        raise GoalError(f"{goal.key} is not a claim week")
+    if int(ci.horizon[0]) != int(goal.weeks[0]):
+        raise GoalError(f"the claim inputs are week {ci.horizon[0]}'s, the goal week {goal.weeks[0]}'s")
+    return plan_goal(ci, manager, goal, settings, opponents, ties, max_steps=max_steps, balanced=None)
+
+
+def compare_claim(ci: av.MondayInputs, manager: str, gplan: GoalPlan, settings: av.Settings,
+                  opponents: Mapping[int, Optional[str]], ties: Mapping[int, float], rules: NoiseRules,
+                  first_week: int) -> dict:
+    """The claim plan against making no claim (the baseline: Balanced applied):
+    vs_balanced "claim" (the plan clears the noise bar) | "noise" | "no_adds"
+    | "hidden", the week's gain with its paired SE and the bar, and the whole
+    plan's title-odds change. No cost: nothing changes before week K."""
+    goal = gplan.goal
+    K = int(goal.weeks[0])
+    if gplan.stop in ("hidden", "no_adds"):
+        return {"vs_balanced": gplan.stop, "note": gplan.note}
+    moves = [s.priced for s in gplan.steps]
+    if not moves:
+        return {"vs_balanced": "noise", "gain": 0.0, "se": 0.0, "bar": None, "cost": None, "title_odds": None}
+    Pb = av._plan(ci)
+    Pg = av._plan(ci, plan_known(ci, manager, moves))
+    gw = plan_weeks(ci, manager, Pg, (K,), settings, opponents, ties)
+    bw = plan_weeks(ci, manager, Pb, (K,), settings, opponents, ties)
+    g, se, _pts = gain(gw, bw, (K,))
+    bar = rules.bar(goal, int(first_week), se)
+    cfg = ci.drop_config
+    title = None
+    if cfg is not None and cfg.rs_weight:
+        title = av._measure(ci, manager, settings, av._price_base(ci, manager, settings), Pg)["dT_rs"] / cfg.rs_weight
+    return {"vs_balanced": "claim" if g > bar else "noise", "gain": g, "se": se, "bar": bar, "cost": None,
+            "title_odds": title}
+
+
+# =============================================================================
 # every goal for every manager (the run's goals pass; advice_live calls it)
 # =============================================================================
 
@@ -542,14 +753,20 @@ def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict) -> dict:
 
 def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goals: Sequence[Goal],
               settings: av.Settings, opponents: Mapping[str, Mapping[int, Optional[str]]],
-              ties: Mapping, rules: NoiseRules, move_dict, max_steps: Optional[int] = None) -> dict:
+              ties: Mapping, rules: NoiseRules, move_dict, max_steps: Optional[int] = None,
+              claim_adds: Optional[Mapping[int, Mapping[str, int]]] = None, claim_move_dict=None) -> dict:
     """{manager: {goal key: entry, or {"error": ...}}} for every goal except
     Balanced (its plan is the top level). ONE goal failing for ONE manager is
     recorded there and the rest go on (the goals are soft: Balanced never
     depends on them). A goal not priced yet (GoalNotPriced) is recorded as
-    {"not_priced": reason}. ties: {(manager, week): tie value}."""
+    {"not_priced": reason}. ties: {(manager, week): tie value}.
+    AG3a, a claim week (Goal.claim): claim_adds {K: {manager: his adds left in
+    week K-1 as things stand}} and claim_move_dict(K) -> the move's dict for a
+    week-K claim are REQUIRED for it (missing: that goal's error, named); its
+    entry carries "claim": {"week", "budget_week", "adds_left"}."""
     import time as _time
     out = {}
+    first = int(inputs.horizon[0])
     for m in sorted(inputs.managers):
         bal = balanced[m].plan
         o = dict(opponents[m])
@@ -560,6 +777,23 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
                 continue
             t0 = _time.perf_counter()
             try:
+                if g.claim:
+                    K = int(g.weeks[0])
+                    if claim_adds is None or K not in claim_adds or m not in claim_adds[K]:
+                        raise GoalError(f"{m}: no count of his week-{K - 1} adds left was given for a week-{K} claim")
+                    if claim_move_dict is None:
+                        raise GoalError("a claim week needs claim_move_dict (the move's dict at its own week)")
+                    left = int(claim_adds[K][m])
+                    ci = claim_inputs(inputs, m, bal, K, max(0, left), opponents, ties)
+                    gp = plan_claim(ci, m, g, settings, o, tv, max_steps=max_steps)
+                    c = compare_claim(ci, m, gp, settings, o, tv, rules, first)
+                    e = entry(g, gp, c, claim_move_dict(K))
+                    e["claim"] = {"week": K, "budget_week": K - 1, "adds_left": left,
+                                  "balanced_adds": [] if bal is None else list(bal.adds),
+                                  "title_odds": _r(c.get("title_odds"))}
+                    e["seconds"] = round(_time.perf_counter() - t0, 2)
+                    out[m][g.key] = e
+                    continue
                 gp = plan_goal(inputs, m, g, settings, o, tv, max_steps=max_steps, balanced=bal)
                 c = compare(inputs, m, gp, bal, settings, o, tv, rules)
                 e = entry(g, gp, c, move_dict)

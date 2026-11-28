@@ -32,7 +32,8 @@ picked (Home, Players, Market, the light-days chip) and Home's ?seg= links; a se
 season) is a state of its own; the title-odds chart opened from a team's odds
 (?hl=) is a route of its own. AC1: each Advice goal's first move opened with a
 day of its strip tapped (the readout), and Rest of season's week chip opened
-with a day in it, are states of their own.
+with a day in it, are states of their own. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
+[data-goal] chip like any other (tapped, never set through the "A week" select).
 
     python scripts/hub_tap_sweep.py PUBLISH_DIR PASSPHRASE [--widths 390,360,1280] [--out report.json]
 
@@ -243,13 +244,13 @@ APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')]
   else if(k==='mkr'){seg('market','available'); const x=s.querySelector('select[data-mkr]'); x.value=p;
     x.dispatchEvent(new Event('change',{bubbles:true}));}
   else if(k==='goal'||k==='goalstrip'){seg('market','advice');
-    if(p.indexOf('week:')===0){const x=s.querySelector('select[data-goalweek]'); x.value=p;
+    if(p.indexOf('week:')===0&&!s.querySelector('[data-goal="'+p+'"]')){const x=s.querySelector('select[data-goalweek]'); x.value=p;
       x.dispatchEvent(new Event('change',{bubbles:true}));}
     else{const b=s.querySelector('[data-goal="'+p+'"]'); if(b) b.click();}
     if(k==='goalstrip'){setTimeout(()=>{const c=s.querySelector('[data-goal-pane]:not([hidden]) .adv-crow--btn');
       if(c) c.click(); const r=s.querySelector('[data-goal-pane]:not([hidden]) .adv-row'); if(r) r.click();},400);}}
   else if(k==='advday'||k==='advchip'){seg('market','advice');
-    if(p.indexOf('week:')===0){const x=s.querySelector('select[data-goalweek]'); x.value=p;
+    if(p.indexOf('week:')===0&&!s.querySelector('[data-goal="'+p+'"]')){const x=s.querySelector('select[data-goalweek]'); x.value=p;
       x.dispatchEvent(new Event('change',{bubbles:true}));}
     else{const b=s.querySelector('[data-goal="'+p+'"]'); if(b) b.click();}
     setTimeout(()=>{const pane=s.querySelector('[data-goal-pane]:not([hidden])')||s.querySelector('[data-pane-of="advice"]');

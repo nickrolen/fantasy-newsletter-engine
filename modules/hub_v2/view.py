@@ -538,8 +538,9 @@ def market(payload: dict, teams: dict) -> dict:
             for k, pane in gv["panes"].items():
                 gc = []
                 for c in pane["cards"]:
-                    rows = [dict(r, adds=[who(p) for p in r["adds"]], lines=[who(x) for x in r["lines"]], also=[])
-                            for r in c["rows"]]
+                    # AG3a: a claim week's step names the teams that also want its add
+                    rows = [dict(r, adds=[who(p) for p in r["adds"]], lines=[who(x) for x in r["lines"]],
+                                 also=[teams[o["m"]] for o in r["also"]]) for r in c["rows"]]
                     gc.append(dict(c, team=teams[c["m"]], rows=rows))
                 panes[k] = dict(pane, cards=gc)
             adv["goals"] = dict(gv, panes=panes)

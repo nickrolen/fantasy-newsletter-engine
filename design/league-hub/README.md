@@ -77,6 +77,7 @@ Use the tokens by name. The palette is one light theme.
 - **Manrope** (`--font-sans`) for all text and UI.
 - **Archivo Narrow** (`--font-display`) only for names, headlines and big numbers.
 - Both are SIL OFL and bundled in `fonts/`: latin files listed in tokens, plus latin-ext files for names like Jokić and Dončić, declared by unicode-range in `bundle.css`.
+- The files in `fonts/` are **subsets** of the files as downloaded (kept in `fonts/source/`, never embedded): Basic Latin, Latin-1, Latin Extended-A and the punctuation the hub writes, every weight, with `fonts/coverage.json` recording what each file draws. `python scripts/subset_hub_fonts.py` cuts them (what is kept, and why: `modules/hub_v2/fonts.py`). The symbols neither font has (Δ → ⇄ ↺ ⓘ ▲ ▼ ▴ ▾ ◆ ★ ⚑) are drawn by the device's own font and are listed there too; the publish check refuses any other character.
 - The hub embeds these files. It makes no font requests.
 - All numbers use tabular figures (`lh-num`; `lh-dsp` includes them), so columns line up.
 - **Scale:**

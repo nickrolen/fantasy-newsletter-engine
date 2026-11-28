@@ -405,8 +405,12 @@ class DayCards:
 
     def card(self, m: str, earlier: list, mv, *, weeks: list, win: Optional[list], tiles: list,
              title_gain: Optional[float], adds_left: Optional[int], drops: list,
-             far_from: Optional[list] = None, chips: bool = False, notes: list = ()) -> dict:
-        """weeks: the strip's weeks; win: [(label, change)] for the Win % tile
+             far_from: Optional[list] = None, chips: bool = False, notes: list = (),
+             claim: Optional[dict] = None) -> dict:
+        """claim (AG3a, a chat-claim week): {"head": when and how, "adds": the
+        week-before's adds line}; the card then carries the head, and its footer
+        that adds line in place of the window's "Joins" and "Uses" lines.
+        weeks: the strip's weeks; win: [(label, change)] for the Win % tile
         (None: Rest of season); tiles: v2_tiles' (its Title odds tile is kept);
         adds_left: the budget week's adds left before this step (None: no add,
         an activation); drops: the dropped players (their keep chances);
@@ -417,6 +421,8 @@ class DayCards:
         by = self.strip(m, earlier, mv, list(weeks) + list(far_from or [])) if self.strip else None
         out = {"strip": None, "missing": "", "depth": "", "tiles": [], "notes": [n for n in notes if n],
                "foot": []}
+        if claim:
+            out["head"] = claim["head"]
         if by is None:
             out["missing"] = al.DAYS_MISSING
             out["tiles"] = al.day_tiles(None, win, title)
@@ -434,12 +440,15 @@ class DayCards:
             wg = None if win is None else sum(v for _l, v in win if v is not None)
             if al.is_depth(sv["net"], pts, wg, title_gain if win is None else None):
                 out["depth"] = al.DEPTH_TEXT
-        if not far_from:
-            j = al.join_text(self.hz)
-            if j and adds_left is not None:
-                out["foot"].append(j)
-        if adds_left is not None:
-            out["foot"].append(al.adds_text(adds_left))
+        if claim:
+            out["foot"].append(claim["adds"])
+        else:
+            if not far_from:
+                j = al.join_text(self.hz)
+                if j and adds_left is not None:
+                    out["foot"].append(j)
+            if adds_left is not None:
+                out["foot"].append(al.adds_text(adds_left))
         for n in drops:
             k = self.keep(n) if self.keep else None
             if k:
@@ -483,12 +492,20 @@ def goals_view(latest: dict, order: list, team_of: dict, key_of, *, show_title: 
             else:
                 t = e["texts"]
                 card["line"] = t.get("line") or ""
-                if e.get("vs_balanced") == "different":
+                cl = e.get("claim") if x.get("claim") else None
+                if cl:                           # AG3a: the week before's adds, not this week's
+                    left = max(0, int(cl["adds_left"]))
+                    card["adds"] = _plural(left, f"week-{cl['budget_week']} add left",
+                                           f"week-{cl['budget_week']} adds left")
+                if e.get("vs_balanced") in ("different", "claim"):
                     earlier = []
                     act = base.get("activation")
-                    if act and (base.get("il_choice") or {}).get("choice") != "hold":
+                    held = (base.get("il_choice") or {}).get("choice") == "hold"
+                    if act and not held:
                         earlier.append({"activate": list(act.get("back") or []), "drop": None})
                         earlier += [{"drop": n} for n in act.get("drops") or []]
+                    if cl and not held:          # the claim is made on the roster Balanced's plan leaves
+                        earlier += [_mv(d) for d in base.get("plan") or []]
                     for k, d in enumerate(e.get("plan") or [], 1):
                         tx = (d.get("text") or {}).get("v2") or al.v2_texts(d, hz, base["opponents"],
                                                                             show_title=show_title)
@@ -510,18 +527,29 @@ def goals_view(latest: dict, order: list, team_of: dict, key_of, *, show_title: 
                         else:                     # each week's own change, on the goal's own draws (S2)
                             win = al.goal_win(d, gw, hz["weeks"])
                             far = None
+                        also, risk, claim = [], "", None
+                        if cl:
+                            # the claim joins week K's Monday: nothing before it (no "between" line),
+                            # its head says when and how, and its footer counts the week before's adds
+                            far = None
+                            claim = {"head": cl["head"],
+                                     "adds": al.claim_adds_text(int(cl["adds_left"]) - (k - 1), int(cl["week"]))}
+                            also = [o for o in d.get("also_wanted_by") or []]
+                            risk = (d.get("claim_risk") or {}).get("text") or ""
                         dc = dcards.card(m, list(earlier), _mv(d), weeks=gw, win=win, tiles=tx["tiles"],
                                         title_gain=d.get("title_odds"),
                                         adds_left=int(base["adds_left"]) - (k - 1),
                                         drops=[d["drop"]] if d.get("drop") else [], far_from=far,
                                         chips=x["target"] == "rs_title",
-                                        notes=[al.FLAT_TEXT if d.get("flat") else ""])
+                                        notes=[al.FLAT_TEXT if d.get("flat") else ""], claim=claim)
                         card["rows"].append({"kind": "step", "n": str(k), "label": "",
                                              "adds": [_who(d["add"], key_of)], "lines": _move_lines(d, key_of),
                                              "weeks": [{"label": lab, "value": val,
                                                         "dir": "up" if tv > 0 else "down" if tv < 0 else "flat"}],
                                              "why": "", "card": dc, "tiles": dc["tiles"],
-                                             "followup": "", "also": [], "flag": False})
+                                             "followup": "",
+                                             "also": [{"m": o, "team": team_of[o]} for o in also],
+                                             "flag": bool(also or risk), "risk": risk})
                         earlier.append(_mv(d))
                     card["costs"] = t.get("costs") or []
                     if t.get("caveat"):
@@ -531,10 +559,21 @@ def goals_view(latest: dict, order: list, team_of: dict, key_of, *, show_title: 
                     card["as_of"] = t.get("as_of")
             cards.append(card)
         panes[x["key"]] = {"intro": x.get("intro") or "", "cards": cards, "near": x["near"]}
-    return {"picker": [{"key": x["key"], "chip": x["chip"]} for x in picker if x["key"] == "balanced" or
-                       not x["key"].startswith("week:")],
+    # the chips, in the picker's order (AG3a, Nick 11-28): Balanced, this week, the claim
+    # weeks (Wk 8, Wk 9), the ranges, Rest of season; any later single week sits in "A week"
+    claims = [x for x in picker if x.get("claim")]
+    chips = []
+    for x in picker:
+        if x.get("claim") or (x["key"].startswith("week:")):
+            continue
+        chips.append(x)
+        if x["key"] == "next":
+            chips += claims
+    if claims and not any(x["key"] == "next" for x in picker):
+        chips = [x for x in chips if x["key"] == "balanced"] + claims + [x for x in chips if x["key"] != "balanced"]
+    return {"picker": [{"key": x["key"], "chip": x["chip"]} for x in chips],
             "weeks": [{"key": x["key"], "chip": x["chip"], "label": f"{x['chip']}"} for x in picker
-                      if x["key"].startswith("week:")],
+                      if x["key"].startswith("week:") and not x.get("claim")],
             "panes": panes}
 
 

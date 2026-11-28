@@ -422,7 +422,8 @@ def test_real_first_load_and_payload_have_their_room(real, tmp_path):
     pics, _n = team_pictures.data_uris(ROOT, list(pub["v2"]["team_order"]))
     rep = pc.check(ROOT, pub, cards, tmp_path / "check" / "publish", pictures=pics)
     assert rep["ok"], rep["problems"]
-    assert rep["first_load"] <= 245_000          # the target, raised from 240,000 by Nick, 11-26 (AC1 option B)
+    from modules.hub_v2 import publish as v2pub
+    assert rep["first_load"] <= v2pub.target_bytes()      # config hub.first_load_target_bytes (AG3a; 245,000 since AC1 option B)
     assert rep["opened"]["screens"] >= 4 and rep["opened"]["pictures"] == len(pics)
     stored = copy.deepcopy(p)
     v2data.store_v2(stored)

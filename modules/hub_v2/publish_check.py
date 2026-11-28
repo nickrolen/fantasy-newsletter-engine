@@ -31,10 +31,19 @@ does, before Nick flips hub.version to "v2" (5a; scripts/build_hub.py --v2
           6c. (MV1) League > Money: every dollar line names its pot and window
              (money_audit) and the numbers behind it hold (money_numbers:
              the expected nets sum to zero, each distribution to one);
+          6d. (AG3a) the fonts: every character of every published piece is
+             one the hub's embedded fonts draw (fonts.covered: both families),
+             or is on the declared list the device's own font draws
+             (fonts.SYSTEM_FONT), or is never drawn (fonts.NOT_DRAWN). Any
+             other character REFUSES, named (the issues, whole newsletters in
+             their own frame with their own fonts, are not read);
           7. the banners the page carries (stale, engine mismatch, the H52
              closing-line note, the line header) and the sizes: the first
              load against hub.first_load_budget_kb, each lazy file against
-             the 60 KB cap (the issues, whole newsletters, are exempt).
+             the 60 KB cap (the issues, whole newsletters, are exempt). The
+             first load's target (hub.first_load_target_bytes, AG3a) is
+             printed beside the budget, and "OVER THE TARGET" when it is
+             passed: reported, not failed (the tests hold the first load to it).
         report["ok"] is True only when 1-6c pass and the first load is within
         the budget.
 """
@@ -285,8 +294,9 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     return "shown", {where: HTML} of every piece the text audit read, for a
     caller's own audit of the published text."""
     from .. import hub_crypto, hub_publish, hub_archive
-    from . import publish
+    from . import fonts as hub_fonts, publish
     out = Path(out_dir)
+    target = publish.target_bytes()                  # AG3a: required; missing raises before anything is built
     salt = hub_crypto.new_salt()
     rep = publish.build(base, payload, THROWAWAY_PASSPHRASE, salt=salt, out_dir=out, iterations=ITERATIONS,
                         terms=terms, now=now, cards=cards, pictures=pictures, strict_issues=True)
@@ -416,6 +426,12 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     audit["money_numbers"] = mnum
     if mnum:
         problems.append(f"League > Money's numbers: {mnum[:5]}")
+    faud = hub_fonts.audit(shown)                    # AG3a: every character is one a font draws, or a declared one
+    audit["fonts"] = faud
+    if faud["uncovered"]:
+        problems.append(f"characters no hub font draws and no list declares ({len(faud['uncovered'])}; "
+                        f"modules/hub_v2/fonts.py): "
+                        + "; ".join(f"{c} in {w}" for c, w in faud["uncovered"][:12]))
     orphans = sorted(set(rep["files"]) - reached)
     if orphans:
         problems.append(f"published files no key reaches: {orphans}")
@@ -451,6 +467,7 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
             "opened": opened, "orphans": orphans, "scan": {"terms": len(terms), "files": len(scan["files"]),
                                                            "hits": scan["hits"], "control": control},
             "banners": banners, "text_audit": audit, "first_load": rep["served_bytes"], "budget": rep["budget_bytes"],
+            "target": target, "over_target": rep["served_bytes"] > target,
             "headroom": rep["budget_bytes"] - rep["served_bytes"], "fonts": rep["fonts_served_bytes"],
             "pictures": len(pictures or []), "picture_notes": list(picture_notes),
             "card_errors": list(card_errors),
@@ -465,6 +482,9 @@ def summary(rep: dict) -> list:
     lines = [f"Publish check of {rep['dir']} (a throwaway key; the league passphrase and salt were not read):",
              f"  first load (index.html as served): {rep['first_load']:,} bytes of {rep['budget']:,} "
              f"({rep['headroom']:,} left; fonts {rep['fonts']:,}; {rep['pictures']} team picture(s) inline)",
+             f"  first-load target: {rep['target']:,} bytes ("
+             + (f"OVER THE TARGET by {rep['first_load'] - rep['target']:,}" if rep["over_target"]
+                else f"{rep['target'] - rep['first_load']:,} under") + ")",
              f"  routes: {len(rep['routes']['links'])} links, {len(rep['routes']['screens'])} screens, "
              f"{len(rep['routes']['unresolved'])} unresolved",
              f"  opened: {len(rep['opened']['parts'])} History/Awards parts (largest {g['parts']['largest']:,} B), "
@@ -481,6 +501,11 @@ def summary(rep: dict) -> list:
              f"{len(rep['text_audit'].get('rule_hits') or [])} rule number(s), "
              f"{len(rep['text_audit'].get('money_hits') or [])} Money line(s) off the Language rule, "
              f"{len(rep['text_audit'].get('money_numbers') or [])} Money number problem(s)",
+             f"  fonts: {rep['text_audit']['fonts']['distinct']} distinct characters: "
+             f"{rep['text_audit']['fonts']['covered']} drawn by the hub's fonts, "
+             f"{len(rep['text_audit']['fonts']['system'])} left to the device's font (declared), "
+             f"{len(rep['text_audit']['fonts']['not_drawn'])} never drawn (declared), "
+             f"{len(rep['text_audit']['fonts']['uncovered'])} not covered",
              f"  banners: stale {'present' if rep['banners']['stale_banner'] else 'MISSING'}"
              f" ({'shown' if rep['banners']['stale_shown'] else 'hidden'}), engine mismatch "
              f"{'shown' if rep['banners']['engine_mismatch'] else 'not shown'}, closing-line note "
