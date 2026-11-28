@@ -490,11 +490,17 @@ def test_the_real_actuals_step_covers_every_carded_free_agent(tmp_path, monkeypa
         n = x["player_name"]
         if nba["lines"][n] is None:
             assert nba["notes"][n] == pa.NOTE_NO_ID
-    # the rostered players' cached days are exactly what they were: nothing re-asked for them
+    # the rostered players' cached days are exactly what they were: nothing re-asked for them --
+    # apart from 5d1's re-check of a recent day cached as 0 points in 1 game (is_incomplete), which
+    # asks Yahoo again by design (11-28: Damian Lillard's 11-27 was one, and this test failed on it)
     rost_ids = set(roster.values())
-    assert not any(set(ids) & rost_ids for _d, ids in lg.stat_calls)
+    rechecked = {(str(d), pid) for d, ids in lg.stat_calls for pid in ids if pid in rost_ids
+                 and pa.is_incomplete(blob0["players"][str(pid)], str(d))}
+    assert not any((str(d), pid) not in rechecked for d, ids in lg.stat_calls for pid in ids if pid in rost_ids)
     for pid in rost_ids:
-        assert blob["players"][str(pid)]["days"] == blob0["players"][str(pid)]["days"]
+        keep = {d for d0, p0 in rechecked if p0 == pid for d in (d0,)}
+        assert {d: v for d, v in blob["players"][str(pid)]["days"].items() if d not in keep} == \
+            {d: v for d, v in blob0["players"][str(pid)]["days"].items() if d not in keep}
     # Yahoo's two requests per batch, at most 25 players each; a name NEW to the cache is asked
     # from the season's first day. 44c: picked from the state -- before 40b's backfill every
     # carded free agent was new; after it (Nick, 11-13) none is, and nothing is asked at all
@@ -504,9 +510,11 @@ def test_the_real_actuals_step_covers_every_carded_free_agent(tmp_path, monkeypa
     new = {int(v) for v in (blob.get("extra_names") or {}).values()} - known
     for pid in new:
         assert min(d for d, ids in lg.stat_calls if pid in {int(i) for i in ids}) == first, pid
-    if not lg.stat_calls:
+    # the extras pass's calls (a re-check's calls are the re-check's own, counted apart)
+    extra_calls = [c for c in lg.stat_calls if not all((str(c[0]), pid) in rechecked for pid in c[1])]
+    if not extra_calls:
         print(f"\n  nothing to fetch on this state: every carded name is cached through {through}")
-    assert run.ctx["actuals"]["calls"] == 2 * len(lg.stat_calls)
+    assert run.ctx["actuals"]["calls"] == 2 * len(extra_calls)
 
 
 # =============================================================================
