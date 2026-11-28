@@ -100,7 +100,8 @@ def _goals(N: dict) -> dict:
         "next3": entry(G["next3"], M, "different",
                        [_step(N["g_next3"], N["m_drop1"], (0.052, 0.047), (44.0, 40.0), (1.0, 0.9), 0.006,
                               opps_h[M], 1, 1, target=0.142, target_pts=128.0,
-                              weeks={"7": 0.6, "8": 0.55, "9": 0.58})],
+                              weeks={"7": 0.6, "8": 0.55, "9": 0.58},
+                              dwp_weeks={"7": 0.052, "8": 0.047, "9": 0.043})],      # S2: adds up to the target
                        cost([(7, -0.004, True), (8, 0.006, True), (9, 0.031, True)])),
         "ros": entry(G["ros"], M, "different",
                      [_step(N["g_ros"], N["g_ros_drop"], (0.031, 0.022), (40.0, 30.0), (0.4, 0.3), 0.019,

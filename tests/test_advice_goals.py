@@ -168,6 +168,43 @@ def test_the_cost_is_the_goal_minus_balanced():
 
 
 @pytest.mark.slow
+def test_a_three_week_goal_carries_every_weeks_change_and_they_add_up_to_its_target():
+    # S2 (AC1 decision 5): the card's Win % rows are the goal's own pricing, week by week
+    inp, _bal, gp, c = _run(GF.fixture(now_games=3), "next3")
+    assert gp.goal.weeks == (1, 2, 3) and gp.steps
+    opp, ties = GF.opponents()
+    w1, w2 = inp.horizon
+    for s in gp.steps:
+        ch = ag.week_changes(s)
+        assert sorted(ch) == [1, 2, 3] and all(v is not None for v in ch.values())
+        assert sum(ch.values()) == pytest.approx(s.target, abs=1e-12)        # the goal's own number
+        # ... and each week is the move's plan against standing pat, on the same draws
+        P = av._plan(inp, av.known_for(s.priced.move, w1, s.priced.followup_drop, w2,
+                                       step=av.activation_step(inp, "Nick")))
+        mine = ag.plan_weeks(inp, "Nick", P, [1, 2, 3], ST, opp, ties)
+        pat = ag.plan_weeks(inp, "Nick", av._plan(inp), [1, 2, 3], ST, opp, ties)
+        for w in (1, 2, 3):
+            assert ch[w] == pytest.approx(float((mine[w].wins - pat[w].wins).mean()), abs=1e-12)
+    e = ag.entry(gp.goal, gp, c, lambda p: {"add": p.move.add, "dwp": [round(x, 6) for x in p.dwp]})
+    d = e["plan"][0]
+    assert sorted(d["dwp_weeks"]) == ["1", "2", "3"]
+    assert sum(d["dwp_weeks"].values()) == pytest.approx(d["target"], abs=2e-6)   # each rounded to 6 places
+    assert d["dwp_weeks"] != d["weeks"]                       # "weeks" is the plan's win chance, not a change
+
+
+@pytest.mark.slow
+def test_a_week_with_no_matchup_has_no_change_and_rest_of_season_has_no_weeks():
+    fx = GF.fixture()
+    inp = GF.inputs(fx, 1)
+    opp, ties = GF.opponents()
+    goal = _goals(fx)["next3"]
+    gps = ag.price_goal(inp, "Nick", goal, ST, {**opp, 3: None}, ties)
+    assert gps and all(ag.week_changes(g)[3] is None and ag.week_changes(g)[1] is not None for g in gps)
+    ros = ag.price_goal(inp, "Nick", _goals(fx)["ros"], ST, opp, ties)
+    assert ros and all(ag.week_changes(g) == {} for g in ros)
+
+
+@pytest.mark.slow
 def test_rest_of_season_is_the_league_championship_alone():
     fx = GF.fixture()
     inp = GF.inputs(fx)

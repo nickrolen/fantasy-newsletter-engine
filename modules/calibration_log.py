@@ -848,3 +848,182 @@ def format_curve(result: dict) -> list:
         out.append(f"    engine {eng}, {src}" + (f" ({what})" if what else "")
                    + f": {h['n_records']} settled record(s){weeks} -- {h['note']}")
     return out
+
+
+# =============================================================================
+# the level, by engine and source (S2, 11-27; T1 raised it) -- a report only
+# =============================================================================
+#
+# T1 (11-26) found the lines under-projected every settled week (+2.2, +4.7,
+# +7.6, +9.2% of the team totals), mostly on engines from before task 32
+# (deployed 11-25, which raised totals about 6%). curve() answers "is the
+# official line calibrated" on one line per matchup-week of the two scored
+# sources; this answers a narrower question on every source: IS THE TEAM TOTAL
+# AT THE RIGHT LEVEL, ENGINE BY ENGINE. Nothing here changes a price or the
+# curve.
+#
+# ONE OBSERVATION PER TEAM-WEEK in a group (engine x source, never pooled
+# unless asked), in two parts that are never mixed:
+#   full   the line was priced before the team had banked a point: its
+#          projected total against the week's actual. The LATEST such record
+#          in the group (the last full-week projection it published).
+#   rest   the line was priced after the team had banked points: what was
+#          still to come, projected - banked against actual - banked. The
+#          EARLIEST such record in the group (the most of the week still to
+#          play). A re-price late in a week is nearly all banked points, so
+#          its total says nothing about the level; its remainder does.
+# A weekly-build record published after its week's first tip is left out, as
+# in curve() (5g). Every statistic is backtest_metrics.score_error_stats
+# (error = actual - projected: POSITIVE means the engine projected too low);
+# the percentage is that bias over the group's mean projection.
+
+LEVEL_PARTS = ("full", "rest")
+LEVEL_SOURCES = (CLOSING, WEEKLY_BUILD, LIVE_REFRESH)
+
+
+def _level_observations(rows: Sequence[dict]) -> dict:
+    """{"full": [...], "rest": [...]} for one group's settled records (log
+    order): one observation per (season, week, manager) and part."""
+    best = {part: {} for part in LEVEL_PARTS}
+    for i, r in enumerate(rows):
+        when = _as_of_key(r, i)
+        for side in ("a", "b"):
+            banked = float(r.get(f"banked_{side}") or 0.0)
+            part = "rest" if banked > 0 else "full"
+            key = (str(r.get("season")), int(r["week"]), str(r[f"manager_{side}"]))
+            held = best[part].get(key)
+            if held is None or (when > held[0] if part == "full" else when < held[0]):
+                best[part][key] = (when, {"season": key[0], "week": key[1], "manager": key[2],
+                                          "projected": float(r[f"projected_{side}"]) - banked,
+                                          "actual": float(r[f"actual_{side}"]) - banked,
+                                          "as_of": r.get("as_of")})
+    return {part: [v[1] for _k, v in sorted(d.items())] for part, d in best.items()}
+
+
+def _level_stats(obs: Sequence[dict]) -> dict:
+    """n, the weeks, the mean projection, and actual - projected: its mean
+    (bias), standard error and both as a share of the mean projection. One
+    observation has no standard error; none has no statistics."""
+    out = {"n": len(obs), "weeks": sorted({int(o["week"]) for o in obs})}
+    if not obs:
+        return out
+    projected = [o["projected"] for o in obs]
+    actual = [o["actual"] for o in obs]
+    out["mean_projected"] = sum(projected) / len(projected)
+    if len(obs) == 1:
+        out.update({"bias": actual[0] - projected[0], "se_bias": None, "below": int(actual[0] < projected[0])})
+    else:
+        st = bm.score_error_stats(projected, actual)
+        out.update({"bias": st["bias"], "se_bias": st["se_bias"], "below": st["below"]})
+    base = out["mean_projected"]
+    out["bias_pct"] = None if not base else 100.0 * out["bias"] / base
+    out["se_pct"] = None if not base or out["se_bias"] is None else 100.0 * out["se_bias"] / base
+    return out
+
+
+def _level_group(rows: Sequence[dict]) -> dict:
+    obs = _level_observations(rows)
+    stamps = sorted(_as_of_key(r, i)[0] for i, r in enumerate(rows))
+    return {"n_records": len(rows), "first": stamps[0].date().isoformat(), "last": stamps[-1].date().isoformat(),
+            **{part: _level_stats(obs[part]) for part in LEVEL_PARTS}}
+
+
+def level(base_path=".", lines: Sequence[dict] = None, first_tip=None, pool_from: str = None) -> dict:
+    """The settled lines' level, by engine version and source.
+
+    Returns {"groups": [{"engine", "source", "n_records", "first", "last",
+    "full": stats, "rest": stats}], "pooled": [...], "settled", "unsettled",
+    "unsettled_weeks", "left_out"}: the groups in the order their engines
+    first priced a line, each source in LEVEL_SOURCES' order. `first` and
+    `last` are the days (UTC) of the group's earliest and latest record.
+
+    pool_from "YYYY-MM-DD" (asked for, never the default): per source, every
+    engine's records priced before that day (league clock), and those priced
+    on or after it, as two pooled groups -- for a question like "before and
+    after task 32" while each engine has only a handful of team-weeks. It
+    pools engine versions, and its rows say so."""
+    rows = list(lines if lines is not None else load_log(base_path)["lines"])
+    first_tip = first_tip or tip_resolver(base_path)
+    late = {id(r) for r in rows if is_after_first_tip(r, first_tip)}
+    kept = [r for r in rows if id(r) not in late]
+    done = settled(kept)
+    order: dict = {}
+    for i, r in enumerate(done):
+        k = engine_key(r)
+        when = _as_of_key(r, i)[0]
+        order[k] = min(order.get(k, when), when)
+    groups = []
+    for eng in sorted(order, key=lambda k: (order[k], k)):
+        members = [r for r in done if engine_key(r) == eng]
+        srcs = {str(r.get("source")) for r in members}
+        for src in [s for s in LEVEL_SOURCES if s in srcs] + sorted(srcs - set(LEVEL_SOURCES)):
+            groups.append({"engine": eng, "source": src,
+                           **_level_group([r for r in members if str(r.get("source")) == src])})
+    pooled = []
+    if pool_from is not None:
+        day = date.fromisoformat(str(pool_from))
+        from .league_clock import league_tz
+        tz = league_tz()
+
+        def priced_on(r):
+            raw = str(r.get("as_of") or "")
+            if len(raw) <= 10:
+                return date.fromisoformat(raw)
+            return as_of_instant(raw).astimezone(tz).date()
+        srcs = {str(r.get("source")) for r in done}
+        for src in [s for s in LEVEL_SOURCES if s in srcs] + sorted(srcs - set(LEVEL_SOURCES)):
+            for label, pick in ((f"priced before {day.isoformat()}", lambda r: priced_on(r) < day),
+                                (f"priced {day.isoformat()} or later", lambda r: priced_on(r) >= day)):
+                members = [r for r in done if str(r.get("source")) == src and pick(r)]
+                if members:
+                    pooled.append({"label": label, "source": src,
+                                   "engines": sorted({engine_key(r) for r in members}),
+                                   **_level_group(members)})
+    waiting = [r for r in kept if id(r) not in {id(x) for x in done}]
+    return {"groups": groups, "pooled": pooled, "pool_from": pool_from, "settled": len(done),
+            "unsettled": len(waiting), "unsettled_weeks": sorted({int(r["week"]) for r in waiting}),
+            "left_out": len(late), "records": len(rows)}
+
+
+def _level_cell(st: dict) -> str:
+    if not st["n"]:
+        return "none"
+    wk = st["weeks"]
+    span = f"wk {wk[0]}" if len(wk) == 1 else f"wks {wk[0]}-{wk[-1]}"
+    if st["se_bias"] is None:
+        num = f"{st['bias']:+.1f} pts ({st['bias_pct']:+.1f}%), one team-week: no standard error"
+    else:
+        num = (f"{st['bias']:+.1f} +/- {st['se_bias']:.1f} pts ({st['bias_pct']:+.1f}% +/- {st['se_pct']:.1f}%), "
+               f"{st['below']}/{st['n']} under projection")
+    return f"n {st['n']} ({span}), mean projected {st['mean_projected']:.0f}: actual - projected {num}"
+
+
+def format_level(result: dict) -> list:
+    """The level report as console lines (instrumentation, never the newsletter)."""
+    out = [f"  Calibration log, the level by engine and source: {result['records']} record(s), "
+           f"{result['settled']} settled, {result['unsettled']} awaiting a result"
+           + (f" (week{'s' if len(result['unsettled_weeks']) > 1 else ''} "
+              f"{', '.join(str(w) for w in result['unsettled_weeks'])})" if result["unsettled_weeks"] else "")]
+    if result["left_out"]:
+        out.append(f"    left out: {result['left_out']} weekly-build record(s) published after their week's "
+                   "first tip (not pre-week lines)")
+    out.append("    actual - projected per team-week: POSITIVE = the engine projected too low. full: lines priced "
+               "before the team banked a point (its total). rest: lines priced after (what was still to come).")
+    if not result["groups"]:
+        out.append("    (no settled line yet)")
+        return out
+    for g in result["groups"]:
+        what = SOURCE_LABELS.get(g["source"])
+        out.append(f"    engine {g['engine']}, {g['source']}" + (f" ({what})" if what else "")
+                   + f": {g['n_records']} settled record(s), priced {g['first']} to {g['last']}")
+        for part in LEVEL_PARTS:
+            out.append(f"      {part}  {_level_cell(g[part])}")
+    if result["pooled"]:
+        out.append(f"    POOLED ACROSS ENGINE VERSIONS (asked for: pool_from {result['pool_from']}), by the day "
+                   "the line was priced, one observation per team-week:")
+        for g in result["pooled"]:
+            out.append(f"    {g['label']}, {g['source']}: {len(g['engines'])} engine version(s), "
+                       f"{g['n_records']} settled record(s)")
+            for part in LEVEL_PARTS:
+                out.append(f"      {part}  {_level_cell(g[part])}")
+    return out

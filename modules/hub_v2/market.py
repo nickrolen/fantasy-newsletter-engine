@@ -507,9 +507,8 @@ def goals_view(latest: dict, order: list, team_of: dict, key_of, *, show_title: 
                         elif len(gw) == 1:
                             win = [(f"Wk {gw[0]}", tv)]
                             far = list(range(first, gw[0])) if not x["near"] and gw[0] > first else None
-                        else:                     # each week's own change: the step's dwp (Balanced's weeks)
-                            hw = [w for w in hz["weeks"] if w is not None]
-                            win = [(f"Wk {w}", d["dwp"][hw.index(w)] if w in hw else None) for w in gw]
+                        else:                     # each week's own change, on the goal's own draws (S2)
+                            win = al.goal_win(d, gw, hz["weeks"])
                             far = None
                         dc = dcards.card(m, list(earlier), _mv(d), weeks=gw, win=win, tiles=tx["tiles"],
                                         title_gain=d.get("title_odds"),

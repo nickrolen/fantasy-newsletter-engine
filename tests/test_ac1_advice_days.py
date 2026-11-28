@@ -194,6 +194,47 @@ def test_the_depth_line_shows_on_a_move_whose_days_barely_move():
     assert _row(a["cards"], "Marcus")["card"]["depth"] == ""
 
 
+def test_a_three_week_goals_win_rows_are_its_own_pricing_week_by_week():
+    # S2: every goal week's change against standing pat, adding up to the step's target
+    d = {"dwp": [0.052, 0.047], "target": 0.142, "dwp_weeks": {"7": 0.052, "8": 0.047, "9": 0.043}}
+    rows = al.goal_win(d, [7, 8, 9], [7, 8])
+    assert rows == [("Wk 7", 0.052), ("Wk 8", 0.047), ("Wk 9", 0.043)]
+    assert sum(v for _l, v in rows) == pytest.approx(d["target"])
+    tile = al.day_tiles(None, rows, None)[0]
+    assert [r["value"] for r in tile["rows"]] == ["+5.2%", "+4.7%", "+4.3%"]
+    # a week with no matchup stays a dash; a goal week missing from the step's own pricing raises
+    assert al.goal_win(dict(d, dwp_weeks={"7": 0.05, "8": None, "9": 0.04}), [7, 8, 9], [7, 8])[1] == ("Wk 8", None)
+    with pytest.raises(al.AdviceInputError, match=r"no change for week\(s\) \[9\]"):
+        al.goal_win(dict(d, dwp_weeks={"7": 0.05, "8": 0.04}), [7, 8, 9], [7, 8])
+    # an entry priced before S2 (no dwp_weeks): Balanced's two weeks, the third a dash until the next run
+    old = al.goal_win({"dwp": [0.052, 0.047], "target": 0.142}, [7, 8, 9], [7, 8])
+    assert old == [("Wk 7", 0.052), ("Wk 8", 0.047), ("Wk 9", None)]
+    assert al.day_tiles(None, old, None)[0]["rows"][2]["value"] == "\u2014"
+
+
+def test_the_third_weeks_number_changes_only_that_goals_own_pane():
+    # S2: the hub's first load carries Balanced and the picker; each goal's cards are a lazy part.
+    # Giving the three-week goal its third week changes that one pane's third row and nothing else
+    from test_hub_v2_market import _payload
+    views = []
+    for strip_weeks in (False, True):
+        adv = F.advice()
+        if strip_weeks:                                   # an entry priced before S2
+            for by in adv["goals"]["managers"].values():
+                for e in by.values():
+                    for d in e.get("plan") or []:
+                        d.pop("dwp_weeks", None)
+        p = _payload(advice=adv)
+        F.advice_view(p, adv)
+        views.append(p["v2"]["market"]["advice"])
+    new, old = views
+    rows = lambda v: _row(v["goals"]["panes"]["next3"]["cards"], "Marcus")["card"]["tiles"][1]["rows"]
+    assert rows(new)[:2] == rows(old)[:2] and rows(old)[2]["value"] == "\u2014" and rows(new)[2]["value"] == "+4.3%"
+    rows(new)[2] = rows(old)[2]
+    _row(new["goals"]["panes"]["next3"]["cards"], "Marcus")["tiles"][1]["rows"][2] = rows(old)[2]
+    assert new == old
+
+
 def test_the_strip_follows_the_play_for_choice():
     g = _view()["goals"]["panes"]
     one = _row(g["next"]["cards"], "Marcus")["card"]
@@ -201,7 +242,9 @@ def test_the_strip_follows_the_play_for_choice():
     assert [x["label"] for x in one["tiles"][1]["rows"]] == ["Wk 7"]
     three = _row(g["next3"]["cards"], "Marcus")["card"]
     assert [b["week"] for b in three["strip"]["weeks"]] == [7, 8, 9] and three["strip"]["per_week"]
-    assert [(x["label"], x["value"]) for x in three["tiles"][1]["rows"]][2] == ("Wk 9", "\u2014")  # raised (AC1 result)
+    # S2 (AC1 decision 5): the third week has its number, from the goal's own pricing
+    assert [(x["label"], x["value"], x["dir"]) for x in three["tiles"][1]["rows"]] == [
+        ("Wk 7", "+5.2%", "up"), ("Wk 8", "+4.7%", "up"), ("Wk 9", "+4.3%", "up")]
     far = _row(g["week:9"]["cards"], "Marcus")["card"]
     assert [b["week"] for b in far["strip"]["weeks"]] == [9]
     assert far["strip"]["between"].startswith("Joins Mon 11-30. Weeks 7\u20138: ")

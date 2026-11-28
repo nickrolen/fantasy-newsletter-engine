@@ -9,6 +9,8 @@ D. The fuller synthetic league: every league season, consistent
 E. The pre-Yahoo seasons on the card; rivalry runs (a T ends one)
 F. The page: taps, the route, the lazy screens, the renderer computes nothing,
    tokens-only CSS, soft failure
+G. S2: the Overview tile's odds and the chart's latest point are one run's
+   (the synthetic league; real state too)
 """
 from __future__ import annotations
 
@@ -335,3 +337,87 @@ def test_the_cards_strings_pass_the_champion_and_rule_audits():
     assert PC.champion_audit(pieces) == [] and PC.rule_audit(pieces) == []
     txt = PC.visible_text(h[h.index('data-route="manager/Marcus"'):h.index('data-route="manager/Tyler"')])
     assert not PC.OBJECT_TEXT.search(txt) and not PC.EMPTY_TEXT.search(txt)
+
+
+# =============================================================================
+# G. S2 (11-27): the Overview tile's odds and the chart's latest point are one run's
+# =============================================================================
+
+def _history(inp: dict) -> list:
+    return sorted((r for r in inp["history_rows"] if r.get("title_odds")), key=lambda r: r["as_of"])
+
+
+def _tile_is_the_charts_latest_point(inp: dict, cards: dict):
+    """The card's Overview tile reads the power rows (the latest recorded run);
+    its chart's last point reads the history's latest row. One run, one number."""
+    last = _history(inp)[-1]
+    assert last["run_id"] == inp["power"]["run_id"], (last["run_id"], inp["power"]["run_id"])
+    for m in inp["managers"]:
+        season = cards[m]["overview"]["season"]
+        tile = season["kpis"][0]
+        assert tile["label"] == inp["power"]["label"]
+        if inp["power"].get("kind", "title") != "title":
+            continue                                  # from week 15 the tile is playoff or Cup odds; the chart is title odds
+        v = float(last["title_odds"][m])
+        assert tile["v"] == f"{v:.1f}%", m
+        assert f"{m} {tile['v']}" in season["chart"]["hits"][-1]["body"].split(" \u00b7 "), m
+        assert next(e["t"] for e in season["chart"]["ends"] if e["m"] == m) == f"{m} {v:.0f}%"
+
+
+def test_the_synthetic_history_ends_on_the_power_rows_run():
+    import test_hub_v2 as T2
+    p = T2.synth_payload()
+    inp = LF.inputs(p)
+    last = _history(inp)[-1]
+    assert last["run_id"] == inp["power"]["run_id"] == LF.power_run_id(p)
+    assert last["as_of"] == p["generated_at"]                          # the run that built the payload
+    assert {m: f"{v:.1f}%" for m, v in last["title_odds"].items()} == {r["manager"]: r["odds"] for r in p["power"]["rows"]}
+    assert len({r["run_id"] for r in inp["history_rows"]}) == len(inp["history_rows"])
+
+
+@pytest.mark.slow
+def test_the_overview_tile_is_the_charts_latest_point_on_the_synthetic_league():
+    _p, inp, out = _world()
+    _tile_is_the_charts_latest_point(inp, out["cards"])
+    # ... and the check bites: the history as the fixture had it before S2 (its own latest odds,
+    # Marcus 70%) against the same power rows (40%) is caught
+    old = dict(inp, history_rows=LF.history_rows())
+    cards = MG.build(old, L.week_results(old), LF.manager_extra())["cards"]
+    with pytest.raises(AssertionError):
+        _tile_is_the_charts_latest_point(old, cards)
+    assert cards["Marcus"]["overview"]["season"]["kpis"][0]["v"] == "40.0%"
+    assert "Marcus 70.0%" in cards["Marcus"]["overview"]["season"]["chart"]["hits"][-1]["body"]
+
+
+@pytest.mark.slow
+@pytest.mark.real
+def test_the_overview_tile_is_the_charts_latest_point_on_the_real_league():
+    from modules.data_loader import load_all_data
+    from modules import hub_state
+    need = ["output/hub_state.json", "output/title_odds_history.jsonl"]
+    if any(not (ROOT / r).is_file() for r in need):
+        pytest.skip(f"league state not in this checkout ({', '.join(need)}): the real card's tile and chart")
+    p = hub_state.load(ROOT)              # the payload alone: the card reads no Players row (no side file needed)
+    data = load_all_data(ROOT, current_week=None)
+    inp = L.gather(ROOT, data=data, power=p["power"], managers=list(p["v2"]["team_order"]), teams=p["v2"]["teams"],
+                   newsletter=p["newsletter"], now=datetime.fromisoformat(p["generated_at"]), live=None)
+    rows = _history(inp)
+    ids = [r["run_id"] for r in rows]
+    assert p["power"]["run_id"] in ids, "the power rows' run has no row in the title-odds history"
+    # Monday's closing line can append a later row (until the 12:05 AM nightly): the card's chart
+    # ends on the power rows' run anyway (S2 job 4), so the check reads the history up to it
+    out = MG.build(inp, L.week_results(inp), MG.manager_inputs(ROOT, schedule=data.schedule))
+    _tile_is_the_charts_latest_point(dict(inp, history_rows=rows[:ids.index(p["power"]["run_id"]) + 1]),
+                                     out["cards"])
+
+
+def test_the_chart_ends_on_the_power_rows_run_when_a_closing_row_is_later():
+    """S2 job 4 (11-27): a history row after the power rows' run (Monday's
+    closing line, until the nightly) does not become the chart's last point."""
+    _p, inp, out = _world()
+    rows = _history(inp)
+    late = dict(rows[-1], run_id="closing-later", kind="closing", as_of=rows[-1]["as_of"][:10] + "T23:59:59-08:00",
+                title_odds={m: 1.0 for m in inp["managers"]})
+    with_late = dict(inp, history_rows=list(inp["history_rows"]) + [late])
+    cards = MG.build(with_late, L.week_results(with_late), LF.manager_extra())["cards"]
+    _tile_is_the_charts_latest_point(inp, cards)

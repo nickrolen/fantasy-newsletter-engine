@@ -300,6 +300,23 @@ class GoalPriced:
     target: float              # the goal's target change (its units)
     pts: float                 # the goal weeks' points change
     weeks: dict = field(default_factory=dict)   # {week: WeekDraws} of the move's plan
+    base: dict = field(default_factory=dict)    # {week: WeekDraws} standing pat at this step (S2)
+
+
+def week_changes(gp: GoalPriced) -> dict:
+    """{week: the move's win-chance change against standing pat in that week}
+    for every week the goal priced (S2, AC1 decision 5): the same per-draw
+    difference `gain` sums into the step's target, so over the goal's weeks
+    these add up to it. None: no matchup that week. Standing pat is the
+    roster as the step found it (after the plan's earlier steps), as every
+    step is priced. Empty for a goal with no per-week draws (Rest of season)."""
+    out = {}
+    for w, x in sorted(gp.weeks.items()):
+        y = gp.base.get(w)
+        if y is None:
+            raise GoalError(f"week {w} of the move's plan has no standing-pat draws to compare with")
+        out[int(w)] = None if x.wins is None or y.wins is None else float((x.wins - y.wins).mean())
+    return out
 
 
 def _target(goal: Goal, inputs: av.MondayInputs, p: av.Priced, wk: dict, base: dict) -> tuple:
@@ -334,7 +351,7 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
             P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
             wk = plan_weeks(inputs, manager, P, goal.weeks, settings, opponents, ties)
         t, pts = _target(goal, inputs, p, wk, base)
-        out.append(GoalPriced(p, t, pts, wk))
+        out.append(GoalPriced(p, t, pts, wk, base if wk else {}))
     return out
 
 
@@ -512,7 +529,10 @@ def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict) -> dict:
         d = move_dict(s.priced)
         d.update({"step": k, "target": _r(s.target), "target_pts": _r(s.pts, 3),
                   "weeks": {str(w): _r(None if x.wins is None else float(x.wins.mean()), 6)
-                            for w, x in sorted(s.weeks.items())}})
+                            for w, x in sorted(s.weeks.items())},
+                  # S2: each goal week's change against standing pat (the card's Win % rows);
+                  # "weeks" above is the plan's win chance itself, not a change
+                  "dwp_weeks": {str(w): _r(v) for w, v in week_changes(s).items()}})
         steps.append(d)
     return {"key": goal.key, "target": goal.target, "vs_balanced": cmp["vs_balanced"],
             "plan": steps, "stop": gplan.stop, "note": gplan.note or cmp.get("note") or "",

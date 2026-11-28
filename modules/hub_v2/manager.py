@@ -287,6 +287,13 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
     H_, X0, X1, Y0, Y1 = 170, 36, 286, 12, 132
     rows = [r for r in inp["history_rows"] if r.get("title_odds")]
     rows.sort(key=lambda r: r["as_of"])
+    # the chart ends on the power rows' run, the run the Overview tile reads (S2 job 4, the reviewer's call 11-27):
+    # Monday's closing line appends a history row and re-prices no power rows, so until the 12:05 AM
+    # nightly a later row would make the tile and the chart's last point two runs
+    pid = (inp.get("power") or {}).get("run_id")
+    ids = [r.get("run_id") for r in rows]
+    if pid in ids:
+        rows = rows[:ids.index(pid) + 1]
     ms = inp["managers"]
     pts = []
     seen = set()

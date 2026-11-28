@@ -941,6 +941,26 @@ def day_tiles(pts: Optional[float], win: Optional[list], title: Optional[dict]) 
     return out
 
 
+def goal_win(d: dict, weeks, horizon_weeks) -> list:
+    """[(label, change)] for a goal step's Win % tile, one row per goal week
+    (day_tiles' `win`). S2 (AC1 decision 5): the goal's own change in each of
+    its weeks against standing pat (advice_goals.entry's dwp_weeks, priced on
+    the goal's own draws), so the rows add up to the step's target and a
+    three-week goal's third week has its number. A week with no matchup is
+    None (a dash). An entry priced before S2 carries no dwp_weeks: Balanced's
+    weeks then come from the step's dwp, and any other week is None until the
+    next run prices it."""
+    gw = d.get("dwp_weeks")
+    if gw:
+        missing = [int(w) for w in weeks if str(w) not in gw]
+        if missing:
+            raise AdviceInputError(f"a goal step for weeks {list(weeks)} carries no change for week(s) {missing} "
+                                   "(advice_goals.entry's dwp_weeks)")
+        return [(f"Wk {w}", gw[str(w)]) for w in weeks]
+    hw = [w for w in horizon_weeks if w is not None]
+    return [(f"Wk {w}", d["dwp"][hw.index(w)] if w in hw else None) for w in weeks]
+
+
 def is_depth(net: int, pts: float, win_gain: Optional[float], title_gain: Optional[float]) -> bool:
     """The depth exception (constants above)."""
     if abs(int(net)) > DEPTH_MAX_NET or abs(float(pts)) > DEPTH_MAX_PTS:

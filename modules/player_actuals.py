@@ -167,7 +167,9 @@ THE OTHER PLAYERS THE HUB NAMES (40b, 11-13: update_extras)
     season's first day, once; a day is written only when every player asked
     for on it came back.
       - WHICH NAMES: the previous run's output/hub_state.json (every name it
-        shows, hub_cards.shown_names), less tonight's rostered players. The
+        shows, hub_cards.shown_names; the Market ranges' own free agents,
+        free_agents.range_rows; and every name in its card list,
+        cards.players -- hub_names, S2), less tonight's rostered players. The
         actuals step runs before the hub step, so tonight's names are not
         known yet: a newly listed player is fetched by the next run (one
         night's lag; his card says "fetched from tonight" meanwhile). A
@@ -960,8 +962,18 @@ def minutes_cap(base_path=".") -> int:
 
 
 def hub_names(base_path=".") -> Tuple[List[str], str]:
-    """(every player name the previous run's hub shows, in page order, its
-    generated_at). Raises when there is no payload: nothing is assumed."""
+    """(every player name the previous run's hub shows or builds a card for,
+    in page order, its generated_at). Raises when there is no payload: nothing
+    is assumed.
+
+    S2 (11-27; 5F decision 14): the page's walk (hub_cards.shown_names) leaves
+    out the Market ranges' own free agents (free_agents.range_rows, 5e), so a
+    player listed only there had a card and no daily lines -- no game log
+    (Jrue Holiday, Ivica Zubac on 11-24). The set is now the walk, then the
+    range rows, then every name in the payload's card list (cards.players:
+    the list hub_cards.build and the publish's check_against use), so no card
+    is built for a player this step never asks for. A payload whose cards
+    failed (cards: null) has no card list; the walk and the range rows stand."""
     p = Path(base_path) / HUB_STATE_RELPATH
     if not p.is_file():
         raise ActualsError(f"{HUB_STATE_RELPATH.as_posix()} is missing: the free agents to fetch are the "
@@ -970,7 +982,11 @@ def hub_names(base_path=".") -> Tuple[List[str], str]:
     from .hub_cards import CardsError, shown_names
     try:
         names = [n for n, _k in shown_names(payload)]
-    except (CardsError, KeyError, TypeError) as e:
+        names += [r["name"] for r in payload["free_agents"].get("range_rows") or []]
+        reg = (payload.get("cards") or {}).get("players")
+        if reg is not None:
+            names += [v["name"] for v in reg.values()]
+    except (CardsError, KeyError, TypeError, AttributeError) as e:
         raise ActualsError(f"the names in {HUB_STATE_RELPATH.as_posix()} cannot be read: "
                            f"{type(e).__name__}: {e}") from None
     return list(dict.fromkeys(names)), str(payload.get("generated_at"))

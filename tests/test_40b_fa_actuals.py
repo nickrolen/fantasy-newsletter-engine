@@ -86,6 +86,14 @@ def _payload(drop=(), add=()):
         for it in w["items"]:
             it["parts"] = [x for x in it["parts"] if not set(hc.part_names(x)) & set(drop)]
         w["items"] = [it for it in w["items"] if it["parts"]]
+    return _relist(p)
+
+
+def _relist(p):
+    """The card list again, from the payload as it now is (S2): the actuals step
+    reads cards.players too, and a real payload's list is always its own."""
+    hc.strip(p)
+    hc.annotate(p)
     return p
 
 
@@ -183,10 +191,61 @@ def test_a_dropped_player_stays_covered_while_named_and_stops_after(tmp_path):
     p = _payload()
     for rb in p["rosters"].values():
         rb["players"] = [x for x in rb["players"] if x["name"] != "Yan Beta"]
-    _r, x, ros, ext = _night(b, date(2026, 10, 25), rostered={"Zed Alpha": 1}, payload=p)
+    _r, x, ros, ext = _night(b, date(2026, 10, 25), rostered={"Zed Alpha": 1}, payload=_relist(p))
     assert all(2 not in pids for _d, pids in ros + ext)
     assert "Yan Beta" not in pa.load(b)["extra_names"]
     assert "2026-10-23" in pa.load(b)["players"]["2"]["days"]
+
+
+# --- S2 (11-27; 5F decision 14): every player the hub builds a card for ---------
+
+def _ranged(name="Range Guy"):
+    """The sample payload with one free agent listed ONLY in a Market range's own
+    list (free_agents.range_rows, 5e) -- on no other table, move or advice line."""
+    p = _payload()
+    p["free_agents"]["range_rows"] = [dict(p["free_agents"]["rows"][0], name=name)]
+    return _relist(p)
+
+
+def test_a_free_agent_listed_only_in_a_market_range_is_fetched_and_has_his_game_log(tmp_path):
+    p = _ranged()
+    assert "Range Guy" not in [n for n, _k in hc.shown_names(p)]          # the cause: the walk leaves him out
+    card = {v["name"]: v for v in p["cards"]["players"].values()}["Range Guy"]
+    assert card["kind"] == "free_agent"                                   # ... and the hub builds his card
+    b = _base(tmp_path, ids=dict(PL_IDS, **{"Range Guy": 31}), payload=p)
+    assert "Range Guy" in pa.hub_names(b)[0]
+    src = FakeSource({(31, date(2026, 10, 21)): [33.0, 1]})
+    _r, x, _ros, ext = _night(b, date(2026, 10, 23), src=src)
+    assert x["players"] == 9 and "Range Guy" in x["backfilled"]
+    assert [d for d, pids in ext if 31 in pids] == [date(2026, 10, 20), date(2026, 10, 21), date(2026, 10, 22)]
+    assert pa.load(b)["extra_names"]["Range Guy"] == 31
+    p["sources"]["actuals_through"] = "2026-10-22"
+    nba = hc.nba_lines(b, p, [], [{"player_name": "Range Guy", "manager": ""}])
+    assert [ln[1:] for ln in nba["lines"]["Range Guy"]] == [[0.0, 0], [33.0, 1], [0.0, 0]]
+
+
+def test_the_actuals_names_cover_every_card_in_the_payloads_card_list(tmp_path):
+    p = _ranged()
+    b = _base(tmp_path, payload=p)
+    names = pa.hub_names(b)[0]
+    assert {v["name"] for v in p["cards"]["players"].values()} <= set(names)
+    assert len(names) == len(set(names))
+    # a card the page's own walk and the range rows both miss is still asked for: the list
+    # read is the one hub_cards.build and the publish's check_against use
+    q = json.loads(json.dumps(p))
+    q["cards"]["players"]["only-listed"] = {"name": "Only Listed", "kind": "free_agent", "manager": "",
+                                            "status": []}
+    _write_payload(b, q)
+    assert "Only Listed" in pa.hub_names(b)[0]
+
+
+def test_a_payload_whose_cards_failed_still_names_the_range_free_agents(tmp_path):
+    p = hc.strip(_ranged())                                       # the cards failed softly: cards is null
+    assert p["cards"] is None
+    b = _base(tmp_path, ids=dict(PL_IDS, **{"Range Guy": 31}), payload=p)
+    assert "Range Guy" in pa.hub_names(b)[0]
+    _r, x, _ros, ext = _night(b, date(2026, 10, 23))
+    assert any(31 in pids for _d, pids in ext)
 
 
 def test_more_names_than_the_cap_raise_naming_the_count(tmp_path):

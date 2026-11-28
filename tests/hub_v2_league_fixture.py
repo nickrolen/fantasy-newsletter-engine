@@ -247,7 +247,12 @@ def _run(at: datetime, kind: str, week: int, odds: dict) -> dict:
             "num_simulations": 1000, "title_odds": odds, "kind": kind, "week": week}
 
 
-def history_rows() -> list:
+def history_rows(power: dict = None) -> list:
+    """The made-up title-odds history. With `power` (the payload's power block),
+    its latest row IS the power rows' run (S2): the run that priced them is the
+    history's last row on real data too (hub_state.build_power reads the latest
+    run; title_odds_run.record appends it), so the manager card's Overview tile
+    and its chart's "now" point are one number."""
     rows = []
     base = {"Marcus": 30.0, "Tyler": 30.0, "Dana": 20.0, "Jordan": 20.0}
     t = datetime(2026, 10, 27, 0, 5, tzinfo=TZ)        # week 4's first night: the history begins
@@ -267,7 +272,17 @@ def history_rows() -> list:
             c["Jordan"] = round(c["Jordan"] - 0.7, 3)
             rows.append(_run(t.replace(hour=18, minute=55), "closing", wk, c))
         t += timedelta(days=1)
+    if power is not None:
+        last = max(rows, key=lambda r: r["as_of"])
+        last["title_odds"] = {r["manager"]: float(r["odds"].rstrip("%")) for r in power["rows"]}
+        last["run_id"] = power["run_id"]
     return rows
+
+
+def power_run_id(p: dict) -> str:
+    """The made-up run that priced the payload's power rows: the nightly run at
+    the payload's own time (real payloads carry it as power.run_id)."""
+    return datetime.fromisoformat(p["generated_at"]).isoformat() + "-nightly"
 
 
 def reports() -> dict:
@@ -326,6 +341,7 @@ def inputs(p: dict) -> dict:
     power = copy.deepcopy(p["power"])
     for r in power["rows"]:
         r["record"] = str(recs[r["manager"]])
+    power.setdefault("run_id", power_run_id(p))             # S2: the power rows' run, the history's latest row
     potw = {"2026-27": [{"week": w, "player": f"{MGRS[w % 4]} Guard", "manager": MGRS[w % 4],
                          "total_fp": 210.5 + w, "games": 4, "fppg": 52.6} for w in range(1, 9)],
             "2025-26": [{"week": 1, "player": "Marcus Big", "manager": "Marcus"},
@@ -373,7 +389,7 @@ def inputs(p: dict) -> dict:
         "managers": list(MGRS), "teams": teams, "season": "2026-27",
         "now": datetime.fromisoformat(p["generated_at"]), "reg_weeks": 15, "weeks": weeks(),
         "weekly_scores": _scores_by_manager(), "records_week": 8, "power": power,
-        "history_rows": history_rows(), "reports": reports(),
+        "history_rows": history_rows(power), "reports": reports(),
         "season_structure": {s: ({"regular_through": REG_THROUGH[s], "bracket": False, "note": NO_BRACKET[s]}
                                  if s in NO_BRACKET else {"regular_through": REG_THROUGH[s], "bracket": True})
                              for s in YAHOO},

@@ -324,13 +324,81 @@ def test_a_punted_seasons_candidates_have_no_rank_and_still_know_they_were_draft
     assert any(c.draft_rank for c in snap.candidates)
 
 
+# S2 (11-27): the dataset's hash depends on the Python that builds it. Python 3.12 made
+# sum() of floats compensated (Neumaier); 3.11 and earlier add left to right. keeper_history
+# averages with sum(), so 37 of the 1,119 records differ in a rounded last digit between the
+# two (34.487 against 34.488). That was read as "Windows against Linux" on 11-26: it is 3.14
+# against 3.10. Shown in a builder's VM: Python 3.10 with keeper_history's sum replaced by
+# 3.12's algorithm gives Nick's machine's hash exactly (c2386f78c3f1...). The stored fit was
+# made on 3.10. The two algorithms, written out, so the test is exact on any Python:
+
+def _sum_left_to_right(xs, start=0):
+    """sum() as Python 3.11 and earlier add floats: one addition after another."""
+    total = start
+    for x in xs:
+        total = total + x
+    return total
+
+
+def _sum_compensated(xs, start=0):
+    """sum() as Python 3.12 and later add floats (CPython's Neumaier loop): the
+    rounding error of each addition is carried and added back at the end."""
+    import math
+    total, c, floats = start, 0.0, isinstance(start, float)
+    for x in xs:
+        if isinstance(x, float):
+            if not floats:
+                total, floats = float(total), True
+            t = total + x
+            c += ((total - t) + x) if abs(total) >= abs(x) else ((x - t) + total)
+            total = t
+        else:
+            total = total + x
+    if floats and c and math.isfinite(c):
+        total += c
+    return total
+
+
+def test_the_two_sums_are_this_pythons_and_the_other_ones():
+    """Pins the two functions above to the interpreters they stand for: this
+    Python's own sum() equals one of them on every list, and they do differ."""
+    import random
+    rng = random.Random(56)
+    lists = [[round(rng.uniform(0, 80), 2) for _ in range(rng.randint(2, 82))] for _ in range(400)]
+    mine = _sum_compensated if sys.version_info >= (3, 12) else _sum_left_to_right
+    assert all(sum(xs) == mine(xs) for xs in lists)
+    assert any(_sum_compensated(xs) != _sum_left_to_right(xs) for xs in lists)
+    assert sum([1, 2, 3]) == _sum_compensated([1, 2, 3]) == _sum_left_to_right([1, 2, 3]) == 6
+    assert _sum_compensated([]) == _sum_left_to_right([]) == 0
+
+
 @pytest.mark.slow
-def test_the_refit_reproduces_from_its_inputs():
+def test_the_refit_reproduces_from_its_inputs(monkeypatch, tmp_path):
+    """The dataset built from today's inputs is the one the stored fit was made
+    on: its hash is the params file's, exactly. Built with this Python's own
+    sum() first (the gate wherever the fit's Python runs, the builders' and the
+    cloud's 3.10); when that differs, built again with each of the two sum()
+    algorithms above -- one of them is the fit's -- and the hash must still
+    be the stored one, exactly. No tolerance: a changed input fails on every
+    Python."""
     sys.path.insert(0, str(ROOT / "scripts"))
     import fit_keepability_v3 as F
+    from modules import keeper_history as KH
     p = json.loads((ROOT / "config" / "keepability_v3_params.json").read_text(encoding="utf-8"))
-    snaps = F.dataset(ROOT, use_cache=False)
-    assert F.dataset_hash(snaps, p["features"] + [p["level_prior"]["spec"]]) == p["dataset_sha256"]
+    feats = p["features"] + [p["level_prior"]["spec"]]
+    got = {"this Python's sum()": F.dataset_hash(F.dataset(ROOT, use_cache=False), feats)}
+    if got["this Python's sum()"] == p["dataset_sha256"]:
+        return
+    assert "sum" not in vars(KH), "keeper_history defines its own sum: this test's swap would hide it"
+    monkeypatch.setattr(F, "CACHE", tmp_path / "dataset.pkl")       # never the real cache: not this Python's values
+    for name, fn in (("3.11-and-earlier's sum()", _sum_left_to_right), ("3.12-and-later's sum()", _sum_compensated)):
+        monkeypatch.setattr(KH, "sum", fn, raising=False)
+        got[name] = F.dataset_hash(F.dataset(ROOT, use_cache=False), feats)
+        if got[name] == p["dataset_sha256"]:
+            return
+    raise AssertionError(f"the dataset no longer hashes to the stored fit's {p['dataset_sha256'][:16]} under any "
+                         f"sum(): {({k: v[:16] for k, v in got.items()})} (Python {sys.version.split()[0]}): an "
+                         "input changed; refit (scripts/fit_keepability_v3.py) or find what moved")
 
 
 # =============================================================================

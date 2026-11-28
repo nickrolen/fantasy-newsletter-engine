@@ -611,3 +611,114 @@ def test_settle_over_a_duplicated_log_is_idempotent_and_still_catches_a_real_con
         cal.settle(wrong, tmp_path)
     assert "Hayden" not in str(e.value)
     assert cal.log_path(tmp_path).read_bytes() == before
+
+
+# =============================================================================
+# S2 (11-27; T1 raised it): the level by engine and source -- a report only
+# =============================================================================
+
+def _lv(week, source, engine, as_of, proj, banked, actual, a="Nick", b="Benton"):
+    """One settled record: (a, b) projected totals, banked points and actuals."""
+    r = _rec(week=week, source=source, engine=engine, as_of=as_of, manager_a=a, manager_b=b,
+             avg_score_a=proj[0], avg_score_b=proj[1], banked_a=banked[0], banked_b=banked[1],
+             state_hash=f"{as_of}-{a}")
+    r.update(actual_a=actual[0], actual_b=actual[1], actual_source="RECORDS.json", settled_at="2026-11-30")
+    return r
+
+
+def _no_tip(*_a):
+    raise AssertionError("every weekly-build record here carries its mark")
+
+
+def test_the_level_is_one_observation_per_team_week_by_engine_and_source():
+    rows = [
+        # engine abc1234, live refresh, week 4: three prices of one matchup
+        _lv(4, cal.LIVE_REFRESH, ENGINE, "2026-11-09T00:05:00-08:00", (1500.0, 1400.0), (0.0, 0.0), (1650.0, 1330.0)),
+        _lv(4, cal.LIVE_REFRESH, ENGINE, "2026-11-09T12:00:00-08:00", (1520.0, 1410.0), (0.0, 0.0), (1650.0, 1330.0)),
+        _lv(4, cal.LIVE_REFRESH, ENGINE, "2026-11-11T00:05:00-08:00", (1560.0, 1380.0), (400.0, 300.0), (1650.0, 1330.0)),
+        _lv(4, cal.LIVE_REFRESH, ENGINE, "2026-11-14T00:05:00-08:00", (1640.0, 1335.0), (1500.0, 1200.0), (1650.0, 1330.0)),
+        # the same engine's closing line, and another engine's refresh of the same week
+        _lv(4, cal.CLOSING, ENGINE, "2026-11-09T18:55:00-08:00", (1510.0, 1405.0), (0.0, 0.0), (1650.0, 1330.0)),
+        _lv(4, cal.LIVE_REFRESH, OTHER_ENGINE, "2026-11-12T00:05:00-08:00", (1600.0, 1350.0), (700.0, 600.0), (1650.0, 1330.0)),
+    ]
+    res = cal.level(lines=rows, first_tip=_no_tip)
+    by = {(g["engine"], g["source"]): g for g in res["groups"]}
+    assert list(by) == [("abc1234", cal.CLOSING), ("abc1234", cal.LIVE_REFRESH), ("def5678", cal.LIVE_REFRESH)]
+    g = by[("abc1234", cal.LIVE_REFRESH)]
+    assert (g["n_records"], g["first"], g["last"]) == (4, "2026-11-09", "2026-11-14")
+    # full: the LATEST line priced before a point was banked (12:00, not 00:05): two team-weeks
+    full = g["full"]
+    assert (full["n"], full["weeks"]) == (2, [4])
+    assert full == {**full, **{k: v for k, v in bm.score_error_stats([1520.0, 1410.0], [1650.0, 1330.0]).items()
+                               if k in ("bias", "se_bias", "below")}}
+    assert full["bias"] == pytest.approx(25.0) and full["mean_projected"] == pytest.approx(1465.0)
+    assert full["bias_pct"] == pytest.approx(100 * 25.0 / 1465.0)
+    assert full["se_pct"] == pytest.approx(100 * full["se_bias"] / 1465.0)
+    # rest: the EARLIEST line priced after points were banked (11-11, not 11-14), the remainder only
+    rest = g["rest"]
+    assert rest["n"] == 2 and rest["mean_projected"] == pytest.approx((1160.0 + 1080.0) / 2)
+    assert rest["bias"] == pytest.approx(((1250.0 - 1160.0) + (1030.0 - 1080.0)) / 2)
+    # the closing line is its own group; another engine is another group (never pooled unasked)
+    assert by[("abc1234", cal.CLOSING)]["full"]["n"] == 2 and by[("abc1234", cal.CLOSING)]["rest"]["n"] == 0
+    assert by[("def5678", cal.LIVE_REFRESH)]["full"]["n"] == 0 and by[("def5678", cal.LIVE_REFRESH)]["rest"]["n"] == 2
+    assert res["pooled"] == [] and (res["settled"], res["unsettled"], res["left_out"]) == (6, 0, 0)
+
+
+def test_the_level_counts_a_team_by_its_own_banked_points_and_leaves_out_what_the_curve_leaves_out():
+    late = _lv(5, cal.WEEKLY_BUILD, ENGINE, "2026-11-18T09:00:00", (1500.0, 1400.0), (0.0, 0.0), (1600.0, 1500.0))
+    late[cal.AFTER_FIRST_TIP] = True                         # published after the week's first tip (5g)
+    waiting = _rec(week=6, source=cal.LIVE_REFRESH, as_of="2026-11-24T00:05:00-08:00", state_hash="w6")
+    rows = [
+        # Tuesday's price: Nick played Monday (banked), Benton did not -- one of each part
+        _lv(5, cal.LIVE_REFRESH, ENGINE, "2026-11-17T00:05:00-08:00", (1500.0, 1400.0), (200.0, 0.0), (1600.0, 1450.0)),
+        late, waiting,
+    ]
+    res = cal.level(lines=rows, first_tip=_no_tip)
+    assert [(g["engine"], g["source"]) for g in res["groups"]] == [("abc1234", cal.LIVE_REFRESH)]
+    g = res["groups"][0]
+    assert (g["full"]["n"], g["full"]["bias"], g["full"]["se_bias"]) == (1, pytest.approx(50.0), None)   # Benton
+    assert (g["rest"]["n"], g["rest"]["bias"], g["rest"]["mean_projected"]) == (1, pytest.approx(100.0), pytest.approx(1300.0))
+    assert (res["left_out"], res["settled"], res["unsettled"], res["unsettled_weeks"]) == (1, 1, 1, [6])
+    text = "\n".join(cal.format_level(res))
+    assert "left out: 1 weekly-build record" in text and "awaiting a result (week 6)" in text
+    assert "one team-week: no standard error" in text and "POSITIVE = the engine projected too low" in text
+
+
+def test_the_level_pools_engine_versions_only_when_asked_and_says_so():
+    rows = [
+        _lv(4, cal.CLOSING, ENGINE, "2026-11-09T18:55:00-08:00", (1500.0, 1400.0), (0.0, 0.0), (1650.0, 1500.0)),
+        _lv(5, cal.CLOSING, OTHER_ENGINE, "2026-11-16T18:55:00-08:00", (1500.0, 1400.0), (0.0, 0.0), (1600.0, 1480.0)),
+        # priced 11-30 23:30 Pacific (07:30 UTC on 12-01): the league's clock puts it on 11-30
+        _lv(7, cal.CLOSING, {"commit": "9999999", "dirty": False}, "2026-12-01T07:30:00+00:00",
+            (1700.0, 1600.0), (0.0, 0.0), (1690.0, 1610.0)),
+    ]
+    assert cal.level(lines=rows, first_tip=_no_tip)["pooled"] == []
+    res = cal.level(lines=rows, first_tip=_no_tip, pool_from="2026-11-25")
+    assert len(res["groups"]) == 3                                  # the per-engine groups are unchanged
+    before, after = res["pooled"]
+    assert (before["label"], before["source"], before["engines"]) == (
+        "priced before 2026-11-25", cal.CLOSING, ["abc1234", "def5678"])
+    assert before["full"]["n"] == 4 and before["full"]["weeks"] == [4, 5]
+    assert before["full"]["bias"] == pytest.approx((150.0 + 100.0 + 100.0 + 80.0) / 4)
+    assert (after["label"], after["engines"], after["full"]["n"]) == ("priced 2026-11-25 or later", ["9999999"], 2)
+    assert after["full"]["bias"] == pytest.approx(0.0)
+    assert cal.level(lines=rows, first_tip=_no_tip, pool_from="2026-12-01")["pooled"][0]["full"]["n"] == 6
+    text = "\n".join(cal.format_level(res))
+    assert "POOLED ACROSS ENGINE VERSIONS (asked for: pool_from 2026-11-25)" in text
+
+
+def test_the_level_report_reads_only_and_changes_no_curve(tmp_path):
+    src = (ROOT / "scripts" / "calibration_level.py").read_text(encoding="utf-8")
+    assert "cal.level(" in src and "format_level" in src
+    for word in ("save_log", "append(", "settle(", "write_text", "write_bytes", "open("):
+        assert word not in src, word
+    fn = (ROOT / "modules" / "calibration_log.py").read_text(encoding="utf-8").split("def _level_observations")[1]
+    for word in ("save_log(", "cal.append(", " append(", "settle(", "write_text", "write_bytes"):
+        assert word not in fn, word                          # (list.append is not the log's append)
+    rows = _refreshes(2, 3) + _refreshes(3, 2)
+    cal.append(rows, tmp_path)
+    _settle_weeks(tmp_path, [2, 3])
+    before = (tmp_path / cal.LOG_RELPATH).read_bytes()
+    curve0 = cal.curve(tmp_path)
+    assert cal.level(tmp_path)["settled"] == curve0["settled"]
+    assert (tmp_path / cal.LOG_RELPATH).read_bytes() == before and cal.curve(tmp_path) == curve0
