@@ -21,8 +21,13 @@ fragment with its position; the table is rebuilt by column from the header
 row's x positions (Game Date, Game Time, Matchup, Team, Player Name, Current
 Status, Reason). Blank cells carry down (a team's second player has no team
 cell). A reason that wraps leaves lines with only reason text, centred around the
-player's own line; those parts are dropped (a reason decides nothing), and
-"reason" is what sits on the player's line. A status outside
+player's own line (half a line above and below it, about 7 points, where the
+rows are about 22 apart). IA2 (11-29): each such part joins the reason of the
+player line nearest it on the same page, top to bottom, when that line is within
+WRAP_MAX_POINTS and no other player line is as near (wrap_reasons); a part that
+is not is dropped and counted ("wrap_dropped"). Before IA2 every part was
+dropped, and "reason" was only what sat on the player's line (about 27% blank).
+A reason decides nothing either way. A status outside
 STATUSES, or a page with no header and none before it, is UNREADABLE: the
 format changed, and nothing from that report is used.
 
@@ -297,12 +302,42 @@ def first_last(printed: str) -> str:
     return f"{parts[1]} {parts[0]}".strip()
 
 
+WRAP_MAX_POINTS = 12.0      # a wrapped reason part joins a player line at most this far away
+WRAP_TIE_POINTS = 1.0       # ... and only when no other player line is within this of as near
+
+
+def wrap_reasons(page_entries: list, parts: list) -> int:
+    """IA2: join each wrapped reason part [(y, text)] to the nearest player line
+    on its page [(y, entry)], in reading order (higher y first): the part above
+    his line, his line's own text, the part below. A part with no player line
+    within WRAP_MAX_POINTS, or two about as near (within WRAP_TIE_POINTS of each
+    other), is dropped. Returns how many were dropped."""
+    dropped = 0
+    joined = {}
+    for py, text in parts:
+        near = sorted((abs(ey - py), i) for i, (ey, _e) in enumerate(page_entries))
+        if not near or near[0][0] > WRAP_MAX_POINTS or (
+                len(near) > 1 and near[1][0] - near[0][0] <= WRAP_TIE_POINTS):
+            dropped += 1
+            continue
+        joined.setdefault(near[0][1], []).append((py, text))
+    for i, extra in joined.items():
+        ey, e = page_entries[i]
+        bits = extra + ([(ey, e["reason"])] if e["reason"] else [])
+        e["reason"] = re.sub(r"(\w)- (\w)", r"\1-\2",
+                             " ".join(t for _y, t in sorted(bits, key=lambda b: -b[0]))).strip()
+    return dropped
+
+
 def parse_fragments(pages: list) -> dict:
-    """{"heading": "11/10/26 05:00 PM" or None, "entries": [...], "not_submitted": [team, ...]}."""
+    """{"heading": "11/10/26 05:00 PM" or None, "entries": [...], "not_submitted": [team, ...],
+    "wrap_dropped": wrapped reason parts no player line took (IA2)}."""
     entries, not_submitted, heading = [], [], None
     starts = None
+    wrap_dropped = 0
     carry = {"game_date": "", "game_time": "", "matchup": "", "team": ""}
     for pno, frags in enumerate(pages, start=1):
+        page_entries, parts = [], []
         lines = _lines(frags)
         hdr = _header(lines)
         if hdr is not None:
@@ -334,19 +369,23 @@ def parse_fragments(pages: list) -> dict:
                                 "matchup": carry["matchup"], "team": carry["team"],
                                 "name": c["name"], "player": first_last(c["name"]),
                                 "status": c["status"], "reason": c["reason"]})
+                page_entries.append((y, entries[-1]))
             elif "NOT YET SUBMITTED" in c["reason"].upper() and not c["name"]:
                 not_submitted.append({"team": carry["team"], "game_date": _iso_date(carry["game_date"], pno),
                                       "matchup": carry["matchup"]})
             elif c["reason"] and not (c["name"] or c["status"]):
                 # a wrapped reason: the report centres the player's line between
-                # the wrapped parts, so a part cannot be told apart from the next
-                # player's; reasons decide nothing, and the parts are dropped
+                # the wrapped parts; IA2 joins each to the nearest player line
+                # (wrap_reasons). Reasons decide nothing.
+                parts.append((y, c["reason"]))
                 continue
             elif c["name"] and not c["status"]:
                 raise ReportUnreadable(f"page {pno}: a player line with no status ({c['name']!r})")
+        wrap_dropped += wrap_reasons(page_entries, parts)
     if not entries and not not_submitted:
         raise ReportUnreadable("the report's table has no rows")
-    return {"heading": heading, "entries": entries, "not_submitted": not_submitted}
+    return {"heading": heading, "entries": entries, "not_submitted": not_submitted,
+            "wrap_dropped": wrap_dropped}
 
 
 def _iso_date(text: str, pno: int) -> str:

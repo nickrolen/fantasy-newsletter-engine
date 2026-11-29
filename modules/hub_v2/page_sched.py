@@ -181,6 +181,7 @@ def _grid(p: dict, pl_link) -> str:
                      "q": '<span class="v2-sdot v2-sd-q" aria-label="starts if he plays"></span>',
                      "i": '<span class="v2-sdot v2-sd-i" aria-label="idle"></span>',
                      "out": '<span class="v2-sx">OUT</span>', "nba": '<span class="v2-sx">OUT&dagger;</span>',
+                     "rest": '<span class="v2-sx">REST</span>',
                      "il": '<span class="v2-sx">IL</span>', "x": "", "": ""}[k]
             b2b = '<span class="v2-sb2b" aria-hidden="true"></span>' if c.get("b2b") else ""
             cells.append(f'<td{" class=" + chr(34) + "v2-sest" + chr(34) if c.get("est") else ""}>{b2b}{inner}</td>')
@@ -191,6 +192,7 @@ def _grid(p: dict, pl_link) -> str:
     o.append('<div class="lh-table-note"><span class="v2-sdot v2-sd-s"></span> starts &middot; '
              '<span class="v2-sdot v2-sd-q"></span> starts if the Q plays &middot; <span class="v2-sdot v2-sd-i"></span> '
              'idle: has a game and sits &middot; OUT: out (tag, injury entry; &dagger; the NBA report tonight) &middot; '
+             'REST: rests (the commissioner\'s call: a back-to-back\'s second night) &middot; '
              'IL: in an IL slot &middot; a bar between two days: a back-to-back &middot; a boxed cell or ~: an '
              'estimated game the NBA hasn\'t scheduled yet. A gold day: a light day (4 or fewer players with a game); a '
              'dark day: an overflow day (more than 10). Tap a header for its definition.</div>')

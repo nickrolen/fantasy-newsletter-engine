@@ -1,0 +1,263 @@
+"""
+rest_patterns.py -- IA2 (Nick, 11-28): the data FLAGS a rest pattern; Nick
+decides, by a rest entry (modules/absence.py REST ENTRIES). Nothing here
+changes a price: a flag is an issue with the exact phone entry to accept it.
+
+THE COUNTS (one player, one season)
+    second nights   his team's back-to-back second nights (absence.
+                    b2b_second_nights, the one definition) up to the count's day
+    after a played first night
+                    the second nights whose first night he PLAYED. Only these
+                    say anything about rest: a player out for a week misses both
+                    nights of every back-to-back in it, and that is an injury,
+                    not a rest pattern. This is the count's denominator.
+    sat             of those, the second nights he did not play
+    one-game misses his team's games he missed having played his team's game
+                    before and the game after, other than a counted second
+                    night: the rest-shaped misses outside back-to-backs. The
+                    logs cannot tell a maintenance day from a one-game knock
+                    (TEAM_STATS_BRAINSTORM s.2a: a missed game is "hurt, resting
+                    or otherwise out"), so this is reported, never flagged on.
+
+SOURCES
+    this season    data/player_actuals.json (Yahoo's games played per day, 1 or
+                   0, for every day of the season: rostered players and the
+                   hub's extras) against his CURRENT NBA team's schedule
+                   (PLAYERLIST player_nba_team; simulator_betting.
+                   team_season_dates). A player traded mid-season is counted on
+                   his current team's dates: the count says so when his days
+                   don't fit them (a played game on a day his team was idle).
+    past seasons   data/historical/HISTORICAL_PLAYERLOG.json: rows only while a
+                   league manager rostered him, had_game per day, is_injured =
+                   "had a game and 0.0 FP" (a past 0.0 game reads as missed).
+                   Context only, and partial: the nights nobody rostered him
+                   are not there.
+    team_stats     owns the roster counts (missed games on a manager's roster);
+                   it has no per-player, per-NBA-schedule count, so nothing here
+                   recounts one of its numbers.
+
+THE FLAG (config absence_rest_entry.flag): a rostered player with no rest
+entry who sat at least `sat_at_least` of his last `last_second_nights` second
+nights after a played first night. One issue per player, the title stable
+while the pattern holds (the passed-return flow dedupes by title and closes an
+issue tonight's run no longer lists: an entry set, or the pattern faded).
+NEVER applied without Nick's entry.
+
+THE NBA REPORT'S REASON is context only (IA2 C): a second night he sat that a
+stored report listed him for shows its reason ("the report gave Rest on
+11-24"). It never sets or decides anything.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from typing import Dict, Iterable, List, Optional
+
+from . import absence
+
+
+@dataclass
+class Counts:
+    """One player's counts over one season (the module docstring)."""
+    second_nights: int = 0
+    after_played: int = 0
+    sat: int = 0
+    one_game_misses: int = 0
+    recent: List[tuple] = field(default_factory=list)   # [(second night, sat)], oldest first
+    off_schedule: int = 0                                # days he played with no team game listed
+
+    def text(self) -> str:
+        return f"{self.sat} of {self.after_played}"
+
+
+def season_counts(days: Dict[str, list], team_dates: Iterable[date], through: date) -> Counts:
+    """This season's counts from player_actuals' days ({YYYY-MM-DD: [points,
+    games]}) against his team's game dates, up to `through` (inclusive)."""
+    team = sorted(d for d in set(team_dates) if d <= through)
+    tset = set(team)
+    played = {}
+    out = Counts()
+    for iso, v in (days or {}).items():
+        d = date.fromisoformat(iso)
+        if d > through:
+            continue
+        g = int(v[1])
+        if d in tset:
+            played[d] = g >= 1
+        elif g >= 1:
+            out.off_schedule += 1
+    second = absence.b2b_second_nights(team)
+    counted = set()
+    for d in sorted(second):
+        if d not in played or (d - timedelta(days=1)) not in played:
+            continue
+        out.second_nights += 1
+        if not played[d - timedelta(days=1)]:
+            continue
+        out.after_played += 1
+        counted.add(d)
+        sat = not played[d]
+        out.sat += int(sat)
+        out.recent.append((d, sat))
+    for i, d in enumerate(team):
+        if d in counted or d not in played or played[d]:
+            continue
+        if 0 < i < len(team) - 1 and played.get(team[i - 1]) and played.get(team[i + 1]):
+            out.one_game_misses += 1
+    return out
+
+
+def history_counts(rows: Iterable[dict], name: str) -> Dict[str, Counts]:
+    """{season key: Counts} from HISTORICAL_PLAYERLOG rows for one player (names
+    through PlayerIndex): only the nights a league manager rostered him."""
+    from .data_loader import PlayerIndex
+    by_season: Dict[str, Dict[date, tuple]] = {}
+    for r in rows:
+        if not PlayerIndex({str(r.get("player_name")): True}).get(name):
+            continue
+        s = str(r.get("season_key"))
+        d = date.fromisoformat(str(r["date"])[:10])
+        by_season.setdefault(s, {})[d] = (bool(r.get("had_game")), bool(r.get("is_injured")))
+    out = {}
+    for s, dd in sorted(by_season.items()):
+        c = Counts()
+        games = {d for d, (g, _i) in dd.items() if g}
+        for d in sorted(absence.b2b_second_nights(games)):
+            c.second_nights += 1
+            first = dd[d - timedelta(days=1)]
+            if first[1]:
+                continue                        # missed the first night too: not rest-shaped
+            c.after_played += 1
+            sat = dd[d][1]
+            c.sat += int(sat)
+            c.recent.append((d, sat))
+        out[s] = c
+    return out
+
+
+def history_index(rows: Iterable[dict], names: Iterable[str]) -> Dict[str, Dict[str, Counts]]:
+    """history_counts for several players in one pass over the log."""
+    from .data_loader import PlayerIndex
+    want = PlayerIndex({n: n for n in names})
+    keep: Dict[str, list] = {}
+    for r in rows:
+        hit = want.get(str(r.get("player_name")))
+        if hit is not None:
+            keep.setdefault(hit, []).append(r)
+    return {n: history_counts(keep.get(n, []), n) for n in names}
+
+
+def flagged(c: Counts, cfg: dict) -> bool:
+    """sat at least `sat_at_least` of his last `last_second_nights` second
+    nights after a played first night."""
+    last = c.recent[-int(cfg["last_second_nights"]):]
+    return sum(1 for _d, s in last if s) >= int(cfg["sat_at_least"])
+
+
+def title(name: str) -> str:
+    """Stable while the pattern holds (the passed-return flow dedupes by title)."""
+    return f"{name} keeps sitting back-to-back second nights: a rest entry?"
+
+
+def body(name: str, c: Counts, past: Dict[str, Counts], reasons: List[str], cfg: dict) -> str:
+    last = c.recent[-int(cfg["last_second_nights"]):]
+    k = sum(1 for _d, s in last if s)
+    seasons = [f"{s}: {x.text()}" for s, x in sorted(past.items(), reverse=True) if x.after_played][:3]
+    lines = [f"{name} sat {c.text()} back-to-back second nights this season (the second nights after he "
+             f"played the first; {k} of his last {len(last)})"
+             + (f" ({'; '.join(seasons)}, the nights a league manager rostered him)" if seasons else "")
+             + ".",
+             "",
+             f"Second nights: " + ", ".join(f"{d:%m-%d} {'sat' if s else 'played'}" for d, s in c.recent) + ".",
+             f"One-game misses outside back-to-backs (played the game before and after): "
+             f"{c.one_game_misses}. The logs can't tell a rest day from a one-game knock."]
+    if reasons:
+        lines.append("The NBA report: " + "; ".join(reasons) + ".")
+    lines += ["",
+              f"To treat it as a pattern: `Rest: {name} b2b` (he sits every second night; add "
+              f"` review MM/DD` for a review date other than the default). For a maintenance day "
+              f"now and then instead: `Rest: {name} 1 in 4`.",
+              "Nothing changes until you enter one. This issue closes by itself once an entry is set "
+              "or the pattern fades."]
+    return "\n".join(lines)
+
+
+def report_reasons(report_rows: Iterable[dict], name: str, nights: Iterable[date]) -> List[str]:
+    """"the report gave <reason> on MM-DD" for each of `nights` a stored NBA
+    report listed him for (the last read's entry for that game). Context only."""
+    from .data_loader import PlayerIndex
+    want = {d.isoformat() for d in nights}
+    got: Dict[str, tuple] = {}
+    for r in report_rows:
+        for e in r.get("entries") or []:
+            gd = str(e.get("game_date"))
+            if gd in want and PlayerIndex({str(e.get("player")): True}).get(name):
+                got[gd] = (e.get("status"), (e.get("reason") or "").strip())
+    out = []
+    for gd in sorted(got):
+        status, reason = got[gd]
+        out.append(f"{status}, {reason or 'no reason printed'} on {gd[5:]}")
+    return out
+
+
+def scan(data, actuals: dict, through: date, rest_entries: Iterable[str], cfg: dict,
+         report_rows: Iterable[dict] = (), history: Optional[list] = None) -> dict:
+    """Every rostered player's counts this season, and the flags.
+
+    {"players": {name: {"manager", "team", "second_nights", "after_played",
+    "sat", "one_game_misses", "recent", "has_entry"}}, "flags": [{"player",
+    "title", "body", "counts"}], "missing": [names with no actuals or team]}.
+    rest_entries: the players with a rest entry (never flagged). history: the
+    HISTORICAL_PLAYERLOG rows (default data.historical_playerlog), read only
+    for the flagged players."""
+    from .data_loader import PlayerIndex
+    from . import player_actuals as pa
+    from .simulator_betting import team_season_dates
+    teams = PlayerIndex({str(r["player_name"]): str(r["player_nba_team"]).upper()
+                         for r in data.playerlist.to_dict("records") if r.get("player_nba_team")})
+    dates = team_season_dates(data)
+    have = PlayerIndex({n: True for n in rest_entries})
+    out = {"players": {}, "flags": [], "missing": []}
+    hits = []
+    for m, names in sorted(data.get_current_rosters().items()):
+        for n in names:
+            team = teams.get(n)
+            days = pa.find_days(actuals, n) if actuals else None
+            if team is None or days is None or team not in dates:
+                out["missing"].append(n)
+                continue
+            c = season_counts(days, dates[team], through)
+            entry = have.get(n) is not None
+            out["players"][n] = {"manager": m, "team": team, "second_nights": c.second_nights,
+                                 "after_played": c.after_played, "sat": c.sat,
+                                 "one_game_misses": c.one_game_misses, "off_schedule": c.off_schedule,
+                                 "recent": [[d.isoformat(), s] for d, s in c.recent],
+                                 "has_entry": entry}
+            if not entry and flagged(c, cfg):
+                hits.append((n, c))
+    if hits:
+        past = history_index(history if history is not None else (data.historical_playerlog or []),
+                             [n for n, _c in hits])
+        rows = list(report_rows or [])
+        for n, c in hits:
+            sat_nights = [d for d, s in c.recent if s]
+            out["flags"].append({"player": n, "title": title(n),
+                                 "body": body(n, c, past.get(n) or {}, report_reasons(rows, n, sat_nights), cfg),
+                                 "counts": c.text()})
+    return out
+
+
+def threshold_table(players: dict, shapes: Iterable[tuple]) -> List[dict]:
+    """For the result: how many players each (last_second_nights,
+    sat_at_least) would flag (entries ignored)."""
+    out = []
+    for a, b in shapes:
+        cfg = {"last_second_nights": a, "sat_at_least": b}
+        names = []
+        for n, p in players.items():
+            c = Counts(recent=[(date.fromisoformat(d), s) for d, s in p["recent"]])
+            if flagged(c, cfg):
+                names.append(n)
+        out.append({"last_second_nights": a, "sat_at_least": b, "flags": len(names), "players": sorted(names)})
+    return out

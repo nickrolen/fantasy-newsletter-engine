@@ -450,6 +450,18 @@
         "_comment": "Nick's \"plays\" entry (IA1, 11-28; modules/absence.py DECIDED GAMES): \"<player> plays from <date>\" turns Yahoo's Q/D/O tag off from that date (the player is untagged: the baseline rate only). It never overrules the NBA report's Out or OFS. It expires on its own, whichever comes first: Yahoo changes his tag (a new tag or a cleared one), a filed NBA report lists him Out on or after its date, or expires_after_days days after its date (plays_from). Required: a missing key raises.",
         "expires_after_days": 7
     },
+    "absence_rest_entry": {
+        "_comment": "Nick's rest entry (IA2, 11-29; modules/absence.py REST ENTRIES): \"Rest: <player> b2b\" (he sits the second night of every back-to-back) or \"Rest: <player> 1 in N\" (each game he sits with probability 1/N). Precedence step 6: only a game OFS, an out entry, the NBA report and Yahoo's chain leave. The data only flags (modules/rest_patterns); nothing applies without Nick's entry. Every key required: a missing one raises.",
+        "review_after_days": 21,
+        "_review_after_days": "An entry with no review date given is due for review this many days after it is set. On the review date it KEEPS APPLYING and the nightly opens an issue (keep, change or remove); the issue closes when a new review date is set or the entry is removed. Proposed by the IA2 builder; confirmed by Nick, 11-29.",
+        "baseline": "net",
+        "_baseline": "net: the entry's expected misses come out of the projection's (the baseline rate on his other nights falls; the projection still sets how many games he misses, the entry sets which). keep: the rate is untouched on the other nights (the entry's misses come on top of a projection that already carries some rest). Measured on Kyrie Irving in claude/IA2_RESULT_2026-11-29.md. Nick confirmed net, 11-29.",
+        "flag": {
+            "_comment": "The data's flag (modules/rest_patterns): a rostered player with no rest entry who sat at least sat_at_least of his last last_second_nights back-to-back second nights after playing the first night. An issue with the exact phone entry; never applied. 2 of the last 4: confirmed by Nick, 11-29 (the handoff's 2 of 3 missed Kyrie).",
+            "last_second_nights": 4,
+            "sat_at_least": 2
+        }
+    },
     "keeper_rules": {
         "_comment": "Keeper counts are per-season and need NOT be uniform across managers. A manager's live picks = league_structure.total_rounds minus their keeper count, and keepers always occupy the LAST rounds. Any season after the last one listed in `seasons` inherits `default`.",
         "seasons": {

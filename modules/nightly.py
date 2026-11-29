@@ -217,7 +217,7 @@ import subprocess
 import sys
 import time
 import traceback
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 RUNS_FILE = Path("output") / "nightly_runs.jsonl"
@@ -595,11 +595,74 @@ class Run:
         self.ctx["returns"] = {"removed": removed, "issues": issues}
         if expired:                     # IA1; absent when none, so older rows read the same
             self.ctx["returns"]["plays_expired"] = expired
+        rest_issues = self._rest_issues()
+        if rest_issues is not None:     # IA2; absent when none, so older rows read the same
+            self.ctx["returns"].update(rest_issues)
         bits = [f"removed {r['player']} (back {r['return_date'][5:]}, tag {r['tag']})" for r in removed]
         bits += [f"issue: {i['title']}" for i in issues]
+        bits += [f"issue: {i['title']}" for i in (rest_issues or {}).get("rest_issues") or []]
+        if (rest_issues or {}).get("rest_flags_error"):
+            bits.append(f"REST FLAGS FAILED: {rest_issues['rest_flags_error']}")
         bits += [f"plays entry dropped: {x['player']} (from {x['plays_from'][5:]}; {x['why']})"
                  for x in expired]
         return "; ".join(bits) or "no passed return dates"
+
+    def _rest_issues(self):
+        """IA2: the rest entries' review issues (due, or Yahoo now tags him OFS:
+        from the report step's judgement) and the data's flags (modules/
+        rest_patterns: a back-to-back pattern with no entry), in the
+        passed-return issue flow (scripts/returns_issue.py: deduped by title,
+        closed the night a title is no longer listed). None when there are
+        none. A failure to count the flags never stops the run: it is named
+        (rest_flags_error) and the flags are left out."""
+        from . import absence
+        rest = (self.ctx.get("nba_report") or {}).get("rest") or {}
+        out = []
+        for x in rest.get("due") or []:
+            p, rv = x["player"], date.fromisoformat(x["review_on"])
+            title = f"Rest entry for {p} is due for review ({rv.month:02d}-{rv.day:02d}): keep, change or remove"
+            out.append({"player": p, "kind": "rest-review", "title": title,
+                        "body": (f"Your rest entry for {p} ({x['text']}) reached its review date, "
+                                 f"{rv:%a %m-%d}. It keeps applying until you answer. To keep it, enter it "
+                                 f"again with a new date: `Rest: {p} {x['form']} review MM/DD`. To change "
+                                 f"it, enter the new shape (`Rest: {p} 1 in 4`). To stop it: "
+                                 f"`Rest remove: {p}`. This issue closes by itself the night after you "
+                                 "answer.")})
+        for x in rest.get("ofs") or []:
+            p = x["player"]
+            out.append({"player": p, "kind": "rest-ofs",
+                        "title": f"Rest entry for {p}: Yahoo tags him out for the season",
+                        "body": (f"Your rest entry for {p} ({x['text']}) is not applied while Yahoo tags "
+                                 f"him OFS (out for season decides every game). If the season is over for "
+                                 f"him, remove it: `Rest remove: {p}`. This issue closes by itself once "
+                                 "it's removed or the tag clears.")})
+        err = None
+        try:
+            out += self._rest_flags()
+        except Exception as e:                          # noqa: BLE001 -- a flag never stops a run
+            err = f"{type(e).__name__}: {e}"
+        if not out and err is None:
+            return None
+        res = {"rest_issues": out}
+        if err is not None:
+            res["rest_flags_error"] = err
+        return res
+
+    def _rest_flags(self) -> list:
+        """IA2 B: modules/rest_patterns.scan over every rostered player, through
+        yesterday (the league clock), the players with a rest entry left out."""
+        from . import absence, nba_injury_report as nr, player_actuals as pa, rest_patterns as rp
+        from .data_loader import load_all_data, load_injury_overrides
+        cfg = absence.rest_config()["flag"]
+        blob = load_injury_overrides(self.base / "config" / "INJURY_OVERRIDES.json")
+        have = [str(e.get("player_name")) for e in blob.get("rest") or []]
+        actuals = pa.load(self.base, required=False)
+        if actuals is None:
+            return []                   # no actuals file: the actuals step names it, and nothing to count
+        data = load_all_data(self.base, current_week=None)
+        res = rp.scan(data, actuals, self.today - timedelta(days=1), have, cfg, nr.read_rows(self.base))
+        return [{"player": f["player"], "kind": "rest-flag", "title": f["title"], "body": f["body"]}
+                for f in res["flags"]]
 
     # -- 2
     def step_logs(self):
@@ -788,9 +851,13 @@ class Run:
         # and the report's verdicts -- recorded with the tags, read by every engine
         plays = self._plays_entries(tags, report_verdicts)
         info["plays"] = plays
-        tags.decided = {"nba_report": report_verdicts, "plays": plays["live"]}
-        if plays["lines"]:
-            info["summary"] = f"{info['summary']}; " + "; ".join(plays["lines"])
+        # IA2: Nick's rest entries, judged once for this run (live / due / OFS)
+        rest = self._rest_entries(tags)
+        if rest["live"] or rest["due"] or rest["ofs"] or rest["inert"]:
+            info["rest"] = rest          # absent when there are none, so older rows read the same
+        tags.decided = {"nba_report": report_verdicts, "plays": plays["live"], "rest": rest["live"]}
+        if plays["lines"] or rest["lines"]:
+            info["summary"] = f"{info['summary']}; " + "; ".join(plays["lines"] + rest["lines"])
         self.ctx["nba_report"] = info
         rec = tag_records.append(self.base, tags, run_id=self.run_id, mode=self.mode,
                                  week=self.week, now=self.now)
@@ -862,6 +929,46 @@ class Run:
             else:
                 out["live"][key] = pf
                 out["lines"].append(f"Commissioner's call: {key} plays from {pf[5:]}")
+        return out
+
+    def _rest_entries(self, tags) -> dict:
+        """IA2: every rest entry in config/INJURY_OVERRIDES.json on the run's
+        day: {"live": {rostered player: shape}, "due": [{player, review_on,
+        text}], "ofs": [{player, text}], "inert": [{player, why}], "lines"}.
+        A live entry keeps applying on and after its review date ("due": the
+        nightly asks Nick). An entry for a player Yahoo tags OFS is kept OUT of
+        the run (the engine would raise, absence.RestEntryConflict) and asked
+        about instead. One for a player on no roster is inert."""
+        from . import absence
+        from .data_loader import PlayerIndex, load_all_data, load_injury_overrides
+        out = {"live": {}, "due": [], "ofs": [], "inert": [], "lines": []}
+        blob = load_injury_overrides(self.base / "config" / "INJURY_OVERRIDES.json")
+        entries = list(blob.get("rest") or [])
+        if not entries:
+            return out
+        data = load_all_data(self.base, current_week=None)
+        roster = PlayerIndex({n: n for v in data.get_current_rosters().values() for n in v})
+        for e in entries:
+            name = str(e.get("player_name"))
+            shape = absence.rest_spec({k: e[k] for k in ("kind", "n") if k in e})
+            text = absence.rest_text(shape)
+            rv = absence.rest_review_on(e)
+            if absence.rest_entry_due(e, self.today):
+                form = "b2b" if shape["kind"] == "b2b" else f"1 in {shape['n']}"
+                out["due"].append({"player": name, "review_on": rv.isoformat(), "text": text, "form": form})
+            key = roster.canonical(name)
+            if key is None:
+                out["inert"].append({"player": name, "why": "not on a roster"})
+                continue
+            hit = tags.canonical(key)
+            tag_now = tags[hit] if hit is not None else None
+            if tag_now is not None and absence.season_out(tag_now):
+                out["ofs"].append({"player": key, "text": text})
+                out["lines"].append(f"rest entry for {key} not applied: Yahoo tags him "
+                                    f"{absence.normalised_tag(tag_now)}")
+                continue
+            out["live"][key] = shape
+            out["lines"].append(f"Commissioner's call: {key} {text} (review {rv.month:02d}-{rv.day:02d})")
         return out
 
     # -- poll (step 3b): the transactions the sync just logged name the cause
@@ -1779,6 +1886,10 @@ def main(argv=None) -> int:
             print(f"RETURN PASSED: removed {r['player']} (back {r['return_date']}, tag {r['tag']})")
         for i in ret["issues"]:
             print(f"RETURN PASSED: {i['title']}")
+        for i in ret.get("rest_issues") or []:          # IA2
+            print(f"REST: {i['title']}")
+        if ret.get("rest_flags_error"):
+            print(f"REST FLAGS FAILED (no flag issues tonight): {ret['rest_flags_error']}")
         _gh_flag("returns")
     rep_ = row.get("nba_report") or {}
     if rep_.get("summary"):

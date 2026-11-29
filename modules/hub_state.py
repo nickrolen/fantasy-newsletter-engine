@@ -481,6 +481,8 @@ class Availability:
     # IA1: nothing decided unless __init__ says so (an instance built without it reads none)
     _report: dict = {}
     _plays: dict = {}
+    _rest: dict = {}
+    _rest_review: dict = {}
     decided: dict = {}
 
     def __init__(self, rosters: dict, il_slots: dict, tags: dict, overrides: dict,
@@ -496,7 +498,10 @@ class Availability:
         verdict on each game it covers (it decides that game, ahead of the
         tag: plays / Q's range / D out / Out marked) and Nick's live plays
         entries (his tag does not count from their date). The same verdicts
-        the lines price through absence.plan_games."""
+        the lines price through absence.plan_games. IA2: decided["rest"],
+        Nick's live rest entries: a b2b entry's second nights show him out,
+        marked as a rest (rests(), grid status "rest"); a "1 in N" entry
+        changes no night here (which night is a draw), only his chip."""
         from .data_loader import PlayerIndex
         from . import absence
         if not isinstance(today, date):
@@ -515,6 +520,9 @@ class Availability:
         self._report = PlayerIndex({k: {date.fromisoformat(d): x for d, x in v.items()}
                                     for k, v in (self.decided.get("nba_report") or {}).items()})
         self._plays = PlayerIndex({k: date.fromisoformat(v) for k, v in (self.decided.get("plays") or {}).items()})
+        self._rest = PlayerIndex(dict(self.decided.get("rest") or {}))
+        self._rest_review = PlayerIndex({str(e.get("player_name")): str(e.get("review_on") or "")
+                                         for e in (self.overrides.get("rest") or [])})
         for m, names in rosters.items():
             for n in names:
                 if (self.info.get(n) or {}).get("nba_team") is None:
@@ -566,6 +574,34 @@ class Availability:
         """His live plays entry's date, or None."""
         return self._plays.get(name)
 
+    # --- IA2: Nick's rest entries
+    def rest_of(self, name: str):
+        """His live rest entry's shape (absence.rest_spec), or None."""
+        return self._rest.get(name)
+
+    def rests(self, name: str, d: date) -> bool:
+        """His b2b rest entry sits him on d: his team's back-to-back second
+        night (absence.b2b_second_nights, the one definition) that nothing
+        above the entry decides (absence.py step 6) -- not an out entry or OFS
+        (out_firm), not a game the NBA report covers (its verdict decides, its
+        Out included), not a step-3b Out, and not one of his team's next
+        MAX_TAG_GAMES games while a Q/D/O tag counts (the chain decides those).
+        A "1 in N" entry decides no single night here: False."""
+        spec = self.rest_of(name)
+        if not spec or spec.get("kind") != "b2b" or not self.has_game(name, d):
+            return False
+        team = self.team_dates.get(self.info[name]["nba_team"], ())
+        if d not in self.absence.b2b_second_nights(team):
+            return False
+        if self.verdict(name, d) is not None or self.nba_outs.get(name) == d or self.out_firm(name, d):
+            return False
+        tag = self.tag_on(name, d)
+        if tag is not None and self.absence.chain_tag(tag) is not None:
+            nxt = sorted(x for x in team if x >= self.today)[:self.absence.MAX_TAG_GAMES]
+            if d in nxt:
+                return False
+        return True
+
     def tag_on(self, name: str, d: date):
         """His Yahoo tag as it counts on d: None from a live plays entry's date."""
         pf = self.plays_from(name)
@@ -584,6 +620,14 @@ class Availability:
         if pf is not None:
             out.append({"text": f"Commissioner's call: plays from {pf:%a} {pf.month:02d}-{pf.day:02d}",
                         "kind": "note"})
+        spec = self.rest_of(name)
+        if spec:                             # IA2: the commissioner's rest call
+            rv = self._rest_review.get(name)
+            when = ""
+            if rv:
+                r = date.fromisoformat(rv[:10])
+                when = f" (review {r.month:02d}-{r.day:02d})"
+            out.append({"text": f"Commissioner's call: {self.absence.rest_text(spec)}{when}", "kind": "note"})
         nxt = self.next_game(name)
         v = self.verdict(name, nxt) if nxt is not None else None
         if v is not None:
@@ -662,8 +706,10 @@ class Availability:
         if self.nba_outs.get(name) == d:
             return True
         tag = self.tag_on(name, d)
-        return (tag is not None and self.absence.normalised_tag(tag) == "D"
-                and d == self.next_game(name))
+        if (tag is not None and self.absence.normalised_tag(tag) == "D"
+                and d == self.next_game(name)):
+            return True
+        return self.rests(name, d)           # IA2: a b2b rest entry's second night
 
     def out_firm(self, name: str, d: date) -> bool:
         """OFS, an O tag's next 3 games, an injury entry's dates. IA1: a game
@@ -697,8 +743,9 @@ class Availability:
 
     def grid_status(self, name: str, d: date) -> str:
         """"none" (no game), "out", "nba" (out: the NBA report has him Out that
-        game), "maybe" (a Q tag's next game: the range's high end counts him,
-        the low end doesn't) or "plays".
+        game), "rest" (out: his b2b rest entry's second night, IA2), "maybe"
+        (a Q tag's next game: the range's high end counts him, the low end
+        doesn't) or "plays".
           O       unchanged: out for his team's next 3 games (out_firm());
           D       out for his next game only (out(), the one D rule); later
                   games count as playing;
@@ -722,6 +769,8 @@ class Availability:
             return {"plays": "plays", "Q": "maybe", "D": "out"}[v]
         if self.nba_outs.get(name) == d:
             return "nba"
+        if self.rests(name, d):              # IA2: out, marked as a rest
+            return "rest"
         if self.out(name, d):
             return "out"
         tag = self.tag_on(name, d)

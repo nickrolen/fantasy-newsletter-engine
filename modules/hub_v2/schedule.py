@@ -148,8 +148,9 @@ def strip_day(src, m: str, d: date, today: date, standins: dict) -> dict:
     i_hi = x.idle[1]
     il = av.il.get(m) or {}
     names = [n for n in av.rosters.get(m, [])]
+    rests = [n for n in names if n not in il and n not in x.nba_out and av.rests(n, d)]   # IA2
     outs = [n for n in names if n not in il and av.has_game(n, d) and not av.plays(n, d)
-            and n not in x.nba_out]
+            and n not in x.nba_out and n not in rests]
     il_g = [n for n in names if n in il and av.has_game(n, d)]
     q = [p for p in x.started if p not in set(x.sure_started)]
     head = f"{dmd(d)} {DOT} " + (_plural(x.nba, "NBA game") if x.nba else "no NBA games")
@@ -166,6 +167,8 @@ def strip_day(src, m: str, d: date, today: date, standins: dict) -> dict:
         lines.append([f"{DAGGER} Out tonight (NBA report)", str(len(x.nba_out)), ", ".join(x.nba_out)])
     if outs:
         lines.append(["Out", str(len(outs)), ", ".join(outs)])
+    if rests:
+        lines.append(["Resting (commissioner's call)", str(len(rests)), ", ".join(rests)])
     if il_g:
         lines.append(["In IL slots (don't score)", str(len(il_g)), ", ".join(il_g)])
     est = x.est
@@ -240,6 +243,8 @@ def grid_rows(src, m: str, days: List[date], blocks: dict, card_of, info, today:
                 c["c"] = "il"
             elif n in x.nba_out:
                 c["c"] = "nba"
+            elif av.rests(n, d):
+                c["c"] = "rest"                                  # IA2: the commissioner's rest call
             elif not av.plays(n, d):
                 c["c"] = "out"
             elif n in x.sure_started:

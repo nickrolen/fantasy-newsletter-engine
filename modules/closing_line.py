@@ -715,7 +715,7 @@ def align_to_close(tags, rostered) -> tuple:
     # still rostered at the close; one who left takes none (a free agent's are
     # never computed), and one who joined has none (his Yahoo tag stands)
     dec = dict(getattr(tags, "decided", None) or {})
-    for part in ("nba_report", "plays"):
+    for part in ("nba_report", "plays", "rest"):      # IA2: rest entries the same way
         if part in dec:
             dec[part] = {n: v for n, v in dec[part].items() if roster.canonical(n) is not None}
     return (Tags(keep, fa, tags.free_agents_assumed_healthy, outs or None, fa_outs or None, dec or None),

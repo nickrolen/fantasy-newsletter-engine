@@ -172,6 +172,11 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
                                  by=by, issue=issue)
         elif f == "remove-plays":
             ch = ov.remove_plays_change(base, p["name"], now=now, by=by, issue=issue)
+        elif f == "rest":                                # IA2
+            review = pe.resolve_day(p["md"], now.date(), sched) if p.get("md") else None
+            ch = ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue)
+        elif f == "rest-remove":
+            ch = ov.remove_rest_change(base, p["name"], now=now, by=by, issue=issue)
         else:
             ch = ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
         ov.apply(base, ch)

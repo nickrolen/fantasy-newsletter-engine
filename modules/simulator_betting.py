@@ -453,7 +453,9 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
     decided (IA1; default: the tags' own, Tags.decided): a chain-tagged
     player the NBA report has playing his first game from `start`, or whose
     live plays entry dates from `start` or earlier, is known healthy there and
-    starts healthy like an untagged player (absence.baseline_tagged)."""
+    starts healthy like an untagged player (absence.baseline_tagged). IA2: a
+    live rest entry (decided "rest") under absence_rest_entry.baseline "net"
+    takes its expected misses out of his rate (absence.rest_absence)."""
     params = data.__dict__.get("_baseline_params")
     if params is None:
         params = data.__dict__["_baseline_params"] = absence.baseline_params()
@@ -466,6 +468,8 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
     dec = absence.decided_checked(decided if decided is not None
                                   else getattr(injury_statuses, "decided", None))
     didx = absence.decided_index(dec) if dec else None
+    ridx = absence.rest_index(dec)
+    net = ridx is not None and absence.rest_config()["baseline"] == "net"
     dates = team_season_dates(data)
     weeks = schedule_week_dates(data)
     out = {}
@@ -493,13 +497,20 @@ def baseline_blocks(data: FantasyData, team_projections, draws, anchor: date,
             override = absence.override_absence(
                 weeks, dates.get(team, []), anchor, p.out_weeks, p.return_week, p.return_date,
                 p.out_from, p.return_games, p.total_week_games, player=name)
+            rest = (0, 0.0)
+            if net:                     # IA2: the rest entry's misses come out of the rate
+                spec = absence.rest_for(ridx, name)
+                if spec:
+                    rest = absence.rest_absence(spec, dates.get(team, []), anchor,
+                                                absence.remaining_team_games(dates.get(team, []), anchor,
+                                                                             params))
             key = ("baseline", season, name, team, miss_rate, anchor, override, out_for_season,
-                   start, is_tagged)
+                   start, is_tagged) + ((rest,) if rest != (0, 0.0) else ())
             hit = draws._memo.get(key)
             if hit is None:
                 hit = absence.BaselineBlocks(draws.seed, season, name, dates.get(team, []),
                                              anchor, miss_rate, draws.n, params, override,
-                                             out_for_season, start=start, tagged=is_tagged)
+                                             out_for_season, start=start, tagged=is_tagged, rest=rest)
                 draws._memo[key] = hit
             out[name] = hit
     return out
@@ -514,7 +525,9 @@ def entry_available(n: int, entry: tuple, d: date, u_rate, tag_block, base_block
     (TagBlock.forced, step 3b) is a certain miss, ahead of all but OFS. A
     game the report has him playing (TagBlock.plays, IA1) is played: no tag,
     no baseline (an override's own pro-rate still applies: entries come
-    first, absence.py PRECEDENCE)."""
+    first, absence.py PRECEDENCE). IA2: on a game the tag's chain leaves, in a
+    week no override governs, Nick's rest entry (TagBlock.rest_missed) and
+    then the baseline -- a rest night is a miss whatever the baseline draws."""
     if base_block is not None and base_block.season_out:
         return np.zeros(n, dtype=bool)      # OFS: every remaining game
     if tag_block is not None and d in tag_block.forced:
@@ -528,10 +541,14 @@ def entry_available(n: int, entry: tuple, d: date, u_rate, tag_block, base_block
     out_today = tag_block.missed(d) if tag_block is not None else None
     if out_today is not None:
         avail &= ~out_today
-    elif entry[7] and base_block is not None:
-        b = base_block.missed(d)
-        if b is not None:
-            avail &= ~b
+    elif entry[7]:
+        r = tag_block.rest_missed(d) if tag_block is not None else None
+        if r is not None:
+            avail &= ~r                     # IA2: the rest entry (absence.py step 6)
+        if base_block is not None:
+            b = base_block.missed(d)
+            if b is not None:
+                avail &= ~b
     return avail
 
 
@@ -590,6 +607,19 @@ class TagBlock(NamedTuple):
     forced: frozenset = frozenset()   # step 3b: dates the NBA report has him Out -- certain misses
     plays: frozenset = frozenset()    # IA1: dates the NBA report has him playing -- played
     extra: tuple = ()                 # IA1: ((games, k), ...) chains the NBA report starts
+    rest: frozenset = frozenset()     # IA2: a b2b rest entry's nights (GamePlan.rest) -- certain misses
+    rest_draw: tuple = ()             # IA2: (draws, player, P) for a "1 in N" entry: keyed ("rest", player, date)
+
+    def rest_missed(self, d: date):
+        """IA2: bool over simulations -- his rest entry sits him on d -- or None
+        when the entry says nothing about d (absence.py step 6). The caller
+        (entry_available) asks only on a game the chain and the report leave."""
+        if d in self.rest:
+            return np.ones(len(self.k), dtype=bool)
+        if self.rest_draw:
+            draws, player, p = self.rest_draw
+            return draws.uniforms("rest", player, d) < p
+        return None
 
     def missed(self, d: date):
         """bool over simulations, or None if d is not an open chain game."""
@@ -669,6 +699,10 @@ def tag_blocks(
                                   else getattr(injury_statuses, "decided", None))
     if not injury_statuses and not outs and not dec:
         return {}
+    ridx = absence.rest_index(dec)                  # IA2: Nick's live rest entries
+    teams_of = ({name: p.nba_team.upper() for tp in team_projections.values() for name, p in tp.players.items()}
+                if ridx is not None else {})
+    season_dates = team_season_dates(data) if ridx is not None else {}
     out_idx = PlayerIndex({k: date.fromisoformat(str(v)) for k, v in (outs or {}).items()})
     obs_idx = PlayerIndex(observed or {})
     didx = absence.decided_index(dec) if dec else None
@@ -689,9 +723,11 @@ def tag_blocks(
             obs, basis = (), "not observed in the logs: unconditional block"
         if didx is not None:
             verdicts, plays_from = absence.decided_for(dec, name, didx)
-            if verdicts or plays_from is not None:
+            rest = absence.rest_for(ridx, name)
+            if verdicts or plays_from is not None or rest:
                 out[name] = _decided_block(draws, name, tag, games, anchor, obs, basis, open_from,
-                                           verdicts, plays_from)
+                                           verdicts, plays_from, rest,
+                                           season_dates.get(teams_of.get(name), []))
                 continue
         forced = out_idx.get(name) if tag != "O" else None      # an O tag already covers it
         if forced is not None and len(obs) == len(resolved) and len(games) > len(obs) \
@@ -713,17 +749,23 @@ def tag_blocks(
                 if name in out:
                     continue
                 verdicts, plays_from = absence.decided_for(dec, name, didx)
-                if not verdicts and plays_from is None:
+                rest = absence.rest_for(ridx, name)
+                if not verdicts and plays_from is None and not rest:
                     continue
                 status = st_idx.get(name)
                 if plays_from is not None and status is not None and absence.season_out(status):
                     raise absence.PlaysEntryConflict(
                         f"{name} is tagged {status} (out for season) and has a live plays entry "
                         f"from {plays_from.isoformat()}: one of the two is stale")
+                if rest and status is not None and absence.season_out(status):
+                    raise absence.RestEntryConflict(
+                        f"{name} is tagged {status} (out for season) and has a live rest entry "
+                        f"({absence.rest_text(rest)}): one of the two is stale")
                 if status is not None and absence.season_out(status):
                     continue                    # OFS: every remaining game, ahead of the report
                 out[name] = _decided_block(draws, name, None, [], None, (), "no chain tag",
-                                           open_from, verdicts, plays_from)
+                                           open_from, verdicts, plays_from, rest,
+                                           season_dates.get(teams_of.get(name), []))
     if out_idx:
         n = draws.n if draws is not None else 0
         for tp in team_projections.values():
@@ -740,11 +782,12 @@ def tag_blocks(
 
 
 def _decided_block(draws, name: str, tag, games, anchor, obs: tuple, basis: str, open_from: date,
-                   verdicts: dict, plays_from) -> TagBlock:
+                   verdicts: dict, plays_from, rest: dict = None, team_games=()) -> TagBlock:
     """IA1: one player's TagBlock from absence.plan_games -- Yahoo's chain as
     the report and a plays entry reshape it, and any chain the report starts.
-    The chain Yahoo's tag drives keeps its draw ("absence", player, anchor)."""
-    plan = absence.plan_games(tag, games, obs, open_from, verdicts, plays_from)
+    The chain Yahoo's tag drives keeps its draw ("absence", player, anchor).
+    IA2: a rest entry's nights (b2b) or keyed draws (1 in N) ride on it."""
+    plan = absence.plan_games(tag, games, obs, open_from, verdicts, plays_from, rest, team_games)
     n = draws.n
     main_games, main_k, start = [], np.zeros(n, dtype=int), 0
     extra = []
@@ -759,7 +802,8 @@ def _decided_block(draws, name: str, tag, games, anchor, obs: tuple, basis: str,
             extra.append((list(run.games), np.asarray(absence.missed_from_steps(u, run.probs))))
     note = "; ".join(plan.notes)
     return TagBlock(main_games, main_k, start, f"{basis}; {note}" if note else basis,
-                    frozenset(plan.out), frozenset(plan.plays), tuple(extra))
+                    frozenset(plan.out), frozenset(plan.plays), tuple(extra), frozenset(plan.rest),
+                    (draws, name, plan.rest_p) if plan.rest_p else ())
 
 
 @dataclass(frozen=True)

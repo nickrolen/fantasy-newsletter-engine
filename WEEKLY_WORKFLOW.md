@@ -542,6 +542,29 @@ It refuses a player with no Q/D/O tag, an OFS player, a past date, and a date
 his injury entry keeps him out. The NBA report itself decides every game it
 covers both ways (available, Q, D, Out) without any entry.
 
+**Rest patterns: a "rest" entry (IA2, 11-29).** When a player sits a pattern of
+games on purpose (Kyrie, about one game of each back-to-back), say so; the
+engine never decides it from the data. From the phone: `Rest: Kyrie Irving b2b`
+(he sits every back-to-back's second night) or `Rest: Kyrie Irving 1 in 4` (a
+maintenance day: each game he sits with probability 1 in 4), optionally with
+` review 12/31`; remove it with `Rest remove: Kyrie Irving`. From the desk:
+
+```cmd
+python scripts\overrides.py rest "Kyrie Irving" --b2b --review 2026-12-31
+python scripts\overrides.py rest "Kyrie Irving" --one-in 4
+python scripts\overrides.py remove-rest "Kyrie Irving"
+```
+
+It decides only a game nothing else does (an injury entry, the NBA report and
+Yahoo's Q/D/O come first), and the hub shows "Commissioner's call: rests on
+back-to-backs (review 12-31)" and marks those nights REST in Team > Schedule.
+With no review date it is due 21 days after it is set
+(`absence_rest_entry.review_after_days`); on that date it keeps applying and
+an issue asks you to keep (enter it again with a new date), change or remove
+it. The nightly also opens an issue when a rostered player with no entry sits
+2 of his last 4 back-to-back second nights (`absence_rest_entry.flag`), with
+the exact entry to accept it; nothing changes until you enter one.
+
 **Then set `"last_updated": "YYYY-MM-DD"` to today**, even if nothing changed.
 It is the review stamp: an empty `players` list can be correct, an empty
 `last_updated` means nobody looked. This file is the engine's only

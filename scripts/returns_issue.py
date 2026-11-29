@@ -12,6 +12,11 @@ with no tag known, it asks Nick, here: one issue per player while it is open
 (label return-passed). The workflow creates a title only when no open issue
 has it (dedupe by title), and closes an open one whose title tonight's run no
 longer lists (Nick answered it with an entry). Nothing here calls GitHub.
+
+IA2: the rest entries' issues ride the same flow (the block's "rest_issues",
+modules/nightly._rest_issues): a rest entry due for review, one Yahoo now tags
+OFS, and the data's back-to-back flags (modules/rest_patterns). Each title is
+stable while it stands, so the dedupe and the closing work unchanged.
 """
 
 from __future__ import annotations
@@ -32,17 +37,22 @@ def returns_block(runs_file: str, skip: int):
     return blocks[-1] if blocks else None
 
 
+def _all(block) -> list:
+    b = block or {}
+    return list(b.get("issues") or []) + list(b.get("rest_issues") or [])
+
+
 def titles(block) -> list:
-    return [i["title"] for i in (block or {}).get("issues") or []]
+    return [i["title"] for i in _all(block)]
 
 
 def body(block, title: str, run_url: str = "") -> str:
-    hit = next((i for i in (block or {}).get("issues") or [] if i["title"] == title), None)
+    hit = next((i for i in _all(block) if i["title"] == title), None)
     if hit is None:
         raise SystemExit(f"no passed-return issue titled {title!r} in the run")
     out = [hit["body"], ""]
     removed = (block or {}).get("removed") or []
-    if removed:
+    if removed and not str(hit.get("kind", "")).startswith("rest"):
         out.append("Removed tonight (no O/OFS tag in Yahoo): "
                    + ", ".join(f"{r['player']} (back {r['return_date'][5:]})" for r in removed) + ".")
         out.append("")

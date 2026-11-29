@@ -14,6 +14,12 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
                                              from that day (IA1)            expires on its own)
   Injury remove: <player> plays              remove his plays entry       (remove-plays)
 
+  Rest: <player> b2b [review MM/DD]          he sits every back-to-back's  (overrides.py rest;
+                                             second night (IA2)             a review date: given,
+  Rest: <player> 1 in N [review MM/DD]       each game he sits with         or absence_rest_entry.
+                                             probability 1/N (N >= 2)       review_after_days)
+  Rest remove: <player>                      remove his rest entry        (remove-rest)
+
   <Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]
   Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]
                                              the move ledger (move_ledger's grammar)
@@ -24,7 +30,8 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Block: <Manager> buying | selling | neutral    set his mode
   Block: <Manager> clear                         empty both lists, mode neutral
 
-- Keywords ("Injury", "remove", "back", "notes", "out for season") are matched
+- Keywords ("Injury", "Rest", "remove", "back", "notes", "out for season",
+  "b2b", "in", "review") are matched
   without regard to case; the canonical spelling is the one above, and
   format_title(parse_title(t)) == t for every canonical title (tested).
 - MM/DD is the next such day inside the current fantasy season: outside the
@@ -57,6 +64,9 @@ FORMS = (
     "Injury remove: <player>",
     "Injury: <player> plays from MM/DD",
     "Injury remove: <player> plays",
+    "Rest: <player> b2b  (optional: review MM/DD)",
+    "Rest: <player> 1 in N  (N 2 or more; optional: review MM/DD)",
+    "Rest remove: <player>",
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
     "Block: <Manager> untouchable <player>[, ...]",
@@ -75,6 +85,11 @@ RE_ADD = re.compile(r"^\s*injury\s*:\s*(?P<subject>\S.*?)\s*,\s*back\s+" + _MD +
 RE_RETURN = re.compile(r"^\s*injury\s*:\s*(?P<name>[^,]*?\S)\s+back\s+" + _MD + r"\s*$", re.I)
 RE_NOTES = re.compile(r"^\s*injury\s*:\s*(?P<name>[^,]*?\S)\s+notes\s+(?P<notes>\S.*?)\s*$", re.I)
 RE_INJURY_ANY = re.compile(r"^\s*injury\b", re.I)
+# IA2: rest entries
+RE_REST_REMOVE = re.compile(r"^\s*rest\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
+RE_REST = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?:(?P<b2b>b2b)|1\s+in\s+(?P<n>\d+))"
+                     r"(?:\s+review\s+(?P<rm>\d{1,2})/(?P<rd>\d{1,2}))?\s*$", re.I)
+RE_REST_ANY = re.compile(r"^\s*rest\b", re.I)
 RE_BLOCK = re.compile(r"^\s*block\s*:\s*(?P<rest>\S.*?)\s*$", re.I)
 RE_BLOCK_ANY = re.compile(r"^\s*block\b", re.I)
 # after "Block: <Manager> ": the list forms, the modes, clear
@@ -131,6 +146,23 @@ def parse_title(title: str, managers=None) -> dict:
         return {"kind": "injury", "form": "set-notes", "name": m["name"], "notes": m["notes"]}
     if RE_INJURY_ANY.match(t):
         raise _refuse(f"{t!r} starts like an injury entry but matches none of its forms.")
+    m = RE_REST_REMOVE.match(t)
+    if m:
+        return {"kind": "injury", "form": "rest-remove", "name": m["name"]}
+    m = RE_REST.match(t)
+    if m:
+        if m["b2b"]:
+            spec = {"kind": "b2b"}
+        else:
+            n = int(m["n"])
+            if n < 2:
+                raise _refuse(f"{t!r}: \"1 in {n}\" is not a rest pattern; N is 2 or more "
+                              "(`Rest: <player> b2b` for every back-to-back's second night).")
+            spec = {"kind": "one_in", "n": n}
+        md = (int(m["rm"]), int(m["rd"])) if m["rm"] else None
+        return {"kind": "injury", "form": "rest", "name": m["name"], "spec": spec, "md": md}
+    if RE_REST_ANY.match(t):
+        raise _refuse(f"{t!r} starts like a rest entry but matches none of its forms.")
     if RE_BLOCK_ANY.match(t):
         if managers is None:
             from .data_loader import MANAGERS
@@ -202,6 +234,13 @@ def format_title(p: dict) -> str:
                                                 ("il_activate", "IL-")) for n in q[kind]]
         return f"{q['manager']} move: " + " ".join(parts)
     f = p["form"]
+    if f == "rest-remove":
+        return f"Rest remove: {p['name']}"
+    if f == "rest":
+        s = p["spec"]
+        what = "b2b" if s["kind"] == "b2b" else f"1 in {s['n']}"
+        rv = f" review {p['md'][0]:02d}/{p['md'][1]:02d}" if p.get("md") else ""
+        return f"Rest: {p['name']} {what}{rv}"
     if f == "remove-plays":
         return f"Injury remove: {p['name']} plays"
     if f == "plays":
@@ -298,4 +337,10 @@ def cause_of(action: str, player: str, after: Optional[dict]) -> str:
                 f"{md_text(date.fromisoformat(after['plays_from']))}")
     if action == "plays-remove":
         return f"plays entry removed: {player}"
+    if action == "rest":
+        from .absence import rest_text
+        shape = {k: after[k] for k in ("kind", "n") if k in after}
+        return f"commissioner's call: {player} {rest_text(shape)}"
+    if action == "rest-remove":
+        return f"rest entry removed: {player}"
     raise ValueError(f"unknown action {action!r}")

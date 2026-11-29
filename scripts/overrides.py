@@ -65,6 +65,19 @@ plays       from that date his Yahoo Q/D/O tag does not apply (the baseline
             absence_plays_entry.expires_after_days after its date (the nightly
             drops it and says so). See plays_change for what refuses.
 
+IA2 (Nick, 11-28), rest entries -- Nick decides a rest pattern; the data only flags:
+
+    python scripts/overrides.py rest "Kyrie Irving" --b2b [--review 2026-12-31]
+    python scripts/overrides.py rest "Kyrie Irving" --one-in 4 [--review 2026-12-31]
+    python scripts/overrides.py remove-rest "Kyrie Irving"
+
+rest        b2b: he sits the second night of every back-to-back; --one-in N:
+            each game he sits with probability 1/N (modules/absence.py REST
+            ENTRIES). Stored in the file's "rest" list with a review date (given,
+            or absence_rest_entry.review_after_days from today); on it the entry
+            keeps applying and the nightly asks (keep, change or remove). A second
+            rest entry for him replaces the first. See rest_change for refusals.
+
 NAMES: a full name as PlayerIndex matches it (accents, suffixes, initials),
 else a UNIQUE last name ("Tatum"); two or more refuse listing the candidates,
 none refuses with the nearest names (modules/move_ledger.resolve_name, the
@@ -518,6 +531,120 @@ def remove_plays_change(base: Path, name: str, *, now: datetime = None, by: str,
             "row": row, "shown": [why] if why else []}
 
 
+# =============================================================================
+# IA2: rest entries (Nick, 11-28) -- "he rests on back-to-backs" / "about 1 in N"
+# =============================================================================
+#
+#     python scripts/overrides.py rest "Kyrie Irving" --b2b [--review 2026-12-31]
+#     python scripts/overrides.py rest "Kyrie Irving" --one-in 4
+#     python scripts/overrides.py remove-rest "Kyrie Irving"
+#
+# Stored in config/INJURY_OVERRIDES.json's "rest" list:
+#     {"player_name", "nba_team", "kind": "b2b" | "one_in", ("n": N), "review_on",
+#      "set_at", "set_by"}
+# review_on: the date given, else absence_rest_entry.review_after_days after
+# today (the league clock). Refused: a player who matches no NBA player; one
+# Yahoo tags OFS in the latest tag record (the season is over for him); a review
+# date in the past or outside the season; N not a whole number >= 2. A second
+# rest entry for him replaces the first, and says so.
+
+REST_KEYS = ("player_name", "nba_team", "kind", "n", "review_on", "set_at", "set_by")
+
+
+def resolve_rest_entry(blob: dict, name: str) -> tuple:
+    """(index in rest, the entry's own name), as resolve_entry for "rest"."""
+    from modules import move_ledger as ml
+    rest = list(blob.get("rest") or [])
+    names = [str(e.get("player_name")) for e in rest]
+    try:
+        hit = ml.resolve_name(name, names, "(among the rest entries)")
+    except ml.NameAmbiguous as e:
+        raise ie.EntryRefused(str(e)) from None
+    except ml.NameUnknown:
+        raise ie.EntryRefused(f"{name!r} has no rest entry (rest entries: "
+                              f"{', '.join(sorted(names)) or 'none'})") from None
+    return names.index(hit), hit
+
+
+def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, now: datetime = None,
+                by: str, issue=None, reference=None, tag_now: str = None) -> dict:
+    """A rest entry: "<player> b2b" or "<player> 1 in N", reviewed on
+    `review_on` (default: absence_rest_entry.review_after_days from today).
+    Returns the change (apply() writes). tag_now: his Yahoo tag (default: the
+    latest tag record's; unknown is allowed -- only OFS refuses)."""
+    from datetime import timedelta
+    from modules import absence
+    now = now or league_now()
+    today = now.date()
+    try:
+        shape = absence.rest_spec(spec)
+    except ValueError as e:
+        raise ie.EntryRefused(f"{e}. A rest entry is `Rest: <player> b2b` or `Rest: <player> 1 in N` "
+                              "(N 2 or more).") from None
+    ref = reference or nr.Reference(base)
+    name = resolve_player(name, ref)
+    schedule = _read(base, SCHEDULE)
+    weeks = ie.fantasy_weeks(schedule)
+    first, last = weeks[0][1], weeks[-1][2]
+    days = absence.rest_config()["review_after_days"]
+    if review_on is None:
+        review_on = today + timedelta(days=days)
+        how = f"the default, {days} days from today"
+    else:
+        how = "as given"
+        if review_on <= today:
+            raise ie.EntryRefused(f"review {review_on} is not after today ({today}, league clock): "
+                                  "a review date is a day to come.")
+    if not (first <= review_on <= last):
+        raise ie.EntryRefused(f"review {review_on} is outside the 2026-27 fantasy season ({first} to {last})"
+                              + (": give one inside it (` review MM/DD`)" if how != "as given" else "."))
+    if tag_now is None:
+        tag_now, _run = latest_tag(base, name)
+    if tag_now is not None and absence.season_out(tag_now):
+        raise ie.EntryRefused(f"{name} is tagged {absence.normalised_tag(tag_now)} (out for season) in "
+                              "Yahoo: there is no game for a rest entry to decide.")
+    team, _source = ref.team_for(name)
+    entry = {"player_name": name, "nba_team": team, "kind": shape["kind"]}
+    if shape["kind"] == "one_in":
+        entry["n"] = shape["n"]
+    entry.update(review_on=review_on.isoformat(), set_at=now.isoformat(timespec="seconds"), set_by=str(by))
+    blob = _read(base, OVERRIDES)
+    rest = list(blob.get("rest") or [])
+    idx = PlayerIndex({str(e.get("player_name")): i for i, e in enumerate(rest)})
+    hit = idx.canonical(name)
+    before = None
+    what = ("he sits the second night of every back-to-back his team plays" if shape["kind"] == "b2b"
+            else f"each game he sits with probability 1 in {shape['n']}")
+    shown = [f"Commissioner's call: {absence.rest_text(shape)} -- {what}, on the games nothing else "
+             f"decides (an out entry, the NBA report and Yahoo's Q/D/O come first).",
+             f"Review on {review_on:%a %m-%d} ({how}): it keeps applying, and the nightly asks you to "
+             "keep, change or remove it."]
+    if hit is not None:
+        before = rest[dict.__getitem__(idx, hit)]
+        rest[dict.__getitem__(idx, hit)] = entry
+        old = absence.rest_text({k: before[k] for k in ("kind", "n") if k in before})
+        shown.append(f"REPLACES his rest entry ({old}, review {before.get('review_on')})")
+    else:
+        rest.append(entry)
+    new = dict(blob, rest=rest, last_updated=today.isoformat())
+    row = change_row(blob, new, "rest", name, before, entry, now=now, by=by, issue=issue)
+    return {"action": "rest", "player": name, "before": before, "after": entry, "new": new,
+            "row": row, "shown": shown}
+
+
+def remove_rest_change(base: Path, name: str, *, now: datetime = None, by: str, issue=None) -> dict:
+    """His rest entry goes."""
+    now = now or league_now()
+    blob = _read(base, OVERRIDES)
+    i, hit = resolve_rest_entry(blob, name)
+    old = dict(blob["rest"][i])
+    rest = [e for j, e in enumerate(blob["rest"]) if j != i]
+    new = dict(blob, rest=rest, last_updated=now.date().isoformat())
+    row = change_row(blob, new, "rest-remove", hit, old, None, now=now, by=by, issue=issue)
+    return {"action": "rest-remove", "player": hit, "before": old, "after": None, "new": new,
+            "row": row, "shown": []}
+
+
 def apply(base: Path, change: dict) -> dict:
     """Write a prepared change (the file, then its history row)."""
     write_change(base, change["new"], change["row"])
@@ -568,6 +695,14 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
             ch = plays_change(base, a.name, _day(a.plays_from, "--from"), now=now, by="overrides.py (desk)")
         elif a.cmd == "remove-plays":
             ch = remove_plays_change(base, a.name, now=now, by="overrides.py (desk)")
+        elif a.cmd == "rest":
+            if bool(a.b2b) == (a.one_in is not None):
+                raise ie.EntryRefused("give one of --b2b and --one-in N")
+            spec = {"kind": "b2b"} if a.b2b else {"kind": "one_in", "n": a.one_in}
+            ch = rest_change(base, a.name, spec, review_on=_day(a.review, "--review") if a.review else None,
+                             now=now, by="overrides.py (desk)")
+        elif a.cmd == "remove-rest":
+            ch = remove_rest_change(base, a.name, now=now, by="overrides.py (desk)")
         else:
             ch = remove_change(base, a.name, now=now, by="overrides.py (desk)")
     except (ie.EntryRefused, nr.ReferenceMissing) as e:
@@ -587,7 +722,7 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
             return 2
     apply(base, ch)
     print(f"Written ({len(ch['new']['players'])} entries, {len(ch['new'].get('plays') or [])} plays "
-          f"entries); history: {oh.HISTORY_FILE.as_posix()}.")
+          f"entries, {len(ch['new'].get('rest') or [])} rest entries); history: {oh.HISTORY_FILE.as_posix()}.")
     return 0
 
 
@@ -736,11 +871,20 @@ def main(argv=None) -> int:
     rp = sub.add_parser("remove-plays", help="IA1: remove one plays entry")
     rp.add_argument("name")
     rp.add_argument("--yes", action="store_true")
+    rs = sub.add_parser("rest", help="IA2: a rest entry -- --b2b (second nights) or --one-in N")
+    rs.add_argument("name")
+    rs.add_argument("--b2b", action="store_true", help="he sits the second night of every back-to-back")
+    rs.add_argument("--one-in", dest="one_in", type=int, help="each game he sits with probability 1/N")
+    rs.add_argument("--review", help="the review date, YYYY-MM-DD (default: absence_rest_entry.review_after_days)")
+    rs.add_argument("--yes", action="store_true")
+    rr = sub.add_parser("remove-rest", help="IA2: remove one rest entry")
+    rr.add_argument("name")
+    rr.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     base = Path(a.base_path)
     if a.cmd == "add":
         return cmd_add(a, base)
-    if a.cmd in ("plays", "remove-plays"):
+    if a.cmd in ("plays", "remove-plays", "rest", "remove-rest"):
         return cmd_edit(a, base)
     if a.cmd in ("set-return", "set-notes", "remove"):
         return cmd_edit(a, base)

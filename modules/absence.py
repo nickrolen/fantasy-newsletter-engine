@@ -42,8 +42,8 @@ player, tag), mark his first k team games out. Blocks by construction, no
 state carried across days. The distribution is DERIVED from the chain in
 code (missed_distribution) -- never typed in a second time.
 
-PRECEDENCE (callers implement steps 1-2 and 6; this module owns 3-5;
-amended IA1, Nick 11-28)
+PRECEDENCE (callers implement steps 1-2 and 7; this module owns 3-6;
+amended IA1, Nick 11-28; IA2, 11-29)
 ------------------------------------------------------------------
   0. an OFS tag                            -> out, every remaining game.
   1. INJURY_OVERRIDES out_weeks / out_from -> out. The tag does not apply.
@@ -53,8 +53,12 @@ amended IA1, Nick 11-28)
   4. Nick's "plays" entry                  -> from its date, the tag does not
                                               apply (untagged: the rate only).
   5. otherwise a Q/D/O tag                 -> the chain.
-  6. otherwise the caller's per-game rate.
-Steps 3-5 are ONE function, plan_games (DECIDED GAMES below); every engine
+  6. Nick's rest entry (IA2)               -> a game 1-5 leave: b2b, his
+                                              team's second night is a miss;
+                                              1 in N, a keyed 1/N draw.
+  7. otherwise the caller's per-game rate (with a rest entry: "net" or "keep",
+     REST ENTRIES below).
+Steps 3-6 are ONE function, plan_games (DECIDED GAMES below); every engine
 calls it. Where an out entry (1-2) and the report disagree -- the entry has him
 out, the report lists him available, Q or D, or not at all -- the ENTRY wins and
 the run says so (nba_injury_report.assess "conflicts": a flag, an issue, a hub
@@ -695,16 +699,21 @@ class GamePlan:
     out entries). plays: the report's "plays" games (he plays: no tag, no
     baseline). tagged: whether Yahoo's chain is still live at his first open
     game, for where his baseline chain starts (absence.tagged's role).
-    notes: one line per decision, for the line's basis."""
+    notes: one line per decision, for the line's basis. rest / rest_p (IA2):
+    a rest entry's nights (b2b) or chance per game (1 in N), on the games the
+    chains and the report leave (REST ENTRIES)."""
     runs: tuple = ()
     out: frozenset = frozenset()
     plays: frozenset = frozenset()
     tagged: bool = False
     notes: tuple = ()
+    rest: frozenset = frozenset()     # IA2: b2b second nights nothing above decides -- certain misses
+    rest_p: float = 0.0               # IA2: "1 in N": P(he sits) on each game nothing above decides
 
 
 def plan_games(tag: Optional[str], chain_games: Sequence[date], observed: Sequence[bool],
-               open_from: date, verdicts: dict = None, plays_from: Optional[date] = None) -> GamePlan:
+               open_from: date, verdicts: dict = None, plays_from: Optional[date] = None,
+               rest: Optional[dict] = None, team_games: Sequence[date] = ()) -> GamePlan:
     """THE ONE FUNCTION: what decides each of one player's games, given
 
       tag          Yahoo's chain tag (Q, D, O) or None -- after an
@@ -716,7 +725,9 @@ def plan_games(tag: Optional[str], chain_games: Sequence[date], observed: Sequen
       verdicts     {date: "plays"|"Q"|"D"|"O"}: the NBA report on his team's
                    covered games (Tags.decided["nba_report"]); days before
                    open_from are ignored (the logs decide them);
-      plays_from   a live "plays" entry's date, or None.
+      plays_from   a live "plays" entry's date, or None;
+      rest         a live rest entry's shape (rest_spec), or None (IA2);
+      team_games   his team's game dates (the season), for a b2b rest entry.
 
     Yahoo's chain runs over its games before plays_from. On a game the report
     covers, the verdict replaces that game's step; a "plays" ends the chain
@@ -725,7 +736,13 @@ def plan_games(tag: Optional[str], chain_games: Sequence[date], observed: Sequen
     a "plays" in it, on or after plays_from, or for an untagged player -- start
     a chain of their own: consecutive Q/D/O games, each at its position's step,
     a "plays" game played. With no verdicts and no plays entry this is Yahoo's
-    chain exactly (one run, its own steps, custom False)."""
+    chain exactly (one run, its own steps, custom False).
+
+    A rest entry (step 6) takes the games none of that decides -- not a chain's
+    game (Yahoo's, observed or open, or one the report starts) and not a game
+    the report covers: b2b -> its second nights from open_from (GamePlan.rest);
+    1 in N -> rest_p = 1/N (entry_available skips the decided games itself).
+    No rest entry: rest empty, rest_p 0 -- the plan exactly as before."""
     V = {d: v for d, v in (verdicts or {}).items() if d >= open_from}
     for d, v in V.items():
         if v not in REPORT_VERDICTS:
@@ -790,7 +807,18 @@ def plan_games(tag: Optional[str], chain_games: Sequence[date], observed: Sequen
             for r in runs]
     for d in sorted(plays - used):
         notes.append(f"NBA report: {_verdict_text('plays')} {d.isoformat()}")
-    return GamePlan(tuple(runs), frozenset(out), frozenset(plays), bool(tagged), tuple(notes))
+    rest_nights, rest_p = frozenset(), 0.0
+    if rest:
+        spec = rest_spec(rest)
+        decided_days = set(V) | {g for r in runs for g in r.games}
+        if spec["kind"] == "b2b":
+            rest_nights = frozenset(d for d in b2b_second_nights(team_games)
+                                    if d >= open_from and d not in decided_days)
+        else:
+            rest_p = rest_probability(spec)
+        notes.append(f"Commissioner's call: {rest_text(spec)}")
+    return GamePlan(tuple(runs), frozenset(out), frozenset(plays), bool(tagged), tuple(notes),
+                    rest_nights, rest_p)
 
 
 def _verdict_text(v: str) -> str:
@@ -863,13 +891,13 @@ def parse_plays_from(value, player: str = None) -> date:
 
 def decided_checked(blob) -> dict:
     """Tags.decided, checked: {"nba_report": {player: {YYYY-MM-DD: verdict}},
-    "plays": {player: YYYY-MM-DD}}. Empty parts are dropped; a malformed date
-    or verdict RAISES."""
+    "plays": {player: YYYY-MM-DD}, "rest": {player: rest_spec} (IA2)}. Empty
+    parts are dropped; a malformed date, verdict or rest shape RAISES."""
     if blob in (None, {}):
         return {}
     if not isinstance(blob, dict):
         raise ValueError(f"decided must be a mapping, not {type(blob).__name__}")
-    unknown = set(blob) - {"nba_report", "plays"}
+    unknown = set(blob) - {"nba_report", "plays", "rest"}
     if unknown:
         raise ValueError(f"decided has unknown part(s) {sorted(unknown)}")
     out = {}
@@ -893,6 +921,9 @@ def decided_checked(blob) -> dict:
         plays[str(name)] = str(d)
     if plays:
         out["plays"] = dict(sorted(plays.items()))
+    rest = {str(name): rest_spec(spec) for name, spec in (blob.get("rest") or {}).items()}
+    if rest:
+        out["rest"] = dict(sorted(rest.items()))
     return out
 
 
@@ -910,6 +941,172 @@ def decided_index(decided: dict) -> tuple:
     from .data_loader import PlayerIndex
     d = decided or {}
     return PlayerIndex(dict(d.get("nba_report") or {})), PlayerIndex(dict(d.get("plays") or {}))
+
+
+def rest_index(decided: dict):
+    """IA2: Tags.decided's live rest entries, {player: shape} through PlayerIndex
+    (None when there are none)."""
+    from .data_loader import PlayerIndex
+    r = (decided or {}).get("rest") or {}
+    return PlayerIndex(dict(r)) if r else None
+
+
+def rest_for(index, name: str) -> Optional[dict]:
+    """One player's live rest entry shape (rest_index), or None."""
+    return None if index is None else index.get(name)
+
+
+# =============================================================================
+# REST ENTRIES (IA2, Nick 11-28): "Rest: <player> b2b" / "Rest: <player> 1 in N"
+# =============================================================================
+#
+# Nick, 11-28: "a guy is an iron man until he gets older, and then he starts
+# missing b2bs ... I just don't think historical data is the only thing that can
+# tell the story here." So NICK DECIDES, by an entry; the data only flags
+# (modules/rest_patterns). An entry is one of two shapes:
+#
+#   b2b      he sits the SECOND NIGHT OF EVERY BACK-TO-BACK: a game of his team's
+#            the day after another game of his team's (b2b_second_nights, the one
+#            definition). A certain miss on that night.
+#   one_in   a maintenance day: each game he sits with probability 1/N (N a whole
+#            number >= 2), drawn keyed ("rest", player, date) -- the same night
+#            reads the same draw in every engine and every week.
+#
+# PRECEDENCE (step 6, between Yahoo's chain and the rate). A rest entry decides
+# only a game nothing above it decides: OFS, Nick's out entries (an override's
+# week has no rest, as it has no rate), the NBA report on a game it covers (its
+# "available" is played and its Out is out, whatever the entry says), and
+# Yahoo's chain on the games it covers (the entry adds nothing to the chain).
+# A "plays" entry (step 4) turns Yahoo's tag off and decides no game itself:
+# from its date he is untagged, so the rest entry applies as the rate does.
+# plan_games works the rest nights out with the rest of the plan (GamePlan.rest,
+# .rest_p); simulator_betting.entry_available applies them on the games the
+# chain, the report and the overrides leave.
+#
+# THE RATE (absence_rest_entry.baseline; measured in claude/IA2_RESULT):
+#   "net"   the entry's expected misses come OUT of the projection's, like an
+#           override's (baseline_rate's `override` term, rest_absence): the
+#           projection says how many games he misses, the entry says which. The
+#           rate on the other nights falls; it never goes below 0, so an entry
+#           that expects more misses than the projection adds the excess.
+#   "keep"  the rate is untouched on the other nights: the entry's misses are
+#           news on top of the projection (which already carries some rest).
+# A rest entry for an OFS player RAISES (RestEntryConflict): the season is over
+# for him; the nightly keeps such an entry out of the run and asks Nick instead.
+
+REST_KINDS = ("b2b", "one_in")
+REST_BASELINES = ("net", "keep")
+
+
+class RestEntryConflict(ValueError):
+    """A rest entry against OFS: one of Nick's inputs is stale."""
+
+
+def rest_spec(blob) -> dict:
+    """A rest entry's shape, checked: {"kind": "b2b"} or {"kind": "one_in",
+    "n": N}, N a whole number >= 2. Anything else RAISES."""
+    if not isinstance(blob, dict):
+        raise ValueError(f"a rest entry's shape must be a mapping, not {blob!r}")
+    kind = blob.get("kind")
+    if kind == "b2b":
+        if set(blob) - {"kind"}:
+            raise ValueError(f"a b2b rest entry has no other keys: {blob!r}")
+        return {"kind": "b2b"}
+    if kind == "one_in":
+        n = blob.get("n")
+        if isinstance(n, bool) or not isinstance(n, int) or n < 2:
+            raise ValueError(f"a '1 in N' rest entry needs N a whole number >= 2, not {n!r}")
+        if set(blob) - {"kind", "n"}:
+            raise ValueError(f"a '1 in N' rest entry has only kind and n: {blob!r}")
+        return {"kind": "one_in", "n": n}
+    raise ValueError(f"rest entry kind {kind!r} is not one of {REST_KINDS}")
+
+
+def rest_text(spec: dict) -> str:
+    """The words a person reads: "rests on back-to-backs" / "sits about 1 in 4"."""
+    s = rest_spec(spec)
+    return "rests on back-to-backs" if s["kind"] == "b2b" else f"sits about 1 in {s['n']}"
+
+
+def b2b_second_nights(team_dates: Iterable[date]) -> frozenset:
+    """THE definition of a back-to-back's second night: a game date whose day
+    before is also a game date of the same team. Every reader (the engine, the
+    hub, rest_patterns' counts) calls this."""
+    ds = set(team_dates)
+    return frozenset(d for d in ds if d - timedelta(days=1) in ds)
+
+
+def rest_probability(spec: dict) -> float:
+    """P(he sits) on a night the entry decides: 1 on a b2b second night (b2b),
+    1/N on every game (one_in)."""
+    s = rest_spec(spec)
+    return 1.0 if s["kind"] == "b2b" else 1.0 / s["n"]
+
+
+def rest_config(config: dict = None) -> dict:
+    """config absence_rest_entry, checked: review_after_days (whole days >= 1),
+    baseline (REST_BASELINES), flag {last_second_nights, sat_at_least}. A
+    missing key RAISES: none has a built-in default."""
+    if config is None:
+        from .data_loader import _LEAGUE_CONFIG as config
+    c = config.get("absence_rest_entry")
+    if not isinstance(c, dict):
+        raise KeyError("config/league_config.json has no absence_rest_entry: rest entries have no "
+                       "built-in review period, rate rule or flag threshold")
+    for k in ("review_after_days", "baseline", "flag"):
+        if k not in c:
+            raise KeyError(f"config/league_config.json absence_rest_entry lacks {k!r}")
+    n = c["review_after_days"]
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError(f"absence_rest_entry.review_after_days must be a whole number of days >= 1, not {n!r}")
+    if c["baseline"] not in REST_BASELINES:
+        raise ValueError(f"absence_rest_entry.baseline {c['baseline']!r} is not one of {REST_BASELINES}")
+    f = c["flag"]
+    if not isinstance(f, dict) or set(f) - {"_comment"} != {"last_second_nights", "sat_at_least"}:
+        raise KeyError("absence_rest_entry.flag must have last_second_nights and sat_at_least")
+    a, b = f["last_second_nights"], f["sat_at_least"]
+    for k, v in (("last_second_nights", a), ("sat_at_least", b)):
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+            raise ValueError(f"absence_rest_entry.flag.{k} must be a whole number >= 1, not {v!r}")
+    if b > a:
+        raise ValueError(f"absence_rest_entry.flag.sat_at_least ({b}) is more than last_second_nights ({a})")
+    return c
+
+
+def rest_review_on(entry: dict) -> date:
+    """A rest entry's review date (review_on, YYYY-MM-DD). Missing RAISES."""
+    v = entry.get("review_on")
+    try:
+        return date.fromisoformat(str(v).strip()[:10])
+    except ValueError:
+        raise ValueError(f"the rest entry for {entry.get('player_name')} has no review_on date "
+                         f"(config/INJURY_OVERRIDES.json): {v!r}") from None
+
+
+def rest_entry_due(entry: dict, today: date) -> bool:
+    """Due for review: today is on or after its review date. It KEEPS APPLYING
+    (the nightly asks Nick: keep, change or remove)."""
+    return today >= rest_review_on(entry)
+
+
+def rest_absence(spec: Optional[dict], team_dates: Iterable[date], anchor: date,
+                 remaining: int) -> tuple:
+    """(games the entry governs, the expected games it takes) from the anchor,
+    for the "net" rate (baseline_rate's `override` term, beside an override's).
+    b2b: his team's scheduled second nights on or after the anchor, each a miss
+    -- (k, k). one_in: every remaining game (remaining_team_games: the
+    unscheduled ones too) at 1/N -- (R/N, R/N), so the rate on the rest of each
+    game is (m - 1/N) / (1 - 1/N) and P(miss) per game stays m. None: (0, 0.0).
+    A second night the chain, the report or an override decides is still
+    counted here (the entry expects it missed either way)."""
+    if not spec:
+        return (0, 0.0)
+    s = rest_spec(spec)
+    if s["kind"] == "b2b":
+        k = sum(1 for d in b2b_second_nights(team_dates) if d >= anchor)
+        return (k, float(k))
+    r = int(remaining) / s["n"]
+    return (r, r)
 
 
 # =============================================================================
@@ -1296,7 +1493,10 @@ class BaselineBlocks:
 
     start (required): the day the chain starts -- the anchor, or the first
     day not banked for a mid-week refresh or pass. tagged (required): a chain
-    tag at the anchor (absence.tagged). Under rule "healthy_at_anchor" a
+    tag at the anchor (absence.tagged). rest (IA2): (games, expected misses)
+    of a rest entry under absence_rest_entry.baseline "net" (rest_absence),
+    netted out of the rate as an override's are; (0, 0.0) otherwise. It does
+    not change where the chain starts. Under rule "healthy_at_anchor" a
     player with no tag, no override governing a game from the anchor, and no
     OFS starts HEALTHY at his first game on or after `start` (self.healthy);
     his games before it keep the stationary chain's draws (no simulator reads
@@ -1308,7 +1508,7 @@ class BaselineBlocks:
     def __init__(self, seed, season: str, player: str, team_dates: Iterable[date],
                  anchor: date, miss_rate: float, n: int, params: BaselineParams,
                  override: tuple = (0, 0.0), season_out: bool = False, *,
-                 start: date, tagged: bool):
+                 start: date, tagged: bool, rest: tuple = (0, 0.0)):
         if not isinstance(start, date):
             raise TypeError(f"BaselineBlocks start must be a date, not {start!r}")
         self.player = player
@@ -1318,7 +1518,11 @@ class BaselineBlocks:
         self.remaining = remaining_team_games(self.dates, anchor, params)
         self.override = override
         self.miss_rate = float(miss_rate)
-        self.rate = baseline_rate(miss_rate, self.remaining, override)
+        self.rest = rest
+        # IA2: a rest entry's expected misses net out of the projection's like an
+        # override's ("net"; rest_absence) -- (0, 0.0) under "keep" or no entry
+        self.rate = baseline_rate(miss_rate, self.remaining,
+                                  (override[0] + rest[0], override[1] + rest[1]))
         self.start = start
         self.tagged = bool(tagged)
         self.healthy = (params.start_rule == "healthy_at_anchor" and not self.tagged
