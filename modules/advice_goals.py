@@ -651,6 +651,17 @@ def claim_inputs(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Pl
                 projections[n] = stand[n]
         missing = [n for n in names if n not in projections]
         if missing:
+            # a pending claim's add can be spelled two ways: the ledger's ("Nickeil
+            # Alexander-Walker", the run's projections) and Yahoo's in the plan ("N.
+            # Alexander-Walker"). Resolve through PlayerIndex before refusing (11-29).
+            from .data_loader import PlayerIndex
+            pidx = PlayerIndex(dict(projections))
+            for n in missing:
+                v = pidx.get(n)
+                if v is not None:
+                    projections[n] = v
+            missing = [n for n in names if n not in projections]
+        if missing:
             raise GoalError(f"{m}'s week-{K - 1} roster in the plan has no projection for {missing}")
         joined = {n for n in names if n not in st0.keep and (n in stand or n in st0.joining
                                                              or n not in st0.all_names())}
