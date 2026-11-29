@@ -57,36 +57,48 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 3. **NEVER guess player teams or managers** -> Verify against rosters data
 4. **If data is missing, say so** -> "Data not available" is better than fabrication
 5. **When in doubt, leave it out** -> An accurate newsletter with fewer details beats a fabricated one
-6. **NO REPETITION across sections** - If you list detailed injury breakdowns (e.g., "Deni Avdija (3), Quickley (2), Nembhard (1)...") in Matchup Summaries, do NOT repeat the same list in Report Cards. Instead, reference it generally: "the 9 games lost to injury" or "his injury-plagued week". The newsletter should flow, not repeat itself.
+6. **NO REPETITION across sections** - If you list detailed missed-game breakdowns (e.g., "Deni Avdija (3), Quickley (2), Nembhard (1)...") in Matchup Summaries, do NOT repeat the same list in Report Cards. Instead, reference it generally: "the 9 missed games" or "his short-handed week". The newsletter should flow, not repeat itself.
 7. **RESPECT TIME BOUNDARIES** - The newsletter covers Week N (completed) and previews Week N+1 (upcoming). Matchup Summaries and Report Cards use PAST tense (what happened). Betting Lines and injury previews use FUTURE tense (what's coming). If web search returns news from after Week N ended, frame it as upcoming, not as already happened.
-8. **GAME COUNTING DEFINITIONS** - These terms have specific meanings:
-   - **Scheduled games** = LINEUPS rows with `nba_opponent` + `fantasy_points` value + slot != IL
-   - **Games played** = PLAYERLOG rows where `started=TRUE` and `is_injured=FALSE`
-   - **Games lost to injury** = LINEUPS rows with `nba_opponent` + `fantasy_points=0.0` + slot != IL
-   - **Games left on bench** = LINEUPS rows with `fantasy_points > 0` + slot in {BN, IL+}
-   - **Blunders** = Subset of games left on bench where a starter slot was available (empty or occupied by a DNP player). Represents manager negligence, not unavoidable overflow. Blunder value = the bench player's full FP (not a swap differential).
-   - **The math:** Scheduled = Games Played + Games Lost to Injury + Games Left on Bench
-9. **EFFICIENCY != INJURIES** - Efficiency measures how well healthy players performed vs projections (actual FP / projected FP). Injuries affect total FP by reducing games played. These are SEPARATE facts. Never say injuries "hurt" or "tanked" efficiency -- that conflates two different things.
-10. **INJURY GAME COUNTING GLOSSARY (CRITICAL -- read before writing ANY injury stat):**
+8. **GAME COUNTING DEFINITIONS** - One vocabulary, the same in the hub's Team > Stats and in every number the stats report gives you (modules/team_stats, the one definition). Each name says what it counts:
+   - **Roster games** = games your active players' teams played (one per player per game; IL slots never count). Field: `roster_games`
+   - **Starts** = roster games your starters played. Field: `starts`
+   - **Dead starts** = starters who didn't play (a seat held by someone who sat out)
+   - **Missed games** = roster games a player didn't play -- hurt, resting or otherwise out -- starters and bench alike. Field: `missed_games` (and `missed_breakdown`, by player)
+   - **Bench games** = roster games played on the bench that scored. Field: `bench_games`
+   - **Blunders** = bench games you could have started: an open seat, reached directly or by a reshuffle of starters (modules/blunders). Blunder points = what those bench players scored: pure points left behind. Fields: `blunders` / `blunder_points`
+   - **Overflow** = bench games no seat could take without benching a starter who played (bench games minus blunders). Unavoidable, not a mistake
+   - **IL games** = games by players in IL slots, played or not. Field: `il_games`
+   - **Games out** = missed games + IL games: everything a team's players sat out. Field: `games_out`
+   - **Out rate** = games out / (roster games + IL games). Field: `out_rate_pct`
+   - **Start rate** = starts / roster games: how many of your players' games you started
+   - **Vs projection** = starters' points / their projections, written as a delta: "+3.3% vs projection". Fields: `vs_projection_pct` (the ratio, 103.3) and `vs_projection` (the delta, +3.3)
+   - **Points per start** = starters' points / starts. Field: `points_per_start`
+   - **The math:** Roster games = Starts + Missed games + Bench games (+ the rare bench game that scored 0 or less). Bench games = Blunders + Overflow. Games out = Missed games + IL games.
+9. **VS PROJECTION != MISSED GAMES** - Vs projection measures how the starters who played scored against their projections. Missed games cut a team's starts, and so its total, but they never touch vs projection. These are SEPARATE facts. Never say absences "hurt" or "tanked" a team's vs-projection number -- that conflates two different things.
+10. **GAME COUNTING GLOSSARY (CRITICAL -- read before writing ANY availability stat):**
 
-   These six terms have SPECIFIC, NON-OVERLAPPING definitions. Using the wrong one causes confusion:
+   These terms have SPECIFIC, NON-OVERLAPPING definitions. Using the wrong one causes confusion:
 
    | Term | Definition | Source Field | Example |
    |------|-----------|-------------|---------|
-   | **Games lost to injury** | Games where a starter-slot player had an opponent but scored 0.0 FP (slot != IL) | `non_il_injury_games` / `games_lost_to_injury` | "Hayden has lost 116 games to injury this season" |
-   | **IL games** | Total games logged in the IL slot (both injured and healthy -- the slot itself) | `il_injury_games` | "compounded by 89 IL games, with Haliburton's 49 leading the way" |
-   | **Total injury games** | Games lost to injury + IL games (the combined count across all slots) | `total_injury_games` | "Hayden has dealt with 205 total injury games this season -- 116 in starter slots and 89 in IL" |
-   | **Games left on bench** | Games where a BN/IL+ slot player scored > 0 FP (healthy production wasted) | `games_left_on_bench` | "left 5 games on the bench this week" |
-   | **Blunders** | Subset of bench games where a starter slot was available (empty or DNP starter). Pure manager negligence. | `blunders` / `blunder_points` | "2 blunders (54.5 FP wasted) -- Zion and Knueppel left on the bench with open slots" |
-   | **Season injury burden %** | (All injuries across ALL slots / all scheduled games) x 100 -- includes both non-IL and IL | `total_injury_burden_pct` | "24.9% season injury burden" |
+   | **Missed games** | Roster games a player didn't play (hurt, resting or otherwise out), every non-IL slot, bench included | `missed_games` | "Hayden's players have missed 41 games this season" |
+   | **IL games** | Every game a player in an IL slot had, played or not (the slot itself) | `il_games` | "plus 30 IL games, with Haliburton's 15 leading the way" |
+   | **Games out** | Missed games + IL games: everything a team's players sat out | `games_out` | "Hayden has had 71 games out this season -- 41 missed and 30 in IL slots" |
+   | **Out rate** | Games out / all games (roster games + IL games), as a % | `out_rate_pct` | "a league-high 22.5% out rate" |
+   | **Bench games** | Roster games played on the bench that scored (production that didn't count) | `bench_games` | "left 5 bench games this week" |
+   | **Blunders** | Bench games you could have started (an open seat, directly or by a reshuffle). Pure manager error. | `blunders` / `blunder_points` | "2 blunders (54.5 FP wasted) -- Zion and Knueppel left on the bench with open seats" |
+   | **Starts** | Roster games a starter played | `starts` | "Nick got 52 starts this week" |
+   | **Start rate** | Starts / roster games | `roster_games`, `starts` | "an 89.6% start rate this week" |
 
    **RULES FOR PROSE:**
-   - When citing a raw game count alongside the burden %, default to **Games lost to injury** (the non-IL number): "Hayden's 24.9% season injury burden (116 games lost to injury)"
-   - IL games are mentioned SEPARATELY as additional context: "compounded by 89 IL games with Haliburton's 49 leading the way"
-   - **Total injury games** CAN be used when you want to convey the full combined picture, but MUST be called "total injury games" -- NEVER just "games lost" or "games lost to injury": "Hayden has dealt with 205 total injury games this season -- 116 in starter slots and 89 in IL"
-   - NEVER label the combined number as just "games lost to injury" -- that term is reserved for the non-IL count only
-   - **Games left on bench** is about roster management, NOT injuries -- it belongs in Report Cards and What If, not injury discussions
-   - **Blunders** are the most egregious subset of bench games -- they belong in Report Cards (as a penalty explanation) and What If (with specific player/slot details). When a manager has blunders, always call them out by name: "left Zion on the bench with an open F slot"
+   - **Never call missed games "injuries" or "games lost to injury" outright.** The logs mark every game a player didn't play the same way; they can't tell rest from injury. Write "missed games", "sat out", "absences". Name an injury only when the injury report or the news says so for that player.
+   - When citing a raw count beside the out rate, default to **missed games**: "Hayden's 22.5% out rate (41 missed games)"
+   - IL games are mentioned SEPARATELY as additional context: "plus 30 IL games, Haliburton's 15 leading the way"
+   - **Games out** CAN be used for the full combined picture, but it MUST be called "games out" -- NEVER call games out "missed games", and never call missed games "games out"
+   - **Bench games** are about lineup decisions, NOT availability -- they belong in Report Cards and What If, not in health discussions
+   - **Overflow** is never a mistake: never criticize a manager for it
+   - **Blunders** are the bench games that were mistakes -- they belong in Report Cards (as a penalty explanation) and What If (with specific player/seat details). When a manager has blunders, always call them out by name: "left Zion on the bench with an open F seat"
+   - **Start rate** is a WEEKLY stat in the report cards; the out rate is season-long. When both appear in one sentence, say which is which.
 
 11. **INJURY TIMELINES -> PROSE, NOT PARENTHESES (applies to ALL sections):** When discussing injured players and their return timelines anywhere in the newsletter, write in natural prose. NEVER use parenthetical shorthand like "(2/3 games)", "(3 weeks remaining, calf)", "(1 week remaining on his knee injury)", or "(season-long)". Instead, write something like "he's expected back this week", "still a couple weeks away", "expected back any day now from his knee injury", or "has been out all season." The parenthetical format reads like a spreadsheet -> write it like sports journalism.
 12. **SPORTSBOOK LANGUAGE FOR ODDS (applies to ALL sections):** When describing upsets, underdogs, or matchup dynamics in prose, use American odds (moneyline) and/or point spreads, NOT win probability percentages. Write it like an actual sportsbook: "+140 underdog on the moneyline", "69.5-point underdog", "the -270 favorite". Win probability percentages belong ONLY in stat blocks (like the Betting Lines header), never in narrative prose.
@@ -166,12 +178,12 @@ For each matchup in matchup_summaries[]:
 - Winner: [matchup_summaries[i].winner]
 - Score: [matchup_summaries[i].score_a] - [matchup_summaries[i].score_b]
 - Margin: [matchup_summaries[i].margin]
-- Team A: [manager_a], [record], [stats_a.games_played] games, [team_fppg] fppg
-  - Positional: G: [g_fppg] | F: [f_fppg] | C: [c_fppg]
+- Team A: [manager_a], [record], [team_stats.starts] starts, [team_stats.points_per_start] points per start
+  - Positional: G: [g points per start] | F: [f points per start] | C: [c points per start]
   - Top performers: [stats_a.best_performers[0].name] ([stats_a.best_performers[0].fp] FP, [games] games)
   - Worst performer: [stats_a.worst_performer.name] ([stats_a.worst_performer.fppg] FPPG)
-  - Games lost to injury: [stats_a.games_lost_to_injury]
-  - Injury breakdown: [stats_a.injury_breakdown[].player] ([stats_a.injury_breakdown[].games] games)
+  - Missed games: [stats_a.missed_games]
+  - Missed games by player: [stats_a.missed_breakdown[].player] ([stats_a.missed_breakdown[].games] games)
 - Team B: [same structure with stats_b]
 - Season series: [season_series]
 - All-time: [all_time_series]
@@ -179,10 +191,10 @@ For each matchup in matchup_summaries[]:
 CHAMPIONSHIPS (from power_rankings[].championships):
 - [verify counts from RECORDS.json / power_rankings -- do NOT hardcode]
 
-SEASON INJURY CONTEXT (from season_injury_burden, for both managers in matchup):
-- [Manager]: [total_injury_burden_pct]% season injury burden ([non_il_injury_games] games lost to injury)
-  - IL usage: [il_injury_games] games (top: [il_players[0].player] - [il_players[0].games] games)
-  - NOTE: Use total burden % but non-IL game count for prose. Call it "games lost to injury" (not just "games lost").
+SEASON HEALTH CONTEXT (from season_health, for both managers in matchup):
+- [Manager]: [out_rate_pct]% out rate ([missed_games] missed games, [games_out] games out)
+  - IL usage: [il_games] IL games (top: [il_players[0].player] - [il_players[0].games] games)
+  - NOTE: Use the out rate with the missed-games count in prose. Call them "missed games" (never "games lost to injury": the logs can't tell rest from injury), and call the combined count "games out".
 
 CURRENT TEAM HEALTH (from current_team_health, for both managers in matchup):
 - [Manager]: [health_pct]% healthy ([injured_fppg] proj FPPG out)
@@ -227,20 +239,20 @@ SCORING TRENDS (from scoring_trends, for both managers in matchup):
   - WRONG: "Coming in as a 41% underdog against Benton's 59% win probability"
   - WRONG: "Hayden entered as a 46% underdog"
   - Win probability percentages belong in the Betting Lines stat block, not in narrative prose about upsets.
-- **INJURY GAMES -- COUNTS ONLY, NO PLAYER LISTS:** When mentioning games lost to injury, state the COUNT only. Do NOT list which specific players missed which specific games. Keep it concise:
-  - CORRECT: "Nick lost 9 games to injury, but a 103.3% efficiency rating meant the players who did suit up more than compensated"
-  - CORRECT: "a week where 10 games were lost to injury"
+- **MISSED GAMES -- COUNTS ONLY, NO PLAYER LISTS:** When mentioning missed games, state the COUNT only. Do NOT list which specific players missed which specific games. Keep it concise:
+  - CORRECT: "Nick's players missed 9 games, but his starters ran 3.3% above projection and more than compensated"
+  - CORRECT: "a week with 10 missed games"
   - WRONG: "Santi Aldama missed 3, Deni Avdija missed 2, and Anthony Edwards, Devin Booker, Jalen Johnson, and Joel Embiid each missed 1 apiece"
   - WRONG: "Franz Wagner (4), Jalen Williams (2), Keyonte George (2), Lauri Markkanen (1), and Onyeka Okongwu (1)"
   - These player-by-player breakdowns add bulk without adding interest. The count tells the story.
-- **INJURY BREAKDOWN (internal use only):** Use the `injury_breakdown` field to identify WHICH players caused those losses internally for accuracy, but do NOT reproduce the list in prose. Do NOT assume the major injured player (e.g., one in INJURY_OVERRIDES or an IL slot) was responsible -> they may be in an IL slot and not counting against starter games. The `injury_breakdown` shows short-term injuries to players who were in starting slots.
-- **SEASON INJURY CONTEXT:** When injuries significantly impacted a matchup, weave in season-long non-IL injury burden for context. Example: "This was yet another injury-plagued week for Hayden, who has now lost 116 games to injury this season -> 51 more than any other manager." This adds depth without making every matchup about injuries.
+- **MISSED-GAMES BREAKDOWN (internal use only):** Use the `missed_breakdown` field to identify WHICH players missed those games internally for accuracy, but do NOT reproduce the list in prose. Do NOT assume the major injured player (e.g., one in INJURY_OVERRIDES or an IL slot) was responsible -> a player in an IL slot counts in IL games, never in missed games. The `missed_breakdown` lists players outside the IL slots (starters and bench) who didn't play: hurt, resting or otherwise out.
+- **SEASON HEALTH CONTEXT:** When absences significantly shaped a matchup, weave in the season's missed games for context. Example: "This was yet another short-handed week for Hayden, whose players have now missed 41 games this season -> 17 more than any other manager." This adds depth without making every matchup about absences.
 - **HISTORICAL CLAIM VERIFICATION:** Before writing ANY "most/worst/best in league history" or "in X years of the league" claim, you MUST check the extracted historical data. For luck index claims, check `historical_luck.managers` for all seasons. Hayden's -3.6 luck index is NOT "the most unlucky season in league history" -- it's #6 all-time (Benton's 2020-21 at -7.6 is the actual worst). Use "one of the unluckiest" or "the worst of Hayden's career" (after verifying) instead. See Critical Rule #13.
 - **CURRENT TEAM HEALTH:** Use `current_team_health` to show the health state GOING INTO the matchup. This is crucial for forward-looking context:
   - **What it counts (11-02):** every player in an IL slot for the coming week (out all week), every override covering the week, and every Q/D/O tag with no override (the games the injury model expects him to miss). Each player's `why` says which: "IL slot", "override, back MM-DD", or "O tag, expected to miss ~N of M games". Say why in those words; never call a tagged player out for the week.
   - "Hayden enters Week 14 at 83.8% health with Jokic (59.2 FPPG) still sidelined, while Benton is nearly full strength at 93.8%"
   - "For the first time since Week 10, Nick is playing without a major injury -> AD's return bumps him to 100% health"
-  - Combine with non-IL burden for the full picture: "Hayden's 83.8% current health is actually an improvement -> he's dealt with a league-high 24.9% season burden"
+  - Combine with the season's out rate for the full picture: "Hayden's 83.8% current health is actually an improvement -> he's dealt with a league-high 22.5% out rate"
 - **RETURNING PLAYERS:** If `returning_players[]` contains entries, highlight mid-week returns:
   - "Kawhi's Thursday return (2/4 games expected) gives Garrett a late-week boost that could swing this matchup"
   - Players with partial availability are neither fully "out" nor fully "healthy" -> they're wildcards worth mentioning
@@ -270,21 +282,21 @@ For each manager in report_cards[]:
 - Grade: [letter_grade]
 - Record: [record]
 - Weekly FP: [weekly_fp]
-- Efficiency: [efficiency_pct]%
-- Games lost to injury: [games_lost_to_injury] (count only - player names already in Matchup Summaries)
-- Games left on bench: [games_left_on_bench]
+- Vs projection: [vs_projection]% (the delta; [vs_projection_pct] is the ratio)
+- Missed games: [missed_games] (count only - player names already in Matchup Summaries)
+- Bench games: [bench_games]
 - Blunders: [blunders] ([blunder_points] FP wasted) -- if 0, show as "Blunders: 0" (no FP wasted parenthetical)
 - New players: [waiver_adds_count] joined ([joined_week_adds] week-N adds, [joined_claims] week-(N-1) claims), [waiver_fp_total] total FP over [waiver_games] games ([waiver_fppg] fppg, [fp_per_add] FP per player). These are the players who JOINED the roster this week: last week's rule-7 claims applied in this window are among them. The adds a manager MADE this week are only [joined_week_adds] (the ADD BUDGET table counts the same way). Never write "made N adds" from [waiver_adds_count].
 
-SEASON INJURY CONTEXT (from season_injury_burden for this manager):
-- Season injury burden: [total_injury_burden_pct]% ([non_il_injury_games] games lost to injury)
-- IL usage: [il_injury_games] games (top IL player: [il_players[0].player] - [il_players[0].games] games)
-- NOTE: Use total burden % but non-IL game count for prose. "Games lost to injury" = non-IL only.
+SEASON HEALTH CONTEXT (from season_health for this manager):
+- Out rate: [out_rate_pct]% ([missed_games] missed games, [games_out] games out)
+- IL usage: [il_games] IL games (top IL player: [il_players[0].player] - [il_players[0].games] games)
+- NOTE: Use the out rate with the missed-games count in prose. Missed games never include IL games; games out does.
 
-SEASON TOTALS (from LEAGUEHISTORY - use for context/rankings):
-- [Manager]: [total_scheduled_games_current_season] scheduled, [total_healthy_starter_games_current_season] played, [total_games_lost_current_season] lost, [total_games_left_on_bench_current_season] bench
-- Utilization rate: played / scheduled * 100 (e.g., Nick: 552/661 = 83.5%)
-- Use for context: "Nick's league-best 83.5% utilization rate" or "Hayden's 116 games lost to injury -> most in the league"
+SEASON TOTALS (from LEAGUEHISTORY - use for context/rankings; the column names are older than the words, team_stats.LEAGUEHISTORY_KEYS):
+- [Manager]: [total_scheduled_games_current_season] roster games, [total_healthy_starter_games_current_season] starts, [total_games_lost_current_season] missed games, [total_games_left_on_bench_current_season] bench games
+- Start rate: starts / roster games * 100 (e.g., Nick: 552/661 = 83.5%)
+- Use for context: "Nick's league-best 83.5% start rate" or "Hayden's 41 missed games -> most in the league"
 ```
 
 ### REQUIRED OUTPUT FORMAT (sorted by overall_score, DESCENDING -- highest score first)
@@ -294,15 +306,15 @@ SEASON TOTALS (from LEAGUEHISTORY - use for context/rankings):
 ```
 **[Manager] ([Team]) -- [Grade]**
 
-*Record: [W-L] | [Won/Lost] [to/vs] [Opponent] by [margin] | [FP] FP | [+/-X]% vs projection | Injuries: [X] | Bench: [X] | Blunders: [X] ([FP] FP wasted) | New players: [count] joined ([FP] FP over [games] games, [fppg] fppg, [FP per player] FP per player)*
+*Record: [W-L] | [Won/Lost] [to/vs] [Opponent] by [margin] | [FP] FP | [+/-X]% vs projection | Missed: [X] | Bench games: [X] | Blunders: [X] ([FP] FP wasted) | New players: [count] joined ([FP] FP over [games] games, [fppg] fppg, [FP per player] FP per player)*
 
 NOTE: Blunders always appear in the stat line. If blunders = 0, show "Blunders: 0" (no FP wasted parenthetical). If blunders > 0, show "Blunders: X (Y FP wasted)". Only call out blunders by name in the prose paragraph when blunders > 0.
 
-[6-8 sentence assessment -> justify grade with specific figures from extraction. When injuries impacted the week:
-- Reference the COUNT only (e.g., "lost 9 games to injury"), NOT the player names (those were already listed in Matchup Summaries)
-- Connect to **season_injury_burden** (non-IL) for pattern context (e.g., "continuing a season where he's lost 116 games to injury -> the league's highest burden")
-- Reference **utilization rate** when relevant (e.g., "Nick's 83.5% utilization rate leads the league")
-Example: "The 9 games lost to injury limited his output, but his 83.5% season utilization rate remains the league's best."]
+[6-8 sentence assessment -> justify grade with specific figures from extraction. When absences shaped the week:
+- Reference the COUNT only (e.g., "9 missed games"), NOT the player names (those were already listed in Matchup Summaries)
+- Connect to **season_health** for pattern context (e.g., "continuing a season where his players have missed 41 games -> the league's highest out rate")
+- Reference the **start rate** when relevant (e.g., "Nick's 83.5% start rate leads the league")
+Example: "The 9 missed games limited his output, but his 83.5% season start rate remains the league's best."]
 ```
 
 ### GRADING CRITERIA
@@ -313,14 +325,14 @@ Example: "The 9 games lost to injury limited his output, but his 83.5% season ut
 - F: Disaster week
 
 ### KEY RULES
-- **EFFICIENCY FORMAT**: In the italic statline, express efficiency as a delta from projection (e.g., "+3.3% vs projection" not "Efficiency: 103.3%"). In prose, either format is fine, but the delta is preferred for readability.
-- **UTILIZATION RATE TIME SCOPE**: Utilization rate (games played / scheduled) is a WEEKLY stat. When mixing it with season-long stats like injury burden in the same sentence, clarify the scope so the reader isn't confused. Example: "Nick's Week 15 utilization of 85.0% (51 of 60 games) was strong, and his league-low 17.8% season injury burden tells the story of a manager who has navigated every obstacle this year."
-- **EFFICIENCY** = actual FP / projected FP for healthy starters. It measures performance vs expectations, NOT availability. A 91% efficiency means healthy players scored 91% of projections. Injuries affect total FP (fewer games), NOT efficiency. These are separate facts -> never say injuries "hurt efficiency."
-- **INJURY REFERENCES - NO PLAYER NAMES**: When mentioning games lost to injury in Report Cards, use only the count, NEVER list player names. Matchup Summaries already detailed who was injured.
-  - -> CORRECT: "The 9 games lost to injury limited his output"
-  - -> CORRECT: "his injury-depleted roster" or "the injuries detailed above"
-  - -> WRONG: "The 9 games lost to injury -> Deni Avdija (3), Quickley (2), Nembhard (1)..."
-  - -> WRONG: "Injuries tanked his efficiency" (efficiency measures performance, not availability)
+- **VS PROJECTION FORMAT**: In the italic statline, express vs projection as a delta (e.g., "+3.3% vs projection", never "Efficiency: 103.3%"). In prose, the delta is preferred for readability. Never call it "efficiency".
+- **START RATE TIME SCOPE**: The start rate (starts / roster games) is a WEEKLY stat in the report cards. When mixing it with the season-long out rate in the same sentence, clarify the scope so the reader isn't confused. Example: "Nick's Week 15 start rate of 85.0% (51 of 60 roster games) was strong, and his league-low 11.2% out rate tells the story of a manager who has navigated every obstacle this year."
+- **VS PROJECTION** = starters' points / their projections. It measures performance vs expectations, NOT availability. -9% vs projection means the starters who played scored 91% of their projections. Missed games cut the total (fewer starts), NOT vs projection. These are separate facts -> never say absences "hurt" vs projection.
+- **MISSED-GAME REFERENCES - NO PLAYER NAMES**: When mentioning missed games in Report Cards, use only the count, NEVER list player names. Matchup Summaries already detailed who sat out.
+  - -> CORRECT: "The 9 missed games limited his output"
+  - -> CORRECT: "his short-handed roster" or "the absences detailed above"
+  - -> WRONG: "The 9 missed games -> Deni Avdija (3), Quickley (2), Nembhard (1)..."
+  - -> WRONG: "Injuries tanked his efficiency" (vs projection measures performance, not availability; and "efficiency" is no longer a term)
   - Player names ARE fine in other contexts (top performers, waiver adds, underperformers, etc.)
 
 ---
@@ -482,8 +494,8 @@ League records:
   - -> CORRECT: "Nick's 4-game win streak is his second-longest of the season, behind a 5-game run in Weeks 4-8"
   - -> CORRECT: "Nick has won 4 straight" (no superlative claim)
 - **SEASON TOTALS:** You MAY add 1-2 fun facts derived from LEAGUEHISTORY season totals if interesting:
-  - "Hayden has lost 99 games to injury this season -> 16 more than any other manager"
-  - "Nick's 83.5% utilization rate is 3.6 percentage points better than second place"
+  - "Hayden's players have missed 41 games this season -> 17 more than any other manager"
+  - "Nick's 83.5% start rate is 3.6 percentage points better than second place"
   - Only add these if they're genuinely interesting, not to pad the section
 
 ---
@@ -539,10 +551,10 @@ Note: "expected_record" = projected final record based on simulations (e.g., "14
 From title_odds:
 - Magic number (if applicable; week 8 report on only): [title_odds.magic_number]
 
-SEASON INJURY BURDEN (from season_injury_burden, all managers):
-| Manager | Season Burden | Games Lost to Injury | IL Games | Top IL Player |
-| [Manager] | [total_injury_burden_pct]% | [non_il_injury_games] | [il_injury_games] | [il_players[0].player] ([il_players[0].games]) |
-[4 rows, sorted by total_injury_burden_pct descending]
+SEASON HEALTH (from season_health, all managers):
+| Manager | Out Rate | Missed Games | IL Games | Top IL Player |
+| [Manager] | [out_rate_pct]% | [missed_games] | [il_games] | [il_players[0].player] ([il_players[0].games]) |
+[4 rows, sorted by out_rate_pct descending]
 
 CURRENT TEAM HEALTH (from current_team_health):
 | Manager | Health % | Injured FPPG | Key Injured Players |
@@ -576,14 +588,14 @@ RETURNING PLAYERS (from current_team_health.returning_players[]):
 ### KEY RULES
 - **ONE table: Power Rankings.** The projected finish distribution and Money and Exposure moved to the hub (4d); the stats report no longer prints them. Do not reproduce them or write a money paragraph.
 - **DOLLAR FIGURES:** only in a week that decided money (rule 23, the ANGLES block's "Money this week" line), each naming its pot and window. Otherwise name a pot without its amount.
-- **INJURY CONTEXT FOR OUTLIERS:** Use BOTH season burden AND current health to explain mismatched records:
-  - **Season burden** tells the historical story: "Hayden has lost 116 games to injury (24.9% season burden) -> 51 more than anyone else"
+- **HEALTH CONTEXT FOR OUTLIERS:** Use BOTH the season's out rate AND current health to explain mismatched records:
+  - **The out rate** tells the season's story: "Hayden's players have missed 41 games (a 22.5% out rate) -> 17 more than anyone else"
   - **Current health** tells the forward-looking story: "But Hayden enters Week 14 at 83.8% health -> Jokic is his only major absence now"
-  - Combine them: "Hayden's brutal 3-10 reflects a league-high 24.9% season burden, but at 83.8% current health, he finally has a chance to climb back"
-  - "Nick's 17.8% season burden AND 92.7% current health make him the league's healthiest team -> past AND present"
-- **UTILIZATION RATES:** Reference season totals from LEAGUEHISTORY to explain rankings:
-  - "Nick's league-best 83.5% utilization rate explains his dominance"
-  - "Hayden's 116 games lost to injury -> most in the league -> tells the story of this 3-10 season"
+  - Combine them: "Hayden's brutal 3-10 reflects a league-high 22.5% out rate, but at 83.8% current health, he finally has a chance to climb back"
+  - "Nick's 11.2% out rate AND 92.7% current health make him the league's healthiest team -> past AND present"
+- **START RATES:** Reference season totals from LEAGUEHISTORY to explain rankings:
+  - "Nick's league-best 83.5% start rate explains his dominance"
+  - "Hayden's 41 missed games -> most in the league -> tells the story of this 3-10 season"
 - **CHAMPIONSHIPS:** Use championship counts for historical context:
   - "Nick is chasing his sixth title -> no one else has more than three"
   - "Garrett, still searching for his first championship, sits in last place"
@@ -690,13 +702,13 @@ INJURY OVERRIDES - DURATION DATA (from injury_overrides.players[]):
   - Remaining: ~[remaining weeks based on notes] weeks
 [list all injured players - this is the SOURCE OF TRUTH for "how long has X been out"]
 
-SEASON INJURY BURDEN (from season_injury_burden):
-- [Manager]: 
-  - Season Burden: [total_injury_burden_pct]% ([non_il_injury_games] games lost to injury)
-  - IL Usage: [il_injury_games] games (tracked separately, not included in prose game count)
-  - IL Usage: [il_injury_games] games - [il_players[0].player] ([games]), [il_players[1].player] ([games])
-  - Top non-IL injuries: [top_non_il_injured[0].player] ([games]), [top_non_il_injured[1].player] ([games])
-[list all managers, sorted by total_injury_burden_pct descending]
+SEASON HEALTH (from season_health):
+- [Manager]:
+  - Out rate: [out_rate_pct]% ([missed_games] missed games, [games_out] games out)
+  - IL games: [il_games] (counted apart from missed games)
+  - IL games by player: [il_players[0].player] ([games]), [il_players[1].player] ([games])
+  - Most missed games: [top_missed[0].player] ([games]), [top_missed[1].player] ([games])
+[list all managers, sorted by out_rate_pct descending]
 
 CURRENT TEAM HEALTH (from current_team_health):
 - [Manager]: [health_pct]% healthy
@@ -782,11 +794,11 @@ Nikola Jokic remains sidelined with the knee injury that's kept him out since We
 - **DO NOT invent quotes** -> only use quotes if found in web search
 - **Prioritize stories with biggest fantasy impact**
 - **Frame forward** -> what does this mean for next week, rest of season?
-- **USE BOTH INJURY METRICS FOR CONTEXT:** Combine season burden (historical) with current health (right now) for the full picture:
-  - **Season burden** for historical context: "Hayden has lost 176 games to injury this season -> the highest burden at 24.8%"
+- **USE BOTH HEALTH MEASURES FOR CONTEXT:** Combine the season's out rate (historical) with current health (right now) for the full picture:
+  - **The out rate** for the season's context: "Hayden's players have had 71 games out this season -> the highest out rate at 22.5%"
   - **Current health** for the present state: "But Hayden enters Week 14 at 83.8% health -> only Jokic (59.2 FPPG) remains out"
-  - **Combined example**: "Jokic's return would be huge for Hayden, who despite a league-high 24.8% season burden, is finally approaching full strength at 83.8% current health"
-  - **Contrast when relevant**: "Nick has been the healthiest all season (17.6% burden) AND enters Week 14 at 92.7% -> only AD is out"
+  - **Combined example**: "Jokic's return would be huge for Hayden, who despite a league-high 22.5% out rate, is finally approaching full strength at 83.8% current health"
+  - **Contrast when relevant**: "Nick has been the healthiest all season (an 11.2% out rate) AND enters Week 14 at 92.7% -> only AD is out"
   This transforms generic injury news into fantasy-relevant storylines with both historical context and current state.
 
 
@@ -872,9 +884,9 @@ SLUMP WATCH (from rumor_mill.drop_candidates[]):
   Better FA: [better_fa_available]
 [list all]
 
-SEASON INJURY BURDEN (from season_injury_burden, for trade context):
-| Manager | Total Burden | IL Games | Top IL Player |
-| [Manager] | [total_injury_burden_pct]% | [il_injury_games] | [il_players[0].player] ([games]) |
+SEASON HEALTH (from season_health, for trade context):
+| Manager | Out Rate | IL Games | Top IL Player |
+| [Manager] | [out_rate_pct]% | [il_games] | [il_players[0].player] ([games]) |
 [4 rows - use to identify desperate/comfortable trade positions]
 
 TRADE HISTORY (from all_time_records.trade_partners):
@@ -941,11 +953,11 @@ TRADE HISTORY (from all_time_records.trade_partners):
 - `player + pick` -> "Adding draft capital..."
 
 
-### INJURY BURDEN TRADE CONTEXT
-Use `season_injury_burden` to add depth to trade rationales:
-- **IL-heavy managers** (high il_injury_games) may be desperate for healthy depth: "Benton, with 79 IL games this season (Tatum alone at 41), might be willing to move a healthy contributor for long-term upside."
-- **Healthiest managers** (low total_injury_burden_pct) can afford to buy low on injured stars: "Nick's league-low 17.6% injury burden gives him the roster flexibility to stash an injured player and wait for the playoffs."
-- **High non-IL burden** managers keep getting hit by unexpected injuries: "Hayden's 15.7% non-IL injury burden suggests his roster is fragile -> consolidating into fewer, more reliable players could help."
+### SEASON HEALTH TRADE CONTEXT
+Use `season_health` to add depth to trade rationales:
+- **IL-heavy managers** (high il_games) may be desperate for healthy depth: "Benton, with 79 IL games this season (Tatum alone at 41), might be willing to move a healthy contributor for long-term upside."
+- **Healthiest managers** (low out_rate_pct) can afford to buy low on injured stars: "Nick's league-low 11.2% out rate gives him the roster flexibility to stash an injured player and wait for the playoffs."
+- **Many missed games** (high missed_games, missed_rate_pct) means a roster that keeps sitting players outside the IL slots: "Hayden's 41 missed games suggest a fragile roster -> consolidating into fewer, more reliable players could help."
 - Frame trades around injury context when relevant, but don't force it if the trade rationale is already clear.
 
 ### DRAFT PICK OWNERSHIP CHECK (CRITICAL)
@@ -1015,7 +1027,8 @@ Before submitting, verify:
 - [ ] No parenthetical injury shorthand anywhere -- "(2/3 games)", "(3 weeks remaining)", "(season-long)" etc. are all written in prose instead
 - [ ] Betting Lines: each matchup is the line block, then 2-3 sentences on what decides it, then the "On the hub:" line exactly as the template gives it
 - [ ] Upset/underdog language uses moneyline and/or spread, NOT win probability percentages
-- [ ] No player-by-player injury breakdowns in matchup summaries -- just the total count (e.g., "11 games lost to injury")
+- [ ] No player-by-player missed-game breakdowns in matchup summaries -- just the total count (e.g., "11 missed games")
+- [ ] The s.2a words only: "missed games" (never "games lost to injury" or "injuries" for the count), "games out", "out rate", "bench games", "starts", "start rate", "vs projection", "points per start" (never "efficiency", "utilization", "injury burden", "scheduled games", "team FPPG")
 - [ ] Stats Corner table headers do NOT include row counts like "(5)", "(30)", or "(all)"
 - [ ] No duplicate section name headers (e.g., `**What If?**` appearing both as a section heading AND as a standalone bold line inside the section)
 - [ ] Title/subtitle date range uses "to" (not dashes, arrows, or garbled characters)

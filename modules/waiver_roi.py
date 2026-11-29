@@ -153,7 +153,7 @@ class ManagerWaiverROI:
             "fp_lost": round(self.fp_lost, 2),
             "net_roi": round(self.net_roi, 2),
             "fp_per_add": round(self.fp_per_add, 2),
-            "total_starter_games": self.total_starter_games,
+            "starts": self.total_starter_games,        # starts by his pickups (team_stats' word)
             "waiver_fppg": round(self.waiver_fppg, 2),
             "fppg_vs_avg": round(self.fppg_vs_avg, 2),
             "net_value_vs_avg": round(self.net_value_vs_avg, 2),

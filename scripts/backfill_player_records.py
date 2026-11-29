@@ -1486,65 +1486,49 @@ def compute_current_season_player_records(current_df, rookie_seasons=None) -> di
 
 def compute_total_injury_games() -> dict:
     """
-    Compute Most Total Injury Games (Season) from LINEUPS data.
-
-    Total injury games = games lost to injury (non-IL slot, 0.0 FP, has opponent)
-                       + IL games (IL slot with opponent, any FP value)
-
-    This metric requires slot + nba_opponent data which is only in LINEUPS.xlsx
-    (not PLAYERLOG.xlsx). Historical seasons will be added as they are archived.
+    Most Games Out (Season), this season, from modules/team_stats (the one
+    definition, TS1; s.2a): games out = missed games (is_injured, any non-IL
+    slot, bench included) + IL games (every game a player in an IL slot had).
+    The stored keys stay (RECORDS.json is state): "total_injury_games" is
+    games out, "non_il_injuries" missed games, "total_scheduled" all games
+    (roster games + IL games), "burden_pct" the out rate
+    (team_stats.RECORDS_KEYS).
 
     Returns dict with most_total_injury_games and most_total_injury_games_top10.
     """
-    print("\n--- Computing Total Injury Games ---")
+    print("\n--- Computing Games Out (season) ---")
     if not LINEUPS_FILE.exists():
         print(f"  WARNING: {LINEUPS_FILE} not found, skipping")
         return {}
-
-    df = pd.read_excel(LINEUPS_FILE)
-    if not df.empty and "slot" in df.columns:
-        from modules.transaction_rulings import apply_effective_dates
-        df = apply_effective_dates(df, LINEUPS_FILE.parent.parent, "lineups")
-    if df.empty or "slot" not in df.columns:
+    from modules import team_stats as ts
+    from modules.transaction_rulings import apply_effective_dates
+    lu = pd.read_excel(LINEUPS_FILE)
+    if lu.empty or "slot" not in lu.columns:
         print("  WARNING: LINEUPS.xlsx missing or has no 'slot' column, skipping")
         return {}
-
-    # Derive has_game
-    df["has_game"] = (
-        df["nba_opponent"].notna()
-        & (df["nba_opponent"].astype(str).str.strip() != "")
-    )
-
-    results = []
+    pl_path = LINEUPS_FILE.parent / "PLAYERLOG.xlsx"
+    lu = apply_effective_dates(lu, LINEUPS_FILE.parent.parent, "lineups")
+    pl = apply_effective_dates(pd.read_excel(pl_path), LINEUPS_FILE.parent.parent, "playerlog")
     current_season = CURRENT_SEASON
-
-    for manager in df["manager"].dropna().unique():
-        mgr_df = df[(df["manager"] == manager) & (df["has_game"] == True)]
-
-        # IL slot: ANY scheduled game = injury game
-        il_games = len(mgr_df[mgr_df["slot"] == "IL"])
-
-        # Non-IL slots: injury = has_game AND fantasy_points == 0.0
-        non_il_games = mgr_df[mgr_df["slot"] != "IL"]
-        non_il_injuries = len(non_il_games[non_il_games["fantasy_points"] == 0.0])
-
-        total_injury = non_il_injuries + il_games
-        total_scheduled = len(mgr_df)
-        burden_pct = round(total_injury / total_scheduled * 100, 1) if total_scheduled > 0 else 0.0
-
+    rows, _pending = ts.rows_from_frames(lu, pl, current_season)
+    S = ts.Season(current_season, True, rows, {}, 0, sorted({r.manager for r in rows}))
+    results = []
+    for manager, x in ts.counts(S, starts_lost=False, swaps=False).items():
+        c = x["total"]
+        total_scheduled = c.roster_games + c.il_games
         results.append({
             "manager": manager,
-            "total_injury_games": total_injury,
-            "non_il_injuries": non_il_injuries,
-            "il_games": il_games,
+            "total_injury_games": c.games_out,
+            "non_il_injuries": c.missed_games,
+            "il_games": c.il_games,
             "total_scheduled": total_scheduled,
-            "burden_pct": burden_pct,
+            "burden_pct": round(c.games_out / total_scheduled * 100, 1) if total_scheduled > 0 else 0.0,
             "season": current_season,
         })
 
     results.sort(key=lambda x: x["total_injury_games"], reverse=True)
     for r in results[:4]:
-        print(f"  {r['manager']}: {r['total_injury_games']} total ({r['non_il_injuries']} non-IL + {r['il_games']} IL) = {r['burden_pct']}%")
+        print(f"  {r['manager']}: {r['total_injury_games']} games out ({r['non_il_injuries']} missed + {r['il_games']} IL) = {r['burden_pct']}% out rate")
 
     return {
         "most_total_injury_games": results[0] if results else {},

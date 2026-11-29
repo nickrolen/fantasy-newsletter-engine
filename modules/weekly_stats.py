@@ -47,9 +47,9 @@ class PlayerWeekStats:
     total_minutes: float = 0.0
     fp_per_minute: Optional[float] = None
     
-    # Efficiency (vs projection)
+    # Vs projection (was "efficiency")
     projected_fppg: Optional[float] = None
-    efficiency_pct: Optional[float] = None  # actual/projected as percentage
+    vs_projection_pct: Optional[float] = None  # actual/projected as percentage
     
     # Individual game logs
     game_logs: list[dict] = field(default_factory=list)
@@ -92,18 +92,19 @@ class ManagerWeekStats:
 
     # Scoring
     total_fp: float = 0.0
-    team_fppg: float = 0.0
-    
-    # Games breakdown
-    total_scheduled_games: int = 0
-    total_healthy_starter_games: int = 0
-    games_lost_to_injury: int = 0
-    games_left_on_bench: int = 0
-    injury_breakdown: list[dict] = field(default_factory=list)  # [{player, games, dates}, ...]
-    
-    # Efficiency
-    efficiency_pct: float = 0.0  # healthy starter games / scheduled games
-    
+    points_per_start: float = 0.0   # starters' points / starts (was "team FPPG")
+
+    # The s.2a counts (modules/team_stats, the one definition; TS1)
+    roster_games: int = 0           # was "scheduled games"
+    starts: int = 0                 # was "games played"
+    missed_games: int = 0           # was "games lost to injury" (is_injured, not "scored 0.0")
+    bench_games: int = 0            # was "games left on bench"
+    missed_breakdown: list[dict] = field(default_factory=list)  # [{player, games, dates}, ...]
+    counts: object = None           # team_stats.Counts: every count for the week
+
+    # Vs projection (was "efficiency"): starters' points / their projections x 100
+    vs_projection_pct: float = 0.0
+
     # Positional breakdown
     guard_stats: PositionalStats = field(default_factory=lambda: PositionalStats("G"))
     forward_stats: PositionalStats = field(default_factory=lambda: PositionalStats("F"))
@@ -223,12 +224,12 @@ def player_season_fppg(data: FantasyData, player_name: str) -> Optional[float]:
 
 def projection_baseline(data: FantasyData, player_name: str) -> Optional[float]:
     """
-    Baseline used for efficiency (actual FP vs expectation).
+    Baseline used for vs projection (actual FP vs expectation).
 
     Normally the forward projection (PLAYERLIST projectedFPPG). When that is
     0 or unavailable -- e.g. the final week of the season, when there are no
     upcoming games left to project -- fall back to the player's season FPPG so
-    efficiency stays meaningful (actual vs season rate) instead of collapsing
+    vs projection stays meaningful (actual vs season rate) instead of collapsing
     to zero and dragging report-card grades to None.
     """
     proj = data.get_player_projection(player_name)
@@ -292,10 +293,10 @@ def compute_player_week_stats(
     # final week when there is nothing left to project).
     projected_fppg = projection_baseline(data, player_name)
     
-    # Compute efficiency
-    efficiency_pct = None
+    # Vs projection (was "efficiency")
+    vs_projection_pct = None
     if projected_fppg and projected_fppg > 0 and len(started_healthy_games) > 0:
-        efficiency_pct = (fppg / projected_fppg) * 100
+        vs_projection_pct = (fppg / projected_fppg) * 100
     
     # Build game logs
     game_logs = []
@@ -323,7 +324,7 @@ def compute_player_week_stats(
         total_minutes=total_minutes,
         fp_per_minute=fp_per_minute,
         projected_fppg=projected_fppg,
-        efficiency_pct=efficiency_pct,
+        vs_projection_pct=vs_projection_pct,
         game_logs=game_logs,
     )
 
@@ -369,88 +370,32 @@ def compute_manager_week_stats(
     total_fp = sum(ps.total_fp for ps in player_stats.values())
     
     # =======================================================================
-    # GAME COUNTING DEFINITIONS (all from LINEUPS except games_played):
-    # - Scheduled: has nba_opponent + has FP value + slot != IL
-    # - Games lost to injury: has nba_opponent + FP = 0.0 + slot != IL
-    # - Games left on bench: FP > 0 + slot ??? {BN, IL+}
-    # - Games played: PLAYERLOG where started=TRUE and is_injured=FALSE
+    # THE COUNTS: modules/team_stats, the one definition (TS1, 11-29; the
+    # vocabulary in templates/newsletter_template.md items 8-10)
     # =======================================================================
-    
-    # Ensure fantasy_points is numeric in lineups
-    manager_lineups["fantasy_points"] = pd.to_numeric(
-        manager_lineups["fantasy_points"], errors="coerce"
-    )
-    
-    # Scheduled games: non-IL slot with opponent AND has a FP value (not NaN)
-    scheduled_mask = (
-        ~manager_lineups["slot"].isin(["IL"]) &
-        manager_lineups["nba_opponent"].notna() &
-        (manager_lineups["nba_opponent"].astype(str).str.strip() != "") &
-        manager_lineups["fantasy_points"].notna()
-    )
-    total_scheduled_games = int(scheduled_mask.sum())
-    
-    # Games played: PLAYERLOG where started=TRUE and is_injured=FALSE
+    from . import team_stats as ts
+    wk = ts.week_counts(data, week).get(manager)
+    tc = wk["total"] if wk else ts.Counts()
+    missed_breakdown = ts.missed_breakdown(wk["days"]) if wk else []
+
+    # Vs projection (was "efficiency"): healthy starters' points over their
+    # projections (team_stats.vs_projection; projection_baseline per player)
     healthy_starter_mask = (
         (manager_plog["started"] == True) &
         (manager_plog["is_injured"] == False)
     )
-    total_healthy_starter_games = int(healthy_starter_mask.sum())
-    
-    # Games lost to injury: LINEUPS with opponent + FP = 0.0 + slot != IL
-    injury_mask = (
-        ~manager_lineups["slot"].isin(["IL"]) &
-        manager_lineups["nba_opponent"].notna() &
-        (manager_lineups["nba_opponent"].astype(str).str.strip() != "") &
-        (manager_lineups["fantasy_points"] == 0.0)
-    )
-    games_lost_to_injury = int(injury_mask.sum())
-    
-    # Injury breakdown - which players contributed to games_lost_to_injury
-    injury_breakdown = []
-    injured_rows = manager_lineups[injury_mask]
-    if not injured_rows.empty:
-        # Group by player
-        for player_name, player_injuries in injured_rows.groupby("player_name"):
-            dates = player_injuries["date"].tolist()
-            # Convert dates to strings if they're date objects
-            date_strs = [d.isoformat() if hasattr(d, 'isoformat') else str(d) for d in dates]
-            injury_breakdown.append({
-                "player": player_name,
-                "games": len(dates),
-                "dates": date_strs,
-            })
-        # Sort by games lost descending
-        injury_breakdown.sort(key=lambda x: x["games"], reverse=True)
-    
-    # Games left on bench: LINEUPS with FP > 0 in BN or IL+ slot
-    bench_mask = (
-        manager_lineups["slot"].isin(["BN", "IL+"]) &
-        (manager_lineups["fantasy_points"] > 0)
-    )
-    games_left_on_bench = int(bench_mask.sum())
-    
-    # Efficiency percentage
-    # Measures performance vs projection for HEALTHY STARTERS ONLY
-    # Formula: sum(actual FP) / sum(projected FPPG) for all healthy starter rows
-    # Injury games and bench games are NOT included
     healthy_starter_rows = manager_plog[healthy_starter_mask]
-    total_actual_fp = healthy_starter_rows["fantasy_points"].sum()
-    total_projected_fp = 0.0
-    for _, row in healthy_starter_rows.iterrows():
-        player_name = row["player_name"]
-        proj_fppg = projection_baseline(data, player_name)
-        if proj_fppg is not None and proj_fppg > 0:
-            total_projected_fp += proj_fppg
-    
-    efficiency_pct = 0.0
-    if total_projected_fp > 0:
-        efficiency_pct = (total_actual_fp / total_projected_fp) * 100
-    
-    # Team FPPG (total / days with games)
-    days_with_games = manager_plog["date"].nunique()
-    team_fppg = total_fp / days_with_games if days_with_games > 0 else 0.0
-    
+    _a, _p, vs_projection_pct = ts.vs_projection(
+        healthy_starter_rows[["player_name", "fantasy_points"]].to_dict("records"),
+        lambda n: projection_baseline(data, n),
+    )
+    if int(healthy_starter_mask.sum()) != tc.starts:
+        raise ValueError(f"{manager} week {week}: PLAYERLOG has {int(healthy_starter_mask.sum())} healthy "
+                         f"starter rows but team_stats counts {tc.starts} starts")
+
+    # Points per start (was "team FPPG")
+    points_per_start = ts.points_per_start(total_fp, tc.starts)
+
     # Positional breakdown
     guard_stats = PositionalStats("G")
     forward_stats = PositionalStats("F")
@@ -506,13 +451,14 @@ def compute_manager_week_stats(
         fantasy_team=fantasy_team,
         week=week,
         total_fp=total_fp,
-        team_fppg=team_fppg,
-        total_scheduled_games=total_scheduled_games,
-        total_healthy_starter_games=total_healthy_starter_games,
-        games_lost_to_injury=games_lost_to_injury,
-        games_left_on_bench=games_left_on_bench,
-        injury_breakdown=injury_breakdown,
-        efficiency_pct=efficiency_pct,
+        points_per_start=points_per_start,
+        roster_games=tc.roster_games,
+        starts=tc.starts,
+        missed_games=tc.missed_games,
+        bench_games=tc.bench_games,
+        missed_breakdown=missed_breakdown,
+        counts=tc,
+        vs_projection_pct=vs_projection_pct,
         guard_stats=guard_stats,
         forward_stats=forward_stats,
         center_stats=center_stats,
@@ -807,7 +753,7 @@ if __name__ == "__main__":
         ms = report.manager_stats[manager]
         print(f"\n  {manager} ({ms.fantasy_team}):")
         print(f"    Total FP: {ms.total_fp:.1f}")
-        print(f"    Efficiency: {ms.efficiency_pct:.1f}%")
+        print(f"    Vs projection: {ms.vs_projection_pct:.1f}%")
         print(f"    G: {ms.guard_stats.total_fp:.1f} ({ms.guard_stats.games} games)")
         print(f"    F: {ms.forward_stats.total_fp:.1f} ({ms.forward_stats.games} games)")
         print(f"    C: {ms.center_stats.total_fp:.1f} ({ms.center_stats.games} games)")

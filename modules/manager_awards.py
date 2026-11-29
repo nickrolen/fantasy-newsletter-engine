@@ -11,8 +11,9 @@ replacement level R as the player awards. Through the regular season only
 
 THE FOUR AWARDS (one row per manager, ranked; every manager is in the race)
 - LINEUP MANAGER OF THE YEAR (the league's most important skill: LEAGUE_
-  RULES, daily management; 5e, 4C7 decision 3): the share of ALL his daily
-  starting slots that were filled = filled slots / (10 x days). A slot is
+  RULES, daily management; 5e, 4C7 decision 3): SEATS FILLED (TS1's name for
+  what was "fill rate"; modules/team_stats.seats_filled), the share of ALL his
+  daily starting slots that were filled = filled slots / (10 x days). A slot is
   filled when its player's NBA team played that day (the log's had_game:
   the player had a game, whether or not he then sat with an injury). The
   days are the regular season's days with an NBA game (a day on which any
@@ -50,7 +51,7 @@ KEYS = ("lineup", "draft", "waiver", "unlucky")
 NAMES = {"lineup": "Lineup manager of the year", "draft": "Draft of the year", "waiver": "Waiver king",
          "unlucky": "Unluckiest season"}
 INFO = {
-    "lineup": "The best fill rate: the share of all his daily starting slots (10 a day) holding a player "
+    "lineup": "The most seats filled: the share of all his daily starting seats (10 a day) holding a player "
               "whose NBA team played that day. Every regular-season day with NBA games counts, so empty slots "
               "on light days count against him. Regular season only.",
     "draft": "The most PAR from the players he drafted that season, in his own starts in the regular season. "
@@ -60,7 +61,7 @@ INFO = {
     "unlucky": "The most losses in weeks when his score beat that week's league median (a tie counts half), "
                "with his points against beside it. Regular season only.",
 }
-UNITS = {"lineup": "fill rate", "draft": "PAR", "waiver": "PAR", "unlucky": "losses"}
+UNITS = {"lineup": "seats filled", "draft": "PAR", "waiver": "PAR", "unlucky": "losses"}
 DOT, MINUS = " \u00b7 ", "\u2212"
 
 
@@ -100,26 +101,14 @@ SEATS = 10
 
 def fill(inp: dict, res: dict) -> dict:
     """{manager: {"filled", "slots", "days"}} over the regular season through
-    res's cut (the module docstring): slots = 10 x his logged days with an NBA
-    game. RAISES on a day whose starts exceed the ten seats."""
-    from .data_loader import IL_SLOTS
-    rows = _rows(inp, res)
-    nba_days = {r["date"] for r in rows if r.get("had_game")}
-    by: dict = {}
-    for r in rows:
-        by.setdefault((r["manager"], r["date"]), []).append(r)
-    out: dict = {}
-    for (m, d), rs in sorted(by.items()):
-        st = [r for r in rs if r["started"] and r.get("slot") not in IL_SLOTS]
-        if len(st) > SEATS:
-            raise ManagerAwardsError(f"{inp['season']} {m} {d}: {len(st)} starts but the seats hold {SEATS}")
-        if d not in nba_days:
-            continue
-        x = out.setdefault(m, {"filled": 0, "slots": 0, "days": 0})
-        x["filled"] += sum(1 for r in st if r.get("had_game"))
-        x["slots"] += SEATS
-        x["days"] += 1
-    return out
+    res's cut: SEATS FILLED (modules/team_stats.seats_filled, the one
+    definition; TS1 renamed "fill rate"): slots = 10 x his logged days with an
+    NBA game. RAISES on a day whose starts exceed the ten seats."""
+    from . import team_stats as ts
+    try:
+        return ts.seats_filled(_rows(inp, res))
+    except ts.TeamStatsError as e:
+        raise ManagerAwardsError(f"{inp['season']} {e}") from None
 
 
 def _par_rows(inp: dict, res: dict) -> dict:

@@ -508,7 +508,7 @@ def build(root=ROOT, inputs=None, cfg: Optional[dict] = None, only_seasons: Opti
                        "2023-24. His actual is that season's whole NBA line. 2018-19 has no draft list.",
                "potw_seasons": "Player of the Week history starts in 2025-26 (config/POTW_HISTORY.json); weeks without "
                        "points take them from the league log.",
-               "managers": "modules/manager_awards: Lineup manager of the year (fill rate), Draft of the year "
+               "managers": "modules/manager_awards: Lineup manager of the year (seats filled), Draft of the year "
                            "(drafted players' PAR, keepers apart), Waiver king (all pickups' PAR), Unluckiest "
                            "season (losses in weeks above the league median). Regular season only.",
                "best": "Records' tiles: a season's PAR total (MVP, Rookie of the Year, Draft of the year, Waiver "

@@ -7410,7 +7410,7 @@
   "rookies": "His first NBA season played in data/historical/NBA_SEASONS.json; config/ROOKIE_SEASONS.json is checked against it and NBA_SEASONS wins where they disagree (checks.rookies.disagree).",
   "bust": "The expectation is his previous NBA season's FPPG (NBA_SEASONS, 10+ games in it): no preseason projection was stored before 2026-27, and the pick order is punted through 2023-24. His actual is that season's whole NBA line. 2018-19 has no draft list.",
   "potw_seasons": "Player of the Week history starts in 2025-26 (config/POTW_HISTORY.json); weeks without points take them from the league log.",
-  "managers": "modules/manager_awards: Lineup manager of the year (fill rate), Draft of the year (drafted players' PAR, keepers apart), Waiver king (all pickups' PAR), Unluckiest season (losses in weeks above the league median). Regular season only.",
+  "managers": "modules/manager_awards: Lineup manager of the year (seats filled), Draft of the year (drafted players' PAR, keepers apart), Waiver king (all pickups' PAR), Unluckiest season (losses in weeks above the league median). Regular season only.",
   "best": "Records' tiles: a season's PAR total (MVP, Rookie of the Year, Draft of the year, Waiver king) is ranked per regular-season week; the rest by their own measure."
  },
  "potw_seasons": {

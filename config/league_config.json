@@ -798,5 +798,12 @@
             "show_min": 0.01,
             "_store_min": "Kept in output/mvp_odds.json and the weekly history line: the top contenders_n by banked PAR, plus anyone at store_min or more. The page prints the five rows' odds, plus anyone else at show_min or more."
         }
+    },
+    "team_stats": {
+        "_comment": "modules/team_stats (TS1, 11-29): the one definition of every team stat (Team > Stats, the newsletter's numbers and its glossary). Every key is required; a missing one raises.",
+        "close_week_margin": 50,
+        "_close_week_margin": "A close week: decided by under this many points (Nick, 11-29: a fixed margin, 50; the number itself can move).",
+        "points_lost_min_games": 5,
+        "_points_lost_min_games": "A missed player's value for starts lost and points lost: his season average to that date once he has played this many games; before that, his projection (Nick, 11-29: 'about 5 games')."
     }
 }

@@ -118,25 +118,30 @@ Every "most", "least", "best", "worst", "first", "ever", "all-time", "record",
 
 Keyed to CRITICAL RULES in `newsletter_template.md`.
 
-### Injury glossary (Rules 8, 10) -- the most common error
+### Game counting glossary (Rules 8, 10) -- the most common error
 
-The six terms are NOT interchangeable. Check every injury number:
+The terms are NOT interchangeable (modules/team_stats, the one definition).
+Check every availability number:
 
-- [ ] "Games lost to injury" is used only for the non-IL count
-      (`non_il_injury_games`), never for the combined figure
-- [ ] "IL games" (`il_injury_games`) is cited separately, as context
-- [ ] A combined figure is labeled "total injury games"
-      (`total_injury_games`) -- never "games lost"
-- [ ] "Games left on bench" (`games_left_on_bench`) appears in roster-
-      management discussion, not injury discussion
-- [ ] "Blunders" are only the subset with an available starter slot, and are
-      named with the specific player and slot
-- [ ] The identity holds: scheduled = played + lost to injury + left on bench
+- [ ] "Missed games" (`missed_games`) is only the non-IL count (starters and
+      bench who didn't play), never the combined figure, and is never called
+      "injuries" or "games lost to injury" (the logs can't tell rest from injury)
+- [ ] "IL games" (`il_games`) is cited separately, as context
+- [ ] A combined figure is labeled "games out" (`games_out`) -- never
+      "missed games"; its rate is the "out rate" (`out_rate_pct`)
+- [ ] "Bench games" (`bench_games`) appear in lineup discussion, not health
+      discussion; overflow is never called a mistake
+- [ ] "Blunders" are only the bench games that could have started, and are
+      named with the specific player and seat
+- [ ] The identity holds: roster games = starts + missed games + bench games
+      (+ any bench game that scored 0 or less)
+- [ ] No old word: "efficiency", "utilization", "injury burden",
+      "scheduled games", "games played" (for a team), "team FPPG"
 
-### Efficiency vs injuries (Rule 9)
+### Vs projection vs missed games (Rule 9)
 
-- [ ] Injuries are never described as hurting, tanking, or dragging down
-      efficiency -- these are separate facts
+- [ ] Absences are never described as hurting, tanking, or dragging down
+      vs projection -- these are separate facts
 
 ### Magic number (Rule 14)
 

@@ -126,104 +126,68 @@ def can_player_fill_slot(positions: list[str], slot: str) -> bool:
 # ANALYSIS FUNCTIONS
 # =============================================================================
 
+def best_swap(rows, date_str: str = None) -> Optional[BenchSwap]:
+    """The day's best swap (both players played): the bench player who most
+    outscored a starter whose slot he could fill. rows: one manager-day's
+    team_stats.Row, in LINEUPS order (ties go to the first). None when no
+    swap gains."""
+    starters = [r for r in rows if r.starter and r.appeared]
+    bench = [r for r in rows if r.bench and r.appeared]
+    best, best_gain = None, 0
+    for b in bench:
+        bpos = get_position_list(b.pos_str)
+        for s in starters:
+            if not can_player_fill_slot(bpos, s.slot.upper()):
+                continue
+            gain = b.fp - s.fp
+            if gain > best_gain:
+                best_gain = gain
+                best = BenchSwap(date=date_str if date_str is not None else b.date, bench_player=b.player,
+                                 bench_player_fp=b.fp, starter_replaced=s.player, starter_fp=s.fp,
+                                 slot=s.slot.upper(), gain=gain)
+    return best
+
+
+def best_swap_gain(rows) -> float:
+    """The day's best swap's gain (0 with none): team_stats' potential gain."""
+    s = best_swap(rows)
+    return s.gain if s is not None else 0
+
+
 def analyze_daily_what_if(
     lineups_day: pd.DataFrame,
     playerlog_day: pd.DataFrame,
 ) -> DailyWhatIf:
     """
     Analyze what-if for a single day.
-    
+
+    Every count comes from modules/team_stats (TS1, the one definition): the
+    starters' and bench points (bench points: everything scored on the
+    bench), the blunders (modules/blunders through team_stats.day), and the
+    best swap (best_swap, above).
+
     Args:
         lineups_day: LINEUPS rows for this manager/day
         playerlog_day: PLAYERLOG rows for this manager/day (players who played)
     """
     if lineups_day.empty:
         return None
-    
+    from . import team_stats as ts
+
     manager = lineups_day.iloc[0]["manager"]
     date_str = str(lineups_day.iloc[0]["date"])
-    
-    # Build player FP lookup from playerlog
-    fp_lookup = {}
-    for _, row in playerlog_day.iterrows():
-        player = row["player_name"]
-        fp = float(row.get("fantasy_points", 0))
-        if not row.get("is_injured", False):
-            fp_lookup[player] = fp
-    
-    # Identify starters, bench, AND DNP starters from lineups
-    starters = []
-    bench = []
-    dnp_starters = []  # Starter slots occupied by players who didn't play
-    
-    for _, row in lineups_day.iterrows():
-        player = row["player_name"]
-        slot = str(row["slot"]).upper()
-        positions = get_position_list(row.get("positions", ""))
-        
-        # Skip IL slots
-        if slot in ["IL", "IL+"]:
-            continue
-        
-        # Get FP if player had a game
-        fp = fp_lookup.get(player)
-        
-        player_info = {
-            "name": player,
-            "slot": slot,
-            "positions": positions,
-            "fp": fp,  # None if didn't play
-        }
-        
-        if slot in ["BN"]:
-            if fp is not None:
-                bench.append(player_info)
-        else:
-            if fp is not None:
-                starters.append(player_info)
-            else:
-                # Player is in a starter slot but didn't play -> available slot
-                dnp_starters.append(player_info)
-    
-    # Calculate totals
-    starters_fp = sum(p["fp"] for p in starters)
-    bench_fp = sum(p["fp"] for p in bench)
-    
-    # Find best swap (existing logic -- both players played)
-    best_swap = None
-    best_gain = 0
-    
-    for bench_player in bench:
-        # Find worst starter this bench player could replace
-        for starter in starters:
-            if not can_player_fill_slot(bench_player["positions"], starter["slot"]):
-                continue
-            
-            gain = bench_player["fp"] - starter["fp"]
-            if gain > best_gain:
-                best_gain = gain
-                best_swap = BenchSwap(
-                    date=date_str,
-                    bench_player=bench_player["name"],
-                    bench_player_fp=bench_player["fp"],
-                    starter_replaced=starter["name"],
-                    starter_fp=starter["fp"],
-                    slot=starter["slot"],
-                    gain=gain,
-                )
-    
-    # --- BLUNDERS: the one definition (modules/blunders, the exact fill) ---
-    from . import blunders as bl
-    blunders = bl.day(date_str[:10], bl.rows_from_frames(lineups_day, playerlog_day)).blunders
+    rows, _pending = ts.rows_from_frames(lineups_day, playerlog_day, "")
+    c, det = ts.day(rows, nba_day=any(r.had_game for r in rows), where=f"{manager} {date_str[:10]}")
+    sw = best_swap(rows, date_str)
 
     return DailyWhatIf(
         date=date_str,
         manager=manager,
-        starters_fp=starters_fp,
-        bench_fp=bench_fp,
-        best_swap=best_swap,
-        potential_gain=best_gain,
-        blunders=blunders,
+        starters_fp=c.starter_points,
+        bench_fp=c.bench_points,
+        best_swap=sw,
+        potential_gain=sw.gain if sw is not None else 0,
+        blunders=det["blunders"],
     )
 
 

@@ -1226,7 +1226,11 @@ def joined_label(rc: dict, count: int, week=None) -> str:
 
 
 def build_lookup_tables(data: dict) -> dict:
-    """Build lookup tables for cross-referencing data."""
+    """Build lookup tables for cross-referencing data. A report written before
+    TS1 is read under the new names first (team_stats.upgrade_report, in
+    place), so every section reads one vocabulary."""
+    from modules.team_stats import upgrade_report
+    upgrade_report(data)
     lookups = {}
     
     # Manager -> standings record
@@ -1235,7 +1239,7 @@ def build_lookup_tables(data: dict) -> dict:
         for s in data["current_standings"]
     }
     
-    # Manager -> team stats (games_played, team_fppg, etc.)
+    # Manager -> team stats (starts, points_per_start, etc.; modules/team_stats)
     lookups["team_stats"] = {
         ts["manager"]: ts 
         for ts in data["team_stats"]
@@ -1253,8 +1257,8 @@ def build_lookup_tables(data: dict) -> dict:
         for pr in (data.get("power_rankings") or [])
     }
     
-    # Manager -> season injury burden
-    lookups["injury_burden"] = data["season_injury_burden"]
+    # Manager -> season health (was "season injury burden"; team_stats)
+    lookups["injury_burden"] = data["season_health"]
     
     # Manager -> current team health
     lookups["team_health"] = data["current_team_health"]["teams"]
@@ -1335,15 +1339,15 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         # Team A stats
         lines.append(f"**Team A: {mgr_a} ({record_a})**")
         lines.append(f"- Total FP: {stats_a['total_fp']:.2f}")
-        lines.append(f"- Games played: {ts_a.get('games_played', '?')} | Team FPPG: {ts_a.get('team_fppg', '?')}")
-        lines.append(f"- Efficiency: {stats_a['efficiency_pct']:.1f}%")
+        lines.append(f"- Starts: {ts_a.get('starts', '?')} | Points per start: {ts_a.get('points_per_start', '?')}")
+        lines.append(f"- Vs projection: {stats_a['vs_projection_pct']:.1f}%")
         # Get positional breakdown from team_stats (includes games and FPPG)
         pos_a = ts_a.get("positional_stats", {})
         if pos_a:
             g = pos_a.get("guard", {})
             f = pos_a.get("forward", {})
             c = pos_a.get("center", {})
-            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/g, {g.get('games', 0)}g) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/g, {f.get('games', 0)}g) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/g, {c.get('games', 0)}g)")
+            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
         else:
             lines.append(f"- Positional: G: {stats_a['guard_fp']:.2f} | F: {stats_a['forward_fp']:.2f} | C: {stats_a['center_fp']:.2f}")
         
@@ -1359,28 +1363,28 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
             lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.2f} FPPG, {wp['games']} games)")
         
         # Injury breakdown
-        lines.append(f"- Games lost to injury: {stats_a['games_lost_to_injury']}")
-        if stats_a.get("injury_breakdown"):
+        lines.append(f"- Missed games: {stats_a['missed_games']}")
+        if stats_a.get("missed_breakdown"):
             breakdown = ", ".join(
                 f"{ib['player']} ({ib['games']})" 
-                for ib in stats_a["injury_breakdown"]
+                for ib in stats_a["missed_breakdown"]
             )
-            lines.append(f"- Injury breakdown: {breakdown}")
+            lines.append(f"- Missed games by player: {breakdown}")
         
         lines.append("")
         
         # Team B stats (same structure)
         lines.append(f"**Team B: {mgr_b} ({record_b})**")
         lines.append(f"- Total FP: {stats_b['total_fp']:.2f}")
-        lines.append(f"- Games played: {ts_b.get('games_played', '?')} | Team FPPG: {ts_b.get('team_fppg', '?')}")
-        lines.append(f"- Efficiency: {stats_b['efficiency_pct']:.1f}%")
+        lines.append(f"- Starts: {ts_b.get('starts', '?')} | Points per start: {ts_b.get('points_per_start', '?')}")
+        lines.append(f"- Vs projection: {stats_b['vs_projection_pct']:.1f}%")
         # Get positional breakdown from team_stats (includes games and FPPG)
         pos_b = ts_b.get("positional_stats", {})
         if pos_b:
             g = pos_b.get("guard", {})
             f = pos_b.get("forward", {})
             c = pos_b.get("center", {})
-            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/g, {g.get('games', 0)}g) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/g, {f.get('games', 0)}g) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/g, {c.get('games', 0)}g)")
+            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
         else:
             lines.append(f"- Positional: G: {stats_b['guard_fp']:.2f} | F: {stats_b['forward_fp']:.2f} | C: {stats_b['center_fp']:.2f}")
         
@@ -1393,13 +1397,13 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
             wp = stats_b["worst_performer"]
             lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.2f} FPPG, {wp['games']} games)")
         
-        lines.append(f"- Games lost to injury: {stats_b['games_lost_to_injury']}")
-        if stats_b.get("injury_breakdown"):
+        lines.append(f"- Missed games: {stats_b['missed_games']}")
+        if stats_b.get("missed_breakdown"):
             breakdown = ", ".join(
                 f"{ib['player']} ({ib['games']})" 
-                for ib in stats_b["injury_breakdown"]
+                for ib in stats_b["missed_breakdown"]
             )
-            lines.append(f"- Injury breakdown: {breakdown}")
+            lines.append(f"- Missed games by player: {breakdown}")
         
         lines.append("")
         
@@ -1409,15 +1413,15 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         lines.append(f"**Championships:** {mgr_a} {champ_a}, {mgr_b} {champ_b}")
         lines.append("")
         
-        # Season Injury Context
-        lines.append("**Season Injury Context:**")
-        lines.append(f"- {mgr_a}: {ib_a.get('total_injury_burden_pct', 0):.1f}% total burden | Total injury games: {ib_a.get('total_injury_games', 0)} | Games lost to injury (non-IL): {ib_a.get('non_il_injury_games', 0)} | IL games: {ib_a.get('il_injury_games', 0)}")
+        # Season health context
+        lines.append("**Season Health Context:**")
+        lines.append(f"- {mgr_a}: {ib_a.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_a.get('games_out', 0)} | Missed games: {ib_a.get('missed_games', 0)} | IL games: {ib_a.get('il_games', 0)}")
         if ib_a.get("il_players"):
             top_il = ib_a["il_players"][0]
             lines.append(f"  - Top IL player: {top_il['player']} ({top_il['games']} games)")
-        lines.append(f"  - NOTE: 'Games lost to injury' = non-IL starter slot injuries only. IL games are tracked separately.")
+        lines.append(f"  - NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + IL games.")
         
-        lines.append(f"- {mgr_b}: {ib_b.get('total_injury_burden_pct', 0):.1f}% total burden | Total injury games: {ib_b.get('total_injury_games', 0)} | Games lost to injury (non-IL): {ib_b.get('non_il_injury_games', 0)} | IL games: {ib_b.get('il_injury_games', 0)}")
+        lines.append(f"- {mgr_b}: {ib_b.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_b.get('games_out', 0)} | Missed games: {ib_b.get('missed_games', 0)} | IL games: {ib_b.get('il_games', 0)}")
         if ib_b.get("il_players"):
             top_il = ib_b["il_players"][0]
             lines.append(f"  - Top IL player: {top_il['player']} ({top_il['games']} games)")
@@ -1486,9 +1490,9 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
             lines.append(f"### {mgr} ({team}) -> {grade}")
         lines.append(f"- Record: {rc.get('record', '?-?')}")
         lines.append(f"- Weekly FP: {rc['weekly_fp']:.2f}")
-        lines.append(f"- Efficiency: {rc['efficiency_pct']:.1f}%")
-        lines.append(f"- Games lost to injury: {rc['games_lost_to_injury']}")
-        lines.append(f"- Games left on bench: {rc['games_left_on_bench']}")
+        lines.append(f"- Vs projection: {rc['vs_projection_pct']:.1f}%")
+        lines.append(f"- Missed games: {rc['missed_games']}")
+        lines.append(f"- Bench games: {rc['bench_games']}")
         blunders = rc.get("blunders", 0)
         blunder_pts = rc.get("blunder_points", 0.0)
         if blunders > 0:
@@ -1513,25 +1517,25 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
         else:
             lines.append("- New players: none joined")
         
-        # Scheduled games context + utilization rate
-        sched = rc.get("scheduled_games", 0)
-        avg = rc.get("scheduled_games_league_avg", 0)
-        starter_games = rc.get("total_starter_games", 0)
+        # Roster games context + start rate (team_stats)
+        sched = rc.get("roster_games", 0)
+        avg = rc.get("roster_games_league_avg", 0)
+        starter_games = rc.get("starts", 0)
         util_rate = (starter_games / sched * 100) if sched > 0 else 0
-        lines.append(f"- Scheduled games: {sched} (league avg: {avg:.1f})")
-        lines.append(f"- Total starter games: {starter_games}")
-        lines.append(f"- Utilization rate: {util_rate:.1f}% ({starter_games}/{sched})")
+        lines.append(f"- Roster games: {sched} (league avg: {avg:.1f})")
+        lines.append(f"- Starts: {starter_games}")
+        lines.append(f"- Start rate: {util_rate:.1f}% ({starter_games}/{sched})")
         
         lines.append("")
         
-        # Season injury context
-        lines.append("**Season Injury Context:**")
-        burden = ib.get("total_injury_burden_pct", 0)
-        total_games = ib.get("total_injury_games", 0)
-        non_il_games = ib.get("non_il_injury_games", 0)
-        il_games = ib.get("il_injury_games", 0)
+        # Season health context
+        lines.append("**Season Health Context:**")
+        burden = ib.get("out_rate_pct", 0)
+        total_games = ib.get("games_out", 0)
+        non_il_games = ib.get("missed_games", 0)
+        il_games = ib.get("il_games", 0)
         
-        lines.append(f"- {burden:.1f}% total burden | Total injury games: {total_games} | Games lost to injury (non-IL): {non_il_games} | IL games: {il_games}")
+        lines.append(f"- {burden:.1f}% out rate | Games out: {total_games} | Missed games: {non_il_games} | IL games: {il_games}")
         
         # IL breakdown
         if ib.get("il_players"):
@@ -1541,7 +1545,7 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
             )
             lines.append(f"- Top IL players: {il_parts}")
         
-        lines.append(f"- NOTE: 'Games lost to injury' = non-IL starter slot injuries only. IL games are tracked separately.")
+        lines.append(f"- NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + IL games.")
         
         lines.append("\n---\n")
     
@@ -1788,8 +1792,8 @@ def format_section_4_potw(data: dict, lookups: dict, potw_history: Optional[list
         lines.append(f"- Total FP: {winner['total_fp']:.2f}")
         lines.append(f"- Games: {winner['games']}")
         lines.append(f"- FPPG: {winner['fppg']:.2f}")
-        lines.append(f"- vs Projection: {winner.get('efficiency_pct', 0):+.2f}%")
-        lines.append(f"- Team contribution: {winner.get('efficiency_contribution', 0):.2f}%")
+        lines.append(f"- vs Projection: {(winner.get('vs_projection') or 0):+.2f}%")
+        lines.append(f"- Team contribution: {winner.get('team_share', 0):.2f}%")
         
         bg = winner.get("best_game", {})
         if bg:
@@ -2102,7 +2106,7 @@ def format_section_6_what_if(data: dict, lookups: dict) -> str:
     lines.append("")
     
     if not any_regrets and not any_blunders:
-        lines.append("**Summary:** All managers left 0 games on the bench. Perfect lineup management -> no regrets this week.")
+        lines.append("**Summary:** No bench points and no blunders for anyone. Perfect lineup management -> no regrets this week.")
     
     lines.append("")
     return "\n".join(lines)
@@ -2289,24 +2293,24 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
             lines.append(f"| {pr['rank']} | {pr['manager']} | {kq_str} | {top5} | {pr['career_record']} | {pr['championships']} |")
         lines.append("")
     
-    # Season injury burden (same as regular season)
-    lines.append("**Season Injury Burden:**")
-    lines.append("| Manager | Total Burden % | Total Injury Games | Games Lost to Injury (non-IL) | IL Games | Top IL Player |")
-    lines.append("|---------|---------------|-------------------|-------------------------------|----------|---------------|")
+    # Season health (same as regular season)
+    lines.append("**Season Health:**")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
     
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
-        key=lambda x: x[1].get("total_injury_burden_pct", 0),
+        key=lambda x: x[1].get("out_rate_pct", 0),
         reverse=True
     )
     for mgr, ib in sorted_ib:
-        total_pct = ib.get("total_injury_burden_pct", 0)
-        total_games = ib.get("total_injury_games", 0)
-        non_il = ib.get("non_il_injury_games", 0)
-        il_games = ib.get("il_injury_games", 0)
+        total_pct = ib.get("out_rate_pct", 0)
+        total_games = ib.get("games_out", 0)
+        non_il = ib.get("missed_games", 0)
+        il_games = ib.get("il_games", 0)
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
         lines.append(f"| {mgr} | {total_pct:.1f}% | {total_games} | {non_il} | {il_games} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Total Injury Games = Games Lost to Injury + IL Games. 'Games Lost to Injury' counts non-IL starter slot injuries. IL Games are tracked separately.)*")
+    lines.append("*(Note: Games Out = Missed Games + IL Games. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
     lines.append("")
     
     # Current team health (critical for playoff context)
@@ -2447,20 +2451,20 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
             break
         lines.append("")
     
-    # Season injury burden
-    lines.append("**Season Injury Burden:**")
-    lines.append("| Manager | Total Burden % | Total Injury Games | Games Lost to Injury (non-IL) | IL Games | Top IL Player |")
-    lines.append("|---------|---------------|-------------------|-------------------------------|----------|---------------|")
+    # Season health
+    lines.append("**Season Health:**")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
     
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
-        key=lambda x: x[1].get("total_injury_burden_pct", 0),
+        key=lambda x: x[1].get("out_rate_pct", 0),
         reverse=True
     )
     for mgr, ib in sorted_ib:
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
-        lines.append(f"| {mgr} | {ib.get('total_injury_burden_pct', 0):.1f}% | {ib.get('total_injury_games', 0)} | {ib.get('non_il_injury_games', 0)} | {ib.get('il_injury_games', 0)} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Total Injury Games = Games Lost to Injury + IL Games. 'Games Lost to Injury' counts non-IL starter slot injuries. IL Games are tracked separately.)*")
+        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {top_il['player']} ({top_il['games']}) |")
+    lines.append("*(Note: Games Out = Missed Games + IL Games. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
     lines.append("")
     
     # Current team health
@@ -2921,18 +2925,18 @@ def format_section_10_rumor_mill(data: dict, lookups: dict, trades_context: Opti
             lines.append(f"{i}. {d['player_name']} ({d['manager']}): -{underperf:.1f}% below proj. Last 14d: -{underperf_14_str}. Better FA: {better_fa}")
         lines.append("")
     
-    # Season injury burden for trade context
-    lines.append("**Season Injury Burden (for trade context):**")
-    lines.append("| Manager | Total Burden % | Total Injury Games | Games Lost to Injury (non-IL) | IL Games | Top IL Player |")
-    lines.append("|---------|---------------|-------------------|-------------------------------|----------|---------------|")
+    # Season health for trade context
+    lines.append("**Season Health (for trade context):**")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
-        key=lambda x: x[1].get("total_injury_burden_pct", 0),
+        key=lambda x: x[1].get("out_rate_pct", 0),
         reverse=True
     )
     for mgr, ib in sorted_ib:
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
-        lines.append(f"| {mgr} | {ib.get('total_injury_burden_pct', 0):.1f}% | {ib.get('total_injury_games', 0)} | {ib.get('non_il_injury_games', 0)} | {ib.get('il_injury_games', 0)} | {top_il['player']} ({top_il['games']}) |")
+        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {top_il['player']} ({top_il['games']}) |")
     lines.append("")
     
     # Trade history -- build_all_time_records() can return None.

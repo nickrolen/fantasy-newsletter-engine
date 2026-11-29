@@ -883,7 +883,7 @@ def print_report(season_key, rows, report, history_len):
 
     slot_counts = Counter(r["slot"] or "(none)" for r in rows)
     print(f"\n  Slots: {dict(slot_counts.most_common(8))}")
-    print(f"  Games lost to injury (had_game + 0.0 FP): "
+    print(f"  Missed games, IL slots included (is_injured: had_game + 0.0 FP): "
           f"{sum(1 for r in rows if r['is_injured']):,}")
 
     print(f"\n  Source:             {report['source']}")

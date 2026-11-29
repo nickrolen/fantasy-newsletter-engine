@@ -843,7 +843,7 @@ def update_season_fppg_stats(
         
         # Add this week's stats
         mgr_stats["total_fp"] += ms.total_fp
-        mgr_stats["total_games"] += ms.total_healthy_starter_games
+        mgr_stats["total_games"] += ms.starts          # RECORDS key "total_games" = starts (team_stats.records_view)
         
         if mgr_stats["total_games"] > 0:
             mgr_stats["fppg"] = round(mgr_stats["total_fp"] / mgr_stats["total_games"], 2)

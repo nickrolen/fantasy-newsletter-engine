@@ -5,9 +5,9 @@ Auto-generates interesting facts from weekly and season data.
 Produces 6-7 fun facts for the newsletter, scored by "interestingness".
 
 FACT CATEGORIES:
-- Weekly: Player performances, injuries, efficiency, positional dominance,
+- Weekly: Player performances, missed games, vs projection, positional dominance,
           schedule advantages, boom/bust, margin facts, consistency
-- Season: Points race, efficiency, streaks, approaching season records  
+- Season: Points race, vs projection, streaks, approaching season records  
 - Historical: Career milestones, all-time H2H, all-time records (since 2017)
 
 FIXES (v4):
@@ -538,10 +538,13 @@ def generate_player_performance_facts(report: WeeklyReport) -> list[FunFact]:
 
 
 def generate_injury_facts(report: WeeklyReport) -> list[FunFact]:
-    """Generate facts about injuries this week."""
+    """Generate facts about missed games this week (team_stats: a game a
+    player didn't play -- hurt, resting or otherwise out; never "injuries"
+    outright, the logs can't tell rest from injury). The subcategory names
+    are content_freshness's stored keys and stay."""
     facts = []
     
-    injuries = [(m, s.games_lost_to_injury) for m, s in report.manager_stats.items()]
+    injuries = [(m, s.missed_games) for m, s in report.manager_stats.items()]
     injuries.sort(key=lambda x: -x[1])
     
     most_injured = injuries[0]
@@ -552,7 +555,7 @@ def generate_injury_facts(report: WeeklyReport) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="injury_disparity",
-            text=f"{most_injured[0]} lost {most_injured[1]} games to injury this week while {least_injured[0]} lost just {least_injured[1]}.",
+            text=f"{most_injured[0]}'s players missed {most_injured[1]} games this week while {least_injured[0]}'s missed just {least_injured[1]}.",
             interestingness=66,
             details={"unlucky": most_injured[0], "lucky": least_injured[0]},
         ))
@@ -560,7 +563,7 @@ def generate_injury_facts(report: WeeklyReport) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="injury_woes",
-            text=f"{most_injured[0]} was hit hard by injuries, losing {most_injured[1]} games this week.",
+            text=f"{most_injured[0]} was hit hard by absences: {most_injured[1]} missed games this week.",
             interestingness=64,
             details={"manager": most_injured[0], "injuries": most_injured[1]},
         ))
@@ -570,68 +573,29 @@ def generate_injury_facts(report: WeeklyReport) -> list[FunFact]:
 
 def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
     """
-    Generate facts about season-long injury burden.
-    
-    SLOT TREATMENT:
-    - IL+ is treated identically to BN (just another bench slot).
-    - IL means the player is injured. ANY IL row with an nba_opponent
-      counts as an IL Injury Game, regardless of fantasy_points.
-    
-    Uses data from LINEUPS to calculate:
-    - Total injury burden % (non-IL injuries + ALL IL scheduled games)
-    - Non-IL injury burden % (unexpected injuries in starter/BN/IL+ slots)
-    - IL usage (all scheduled games in IL slot)
+    Facts about season-long health: games out and the out rate
+    (modules/team_stats.season_health, the one definition; s.2a):
+    - games out = missed games (is_injured, any non-IL slot) + IL games
+      (every game a player in an IL slot had, played or not)
+    - out rate = games out / (roster games + IL games)
+    The subcategory names (injury_burden_*) are content_freshness's stored
+    keys and stay; the words are s.2a's.
     """
+    from . import team_stats as ts
     facts = []
-    
-    lineups = data.lineups.copy()
-    
-    # Derive has_game
-    lineups['has_game'] = (
-        lineups['nba_opponent'].notna() & 
-        (lineups['nba_opponent'].astype(str).str.strip() != '')
-    )
-    
+    health = ts.season_health(data)
     injury_stats = {}
-    
     for manager in MANAGERS:
-        mgr_df = lineups[lineups['manager'] == manager]
-        
-        # All games with opponent (any slot)
-        all_games = mgr_df[mgr_df['has_game'] == True]
-        total_all_games = len(all_games)
-        
-        # --- IL slot: ANY scheduled game = injury game ---
-        il_games = all_games[all_games['slot'] == 'IL']
-        il_injury_games = len(il_games)  # ALL IL scheduled games count
-        
-        # --- Non-IL slots (starters, Util, BN, IL+): injury = fp == 0.0 ---
-        non_il_games = all_games[all_games['slot'] != 'IL']
-        total_non_il = len(non_il_games)
-        non_il_injuries = len(non_il_games[non_il_games['fantasy_points'] == 0.0])
-        
-        # --- Totals ---
-        total_all_injuries = non_il_injuries + il_injury_games
-        
-        non_il_pct = (non_il_injuries / total_non_il * 100) if total_non_il > 0 else 0.0
-        total_pct = (total_all_injuries / total_all_games * 100) if total_all_games > 0 else 0.0
-        
-        # Get top IL player (ALL IL scheduled games, not just fp == 0.0)
-        il_all_rows = mgr_df[(mgr_df['has_game'] == True) & (mgr_df['slot'] == 'IL')]
-        top_il_player = None
-        top_il_games = 0
-        if not il_all_rows.empty:
-            il_by_player = il_all_rows.groupby('player_name').size()
-            top_il_player = il_by_player.idxmax()
-            top_il_games = il_by_player.max()
-        
+        h = health.get(manager) or {"games_out": 0, "all_games": 0, "missed_games": 0, "roster_games": 0,
+                                    "il_games": 0, "il_players": []}
+        top = h["il_players"][0] if h["il_players"] else None
         injury_stats[manager] = {
-            'total_pct': total_pct,
-            'non_il_pct': non_il_pct,
-            'total_injuries': total_all_injuries,
-            'il_injuries': il_injury_games,
-            'top_il_player': top_il_player,
-            'top_il_games': top_il_games,
+            'total_pct': (h["games_out"] / h["all_games"] * 100) if h["all_games"] > 0 else 0.0,
+            'non_il_pct': (h["missed_games"] / h["roster_games"] * 100) if h["roster_games"] > 0 else 0.0,
+            'total_injuries': h["games_out"],
+            'il_injuries': h["il_games"],
+            'top_il_player': top["player"] if top else None,
+            'top_il_games': top["games"] if top else 0,
         }
     
     # Sort by total injury burden
@@ -646,7 +610,7 @@ def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
         facts.append(FunFact(
             category="season",
             subcategory="injury_burden_leader",
-            text=f"{most_injured_mgr} has lost {most_injured_stats['total_pct']:.1f}% of scheduled games to injury this season -> the highest burden in the league.",
+            text=f"{most_injured_mgr}'s players have sat out {most_injured_stats['total_pct']:.1f}% of their games this season (missed or in IL slots) -> the league's highest out rate.",
             interestingness=72,
             details={
                 "manager": most_injured_mgr, 
@@ -660,7 +624,7 @@ def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
         facts.append(FunFact(
             category="season",
             subcategory="injury_burden_healthiest",
-            text=f"{healthiest_mgr} has been the healthiest team at just {healthiest_stats['total_pct']:.1f}% injury burden -> {most_injured_stats['total_pct'] - healthiest_stats['total_pct']:.1f} percentage points better than {most_injured_mgr}.",
+            text=f"{healthiest_mgr} has been the healthiest team, with an out rate of just {healthiest_stats['total_pct']:.1f}% -> {most_injured_stats['total_pct'] - healthiest_stats['total_pct']:.1f} percentage points better than {most_injured_mgr}.",
             interestingness=70,
             details={
                 "manager": healthiest_mgr,
@@ -675,7 +639,7 @@ def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
             facts.append(FunFact(
                 category="season",
                 subcategory="injury_burden_il_heavy",
-                text=f"{manager} has logged {stats['il_injuries']} injury games in IL slots this season, with {stats['top_il_player']} alone accounting for {stats['top_il_games']}.",
+                text=f"{manager} has logged {stats['il_injuries']} IL games this season, with {stats['top_il_player']} alone accounting for {stats['top_il_games']}.",
                 interestingness=68,
                 details={
                     "manager": manager,
@@ -691,7 +655,7 @@ def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
         facts.append(FunFact(
             category="season",
             subcategory="injury_burden_gap",
-            text=f"{most_injured_mgr} has lost {most_injured_stats['total_injuries']} games to injury this season -> {games_gap} more than {healthiest_mgr}'s league-low {healthiest_stats['total_injuries']}.",
+            text=f"{most_injured_mgr} has had {most_injured_stats['total_injuries']} games out this season -> {games_gap} more than {healthiest_mgr}'s league-low {healthiest_stats['total_injuries']}.",
             interestingness=74,
             details={
                 "most_injured": most_injured_mgr,
@@ -743,7 +707,7 @@ def generate_positional_dominance_facts(report: WeeklyReport) -> list[FunFact]:
 
 
 def generate_schedule_advantage_facts(report: WeeklyReport) -> list[FunFact]:
-    """Generate facts about schedule advantages (games played -> )."""
+    """Generate facts about schedule advantages (starts: team_stats)."""
     facts = []
     
     for matchup in report.matchups:
@@ -753,8 +717,8 @@ def generate_schedule_advantage_facts(report: WeeklyReport) -> list[FunFact]:
         if not stats_a or not stats_b:
             continue
         
-        games_a = stats_a.total_healthy_starter_games
-        games_b = stats_b.total_healthy_starter_games
+        games_a = stats_a.starts
+        games_b = stats_b.starts
         gap = abs(games_a - games_b)
         
         # Only interesting if 5+ game difference
@@ -769,7 +733,7 @@ def generate_schedule_advantage_facts(report: WeeklyReport) -> list[FunFact]:
             facts.append(FunFact(
                 category="weekly",
                 subcategory="schedule_advantage",
-                text=f"{more_games} played {more_count} games this week vs {fewer_games}'s {fewer_count} -> a {gap}-game schedule advantage.",
+                text=f"{more_games} got {more_count} starts this week vs {fewer_games}'s {fewer_count} -> a {gap}-start advantage.",
                 interestingness=64 + min(gap - 5, 5) * 2,
                 details={"advantaged": more_games, "disadvantaged": fewer_games, "gap": gap},
             ))
@@ -915,10 +879,12 @@ def generate_consistency_facts(report: WeeklyReport) -> list[FunFact]:
 
 
 def generate_efficiency_facts(report: WeeklyReport) -> list[FunFact]:
-    """Generate facts about team efficiency this week."""
+    """Facts about vs projection this week (starters' points / their
+    projections; was "efficiency"). The subcategory and detail names are
+    content_freshness's stored keys and stay."""
     facts = []
     
-    efficiencies = [(m, s.efficiency_pct) for m, s in report.manager_stats.items()]
+    efficiencies = [(m, s.vs_projection_pct) for m, s in report.manager_stats.items()]
     efficiencies.sort(key=lambda x: -x[1])
     
     most_eff, most_pct = efficiencies[0]
@@ -928,7 +894,7 @@ def generate_efficiency_facts(report: WeeklyReport) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="high_efficiency",
-            text=f"{most_eff} operated at {most_pct:.1f}% roster efficiency this week.",
+            text=f"{most_eff}'s starters scored {most_pct:.1f}% of their projections this week.",
             interestingness=65,
             details={"manager": most_eff, "efficiency": most_pct},
         ))
@@ -937,7 +903,7 @@ def generate_efficiency_facts(report: WeeklyReport) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="low_efficiency",
-            text=f"{least_eff} left significant points on the table with just {least_pct:.1f}% roster efficiency.",
+            text=f"{least_eff}'s starters managed just {least_pct:.1f}% of their projections this week.",
             interestingness=63,
             details={"manager": least_eff, "efficiency": least_pct},
         ))

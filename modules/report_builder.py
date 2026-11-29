@@ -12,6 +12,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Optional, Any
 
+import numpy as np
+
 from .data_loader import SEASON_SIMS
 from .data_loader import (PlayerIndex, add_budget_for, FantasyData, LEAGUE_STRUCTURE, MANAGERS, MANAGER_TO_TEAM,
                           CURRENT_SEASON, classify_position_group,
@@ -268,9 +270,9 @@ def build_matchup_summary(
             "notable_injuries_b": notable_injuries_b,
             "stats_a": {
                 "total_fp": stats_a.total_fp,
-                "efficiency_pct": stats_a.efficiency_pct,
-                "games_lost_to_injury": stats_a.games_lost_to_injury,
-                "injury_breakdown": stats_a.injury_breakdown,
+                "vs_projection_pct": stats_a.vs_projection_pct,
+                "missed_games": stats_a.missed_games,
+                "missed_breakdown": stats_a.missed_breakdown,
                 "guard_fp": stats_a.guard_stats.total_fp,
                 "forward_fp": stats_a.forward_stats.total_fp,
                 "center_fp": stats_a.center_stats.total_fp,
@@ -290,9 +292,9 @@ def build_matchup_summary(
             },
             "stats_b": {
                 "total_fp": stats_b.total_fp,
-                "efficiency_pct": stats_b.efficiency_pct,
-                "games_lost_to_injury": stats_b.games_lost_to_injury,
-                "injury_breakdown": stats_b.injury_breakdown,
+                "vs_projection_pct": stats_b.vs_projection_pct,
+                "missed_games": stats_b.missed_games,
+                "missed_breakdown": stats_b.missed_breakdown,
                 "guard_fp": stats_b.guard_stats.total_fp,
                 "forward_fp": stats_b.forward_stats.total_fp,
                 "center_fp": stats_b.center_stats.total_fp,
@@ -351,8 +353,8 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
     Build manager report cards section using the original grading formula.
     
     Components:
-    - Efficiency score: Based on team performance vs projections
-    - Management score: Based on bench decisions, blunders, missed flips, scheduled games
+    - Vs-projection score: Based on team performance vs projections
+    - Management score: Based on bench games, blunders, missed flips, roster games
     - Waiver score: Based on waiver wire activity and production
     - Overall: Weighted combination of the above
 
@@ -366,19 +368,19 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
     joined = _joined_this_week(data, report.week)
     cards = []
     
-    # Get team efficiency % from weekly_stats (already correctly calculated)
-    # Efficiency = actual FP from healthy starters / projected FPPG from healthy starters
-    # This measures performance vs projection, NOT roster utilization
+    # Vs projection from weekly_stats (modules/team_stats.vs_projection):
+    # healthy starters' points / their projections. It measures performance
+    # vs projection, NOT availability (start rate).
     team_eff_pcts = {}
     for manager in MANAGERS:
         stats = report.manager_stats[manager]
         # Convert from percentage (e.g., 106.3%) to delta from 100 (e.g., +6.3%)
         # Used in grading formula where positive = outperformed projections
-        team_eff_pcts[manager] = stats.efficiency_pct - 100.0
+        team_eff_pcts[manager] = stats.vs_projection_pct - 100.0
     
-    # Calculate scheduled games z-scores for each manager
+    # Roster games (was "scheduled games") z-scores for each manager
     scheduled_games_data = {}
-    all_scheduled = [report.manager_stats[m].total_scheduled_games for m in MANAGERS]
+    all_scheduled = [report.manager_stats[m].roster_games for m in MANAGERS]
     avg_scheduled = sum(all_scheduled) / len(all_scheduled) if all_scheduled else 0
     
     # Calculate standard deviation
@@ -389,10 +391,10 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
         std_scheduled = 1  # Avoid division by zero
     
     for manager in MANAGERS:
-        sched = report.manager_stats[manager].total_scheduled_games
+        sched = report.manager_stats[manager].roster_games
         z_score = (sched - avg_scheduled) / std_scheduled if std_scheduled > 0 else 0
         scheduled_games_data[manager] = {
-            "scheduled_games": sched,
+            "roster_games": sched,
             "league_avg": avg_scheduled,
             "z_score": z_score,
         }
@@ -403,7 +405,7 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
         eff_pct = team_eff_pcts.get(manager, 0.0)
         
         # -------------------------
-        # Efficiency score: 0% -> 75, +20% (or higher) -> 100; very negative can go to 0
+        # Vs-projection score: 0% -> 75, +20% (or higher) -> 100; very negative can go to 0
         # -------------------------
         eff_pct_capped = min(eff_pct, 20)
         eff_score = 75 + eff_pct_capped * 1.25
@@ -412,7 +414,7 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
         # -------------------------
         # Management score
         # -------------------------
-        bench_left = stats.games_left_on_bench
+        bench_left = stats.bench_games
         
         # Get missed flip/big swings and blunders from what_if if available
         miss_flip = 0
@@ -428,19 +430,19 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
             for swap in analysis.swaps:
                 if swap.gain > 20:
                     miss_big += 1
-            # Blunders: bench games where a starter slot was available
+            # Blunders: bench games you could have started (modules/blunders)
             blunders = analysis.total_blunders
             blunder_points = analysis.total_blunder_points
         
         # Penalties:
-        #   -2 per game left on bench (unavoidable overflow is mild)
+        #   -2 per bench game (unavoidable overflow is mild)
         #   -5 per blunder (manager negligence -- avoidable points left on table)
         #   -9 per missed matchup flip
         #   -3 per missed big swing (>20 pt swap)
         mgmt_score = 95 - 2 * bench_left - 5 * blunders - 9 * miss_flip - 3 * miss_big
         mgmt_score = max(0, min(100, mgmt_score))
         
-        # Scheduled-games adjustment: +1 SD -> +10 points; -1 SD -> -10; cap at -> 15
+        # Roster-games adjustment: +1 SD -> +10 points; -1 SD -> -10; cap at -> 15
         sg = scheduled_games_data[manager]
         games_adj = max(-15.0, min(15.0, sg["z_score"] * 10.0))
         mgmt_score = max(0, min(100, mgmt_score + games_adj))
@@ -512,17 +514,17 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
             "team_name": stats.fantasy_team,
             "letter_grade": letter(overall),
             "overall_score": round(overall, 1),
-            "efficiency_score": round(eff_score, 1),
+            "vs_projection_score": round(eff_score, 1),
             "management_score": round(mgmt_score, 1),
             "waiver_score": round(waiver_score, 1),
-            "efficiency_pct": round(stats.efficiency_pct, 1),  # Actual efficiency (e.g., 106.3%)
-            "team_efficiency_pct": round(eff_pct, 1),  # Delta from 100% (e.g., +6.3%)
+            "vs_projection_pct": round(stats.vs_projection_pct, 1),  # starters' points / projections (e.g., 106.3%)
+            "vs_projection": round(eff_pct, 1),  # Delta from 100% (e.g., +6.3%)
             "weekly_fp": stats.total_fp,
-            "games_left_on_bench": bench_left,
+            "bench_games": bench_left,
             "blunders": blunders,
             "blunder_points": round(blunder_points, 1),
-            "games_lost_to_injury": stats.games_lost_to_injury,
-            "injury_breakdown": stats.injury_breakdown,
+            "missed_games": stats.missed_games,
+            "missed_breakdown": stats.missed_breakdown,
             "missed_flip_swings": miss_flip,
             "missed_big_swings": miss_big,
             "waiver_adds_count": adds_count,
@@ -536,11 +538,11 @@ def build_report_cards(report: WeeklyReport, data: FantasyData,
             "joined_claims": split["claims"],
             "joined_claim_weeks": split["claim_weeks"],
             "joined_no_budget": split["no_budget"],
-            "scheduled_games": sg["scheduled_games"],
-            "scheduled_games_league_avg": round(sg["league_avg"], 1),
-            "scheduled_games_z_score": round(sg["z_score"], 2),
-            "scheduled_games_adjustment": round(games_adj, 1),
-            "total_starter_games": stats.total_healthy_starter_games,
+            "roster_games": sg["roster_games"],
+            "roster_games_league_avg": round(sg["league_avg"], 1),
+            "roster_games_z_score": round(sg["z_score"], 2),
+            "roster_games_adjustment": round(games_adj, 1),
+            "starts": stats.starts,
             "record": str(data.get_manager_record(manager)),
         })
     
@@ -885,14 +887,12 @@ def build_best_worst(report: WeeklyReport, data: FantasyData, week: int) -> dict
 
 
 def build_team_stats(report: WeeklyReport) -> list[dict]:
-    """Build team stats section with FPPG and positional breakdown."""
+    """Build team stats section: the week's s.2a counts (modules/team_stats,
+    through weekly_stats), points per start and the positional breakdown."""
     stats = []
     
     for manager in MANAGERS:
         ms = report.manager_stats[manager]
-        
-        # Calculate team FPPG
-        team_fppg = ms.total_fp / ms.total_healthy_starter_games if ms.total_healthy_starter_games > 0 else 0
         
         # Calculate positional FPPG
         guard_fppg = ms.guard_stats.total_fp / ms.guard_stats.games if ms.guard_stats.games > 0 else 0
@@ -903,12 +903,12 @@ def build_team_stats(report: WeeklyReport) -> list[dict]:
             "manager": manager,
             "team_name": MANAGER_TO_TEAM.get(manager, manager),
             "weekly_fp": ms.total_fp,
-            "games_played": ms.total_healthy_starter_games,
-            "team_fppg": round(team_fppg, 2),
-            "scheduled_games": ms.total_scheduled_games,
-            "games_lost_to_injury": ms.games_lost_to_injury,
-            "games_left_on_bench": ms.games_left_on_bench,
-            "efficiency_pct": ms.efficiency_pct,
+            "starts": ms.starts,
+            "points_per_start": round(ms.points_per_start, 2),
+            "roster_games": ms.roster_games,
+            "missed_games": ms.missed_games,
+            "bench_games": ms.bench_games,
+            "vs_projection_pct": ms.vs_projection_pct,
             "positional_stats": {
                 "guard": {
                     "total_fp": ms.guard_stats.total_fp,
@@ -945,15 +945,15 @@ def build_player_of_week(report: WeeklyReport) -> dict:
         if ps.games_started < 2:
             continue
         
-        # Calculate efficiency contribution (% of team's total points)
+        # His share of the team's points (%)
         manager_stats = report.manager_stats[ps.manager]
-        efficiency_contribution = (ps.total_fp / manager_stats.total_fp * 100) if manager_stats.total_fp > 0 else 0
+        team_share = (ps.total_fp / manager_stats.total_fp * 100) if manager_stats.total_fp > 0 else 0
         
-        # Get actual player efficiency (vs projection) as delta from 100%
-        # e.g., if efficiency_pct is 111.3%, player_efficiency_delta is +11.3%
-        player_efficiency_delta = None
-        if ps.efficiency_pct is not None:
-            player_efficiency_delta = ps.efficiency_pct - 100.0
+        # His points vs projection as a delta from 100%
+        # e.g., if vs_projection_pct is 111.3%, vs_projection is +11.3
+        player_vs_projection = None
+        if ps.vs_projection_pct is not None:
+            player_vs_projection = ps.vs_projection_pct - 100.0
         
         # Get best game details
         best_game_info = None
@@ -971,8 +971,8 @@ def build_player_of_week(report: WeeklyReport) -> dict:
             "total_fp": ps.total_fp,
             "fppg": ps.fppg,
             "games": ps.games_started,
-            "efficiency_contribution": efficiency_contribution,  # % of team total (for selection tiers)
-            "efficiency_pct": player_efficiency_delta,  # Delta from 100% (e.g., +11.3 means 111.3%)
+            "team_share": team_share,  # % of team total (for selection tiers)
+            "vs_projection": player_vs_projection,  # Delta from 100% (e.g., +11.3 means 111.3%)
             "nba_team": ps.nba_team,
             "best_game": best_game_info,
         })
@@ -993,27 +993,27 @@ def build_player_of_week(report: WeeklyReport) -> dict:
     
     winner = None
     
-    # Tier 1: Top 4 total AND top 4 FPPG AND efficiency_contribution >= 15%
+    # Tier 1: Top 4 total AND top 4 FPPG AND team_share >= 15%
     for c in candidates:
         if (c["player_name"] in top_4_total and 
             c["player_name"] in top_4_fppg and 
-            c["efficiency_contribution"] >= 15):
+            c["team_share"] >= 15):
             winner = c
             break
     
-    # Tier 2: Top 8 total AND top 4 FPPG AND efficiency_contribution >= 15%
+    # Tier 2: Top 8 total AND top 4 FPPG AND team_share >= 15%
     if not winner:
         for c in candidates:
             if (c["player_name"] in top_8_total and 
                 c["player_name"] in top_4_fppg and 
-                c["efficiency_contribution"] >= 15):
+                c["team_share"] >= 15):
                 winner = c
                 break
     
-    # Tier 3: Top 4 total AND efficiency_contribution >= 10%
+    # Tier 3: Top 4 total AND team_share >= 10%
     if not winner:
         for c in candidates:
-            if c["player_name"] in top_4_total and c["efficiency_contribution"] >= 10:
+            if c["player_name"] in top_4_total and c["team_share"] >= 10:
                 winner = c
                 break
     
@@ -1197,118 +1197,42 @@ def build_current_streaks(records: dict) -> dict:
     return streaks
 
 
-def build_season_injury_burden(data: FantasyData) -> dict:
+def build_season_health(data: FantasyData) -> dict:
     """
-    Build season-long injury burden statistics from LINEUPS.
-    
-    SLOT TREATMENT:
-    - IL+ is treated identically to BN (just another bench slot).
-    - IL means the player is injured. ANY IL row with an nba_opponent
-      counts as an IL Injury Game, regardless of fantasy_points.
-    
-    Three metrics are calculated:
-    
-    1. Non-IL Injury Burden %: What % of non-IL scheduled games were lost to injury?
-       - Non-IL slots = starters, Util, BN, and IL+ (IL+ treated as bench)
-       - Injury = has_game AND fantasy_points == 0.0
-       - Measures unexpected injuries and roster management pain
-    
-    2. Total Injury Burden %: What % of ALL scheduled games were lost to injury?
-       - Combines non-IL injury games + ALL IL scheduled games
-       - Measures true injury luck across the entire roster
-    
-    3. IL Injury Games: How many scheduled games occurred in IL slots?
-       - Every IL row with an nba_opponent counts (the slot itself = injured)
-       - Shows who's been forced to use IL most
-       - In a perfectly healthy season, this would be 0
-    
-    Returns:
-        Dict mapping manager -> injury burden stats
+    Season-long health per manager (was "season injury burden"), from
+    modules/team_stats.season_health, the one definition (s.2a):
+    - missed games: roster games a player didn't play (is_injured: hurt,
+      resting or otherwise out), any non-IL slot, bench included
+    - IL games: every game a player in an IL slot had, played or not
+    - games out = missed games + IL games
+    - out rate = games out / all games (roster games + IL games)
+    - missed rate = missed games / roster games
+
+    Returns {manager: {"missed_games", "missed_rate_pct", "roster_games",
+    "top_missed", "out_rate_pct", "games_out", "all_games", "il_games",
+    "il_players"}}.
     """
-    lineups = data.lineups.copy()
-    
-    # Derive has_game
-    lineups['has_game'] = (
-        lineups['nba_opponent'].notna() & 
-        (lineups['nba_opponent'].astype(str).str.strip() != '')
-    )
-    
-    injury_burden = {}
-    
+    from . import team_stats as ts
+    health = ts.season_health(data)
+    out = {}
     for manager in MANAGERS:
-        mgr_df = lineups[lineups['manager'] == manager]
-        
-        # All games with opponent (any slot)
-        all_games = mgr_df[mgr_df['has_game'] == True]
-        total_all_games = len(all_games)
-        
-        # --- IL slot: ANY scheduled game = injury game ---
-        il_games = all_games[all_games['slot'] == 'IL']
-        il_injury_games = len(il_games)  # ALL IL scheduled games count
-        
-        # --- Non-IL slots (starters, Util, BN, IL+): injury = fp == 0.0 ---
-        non_il_games = all_games[all_games['slot'] != 'IL']
-        total_non_il = len(non_il_games)
-        non_il_injuries = len(non_il_games[non_il_games['fantasy_points'] == 0.0])
-        
-        # --- Totals ---
-        total_all_injuries = non_il_injuries + il_injury_games
-        
-        # Calculate percentages
-        non_il_pct = (non_il_injuries / total_non_il * 100) if total_non_il > 0 else 0.0
-        total_pct = (total_all_injuries / total_all_games * 100) if total_all_games > 0 else 0.0
-        
-        # Get top injured players (non-IL only, for the "surprise" injuries)
-        non_il_injury_rows = mgr_df[
-            (mgr_df['has_game'] == True) &
-            (mgr_df['slot'] != 'IL') &
-            (mgr_df['fantasy_points'] == 0.0)
-        ]
-        top_non_il_injured = (
-            non_il_injury_rows
-            .groupby('player_name')
-            .size()
-            .reset_index(name='games')
-            .sort_values('games', ascending=False)
-            .head(5)
-        )
-        
-        # Get IL slot breakdown (who's been stashed)
-        # ALL IL scheduled games count, not just fp == 0.0
-        il_all_rows = mgr_df[
-            (mgr_df['has_game'] == True) &
-            (mgr_df['slot'] == 'IL')
-        ]
-        il_players = (
-            il_all_rows
-            .groupby('player_name')
-            .size()
-            .reset_index(name='games')
-            .sort_values('games', ascending=False)
-        )
-        
-        injury_burden[manager] = {
-            # Non-IL metrics (unexpected injuries in starter/BN/IL+ slots)
-            "non_il_injury_burden_pct": round(non_il_pct, 1),
-            "non_il_injury_games": non_il_injuries,
-            "total_non_il_games": total_non_il,
-            "top_non_il_injured": [
-                {"player": row['player_name'], "games": int(row['games'])}
-                for _, row in top_non_il_injured.iterrows()
-            ],
-            # Total metrics (non-IL injuries + ALL IL scheduled games)
-            "total_injury_burden_pct": round(total_pct, 1),
-            "total_injury_games": total_all_injuries,
-            "total_scheduled_games": total_all_games,
-            # IL usage (every IL scheduled game counts)
-            "il_injury_games": il_injury_games,
-            "il_players": [
-                {"player": row['player_name'], "games": int(row['games'])}
-                for _, row in il_players.iterrows()
-            ],
+        h = health.get(manager)
+        if h is None:
+            raise ValueError(f"season health: no rows for {manager} this season")
+        missed_pct = (h["missed_games"] / h["roster_games"] * 100) if h["roster_games"] > 0 else 0.0
+        out_pct = (h["games_out"] / h["all_games"] * 100) if h["all_games"] > 0 else 0.0
+        out[manager] = {
+            "missed_games": h["missed_games"],
+            "missed_rate_pct": round(missed_pct, 1),
+            "roster_games": h["roster_games"],
+            "top_missed": h["top_missed"],
+            "out_rate_pct": round(out_pct, 1),
+            "games_out": h["games_out"],
+            "all_games": h["all_games"],
+            "il_games": h["il_games"],
+            "il_players": h["il_players"],
         }
-    
-    return injury_burden
+    return out
 
 
 class TeamHealthInputError(ValueError):
@@ -1599,86 +1523,53 @@ def build_current_team_health(
 
 def build_positional_breakdown(data: FantasyData, week: int) -> dict:
     """
-    Build positional scoring breakdown (G/F/C) per manager for the season.
+    Positional scoring breakdown (G/F/C) per manager for the season, through
+    `week`: starts and starters' points by position group (modules/
+    team_stats' starts: a starter whose game he played; data_loader.
+    classify_position_group on each row's positions).
 
-    Uses PLAYERLOG started games to aggregate Total FP, GP, and FPPG
-    by classified position group for each manager.
-
-    Position classification uses classify_position_group() from data_loader
-    (majority voting on Yahoo position tags, ties go to bigger position).
-
-    Returns:
-        {
-            "managers": {
-                "Nick": {
-                    "G": {"gp": 80, "total_fp": 2500.5, "fppg": 31.26},
-                    "F": {"gp": 90, "total_fp": 2800.0, "fppg": 31.11},
-                    "C": {"gp": 45, "total_fp": 1600.0, "fppg": 35.56},
-                    "total_gp": 215, "total_fp": 6900.5
-                },
-                ...
-            },
-            "league_totals": {
-                "G": {"gp": ..., "total_fp": ..., "fppg": ...},
-                "F": {...}, "C": {...}
-            }
-        }
+    Returns {"managers": {m: {"G"|"F"|"C": {"gp": starts, "total_fp",
+    "fppg": points per start}, "total_gp", "total_fp"}}, "league_totals":
+    {...}} (the keys stats_corner_viz draws).
     """
-    import pandas as pd
+    from . import team_stats as ts
+    S = ts.season_from_data(data)
+    # summed in PLAYERLOG's own row order (numpy, as pandas sums a column):
+    # the same totals to the last bit as this block has always printed
+    order = {(str(d)[:10], str(m).strip(), str(n)): i for i, (d, m, n) in enumerate(
+        zip(data.playerlog["date"], data.playerlog["manager"], data.playerlog["player_name"]))}
+    agg: dict = {}
+    for r in sorted((r for r in S.rows if r.week <= week and r.starter and r.appeared),
+                    key=lambda r: order[(r.date, r.manager, r.player)]):
+        g = classify_position_group(r.pos_str)
+        for key in ((r.manager, g), ("*", g)):
+            e = agg.setdefault(key, [0, []])
+            e[0] += 1
+            e[1].append(r.fp)
 
-
-    plog = data.playerlog
-    # Filter to started games in completed weeks with actual production
-    mask = (
-        (plog["started"] == True)
-        & (plog["week"] <= week)
-        & (plog["fantasy_points"].notna())
-        & (plog["fantasy_points"] != 0.0)
-        & (plog["nba_opponent"].notna())
-    )
-    started = plog[mask].copy()
-
-    # Classify each row using the shared function
-    started["pos_group"] = started["positions"].apply(classify_position_group)
+    def cell(key):
+        gp, fps = agg.get(key, (0, []))
+        # numpy's float, as pandas returns it: its round() is the one this
+        # block has always printed (2186.95 -> 2187.0)
+        fp = np.sum(np.array(fps, dtype=float)) if fps else 0.0
+        return gp, fp
 
     managers_data = {}
     for mgr in MANAGERS:
-        mgr_rows = started[started["manager"] == mgr]
-        mgr_entry = {}
-        total_gp = 0
-        total_fp = 0.0
+        mgr_entry, total_gp, total_fp = {}, 0, 0.0
         for pos in ("G", "F", "C"):
-            pos_rows = mgr_rows[mgr_rows["pos_group"] == pos]
-            gp = len(pos_rows)
-            fp = pos_rows["fantasy_points"].sum()
-            fppg = round(fp / gp, 2) if gp > 0 else 0.0
-            mgr_entry[pos] = {
-                "gp": gp,
-                "total_fp": round(fp, 1),
-                "fppg": fppg,
-            }
+            gp, fp = cell((mgr, pos))
+            mgr_entry[pos] = {"gp": gp, "total_fp": round(fp, 1), "fppg": round(fp / gp, 2) if gp > 0 else 0.0}
             total_gp += gp
             total_fp += fp
         mgr_entry["total_gp"] = total_gp
         mgr_entry["total_fp"] = round(total_fp, 1)
         managers_data[mgr] = mgr_entry
-
-    # League totals
     league_totals = {}
     for pos in ("G", "F", "C"):
-        pos_rows = started[started["pos_group"] == pos]
-        gp = len(pos_rows)
-        fp = pos_rows["fantasy_points"].sum()
-        league_totals[pos] = {
-            "gp": gp,
-            "total_fp": round(fp, 1),
-            "fppg": round(fp / gp, 2) if gp > 0 else 0.0,
-        }
-
-    return {
-        "managers": managers_data,
-        "league_totals": league_totals,
-    }
+        gp, fp = cell(("*", pos))
+        league_totals[pos] = {"gp": gp, "total_fp": round(fp, 1), "fppg": round(fp / gp, 2) if gp > 0 else 0.0}
+    return {"managers": managers_data, "league_totals": league_totals}
 
 
 # =============================================================================
@@ -1688,52 +1579,34 @@ def build_positional_breakdown(data: FantasyData, week: int) -> dict:
 
 def build_bench_report(data: FantasyData, week: int) -> dict:
     """
-    Build season-long bench report per manager.
+    Season-long bench report per manager through `week` (modules/team_stats):
+    bench games (roster games played on the bench scoring > 0), bench points
+    (everything scored on the bench) and blunders (RECORDS.json's
+    cumulative_blunders, read as team_stats.records_view's "blunders").
 
-    Tracks FP left on bench (BN/IL+ rows with production) and blunder
-    counts from RECORDS.json. Blunders are the subset of bench games
-    where a starter slot was available.
-
-    Returns:
-        {
-            "managers": {
-                "Nick": {
-                    "bench_gp": 26,
-                    "bench_fp": 924.9,
-                    "bench_fp_per_week": 57.8,
-                    "blunders": 10,
-                },
-                ...
-            }
-        }
+    Returns {"managers": {m: {"bench_games", "bench_points",
+    "bench_points_per_week", "blunders"}}}.
     """
-    import pandas as pd
-
-    lineups = data.lineups
-    bench_mask = (
-        (lineups["slot"].isin(["BN", "IL+"]))
-        & (lineups["fantasy_points"] > 0)
-        & (lineups["nba_opponent"].notna())
-        & (lineups["week"] <= week)
-    )
-    bench = lineups[bench_mask]
-
-    blunders = data.records.get("cumulative_blunders", {})
-
+    from . import team_stats as ts
+    S = ts.season_from_data(data)
+    C = ts.counts(S, weeks=range(1, week + 1), starts_lost=False, swaps=False)
+    rv = ts.records_view(data.records)
     managers_data = {}
+    lu_order = {(str(d)[:10], str(m).strip(), str(n)): i for i, (d, m, n) in enumerate(
+        zip(data.lineups["date"], data.lineups["manager"], data.lineups["player_name"]))}
     for mgr in MANAGERS:
-        mgr_bench = bench[bench["manager"] == mgr]
-        bench_gp = len(mgr_bench)
-        bench_fp = round(mgr_bench["fantasy_points"].sum(), 1)
-        bench_fp_per_week = round(bench_fp / week, 1) if week > 0 else 0.0
-
+        c = C[mgr]["total"] if mgr in C else ts.Counts()
+        # everything scored on the bench, summed in LINEUPS' row order with
+        # numpy (as pandas sums a column), so equal totals print equal
+        fps = [r.fp for r in sorted((r for r in S.rows if r.manager == mgr and r.week <= week and r.bench
+                                     and r.appeared), key=lambda r: lu_order[(r.date, r.manager, r.player)])]
+        bench_points = round(np.sum(np.array(fps, dtype=float)) if fps else 0.0, 1)
         managers_data[mgr] = {
-            "bench_gp": bench_gp,
-            "bench_fp": bench_fp,
-            "bench_fp_per_week": bench_fp_per_week,
-            "blunders": blunders.get(mgr, 0),
+            "bench_games": c.bench_games,
+            "bench_points": bench_points,
+            "bench_points_per_week": round(bench_points / week, 1) if week > 0 else 0.0,
+            "blunders": (rv.get(mgr) or {}).get("blunders", 0),
         }
-
     return {"managers": managers_data}
 
 
@@ -2138,7 +2011,7 @@ def build_record_book(data) -> dict:
            longest player tenure
         3. Rookie Records (4): if ROOKIE_SEASONS.json exists
         4. Manager Milestones (with franchise player badge) + H2H +
-           best/worst manager season + Most Total Injury Games
+           best/worst manager season + Most Games Out
         5. Draft & Trades: draft class (total + FPPG), steal/bust (FPPG + TFP),
            trade acquisition (FP + FPPG), waiver pickup (FPPG + FP)
 
@@ -2918,20 +2791,22 @@ def build_record_book(data) -> dict:
             min_weeks=18,
         ))
 
-    # Most Total Injury Games (Season) -- current season onward only
+    # Most Games Out (Season) -- current season onward only. The stored keys
+    # keep their names (RECORDS.json; team_stats.RECORDS_KEYS): games out =
+    # missed games + IL games
     if all_time.get("most_total_injury_games_top10"):
         manager_records.append(_build_team_record(
-            record_name="Most Total Injury Games (Season)",
+            record_name="Most Games Out (Season)",
             top10_key="most_total_injury_games_top10",
             single_key="most_total_injury_games",
             all_time=all_time,
             season_rec={},
             value_field="total_injury_games",
             current_season=current_season,
-            detail_fn=lambda e: f"{e.get('non_il_injuries', 0)} in starter slots + {e.get('il_games', 0)} IL, {e.get('burden_pct', 0):.1f}% burden",
+            detail_fn=lambda e: f"{e.get('non_il_injuries', 0)} missed + {e.get('il_games', 0)} IL games, {e.get('burden_pct', 0):.1f}% out rate",
             holder_fn=lambda e: e.get("manager", ""),
             unit="games",
-            note="Games lost to injury (0 FP w/ opponent) + IL slot games. *2025-26 onward only",
+            note="Games out: missed games (hurt, resting or otherwise out) + IL games. *2025-26 onward only",
         ))
 
     result["manager_records"] = manager_records
@@ -3986,7 +3861,7 @@ def build_stats_report(
         
         "current_streaks": build_current_streaks(data.records),
         
-        "season_injury_burden": build_season_injury_burden(data),
+        "season_health": build_season_health(data),
         
         "current_team_health": build_current_team_health(data, week,
                                                           injury_statuses=injury_statuses),

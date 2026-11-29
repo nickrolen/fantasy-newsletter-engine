@@ -203,11 +203,15 @@ def test_exact_fill_start_keeps_the_start_and_is_unchanged_without_one():
 def test_every_caller_uses_the_one_function():
     import update_leaguehistory as ulh
     from modules import what_if_analyzer as wia, report_builder as rb
+    from modules import team_stats as ts
+    # TS1: both read modules/team_stats, whose day() counts through bl.day
     src = inspect.getsource(ulh.compute_weekly_blunders_from_lineups)
-    assert "bl.week_from_frames" in src and "bl.counts" in src
+    assert "_team_week(" in src and "c.blunders" in src
+    assert "ts.counts(" in inspect.getsource(ulh._team_week)
     assert not hasattr(ulh, "_can_fill_slot") and not hasattr(ulh, "SLOT_POSITIONS")
     daily = inspect.getsource(wia.analyze_daily_what_if)
-    assert "bl.day(" in daily and "Blunder(" not in daily
+    assert "ts.day(" in daily and "Blunder(" not in daily
+    assert "bl.day(" in inspect.getsource(ts.day)
     assert wia.Blunder is bl.Blunder
     # RECORDS' cumulative blunders are the what-if's counts
     rsrc = inspect.getsource(rb)

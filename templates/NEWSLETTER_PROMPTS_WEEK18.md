@@ -212,8 +212,8 @@ Flag any "best/worst/most/least in league history" or "first time ever" claims.
 - Can this be verified from the stats report data?
 - If not verifiable, suggest changing to "one of the best/worst" or "among the most"
 
-### 5. EFFICIENCY RATING CLAIMS
-Flag any "best/worst efficiency of the season" claims -- we don't track weekly efficiency history, so these can't be verified.
+### 5. VS-PROJECTION CLAIMS
+Flag any "best/worst vs projection of the season" claims (and any use of the old word "efficiency" for it) -- we don't track weekly vs-projection history, so these can't be verified.
 
 ### 6. FORMATTING CONSISTENCY
 - Check all Stats Corner table headers — they should NOT include row counts like "(5)" or "(30)"
@@ -237,7 +237,7 @@ List all issues found with quoted text and corrections.
 | Record backwards | "dominated Hayden 25-39" | "trails Hayden 25-39" |
 | Ambiguous record | "all-time record of 8" | "personal all-time record of 8" |
 | Trade direction | "acquired premium picks" (but sent 3rd, got 8th) | "traded down in draft capital" |
-| Unverifiable superlative | "worst efficiency of the season" | "a rare underperformance" |
+| Unverifiable superlative | "worst vs projection of the season" | "a rare underperformance" |
 | Row counts in headers | "Top Performances (5)" | "Top Performances" |
 | Duplicate section header | `**What If?**` inside `### **8. What If**` | Remove the standalone bold line |
 | Garbled date range | "Feb 9 → Feb 22" or "Feb 9 — Feb 22" | "Feb 9 to Feb 22" |

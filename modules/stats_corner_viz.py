@@ -119,13 +119,13 @@ def render_positional_breakdown(data: dict) -> str:
               </div>
               <div class="sc-ds-right">
                 <div class="sc-ds-fp">{p["fp"]:,.0f}</div>
-                <div class="sc-ds-fppg">{p["fppg"]:.1f} &middot; {p["gp"]}g</div>
+                <div class="sc-ds-fppg">{p["fppg"]:.1f} &middot; {p["gp"]} starts</div>
                 <div class="sc-ds-pct" style="color: {color};">{p["pct"]:.1f}%</div>
               </div>
             </div>'''
         
-        # Calculate team FPPG
-        team_fppg = (total_fp / total_gp) if total_gp > 0 else 0
+        # Points per start (team_stats' term; was "team FPPG")
+        per_start = (total_fp / total_gp) if total_gp > 0 else 0
 
         team = MANAGER_TEAMS.get(mgr, "")
         cards_html.append(f'''
@@ -140,7 +140,7 @@ def render_positional_breakdown(data: dict) -> str:
                 <div class="sc-center-lbl">Total FP</div>
               </div>
             </div>
-            <div class="sc-donut-team-total">{team_fppg:.1f} FPPG &middot; {total_gp}g</div>
+            <div class="sc-donut-team-total">{per_start:.1f} per start &middot; {total_gp} starts</div>
           </div>
           <div class="sc-donut-right">
             <div class="sc-donut-mgr">{_html(mgr)}</div>

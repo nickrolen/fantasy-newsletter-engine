@@ -66,7 +66,8 @@ def normalize_manager(s):
 
 
 def compute_weekly_from_playerlog(plog: pd.DataFrame, season: str, week: int):
-    """Return per-manager weekly points and healthy starter games."""
+    """Return per-manager weekly points and healthy starter games (main()
+    takes the starts from team_stats; the points are this function's)."""
     plog = plog.copy()
     plog.columns = [c.strip() for c in plog.columns]
 
@@ -94,143 +95,63 @@ def compute_weekly_from_playerlog(plog: pd.DataFrame, season: str, week: int):
     return weekly_points, healthy_games
 
 
-def compute_weekly_scheduled_from_lineups(lineups: pd.DataFrame, season: str, week: int):
-    """Return per-manager weekly scheduled games.
-
-    Definition of scheduled game:
-    - Row is in this season & week
-    - slot is NOT IL (IL+ is included)
-    - nba_opponent is non-blank (non-null, non-empty)
-    - fantasy_points has a value (not NaN)
-    """
-    lineups = lineups.copy()
-    lineups.columns = [c.strip() for c in lineups.columns]
-
-    # Filter to this season + week ONLY
-    lineups = lineups[
-        (lineups["season_year"] == season) &
-        (lineups["week"] == week)
-    ].copy()
-    if lineups.empty:
+def _team_week(lineups: pd.DataFrame, playerlog: pd.DataFrame, season: str, week: int) -> dict:
+    """{manager: team_stats.Counts} for one week: modules/team_stats, the one
+    definition of the counts (TS1). LEAGUEHISTORY's column names stay (state);
+    team_stats.LEAGUEHISTORY_KEYS maps them to the s.2a names."""
+    from modules import team_stats as ts
+    lu = lineups.copy()
+    lu.columns = [c.strip() for c in lu.columns]
+    pl = playerlog.copy()
+    pl.columns = [c.strip() for c in pl.columns]
+    lu = lu[(lu["season_year"] == season) & (lu["week"] == week)]
+    pl = pl[(pl["season_year"] == season) & (pl["week"] == week)]
+    if lu.empty:
         return {}
-
-    lineups["manager"] = lineups["manager"].map(normalize_manager)
-    lineups["slot"] = lineups["slot"].astype(str).str.upper()
-    
-    # Ensure fantasy_points is numeric
-    lineups["fantasy_points"] = pd.to_numeric(
-        lineups["fantasy_points"], errors="coerce"
-    )
-
-    # Non-IL only (IL+ is included in scheduled)
-    mask_non_il = ~lineups["slot"].isin(["IL"])
-
-    # nba_opponent must be non-null and non-empty
-    mask_has_opp = lineups["nba_opponent"].notna() & (
-        lineups["nba_opponent"].astype(str).str.strip() != ""
-    )
-    
-    # fantasy_points must have a value (not NaN)
-    mask_has_fp = lineups["fantasy_points"].notna()
-
-    scheduled_df = lineups[mask_non_il & mask_has_opp & mask_has_fp]
-    if scheduled_df.empty:
-        return {}
-
-    scheduled = scheduled_df.groupby("manager").size().to_dict()
-    return scheduled
+    lu = lu.assign(manager=lu["manager"].map(normalize_manager))
+    pl = pl.assign(manager=pl["manager"].map(normalize_manager))
+    rows, _pending = ts.rows_from_frames(lu, pl, season)
+    S = ts.Season(season, True, rows, {}, 0, sorted({r.manager for r in rows}))
+    return {m: x["total"] for m, x in ts.counts(S, starts_lost=False, swaps=False).items()}
 
 
-def compute_weekly_games_lost_from_lineups(lineups: pd.DataFrame, season: str, week: int):
-    """Return per-manager weekly games lost to injury.
-
-    Definition of game lost to injury:
-    - Row is in this season & week
-    - slot is NOT IL (IL+ is included)
-    - nba_opponent is non-blank (non-null, non-empty)
-    - fantasy_points = 0.0
-    """
-    lineups = lineups.copy()
-    lineups.columns = [c.strip() for c in lineups.columns]
-
-    lineups = lineups[
-        (lineups["season_year"] == season) &
-        (lineups["week"] == week)
-    ].copy()
-    if lineups.empty:
-        return {}
-
-    lineups["manager"] = lineups["manager"].map(normalize_manager)
-    lineups["slot"] = lineups["slot"].astype(str).str.upper()
-    lineups["fantasy_points"] = pd.to_numeric(
-        lineups["fantasy_points"], errors="coerce"
-    )
-
-    mask = (
-        ~lineups["slot"].isin(["IL"]) &
-        lineups["nba_opponent"].notna() &
-        (lineups["nba_opponent"].astype(str).str.strip() != "") &
-        (lineups["fantasy_points"] == 0.0)
-    )
-
-    lost_df = lineups[mask]
-    if lost_df.empty:
-        return {}
-
-    return lost_df.groupby("manager").size().to_dict()
+def compute_weekly_scheduled_from_lineups(lineups: pd.DataFrame, season: str, week: int,
+                                          playerlog: pd.DataFrame = None):
+    """Per-manager weekly ROSTER GAMES (the column is still named "scheduled"):
+    team_stats' roster games -- games his active players' teams played, IL
+    slots not included."""
+    if playerlog is None:
+        raise ValueError("roster games need PLAYERLOG (team_stats joins it to LINEUPS)")
+    return {m: c.roster_games for m, c in _team_week(lineups, playerlog, season, week).items() if c.roster_games}
 
 
-def compute_weekly_bench_games_from_lineups(lineups: pd.DataFrame, season: str, week: int):
-    """Return per-manager weekly games left on bench.
+def compute_weekly_games_lost_from_lineups(lineups: pd.DataFrame, season: str, week: int,
+                                           playerlog: pd.DataFrame = None):
+    """Per-manager weekly MISSED GAMES (the column is still named "games
+    lost"): team_stats' missed games -- is_injured, any non-IL slot."""
+    if playerlog is None:
+        raise ValueError("missed games need PLAYERLOG (team_stats reads is_injured from it)")
+    return {m: c.missed_games for m, c in _team_week(lineups, playerlog, season, week).items() if c.missed_games}
 
-    Definition of game left on bench:
-    - Row is in this season & week
-    - slot is BN or IL+
-    - fantasy_points > 0
-    """
-    lineups = lineups.copy()
-    lineups.columns = [c.strip() for c in lineups.columns]
 
-    lineups = lineups[
-        (lineups["season_year"] == season) &
-        (lineups["week"] == week)
-    ].copy()
-    if lineups.empty:
-        return {}
-
-    lineups["manager"] = lineups["manager"].map(normalize_manager)
-    lineups["slot"] = lineups["slot"].astype(str).str.upper()
-    lineups["fantasy_points"] = pd.to_numeric(
-        lineups["fantasy_points"], errors="coerce"
-    )
-
-    mask = (
-        lineups["slot"].isin(["BN", "IL+"]) &
-        (lineups["fantasy_points"] > 0)
-    )
-
-    bench_df = lineups[mask]
-    if bench_df.empty:
-        return {}
-
-    return bench_df.groupby("manager").size().to_dict()
+def compute_weekly_bench_games_from_lineups(lineups: pd.DataFrame, season: str, week: int,
+                                            playerlog: pd.DataFrame = None):
+    """Per-manager weekly BENCH GAMES (the column is still named "games left on
+    bench"): team_stats' bench games -- BN, played, scored > 0."""
+    if playerlog is None:
+        raise ValueError("bench games need PLAYERLOG (team_stats joins it to LINEUPS)")
+    return {m: c.bench_games for m, c in _team_week(lineups, playerlog, season, week).items() if c.bench_games}
 
 
 def compute_weekly_blunders_from_lineups(lineups: pd.DataFrame, playerlog: pd.DataFrame, season: str, week: int):
     """Return per-manager weekly blunder count (managers with any).
 
-    One definition, modules/blunders (F2, 11-09): on each day, the most
-    starters achievable from the players who played (the exact fill, so a
-    blunder that needs a reshuffle counts) minus the starters who played.
+    One definition, modules/blunders (F2, 11-09), through team_stats: on each
+    day, the most starters achievable from the players who played (the exact
+    fill, so a blunder that needs a reshuffle counts) minus the starters who
+    played.
     """
-    from modules import blunders as bl
-    lineups = lineups.copy()
-    lineups.columns = [c.strip() for c in lineups.columns]
-    playerlog = playerlog.copy()
-    playerlog.columns = [c.strip() for c in playerlog.columns]
-    lineups = lineups[(lineups["season_year"] == season) & (lineups["week"] == week)]
-    playerlog = playerlog[(playerlog["season_year"] == season) & (playerlog["week"] == week)]
-    return bl.counts(bl.week_from_frames(lineups, playerlog))
+    return {m: c.blunders for m, c in _team_week(lineups, playerlog, season, week).items() if c.blunders}
 
 
 # =============================================================================
@@ -413,14 +334,16 @@ def main():
     weekly_points, healthy_games = compute_weekly_from_playerlog(
         plog, args.season, args.week
     )
+    # starts: team_stats' count (the column is still "healthy starter games")
+    healthy_games = {m: c.starts for m, c in _team_week(lineups, plog, args.season, args.week).items() if c.starts}
     scheduled_games = compute_weekly_scheduled_from_lineups(
-        lineups, args.season, args.week
+        lineups, args.season, args.week, plog
     )
     games_lost = compute_weekly_games_lost_from_lineups(
-        lineups, args.season, args.week
+        lineups, args.season, args.week, plog
     )
     bench_games = compute_weekly_bench_games_from_lineups(
-        lineups, args.season, args.week
+        lineups, args.season, args.week, plog
     )
     blunders = compute_weekly_blunders_from_lineups(
         lineups, plog, args.season, args.week
@@ -434,10 +357,10 @@ def main():
         print(
             f"  {m}: "
             f"{weekly_points.get(m, 0):.1f} FP, "
-            f"{scheduled_games.get(m, 0)} scheduled, "
-            f"{healthy_games.get(m, 0)} healthy, "
-            f"{games_lost.get(m, 0)} lost, "
-            f"{bench_games.get(m, 0)} bench, "
+            f"{scheduled_games.get(m, 0)} roster games, "
+            f"{healthy_games.get(m, 0)} starts, "
+            f"{games_lost.get(m, 0)} missed, "
+            f"{bench_games.get(m, 0)} bench games, "
             f"{blunders.get(m, 0)} blunders"
         )
 
