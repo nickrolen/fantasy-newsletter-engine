@@ -1619,6 +1619,23 @@ def goal_texts(e: dict, goal) -> dict:
             "caveat": GOALS_CAVEAT if (vs == "different" and not goal.near) else None}
 
 
+def _carried_stale(e: dict, adds_left: int) -> bool:
+    """A far goal carried forward from the last nightly is stale when the
+    manager's adds left (in the move's budget week) are not what it was priced
+    on -- a chat claim since then used one (Nick's NAW claim, 11-29: Rest of
+    season still planned an add he no longer had, and the hub refused to
+    publish). Stale -> pending until the next nightly. An entry priced before
+    adds_left_priced was recorded is stale only when its plan needs more adds
+    than are left. Entries without a plan (error, pending, not_priced) are
+    never stale here."""
+    if any(k in e for k in ("error", "pending", "not_priced")):
+        return False
+    pa = e.get("adds_left_priced")
+    if pa is not None:
+        return int(pa) != int(adds_left)
+    return sum(1 for d in e.get("plan") or [] if d.get("add")) > int(adds_left)
+
+
 def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None) -> dict:
     """advice_latest.json's "goals" (Part C.1): the picker's goals, and per manager
     each goal's plan, vs_balanced, target gain / SE / bar, cost and texts.
@@ -1673,11 +1690,15 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             if g in priced:
                 e = dict(res[m][g.key])
                 e["as_of"], e["refresh"] = as_of, ("move" if g.near else "nightly")
+                if not g.claim:
+                    e["adds_left_priced"] = int(inputs.managers[m].adds_left)
             elif prev and (prev.get("managers") or {}).get(m, {}).get(g.key) and (
                     not g.claim or "claim" in prev["managers"][m][g.key]
                     or any(k in prev["managers"][m][g.key] for k in ("error", "pending", "not_priced"))):
                 # (AG3a: a claim week's entry priced before AG3a was a move made now: not carried)
                 e = dict(prev["managers"][m][g.key])        # carried forward: the last nightly's
+                if not g.claim and _carried_stale(e, int(inputs.managers[m].adds_left)):
+                    e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             else:
                 e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             if "error" not in e and "pending" not in e and "not_priced" not in e:

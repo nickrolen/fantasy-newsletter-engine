@@ -489,3 +489,20 @@ def test_far_goals_are_priced_nightly_and_carried_forward_otherwise():
     with tempfile.TemporaryDirectory() as b:
         _o3, first_poll = _run_step(b, mode="poll")           # no nightly yet: pending
     assert first_poll["goals"]["managers"]["Nick"]["week:3"]["pending"]
+
+
+def test_a_carried_far_goal_goes_pending_when_the_managers_adds_changed():
+    """11-29: a chat claim used Nick's last add after the nightly; the refresh
+    carried Rest of season forward with an add step and the hub refused to
+    publish. A carried entry whose adds left changed is pending instead."""
+    from modules import advice_live as al
+    plan1 = {"plan": [{"add": "A", "drop": "B"}], "vs_balanced": "different"}
+    assert al._carried_stale(dict(plan1, adds_left_priced=1), 0) is True
+    assert al._carried_stale(dict(plan1, adds_left_priced=1), 1) is False
+    assert al._carried_stale(dict(plan1, adds_left_priced=2), 1) is True
+    # priced before adds_left_priced was recorded: stale only when the plan needs more adds than are left
+    assert al._carried_stale(dict(plan1), 0) is True
+    assert al._carried_stale(dict(plan1), 1) is False
+    assert al._carried_stale({"plan": [], "vs_balanced": "same"}, 0) is False
+    for k in ("error", "pending", "not_priced"):
+        assert al._carried_stale({k: "x", "plan": [{"add": "A"}]}, 0) is False
