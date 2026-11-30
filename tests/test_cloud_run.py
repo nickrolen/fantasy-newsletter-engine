@@ -55,7 +55,8 @@ def test_the_workflow_files_exist():
     # step 3a added entry.yml (phone entries) and overrides-push.yml (the desk's
     # INJURY_OVERRIDES push); both call run.yml, the one definition of the steps
     # step 3b added afternoon.yml (the afternoon tag check, fired by cron-job.org)
-    assert sorted(WORKFLOWS) == ["afternoon.yml", "entry.yml", "nightly.yml", "overrides-push.yml",
+    # G1 added ask.yml (Nick's Price: / Scout: questions; read-only, no run of its own)
+    assert sorted(WORKFLOWS) == ["afternoon.yml", "ask.yml", "entry.yml", "nightly.yml", "overrides-push.yml",
                                  "pretip.yml", "run.yml"]
 
 

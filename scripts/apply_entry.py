@@ -13,7 +13,10 @@ never copied: injury entries through scripts/overrides.py (add / set-return /
 set-notes / remove), moves and trades through modules/move_ledger.add (the
 path `ledger.py add` takes: budget, roster legality, the reserved-player
 rules, the trade deadline), the trade block through modules/trade_block.apply
-(the roster check, the trade deadline; task 49).
+(the roster check, the trade deadline; task 49), the GM journal through
+modules/gm_journal (G1: one line in config/GM_JOURNAL.md; no price changes).
+A question ("Price:", "Scout:"; modules/gm_issue) is not an entry: it is
+skipped here and answered by ask.yml.
 
 apply  reads the event (the issue that fired the workflow, its author, the
        sender, opened or edited) and the list of Nick's open issues, and
@@ -90,7 +93,7 @@ def authorized(author: str, sender: str) -> bool:
 
 def applied_as(base: Path, issue: int):
     """A short description of how issue #issue was applied, or None."""
-    from modules import move_ledger as ml, override_history as oh, trade_block as tb
+    from modules import gm_journal, move_ledger as ml, override_history as oh, trade_block as tb
     r = oh.applied_issue(base, issue)
     if r is not None:
         return f"{r['action']} {r['player']} ({r['at'][:16].replace('T', ' ')} Pacific)"
@@ -101,6 +104,9 @@ def applied_as(base: Path, issue: int):
     for e in ml.entries(ml.read_rows(base)):
         if e.get("issue") == int(issue):
             return f"ledger entry {e['id']}: {e['text']}"
+    j = gm_journal.applied_issue(base, issue)               # G1: the GM journal
+    if j is not None:
+        return f"journal entry ({j['at']} Pacific)"
     return None
 
 
@@ -127,7 +133,7 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
     "facts_only": True for a trade-block entry (no price changes)}. Writes
     state only when applied."""
     import overrides as ov
-    from modules import injury_entries as ie, move_ledger as ml, phone_entries as pe
+    from modules import gm_journal, injury_entries as ie, move_ledger as ml, phone_entries as pe
     from modules import trade_block as tb
     from modules.data_loader import MANAGERS
     by = f"issue #{issue}"
@@ -154,6 +160,17 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
                            f"full comment could not be written: {type(e).__name__}: {e}.)")
             return {"verdict": "applied", "cause": ch["cause"], "comment": comment,
                     "facts_only": True}
+        if p["kind"] == "journal":                       # G1: changes no price
+            ch = gm_journal.add_change(base, p, at=created_at, issue=issue)
+            gm_journal.write_change(base, ch)
+            e = ch["entry"]
+            try:
+                comment = (f"**Applied:** journal entry (`config/GM_JOURNAL.md`):\n\n{gm_journal.line(e)}\n\n"
+                           "No prices change. The hub refreshes now; a second comment follows.")
+            except Exception as ex:                      # noqa: BLE001 -- the entry is saved
+                comment = f"**Applied:** journal entry #{issue}. (The full comment could not be written: {ex}.)"
+            return {"verdict": "applied", "cause": ch["cause"], "comment": comment, "facts_only": True,
+                    "journal": True}
         sched = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
         f = p["form"]
         if f in ("add", "season"):
@@ -180,7 +197,7 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
         else:
             ch = ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
         ov.apply(base, ch)
-    except (pe.TitleRefused, ie.EntryRefused, ml.EntryRefused, tb.BlockRefused) as e:
+    except (pe.TitleRefused, ie.EntryRefused, ml.EntryRefused, tb.BlockRefused, gm_journal.JournalRefused) as e:
         text = str(e)
         if "Accepted forms:" not in text:
             text += "\n\n" + pe.forms_text()
@@ -272,6 +289,7 @@ def snapshot(base: Path, now: datetime) -> dict:
 
 
 FACTS_ONLY_OK = "No prices change; the hub's trade block is updated."
+JOURNAL_OK = "No prices change; the journal entry is saved (the hub does not show the journal)."   # G1
 
 
 def effect_text(before: dict, after: dict, run_row) -> str:
@@ -329,8 +347,13 @@ def queue(event: dict, open_issues: list) -> list:
     """[(issue dict, is_event)] in issue order: the event's issue, then every
     other open issue of Nick's never answered (no entry-refused label, no bot
     label). An event with no issue (a push, a schedule: the catch-up of a run
-    that is not an entry's) gives the open issues only."""
+    that is not an entry's) gives the open issues only. A QUESTION ("Price:",
+    "Scout:"; G1, modules/gm_issue.is_ask) is never an entry: ask.yml answers
+    it, and it is skipped here, the event's issue and the open ones alike."""
+    from modules.gm_issue import is_ask
     ev = event.get("issue")
+    if ev and is_ask(ev.get("title")):
+        ev = None
     items = {} if not ev else {
         int(ev["number"]): ({"number": int(ev["number"]), "title": ev["title"],
                              "author": (ev.get("user") or {}).get("login"),
@@ -342,7 +365,7 @@ def queue(event: dict, open_issues: list) -> list:
         labels = [x["name"] for x in i.get("labels") or []]
         author = (i.get("author") or {}).get("login")
         if n in items or str(author).lower() != NICK or REFUSED_LABEL in labels \
-                or any(b in labels for b in BOT_LABELS):
+                or any(b in labels for b in BOT_LABELS) or is_ask(i.get("title")):
             continue
         items[n] = ({"number": n, "title": i["title"], "author": author, "created_at": i["createdAt"],
                      "labels": labels, "state": "open"}, False)
@@ -404,6 +427,8 @@ def cmd_apply(a) -> int:
                 act["close"] = True
                 act["unlabel"] = REFUSED_LABEL in item["labels"]
                 act["facts_only"] = bool(res["facts_only"])
+                if res.get("journal"):
+                    act["journal"] = True                # G1: the effect comment says so
                 causes.append(res["cause"])
             else:
                 act["label"] = REFUSED_LABEL
@@ -441,6 +466,12 @@ def cmd_effect(a) -> int:
     except Exception as e:                               # noqa: BLE001 -- still answered
         after = {"week": None, "lines": None, "title_odds": None, "error": f"{type(e).__name__}: {e}"}
     text = effect_text(before, after, runs[-1] if runs else None)
+    # G1: a journal entry alone changes no price and no hub fact: say so, not "the trade block"
+    ap = out / "actions.json"
+    applied = [x for x in (json.loads(ap.read_text(encoding="utf-8")) if ap.is_file() else [])
+               if x.get("verdict") == "applied"]
+    if text == FACTS_ONLY_OK and applied and all(x.get("journal") for x in applied):
+        text = JOURNAL_OK
     (out / "effect.md").write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0

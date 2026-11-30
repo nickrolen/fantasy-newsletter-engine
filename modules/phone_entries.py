@@ -30,6 +30,10 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Block: <Manager> buying | selling | neutral    set his mode
   Block: <Manager> clear                         empty both lists, mode neutral
 
+  Journal: [<tag>] <text>                    a line in the GM agent's strategy  (modules/gm_journal;
+                                             journal: tag decision, goal, trade,  G1, 11-30)
+                                             watch or note (optional)
+
 - Keywords ("Injury", "Rest", "remove", "back", "notes", "out for season",
   "b2b", "in", "review") are matched
   without regard to case; the canonical spelling is the one above, and
@@ -74,6 +78,7 @@ FORMS = (
     "Block: <Manager> remove <player>[, ...]",
     "Block: <Manager> buying | selling | neutral",
     "Block: <Manager> clear",
+    "Journal: [decision|goal|trade|watch|note] <text>  (the tag optional)",
 )
 
 _MD = r"(?P<m>\d{1,2})/(?P<d>\d{1,2})"
@@ -115,7 +120,8 @@ def _refuse(why: str) -> TitleRefused:
 def parse_title(title: str, managers=None) -> dict:
     """The title's parsed form, names AS TYPED. {"kind": "injury", "form":
     "add" | "season" | "set-return" | "set-notes" | "remove", ...} or
-    {"kind": "ledger", "text": <the title, stripped>, "parsed": move_ledger's}.
+    {"kind": "ledger", "text": <the title, stripped>, "parsed": move_ledger's}
+    or {"kind": "journal", "tag", "text"} (G1, modules/gm_journal).
     Raises TitleRefused."""
     if not isinstance(title, str) or not title.strip():
         raise _refuse("An empty title.")
@@ -163,6 +169,12 @@ def parse_title(title: str, managers=None) -> dict:
         return {"kind": "injury", "form": "rest", "name": m["name"], "spec": spec, "md": md}
     if RE_REST_ANY.match(t):
         raise _refuse(f"{t!r} starts like a rest entry but matches none of its forms.")
+    from . import gm_journal                             # G1: the GM agent's journal
+    if gm_journal.RE_ANY.match(t):
+        try:
+            return gm_journal.parse(t)
+        except gm_journal.JournalRefused as e:
+            raise _refuse(str(e).split("\n\nThe form:")[0]) from None
     if RE_BLOCK_ANY.match(t):
         if managers is None:
             from .data_loader import MANAGERS
@@ -220,6 +232,9 @@ def parse_block(t: str, managers) -> dict:
 
 def format_title(p: dict) -> str:
     """The canonical title of a parsed entry (the round trip)."""
+    if p["kind"] == "journal":
+        from .gm_journal import format_title as journal_title
+        return journal_title(p)
     if p["kind"] == "block":
         if p["action"] == "mode":
             return f"Block: {p['manager']} {p['mode']}"

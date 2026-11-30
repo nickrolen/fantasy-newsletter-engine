@@ -1,0 +1,187 @@
+# Nick's questions to the engine from his phone: "Price:" and "Scout:" issues
+# (G1, claude/HANDOFF_G1_GM_ENGINE_TOOLS_2026-11-30.md s.3; GM_AGENT_BRAINSTORM s.7.1).
+#
+# Lives in the ENGINE at deploy/state-repo/.github/workflows/ask.yml and is
+# installed into the private repo by `python scripts\state.py install-workflows`.
+# Edit it in the engine, never in the private repo.
+#
+# Nick opens an issue whose TITLE is one question (modules/gm_issue.py):
+#     Price: Nick: +Immanuel Quickley -Pascal Siakam
+#     Scout: Hayden
+# The answer is a comment (the text summary, the JSON collapsed under it) and the
+# issue is closed; a refusal or an engine error is a comment and the issue stays
+# open (editing the title asks again).
+#
+# READ-ONLY. It restores the state onto the engine at ENGINE_COMMIT exactly as
+# run.yml does, answers, and never copies anything back, commits or pushes. So it
+# takes no part in the runs' queue (no group: it writes nothing) and needs no
+# secret: if a run is mid-write it reads the last committed state.
+#
+# entry.yml fires on the same issue too: scripts/apply_entry.py skips question
+# titles (gm_issue.is_ask), so that run applies nothing and refreshes nothing.
+#
+# ONLY NICK (invariant 12): the issue's author AND the event's sender must be
+# nickrolen (scripts/apply_entry.py authorized(), read by scripts/ask.py route).
+# Anyone else's question gets one comment and nothing else. The title is never
+# put in a shell line: scripts/ask.py reads it from the event file.
+name: Ask
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  TZ: America/Los_Angeles
+  ENGINE_REPO: nickrolen/fantasy-newsletter-engine
+
+jobs:
+  # Is it a question, and is it Nick's? The runner's own python3 and two files of
+  # the engine: every issue event stops here in seconds unless it is a question.
+  route:
+    if: github.event.issue.user.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ask: ${{ steps.route.outputs.ask }}
+      nick: ${{ steps.route.outputs.nick }}
+    steps:
+      - name: ENGINE_COMMIT (the private repo)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          sparse-checkout: |
+            /ENGINE_COMMIT
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Pin
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ENGINE_COMMIT is not a full commit SHA: '$c'"
+            exit 1
+          fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: The router's files, from the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          sparse-checkout: |
+            /scripts/ask.py
+            /scripts/apply_entry.py
+            /modules/gm_issue.py
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Route
+        id: route
+        run: python3 engine/scripts/ask.py --base-path engine route --event "$GITHUB_EVENT_PATH"
+
+  refuse:
+    needs: route
+    if: needs.route.outputs.ask == 'true' && needs.route.outputs.nick != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Only Nick's questions are answered (one comment, nothing else)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          msg="Only Nick's questions are answered."
+          if gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[].body' | grep -qxF "$msg"; then
+            echo "already said"; exit 0
+          fi
+          gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "$msg"
+
+  ask:
+    needs: route
+    if: needs.route.outputs.ask == 'true' && needs.route.outputs.nick == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the private repo (state)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          persist-credentials: false
+
+      - name: ENGINE_COMMIT
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ENGINE_COMMIT is not a full commit SHA: '$c'"
+            exit 1
+          fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          persist-credentials: false
+
+      - name: Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # the same cache as run.yml (the same key: an exact Python and requirements.txt)
+      - name: The installed requirements (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt') }}
+
+      - name: Requirements
+        run: |
+          if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
+          "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt || exit 1
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Overlay the state onto the engine (read only from here on)
+        working-directory: engine
+        run: python scripts/state_overlay.py in --state-dir ../state
+
+      - name: Answer
+        id: answer
+        working-directory: engine
+        run: |
+          start=$(date +%s)
+          python scripts/ask.py answer --event "$GITHUB_EVENT_PATH" --out-dir "$RUNNER_TEMP/ask" 2>&1 | tee "$RUNNER_TEMP/ask.log"
+          rc="${PIPESTATUS[0]}"
+          echo "answer took $(( $(date +%s) - start )) s"
+          exit "$rc"
+
+      - name: Post the answer (comment; close when answered)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+          VERDICT: ${{ steps.answer.outputs.verdict }}
+          CLOSE: ${{ steps.answer.outputs.close }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          f="$RUNNER_TEMP/ask/comment.md"
+          if [ -z "$VERDICT" ] || [ ! -s "$f" ]; then
+            mkdir -p "$RUNNER_TEMP/ask"
+            printf '**Not answered**: the question run failed before it could answer (%s). Edit the title to retry.\n' "$RUN_URL" > "$f"
+          fi
+          gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file "$f"
+          if [ "$CLOSE" = true ]; then
+            gh issue close "$N" --repo "$GITHUB_REPOSITORY"
+          fi
