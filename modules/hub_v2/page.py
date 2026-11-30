@@ -498,6 +498,20 @@ def _cell(c: dict) -> str:
             f'aria-label="{_tip_label(c["tip"], c["n"])}">{clean(c["n"])}</button>')
 
 
+def _starts_left(st: dict) -> str:
+    """The matchup Summary's Starts left grid. Nick, 11-30: a 14-day week
+    (week 7, the All-Star week) is two rows of 7 days, not 14 squeezed into
+    one; the week's Total sits on the last row. The teams read by their
+    monogram (the page header's "LM 87.2%"), so the label never truncates."""
+    cols = [{"label": d["dow"], "sub": d["day"]} for d in st["days"]]
+    lab = (lambda r: f'<span class="lh-swatch"></span>{clean(r["team"]["mono"])}')
+    out = []
+    for i in range(0, len(cols), 7):
+        rows = [dict(r, cells=r["cells"][i:i + 7]) for r in st["rows"]]
+        out.append(_heat(rows, cols[i:i + 7], total=i + 7 >= len(cols), label_of=lab))
+    return "".join(out)
+
+
 def _heat(rows: list, cols: list, *, total: bool, label_of, total_head: dict = None) -> str:
     n = len(cols)
     cls = "v2-heat--tot" if total else "v2-heat"
@@ -888,9 +902,7 @@ def _matchup_page(mu: dict, vm: dict, ids: _Ids) -> str:
         o.append('<div class="v2-para">' + (f'<h3 class="lh-eyebrow">{clean(p["head"])}</h3>' if p["head"] else "")
                  + f'<p class="v2-p">{clean(p["text"])}</p></div>')
     o.append('</section><section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Starts left</h2>'
-             + (_heat(mu["starts"]["rows"], [{"label": d["dow"], "sub": d["day"]} for d in mu["starts"]["days"]],
-                      total=True, label_of=lambda r: f'<span class="lh-swatch"></span>{clean(r["team"]["team"])}')
-                if mu["starts"]["days"] else '<p class="v2-p">No days left this week.</p>')
+             + (_starts_left(mu["starts"]) if mu["starts"]["days"] else '<p class="v2-p">No days left this week.</p>')
              + f'<span class="lh-sub">{clean(mu["starts"]["note"])}</span></section>'
              '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Who\'s missing</h2>')
     if not mu["missing"]:
