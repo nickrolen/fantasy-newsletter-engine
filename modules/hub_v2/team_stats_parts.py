@@ -162,12 +162,31 @@ PAST_ODDS = "title odds are this season's only"
 TODAY_ONLY = "today's roster: this season only"
 
 
+def _neutral_rank(s, m: str, st: dict, n: int) -> Optional[str]:
+    """Nick, 11-30: a stat with no better direction (points against, the bench,
+    IL slot-days) is ranked too, most to least, as a plain badge that says so
+    ("most", "2nd most", "T-2nd most", "least"): never coloured as good or bad.
+    The ranking is team_stats.rank_values' own, read as "higher first"."""
+    if s.unit == "record":
+        return None
+    rk = ts.rank_values({mm: st["values"][mm].get(s.key) for mm in st["values"]}, "higher")
+    r = rk[m]["rank"]
+    if r is None:
+        return None
+    tied = sum(1 for x in rk.values() if x["rank"] == r) > 1
+    word = "most" if r == 1 else ("least" if r == n else ORD.get(r, f"{r}th") + " most")
+    return ("T-" if tied else "") + word
+
+
 def _row(s, m: str, st: dict, rr: dict, n: int) -> dict:
     why = st["support"].get(s.key)
     v = st["values"][m].get(s.key)
     rank = None if why else _rank_text(rr, m)
+    neutral = rank is None and not why and s.better is None
+    if neutral:
+        rank = _neutral_rank(s, m, st, n)
     return {"key": s.key, "label": s.label, "value": "" if why else fmt(s.unit, v), "rank": rank,
-            "tone": _tone(rank, n),
+            "tone": "" if neutral else _tone(rank, n),
             "avg": "" if (why or rr[m]["league_avg"] is None or s.unit == "record") else fmt(s.unit, rr[m]["league_avg"]),
             "better": s.better, "tip": f"ts_{s.key}", "why_not": why}
 

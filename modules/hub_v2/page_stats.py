@@ -106,7 +106,6 @@ CSS = """
 .v2-ts-tbl td.v2-ts-why{text-align:left;color:var(--ink-3);font-size:var(--type-small-size);white-space:normal}
 .v2-ts-tbl .lh-swatch{margin-right:var(--space-2)}
 .v2-ts-lab{all:unset;cursor:pointer;color:var(--ink-2);min-height:var(--tap-min);display:inline-flex;align-items:center;text-decoration:underline dotted var(--axis-strong);text-underline-offset:.2em}
-.v2-ts-notes summary{cursor:pointer;min-height:var(--tap-min);display:flex;align-items:center;font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2)}
 """
 
 
@@ -137,13 +136,6 @@ def _row(r: dict, ids, sub: str = "") -> str:
 def _card(title: str, body: str, meta: str = "") -> str:
     return (f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">{clean(title)}</h2>'
             + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + f"</div>{body}</section>")
-
-
-def _notes(part: dict) -> str:
-    if not part["notes"]:
-        return ""
-    return ('<details class="v2-ts-notes lh-card"><summary>About these numbers</summary>'
-            + "".join(f'<p class="lh-sub">{clean(n)}</p>' for n in part["notes"]) + "</details>")
 
 
 def _sections(chip: str, rows: list, ids) -> str:
@@ -276,7 +268,6 @@ def team_chip_html(part: dict, chip: str, team: dict, idp: str) -> str:
                            "what they scored against you"))
     else:
         raise ValueError(f"no Stats chip {chip!r}")
-    o.append(_notes(part))
     o.append("</div>")
     return "".join(o)
 

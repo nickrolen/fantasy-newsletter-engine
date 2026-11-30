@@ -128,7 +128,12 @@ def test_ranks_show_ties_and_the_league_average(syn):
         for r in raw["teams"][(TF.CUR, m)]["chips"]["lineups"]:
             want = rk[m][r["key"]]["rank"]
             if want is None:
-                assert r["rank"] is None
+                if r["better"] is None and not r["why_not"] and r["value"]:
+                    # Nick, 11-30: a stat with no direction ranks most to least, uncoloured
+                    assert r["rank"].split("-")[-1] in ("most", "least") or r["rank"].endswith(" most")
+                    assert r["tone"] == ""
+                else:
+                    assert r["rank"] is None
                 continue
             tied = sum(1 for mm in H.MGRS if rk[mm][r["key"]]["rank"] == want) > 1
             assert r["rank"] == ("T-" if tied else "") + tp.ORD[want]
@@ -340,3 +345,23 @@ def test_real_every_season_every_part_is_small_and_passes_the_audits():
     assert ta["object_hits"] == [] and ta["empty_hits"] == []
     assert fonts.audit(html)["uncovered"] == []
     assert seasons[-1] == "2017-18" and "2016-17" not in seasons
+
+
+def test_directionless_stats_rank_most_to_least_and_notes_are_gone(syn):
+    """Nick, 11-30: points against, the bench and IL slot-days carry a rank
+    too ("most", "2nd most", "least"), never coloured; "About these numbers"
+    is gone from every chip."""
+    p, vm, parts = syn
+    raw = tp.from_payload(p["v2"]["tstats"]["parts"])
+    seen = 0
+    for m in H.MGRS:
+        for chip, rows in raw["teams"][(TF.CUR, m)]["chips"].items():
+            if not isinstance(rows, list):
+                continue
+            for r in rows:
+                if isinstance(r, dict) and r.get("better") is None and r.get("rank") and not r.get("why_not"):
+                    assert r["tone"] == "" and ("most" in r["rank"] or "least" in r["rank"]), r
+                    seen += 1
+    assert seen
+    html = "".join(str(v) for v in parts.values()) if isinstance(parts, dict) else str(parts)
+    assert "About these numbers" not in html
