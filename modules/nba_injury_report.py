@@ -556,13 +556,22 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
       asks Nick whether to update it (a hub line, an issue).
     "decisions": [{player, game_date, verdict, yahoo, text}] -- the verdicts
       that change what a Yahoo chain tag would have done (the run summary).
-    Without team_dates none of the three is computed (the step-3b reading)."""
+    "fa_report" (S3, 11-30): the same verdicts for the PLAYERLIST free agents
+      (tags.free_agents), their own spelling, by the same rule (_verdicts):
+      recorded only (Tags.free_agent_decided) for the hub's Market and the
+      advice screen; never priced by the lines, no conflicts and no issues
+      (an injury entry keeping a free agent out that day still wins: no
+      verdict); an unresolved name that looks like a free agent ("loud" against
+      the free agents) leaves his game undecided, as for a rostered player. A
+      free agent listed twice with two statuses: no free-agent verdicts, and
+      "fa_error" says why (the rostered verdicts stand).
+    Without team_dates none of these is computed (the step-3b reading)."""
     from . import absence
     from .data_loader import PlayerIndex
     cfg = cfg or config()
     res = {"applied": {}, "fa_applied": {}, "flags": [], "covered": [], "unresolved": [], "loud": [],
            "stale": None, "filed_at": None, "not_submitted": [], "report": {}, "conflicts": [],
-           "decisions": []}
+           "decisions": [], "fa_report": {}}
     if not report:
         return res
     res["filed_at"] = report.get("filed_at")
@@ -620,12 +629,24 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
             res["applied"][name] = day
     if team_dates is not None:
         _verdicts(res, report, tidx, rostered, known, today, team_dates, override_out_on_date)
+        if fa is not None:                               # S3: the free agents' verdicts, recorded only
+            fa_names = [n for n in dict.keys(fa) if ridx.get(n) is None]
+            try:
+                _verdicts(res, report, fa, fa_names, known, today, team_dates, override_out_on_date,
+                          free_agents=True)
+            except ReportUnreadable as e:
+                # a free agent's unreadable rows never cost the rostered verdicts (which price):
+                # none for the free agents, and the run says why (fa_error, in its summary)
+                res["fa_report"], res["fa_error"] = {}, str(e)
     return res
 
 
 def _verdicts(res: dict, report: dict, tidx, rostered, known: dict, today: date, team_dates: dict,
-              override_out_on_date) -> None:
-    """assess's IA1 part: res["report"], res["conflicts"], res["decisions"]."""
+              override_out_on_date, free_agents: bool = False) -> None:
+    """assess's IA1 part: res["report"], res["conflicts"], res["decisions"].
+    free_agents (S3): `rostered` is the free agents (tidx their tags), and the
+    verdicts go to res["fa_report"] only -- the same rule, no conflicts, no
+    decisions."""
     from . import absence
     from .data_loader import PlayerIndex
     entries = resolve(report.get("entries", []), known, rostered)
@@ -665,6 +686,8 @@ def _verdicts(res: dict, report: dict, tidx, rostered, known: dict, today: date,
             verdict = absence.report_verdict(status) if status is not None else absence.NOT_LISTED
             d = date.fromisoformat(day)
             if override_out_on_date is not None and override_out_on_date(name, d):
+                if free_agents:
+                    continue                    # the entry wins; a free agent's is never asked about
                 if verdict != "O":
                     shown = status if status is not None else "not at all (available)"
                     res["conflicts"].append({
@@ -672,6 +695,9 @@ def _verdicts(res: dict, report: dict, tidx, rostered, known: dict, today: date,
                         "text": (f"INJURY_OVERRIDES says {name} is out on {d:%a %m-%d}, but the NBA "
                                  f"report lists him {shown}: update the entry?"),
                         "title": f"Injury entry vs NBA report: {name} {d:%a %m-%d}"})
+                continue
+            if free_agents:
+                res["fa_report"].setdefault(name, {})[day] = verdict
                 continue
             res["report"].setdefault(name, {})[day] = verdict
             tag = tidx.get(name)

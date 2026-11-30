@@ -107,6 +107,22 @@ def hub_tags(row: dict, rostered) -> dict:
     return {n: str(t) for n, t in dict(resolved).items() if kept_for_hub(t)}
 
 
+def notes_for(row: dict, names) -> dict:
+    """S3 (IA2 decision 12): {name (the caller's spelling): {"status_full",
+    "injury_note"}} -- Yahoo's own words for each of `names` that has any in
+    the record (Tags.notes), names through PlayerIndex; {} for a record from
+    before S3. Text for people and the GM agent; nothing prices on it."""
+    from .data_loader import PlayerIndex
+    from .fetch_injury_statuses import notes_checked
+    idx = PlayerIndex(notes_checked((row.get("tags") or {}).get("notes")))
+    out = {}
+    for n in names:
+        v = idx.get(n)
+        if v:
+            out[n] = dict(v)
+    return out
+
+
 def kept_for_hub(tag) -> bool:
     """A tag the hub's statuses and grid read: one the line chains, or OFS
     (hub_tags; the next-week grid's joining players, hub_state)."""

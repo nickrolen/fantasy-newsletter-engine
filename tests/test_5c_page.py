@@ -110,9 +110,12 @@ def _chrome():
 
 @pytest.mark.slow
 def test_the_tap_sweep_of_the_published_synthetic_league(tmp_path):
-    """About 4 minutes. Every hit is what is drawn there or its own 44-point
-    area; no tap forgets or reloads; Forget asks first; every popover and chart
-    tooltip inside the screen; no script error; no sideways scroll."""
+    """Every hit is what is drawn there or its own 44-point area; no tap
+    forgets or reloads; Forget asks first; the popovers and chart tooltips
+    inside the screen; no script error; no sideways scroll. S3: the three
+    widths at once, a state swept once per screen, the reduced popover pass
+    (about 3 minutes in the VM's container); run it with -s to see a line per
+    state. The release check: HUB_SWEEP_ALL_POPOVERS=1 and HUB_SWEEP_ALL_STATES=1."""
     pytest.importorskip("playwright")
     chrome = _chrome()
     if chrome is None:
@@ -134,8 +137,7 @@ def test_the_tap_sweep_of_the_published_synthetic_league(tmp_path):
     out = tmp_path / "publish"
     v2pub.build(base, p, T2.PASS, salt=b"\x09" * 16, out_dir=out, iterations=1000, terms=T2.TERMS, now=T2.GEN,
                 pictures=[], cards=synth_cards(p))
-    with sw.serve(out) as url:
-        rep = sw.run(url, T2.PASS, chrome=chrome)
+    rep = sw.run_widths(out, T2.PASS, chrome=chrome)     # S3: the three widths at once (HUB_SWEEP_SERIAL=1: in turn)
     bad = sw.failures(rep)
     assert not bad, "\n".join(bad[:40])
     for w, W in rep["widths"].items():

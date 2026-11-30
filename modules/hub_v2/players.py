@@ -367,7 +367,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
     (or the readers' own errors) on an inconsistent input."""
     from .. import player_actuals as pa
     from ..ratings import config as rcfg, letter as _letter
-    from ..hub_state import free_agent_tags, HubInputError
+    from ..hub_state import free_agent_tags, free_agent_decided, HubInputError
     v2 = payload["v2"]
     teams_v2 = v2["teams"]
     rt = ctx["ratings"]
@@ -450,7 +450,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         fa_av = ctx["fa_av"](fa_ok)
     else:
         fa_av = av.for_free_agents(fa_ok, free_agent_tags(ctx["tag_row"], [n for n in fa_ok if n not in fa_override]),
-                                   extra_info=fa_info)
+                                   extra_info=fa_info, decided=free_agent_decided(ctx["tag_row"], fa_ok))
 
     ctx["_fa_av"], ctx["_fa_ok"] = fa_av, list(fa_ok)     # 5d2: the Players groups' Schedule columns
     sched_opp = ctx["sched_opp"] if "sched_opp" in ctx else schedule_opponents(_nba_games(base))

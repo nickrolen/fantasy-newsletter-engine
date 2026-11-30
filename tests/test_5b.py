@@ -217,7 +217,7 @@ def test_equal_ovrs_sort_by_the_composite_underneath(monkeypatch):
             res["players"][n].update(ovr=70, ovr_composite=c)
         return res
     monkeypatch.setattr(T, "synth_ratings", tie)
-    p = T.synth_payload()
+    p = T.build_synth_payload()                 # S3: built under the patch, never the cached one
     rows = p["v2"]["players"]["rows"]
     a, b = sorted(T.synth_ratings(p["rosters"], True)["players"])[:2]
     d = [rows[i]["name"] for i in p["v2"]["players"]["orders"]["ovr"]["d"]]

@@ -824,6 +824,7 @@ class Run:
             attempt, report = lat["attempt"], lat["report"]
             info["outcome"] = attempt.get("outcome") if attempt else "none"
             tags.free_agent_nba_outs = {}
+            tags.free_agent_decided = {}
             if attempt is None or attempt.get("outcome") != "ok":
                 tags.nba_outs = {}
                 info["summary"] = (nr.summary(attempt, {}) if attempt else
@@ -833,6 +834,8 @@ class Run:
                 tags.nba_outs = dict(assessed["applied"])
                 # H52: the free agents' Outs, recorded beside their tags for the closing line
                 tags.free_agent_nba_outs = dict(assessed.get("fa_applied") or {})
+                # S3: the free agents' verdicts, recorded for the hub's Market and the advice screen
+                tags.free_agent_decided = {"nba_report": dict(assessed.get("fa_report") or {})}
                 report_verdicts = dict(assessed.get("report") or {})
                 info.update(filed_at=report.get("filed_at"), applied=dict(assessed["applied"]),
                             flags=assessed["flags"], loud=assessed["loud"],
@@ -840,10 +843,16 @@ class Run:
                             stale=assessed["stale"], summary=nr.summary(attempt, assessed),
                             conflicts=assessed.get("conflicts") or [],
                             decisions=assessed.get("decisions") or [],
-                            decided_games=sum(len(v) for v in report_verdicts.values()))
+                            decided_games=sum(len(v) for v in report_verdicts.values()),
+                            fa_decided_games=sum(len(v) for v in (assessed.get("fa_report") or {}).values()))
+                if assessed.get("fa_error"):              # S3: said, never silent
+                    info["fa_error"] = assessed["fa_error"]
+                    info["summary"] = (f"{info['summary']}; free agents' verdicts not recorded: "
+                                       f"{assessed['fa_error']}")
         except Exception as e:                          # noqa: BLE001 -- never stops a run (s.4)
             tags.nba_outs = {}
             tags.free_agent_nba_outs = {}
+            tags.free_agent_decided = {}
             report_verdicts = {}
             info.update(outcome="error", summary=f"NBA report unavailable ({type(e).__name__}: {e}); "
                                                  "Yahoo's tags stand")

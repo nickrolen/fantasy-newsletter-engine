@@ -7,6 +7,7 @@ v2 preview from today's inputs (state-dependent like tests/test_hub.py's
 import html as _html
 import inspect
 import json
+import pickle
 import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -74,11 +75,30 @@ def _flow(a, b):
             "aria": "Points added up by day: Glass Cannons 760, Zone Defense 700 banked."}
 
 
+# S3 (11-30): the payload is built once per test process and every call gets
+# its own copy (unpickled from the bytes of the first build), so a test may
+# change its copy freely and no other test sees it: the master is bytes, which
+# nothing can mutate. Building it took about 4 s (4-7 s on the VM) and over
+# 100 tests build it; the fast tier's 8 s limit failed several on that alone.
+_SYNTH = {}
+
+
 def synth_payload() -> dict:
     """The 4b synthetic payload, plus (4c1) its Players block by the real engine
     path, plus (4c2) the roster table's Detailed columns by the real engine path
     (roster.build), the grids' tooltips and last week, plus (4c3) the Market
-    tab by the real engine path (market.build: tests/hub_v2_market_fixture.py)."""
+    tab by the real engine path (market.build: tests/hub_v2_market_fixture.py).
+    A fresh copy each call (S3: built once, _SYNTH)."""
+    b = _SYNTH.get("payload")
+    if b is None:
+        import shared_build                     # the fast tier's limit does not charge the build
+        with shared_build.timed():
+            b = _SYNTH["payload"] = pickle.dumps(build_synth_payload(), protocol=pickle.HIGHEST_PROTOCOL)
+    return pickle.loads(b)
+
+
+def build_synth_payload() -> dict:
+    """synth_payload(), built now (no cache): the real engine paths, every time."""
     import hub_v2_market_fixture as MF
     import hub_v2_league_fixture as LF
     import hub_v2_sched_fixture as SF
@@ -342,6 +362,21 @@ def add_synth_players(p: dict, previous: bool = True) -> dict:
 
 
 def render(p=None, mode="preview", now=None):
+    """The page for p (default: synth_payload()). S3: the default page (no p,
+    preview, the default now) is rendered once per test process; it is a
+    string, so no test can change it for another."""
+    if p is None and mode == "preview" and now is None:
+        h = _SYNTH.get("preview")
+        if h is None:
+            p = synth_payload()
+            import shared_build
+            with shared_build.timed():
+                h = _SYNTH["preview"] = _render(p, mode, now)
+        return h
+    return _render(p, mode, now)
+
+
+def _render(p=None, mode="preview", now=None):
     p = p or synth_payload()
     if p.get("v2") is not None and "roster_cols" not in p["v2"] and "players" in p["v2"]:
         add_synth_teams(p)                  # a 4c1 test's own payload: the 4c2 keys by the same path
@@ -402,6 +437,30 @@ def strings(o):
 # =============================================================================
 # 7. structure
 # =============================================================================
+
+# ---- S3: the synthetic payload is built once and copied (synth_payload)
+
+def test_each_synth_payload_is_its_own_copy():
+    """A test may change its payload: the next caller gets the build untouched."""
+    p = synth_payload()
+    p["v2"]["s3_marker"] = "changed by a test"
+    p["rosters"].clear()
+    q = synth_payload()
+    assert "s3_marker" not in q["v2"] and q["rosters"]
+    assert q is not p and q == pickle.loads(_SYNTH["payload"])
+
+
+@pytest.mark.slow   # two builds of the payload and of the page when it runs first (about 14 s on the VM)
+def test_the_cached_synth_payload_is_a_fresh_build():
+    """The guard against a build made under a test's patch landing in the cache
+    (such a test must call build_synth_payload): the cached payload, and the
+    cached page, equal ones built now."""
+    synth_payload()
+    fresh = build_synth_payload()
+    assert fresh == pickle.loads(_SYNTH["payload"]), \
+        "the cached synth_payload differs from a fresh build: a test built it under a patch"
+    assert render() == _render(None)
+
 
 def test_six_tabs_in_order_and_every_route_resolves():
     h = render()

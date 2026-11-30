@@ -12,7 +12,7 @@ the pages). Everything here is formatted: the page computes nothing
 
     A TEAM PART (one team, one season): {"v": 1, "season", "manager",
     "status", "current", "chips": {chip: [row]}, "detail": {chip: {...}},
-    "bars": points by week (_weekly), "notes": [...]}; a row is {"key", "label", "value", "rank",
+    "bars": points by week (_weekly)}; a row is {"key", "label", "value", "rank",
     "avg", "better", "tip", "why_not"} with every value a string ("" when
     the season can't support the stat; why_not says why).
     AN ALL-TEAMS PART (one season, one chip): {"v": 1, "season", "chip",
@@ -313,7 +313,9 @@ def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
         },
     }
     return {"v": 1, "season": st["season"], "manager": m, "status": _status(st), "current": st["current"],
-            "chips": chips, "detail": detail, "notes": list(st["notes"]), "bars": _weekly(st, m)}
+            "chips": chips, "detail": detail, "bars": _weekly(st, m)}
+    # S3 (11-30): no "notes" -- the page has shown none since "About these numbers" went (0d999d6);
+    # they stay in team_stats.season_stats' result ("notes"), for us, not for the page
 
 
 def _split(v: dict) -> Optional[dict]:

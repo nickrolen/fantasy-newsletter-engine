@@ -235,6 +235,12 @@ class MVContext:
     # only what is left. The baseline's rate is taken from it too
     # (simulator_betting.hazard_anchor).
     tag_anchor: Optional[date] = None
+    # S3 (IA1's verdicts on the advice screen): absence.decided_index of the
+    # NBA report's verdicts (rostered AND free agents) and Nick's live plays
+    # entries, or None. A player with either has his games decided by
+    # absence.plan_games, the one function the lines price with (tag_missed);
+    # everyone else exactly as before.
+    decided: Optional[tuple] = None
     _baseline: dict = field(default_factory=dict, repr=False)
     _avail: dict = field(default_factory=dict, repr=False)
     _fill: dict = field(default_factory=dict, repr=False)
@@ -333,6 +339,7 @@ def build_context(
     seed: int = 20261006,
     season: str = None,
     tag_anchor: Optional[date] = None,
+    decided: Optional[dict] = None,
 ) -> MVContext:
     """Everything marginal_value needs, passed in -- no files are read.
 
@@ -349,6 +356,11 @@ def build_context(
                      prior, which is right for a pre-season or point-in-time
                      file and wrong for a live in-season one; the live advice
                      path passes data.durability_prior (advice_runner).
+    decided:         S3: {"nba_report": {player: {YYYY-MM-DD: verdict}},
+                     "plays": {player: YYYY-MM-DD}} (absence.decided_checked's
+                     shape; a "rest" part is not read here) -- the report's
+                     verdicts and the live plays entries; None or empty: Yahoo's
+                     tags only, exactly as before.
     """
     proj_idx = PlayerIndex(projections)
     statuses = PlayerIndex(injury_statuses or {})
@@ -382,7 +394,16 @@ def build_context(
                      window=window, weeks=weeks, days=days, sims=sims, seed=seed,
                      unprojected=unprojected, season=season or CURRENT_SEASON,
                      durability_prior=durability_prior,
-                     team_dates=team_dates, week_dates=by_week, tag_anchor=tag_anchor)
+                     team_dates=team_dates, week_dates=by_week, tag_anchor=tag_anchor,
+                     decided=_decided_index(decided))
+
+
+def _decided_index(decided) -> Optional[tuple]:
+    """absence.decided_index of the checked blob's verdicts and plays entries, or None."""
+    d = absence.decided_checked(decided)
+    if not d.get("nba_report") and not d.get("plays"):
+        return None
+    return absence.decided_index(d)
 
 
 # =============================================================================
@@ -483,6 +504,11 @@ def tag_missed(ctx: MVContext, p: MVPlayer) -> dict:
     hit = ctx._missed.get(p.name)
     if hit is not None:
         return hit
+    if ctx.decided is not None:
+        verdicts, plays_from = absence.decided_for(None, p.name, index=ctx.decided)
+        if verdicts or plays_from is not None:
+            out = ctx._missed[p.name] = _decided_missed(ctx, p, verdicts, plays_from)
+            return out
     out: dict = {}
     tag = absence.chain_tag(p.status)
     if tag is not None and ctx.days and ctx.weeks:
@@ -501,6 +527,48 @@ def tag_missed(ctx: MVContext, p: MVPlayer) -> dict:
             for i, dd in enumerate(games[:absence.MAX_TAG_GAMES]):
                 out[dd] = k > i
     ctx._missed[p.name] = out
+    return out
+
+
+def _decided_missed(ctx: MVContext, p: MVPlayer, verdicts: dict, plays_from) -> dict:
+    """S3: tag_missed for a player the NBA report or a plays entry decides,
+    through absence.plan_games (the one function; simulator_betting.
+    _decided_block reads it the same way): Yahoo's chain (its games and keyed
+    draw exactly as tag_missed's) as the verdicts and the entry reshape it, a
+    chain the report starts (keyed "absence_report", player, its first game,
+    as the lines' draws), a reported Out missed for certain and a reported
+    "plays" played for certain (no tag, no baseline: _draws skips the baseline
+    on any date here). An injury entry still comes first (availability())."""
+    tag = absence.chain_tag(p.status)
+    anchor = anchor_of(ctx)
+    games: list = []
+    if tag is not None and ctx.days and ctx.weeks:
+        t_week, t_dates = _tag_week(ctx)
+        if absence.tag_suppressed(t_week, t_dates, p.out_weeks, p.return_week, p.out_from):
+            tag = None
+        elif anchor == ctx.days[0][0]:
+            games = [dd for dd, _w, teams in ctx.days if p.team in teams and dd >= anchor]
+        else:
+            games = absence.team_games_from(anchor, ctx.team_dates.get(p.team, []))
+    else:
+        tag = None
+    plan = absence.plan_games(tag, games[:absence.MAX_TAG_GAMES], (), anchor, verdicts, plays_from)
+    n, out = ctx.sims, {}
+    for run in plan.runs:
+        if run.source == "tag":
+            u = absence.keyed_uniforms(ctx.seed, p.name, anchor, n)
+            k = (absence.missed_from_uniform(u, tag) if not run.custom
+                 else absence.missed_from_steps(u, run.probs))
+        else:
+            u = crn.keyed_uniforms(ctx.seed, "absence_report", p.name, run.games[0], n=n)
+            k = absence.missed_from_steps(u, run.probs)
+        k = np.asarray(k)
+        for i, dd in enumerate(run.games):
+            out[dd] = k > i
+    for dd in plan.plays:
+        out[dd] = np.zeros(n, dtype=bool)
+    for dd in plan.out:
+        out[dd] = np.ones(n, dtype=bool)
     return out
 
 

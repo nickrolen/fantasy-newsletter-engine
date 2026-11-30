@@ -70,6 +70,62 @@ def nba_outs_checked(outs) -> dict:
     return out
 
 
+NOTE_FIELDS = ("status_full", "injury_note")        # S3: Yahoo's own words, kept as Yahoo gives them
+
+
+def notes_checked(blob) -> dict:
+    """Tags.notes, checked (S3, IA2 decision 12): {player: {"status_full":
+    text, "injury_note": text}}, each field only when Yahoo gave a non-empty
+    one, a player only when he has one. A field outside NOTE_FIELDS, or text
+    that is not a string, raises."""
+    if blob in (None, {}):
+        return {}
+    if not isinstance(blob, dict):
+        raise ValueError(f"notes must be {{player: {{field: text}}}}, not {type(blob).__name__}")
+    out = {}
+    for name, fields in blob.items():
+        if not isinstance(fields, dict):
+            raise ValueError(f"notes for {name} must be {{field: text}}")
+        bad = set(fields) - set(NOTE_FIELDS)
+        if bad:
+            raise ValueError(f"notes for {name}: unknown field(s) {sorted(bad)} (only {NOTE_FIELDS})")
+        row = {}
+        for k in NOTE_FIELDS:
+            v = fields.get(k)
+            if v is None:
+                continue
+            if not isinstance(v, str):
+                raise ValueError(f"notes for {name}: {k} must be text, not {type(v).__name__}")
+            if v.strip():
+                row[k] = v.strip()
+        if row:
+            out[str(name)] = row
+    return dict(sorted(out.items()))
+
+
+def yahoo_note(player: dict) -> dict:
+    """S3: the NOTE_FIELDS a Yahoo player dict carries, non-empty text only ({} when none)."""
+    out = {}
+    for k in NOTE_FIELDS:
+        v = player.get(k) if isinstance(player, dict) else None
+        if isinstance(v, str) and v.strip():
+            out[k] = v.strip()
+    return out
+
+
+def free_agent_decided_checked(blob) -> dict:
+    """Tags.free_agent_decided, checked (S3): the report's verdicts only
+    ({"nba_report": ...}, absence.decided_checked's shape); a plays or rest
+    part (Nick's entries are for rostered players) or anything else raises."""
+    from .absence import decided_checked
+    if blob in (None, {}):
+        return {}
+    if isinstance(blob, dict) and set(blob) - {"nba_report"}:
+        raise ValueError(f"free_agent_decided holds the NBA report's verdicts only, not "
+                         f"{sorted(set(blob) - {'nba_report'})}")
+    return decided_checked(blob)
+
+
 class Tags(PlayerIndex):
     """Yahoo tags for one run, in two populations kept apart.
 
@@ -108,16 +164,40 @@ class Tags(PlayerIndex):
     engine reads it through absence.plan_games (simulator_betting.tag_blocks);
     the tag record keeps it, so the closing line prices what the pre-tip line
     priced. Absent from older records and when empty: nothing decided.
+
+    free_agent_decided (S3, 11-30): {"nba_report": {free agent: {"YYYY-MM-DD":
+    verdict}}} -- the same verdicts for the PLAYERLIST free agents
+    (nba_injury_report.assess's fa_report). RECORDED ONLY: the hub's Market
+    and the advice screen (marginal_value) read it; no line, title odds or
+    advice price does, and it is not part of a line's cache key (only
+    `decided` is). Absent from older records and when empty.
+
+    notes (S3, IA2 decision 12, Nick 11-29): {player: {"status_full",
+    "injury_note"}} -- Yahoo's own words for a tag, for rostered players and
+    free agents, only when Yahoo gave any (notes_checked). Read by people and
+    the GM agent (tag_records.notes_for, gm_scout); NOTHING prices, ranks or
+    keys on it. Absent from older records and when empty.
     """
 
     def __init__(self, rostered=None, free_agents=None, free_agents_assumed_healthy=False,
-                 nba_outs=None, free_agent_nba_outs=None, decided=None):
+                 nba_outs=None, free_agent_nba_outs=None, decided=None, free_agent_decided=None,
+                 notes=None):
         super().__init__(rostered or {})
         self.free_agents = PlayerIndex(free_agents) if free_agents is not None else None
         self.free_agents_assumed_healthy = bool(free_agents_assumed_healthy)
         self.nba_outs = nba_outs_checked(nba_outs)
         self.free_agent_nba_outs = nba_outs_checked(free_agent_nba_outs)
         self.decided = decided
+        self.free_agent_decided = free_agent_decided
+        self.notes = notes_checked(notes)
+
+    @property
+    def free_agent_decided(self) -> dict:
+        return self._free_agent_decided
+
+    @free_agent_decided.setter
+    def free_agent_decided(self, blob) -> None:
+        self._free_agent_decided = free_agent_decided_checked(blob)
 
     @property
     def decided(self) -> dict:
@@ -143,6 +223,10 @@ class Tags(PlayerIndex):
             out["free_agent_nba_outs"] = dict(self.free_agent_nba_outs)
         if self.decided:                     # IA1; absent when empty, as nba_outs
             out["decided"] = self.decided
+        if self.free_agent_decided:          # S3; absent when empty, as nba_outs
+            out["free_agent_decided"] = self.free_agent_decided
+        if self.notes:                       # S3; absent when empty
+            out["notes"] = dict(self.notes)
         return out
 
     @classmethod
@@ -153,7 +237,8 @@ class Tags(PlayerIndex):
         if isinstance(blob, dict) and "rostered" in blob:
             return cls(blob.get("rostered") or {}, blob.get("free_agents"),
                        bool(blob.get("free_agents_assumed_healthy")), blob.get("nba_outs"),
-                       blob.get("free_agent_nba_outs"), blob.get("decided"))
+                       blob.get("free_agent_nba_outs"), blob.get("decided"),
+                       blob.get("free_agent_decided"), blob.get("notes"))
         return cls(blob or {}, None)
 
 
@@ -173,21 +258,26 @@ def playerlist_free_agents(base_path=".") -> list:
     return [n for n in names if on.canonical(n) is None and on.canonical(strip_accents(n)) is None]
 
 
-def fetch_free_agent_tags(lg, names, verbose: bool = False) -> PlayerIndex:
+def fetch_free_agent_tags(lg, names, verbose: bool = False, notes: dict = None) -> PlayerIndex:
     """{PLAYERLIST name: tag} for every name, from Yahoo's available players
     (lg.free_agents('P'): every NBA player on no team in this league, with his
     status). Raises InjuryFetchError naming anyone Yahoo does not list as
     available -- rostered since the last sync, or a spelling PlayerIndex
-    cannot bridge -- never a guessed HEALTHY."""
+    cannot bridge -- never a guessed HEALTHY. notes (S3): a dict to fill with
+    each free agent's Yahoo note (yahoo_note), under his PLAYERLIST name, when
+    Yahoo's list carries one."""
     try:
         available = lg.free_agents("P")
     except Exception as e:
         raise InjuryFetchError(f"could not list Yahoo's available players: {e}") from e
     if not available:
         raise InjuryFetchError("Yahoo returned no available players")
-    idx = PlayerIndex()
+    idx, said = PlayerIndex(), PlayerIndex()
     for p in available:
         idx[strip_accents(str(p.get("name") or ""))] = normalize_injury_status(p.get("status"))
+        nt = yahoo_note(p)
+        if nt:
+            said[strip_accents(str(p.get("name") or ""))] = nt
     out, missing = PlayerIndex(), []
     for name in names:
         key = idx.canonical(name) or idx.canonical(strip_accents(name))
@@ -195,6 +285,8 @@ def fetch_free_agent_tags(lg, names, verbose: bool = False) -> PlayerIndex:
             missing.append(name)
         else:
             out[name] = dict.__getitem__(idx, key)
+            if notes is not None and said.get(key) is not None:
+                notes[name] = dict(said.get(key))
     if missing:
         raise InjuryFetchError(
             "no Yahoo tag for PLAYERLIST free agent(s) " + ", ".join(sorted(missing)) +
@@ -321,6 +413,7 @@ def fetch_injury_statuses(
     injury_statuses = PlayerIndex()
     all_player_ids = []
     player_id_to_name = {}
+    notes = {}                                   # S3: Yahoo's own words, where it gives any
     
     # First pass: collect all player IDs from rosters
     for team_key, team_data in teams_json.items():
@@ -361,6 +454,9 @@ def fetch_injury_statuses(
                 player_name = player_id_to_name.get(player_id)
                 
                 if player_name:
+                    nt = yahoo_note(player_detail)
+                    if nt:
+                        notes[player_name] = nt
                     # Check multiple possible status fields
                     status = (
                         player_detail.get("status") or 
@@ -387,8 +483,8 @@ def fetch_injury_statuses(
     # The free agents: the same guarantee, a status for every one.
     if free_agents is None:
         free_agents = playerlist_free_agents(Path(oauth_file).resolve().parent)
-    fa_tags = fetch_free_agent_tags(lg, list(free_agents), verbose=verbose)
-    injury_statuses = Tags(injury_statuses, fa_tags)
+    fa_tags = fetch_free_agent_tags(lg, list(free_agents), verbose=verbose, notes=notes)
+    injury_statuses = Tags(injury_statuses, fa_tags, notes=notes)
     
     if verbose:
         # Count by status

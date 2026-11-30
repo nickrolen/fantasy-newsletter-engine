@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 import league_state                                    # noqa: E402,F401
-from test_hub_v2 import (synth_payload, _synth_payload_4b, add_synth_players, render, visible_text, strings,
+from test_hub_v2 import (synth_payload, build_synth_payload, _synth_payload_4b, add_synth_players, render, visible_text, strings,
                          tap_violations, budget_bytes, _archive, dyn_route, ALL_CSS, GEN, PASS, TERMS, ROOT,
                          FA_NAME, FA_KEY, MGRS)
 
@@ -296,7 +296,7 @@ def test_the_orders_put_missing_values_last_both_ways(monkeypatch):
     import test_hub_v2 as T
     real = T.synth_ratings
     monkeypatch.setattr(T, "synth_ratings", lambda r, prev: dict(real(r, prev), free_agents={}))
-    p = T.synth_payload()
+    p = T.build_synth_payload()                 # S3: built under the patch, never the cached one
     assert _row(p, FA_NAME)["ovr"] == DASH and _row(p, FA_NAME)["ovr_note"] == "not rated"
     pl = p["v2"]["players"]
     rows = pl["rows"]
@@ -556,7 +556,7 @@ def test_the_archetype_is_absent_when_switched_off(monkeypatch):
         c["archetype"]["enabled"] = False
         return c
     monkeypatch.setattr(ratings, "config", off)
-    p = synth_payload()
+    p = build_synth_payload()                   # S3: built under the patch, never the cached one
     cards = synth_cards(p)
     assert not any(z.get("arch") for z in _rows(p))
     assert any(z.get("arch_off") for z in _rows(p))                           # computed, never printed

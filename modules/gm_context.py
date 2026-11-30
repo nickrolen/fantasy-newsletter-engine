@@ -127,7 +127,7 @@ def build_grid(base: Path, now: datetime, data, fa_names) -> Grid:
     free agents' (for_free_agents, their own tags). fa_names: the free agents a
     move may add (the advice pool)."""
     from . import nba_schedule as ns, tag_records, week_state as ws
-    from .hub_state import (Availability, HubInputError, free_agent_tags, hub_config,
+    from .hub_state import (Availability, HubInputError, free_agent_tags, free_agent_decided, hub_config,
                             next_week_availability)
     from .hub_v2 import ranges
     from .roster_plan import check_against_rosters, load_il_slots
@@ -158,5 +158,6 @@ def build_grid(base: Path, now: datetime, data, fa_names) -> Grid:
     src = ranges.Source(av, next_av, week, wk_dates, hub_config()["light_night_max"],
                         ns.standin_team_dates(data.nba_schedule))
     names = list(dict.fromkeys(fa_names))
-    fa_av = av.for_free_agents(names, free_agent_tags(tag_row, names))
+    fa_av = av.for_free_agents(names, free_agent_tags(tag_row, names),
+                               decided=free_agent_decided(tag_row, names))
     return Grid(src, fa_av, wk_dates, today, week)

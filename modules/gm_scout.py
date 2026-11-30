@@ -95,6 +95,14 @@ def _roster(ctx, manager: str) -> dict:
                      "projected_fppg": _r(p.projected_fppg, 1), "keep": _r(st.keep.get(n)),
                      "tag": inp.status(n), "return_date": p.return_date,
                      "joining": n in st.joining})
+    try:                                          # S3: Yahoo's own words for a tag, where it gave any
+        from . import tag_records
+        said = tag_records.notes_for(tag_records.latest(Path(ctx.base)), [r["player"] for r in rows])
+    except tag_records.TagRecordError:
+        said = {}
+    for r in rows:
+        nt = said.get(r["player"]) or {}
+        r["yahoo_note"] = nt.get("injury_note") or nt.get("status_full")
     rows.sort(key=lambda r: (r["slot"] != "active", -(r["fppg"] or 0.0)))
     by_pos = {}
     for r in rows:
@@ -314,6 +322,8 @@ def summary_text(res: dict) -> str:
             bits.append(f"back {p['return_date'][5:]}")
         if p.get("joining"):
             bits.append("joining")
+        if p.get("yahoo_note"):                   # S3: Yahoo's own words
+            bits.append(f"Yahoo: {p['yahoo_note']}")
         L.append(f"  {'IL ' if p['slot'] == 'IL' else ''}{p['player']} ({'/'.join(p['positions'])}): "
                  + ", ".join(bits))
     a = res["adds"]

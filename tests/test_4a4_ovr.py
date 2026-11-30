@@ -110,7 +110,7 @@ def test_prov_shows_on_the_table_the_hero_compare_and_the_roster_grid(monkeypatc
         who["n"] = n
         return res
     monkeypatch.setattr(T, "synth_ratings", thin)
-    p = T.synth_payload()
+    p = T.build_synth_payload()                 # S3: built under the patch, never the cached one
     rows = p["v2"]["players"]["rows"]
     z = next(z for z in rows if z["name"] == who["n"])
     assert z["prov"] and sum(1 for y in rows if y["prov"]) == 1

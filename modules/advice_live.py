@@ -502,6 +502,7 @@ def build(base_path, now: datetime, data=None):
                      if t not in (None, "HEALTHY")})
     nba_outs = dict((tag_row.get("tags") or {}).get("nba_outs") or {})
     decided = dict((tag_row.get("tags") or {}).get("decided") or {})      # IA1
+    fa_decided = dict((tag_row.get("tags") or {}).get("free_agent_decided") or {})   # S3: the screen only
     # --- keep chances (decision 3a): the keeper watch; a player joining by a
     # pending claim has none yet, a player traded in carries his. Through the
     # plan's DropContext when the plan starts this week (the same call, week - 1):
@@ -564,7 +565,8 @@ def build(base_path, now: datetime, data=None):
                       pool=pool, il_eligible=il_ok, later=later, joining=joining,
                       reserved=frozenset(lv["reserved"]), stakes=stakes,
                       drop_config=injured_drop.from_rules(), tie_value=ties, nba_outs=nba_outs,
-                      weekly_sd=weekly_sd, plan=av.PlanSpec(dict(run.args)), decided=decided)
+                      weekly_sd=weekly_sd, plan=av.PlanSpec(dict(run.args)), decided=decided,
+                      fa_decided=fa_decided)
     meta.update({"anchor": anchor.isoformat(), "tags_taken_at": tag_row["taken_at"],
                  "tags_run": tag_row["run_id"], "pool": len(pool), "unprojected_free_agents": len(unprojected),
                  "reserved": sorted(lv["reserved"]), "ledger_notes": lv["notes"],

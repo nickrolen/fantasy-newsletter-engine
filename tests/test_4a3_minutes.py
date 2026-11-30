@@ -32,7 +32,7 @@ from modules import nightly
 from modules import player_actuals as pa
 from modules.hub_v2 import players as P, roster as R, card as C, page_players as PP, infotips, publish as v2pub
 from test_4a2_category_stats import line, points, ORDER, VALUES, HEADER, FIRST, SEASON, v1_blob
-from test_hub_v2 import synth_payload, render, visible_text, strings, tap_violations, budget_bytes, ROOT
+from test_hub_v2 import synth_payload, build_synth_payload, render, visible_text, strings, tap_violations, budget_bytes, ROOT
 from test_hub_v2_players import synth_cards
 from test_hub_v2_teams import team_world
 
@@ -558,7 +558,7 @@ def synm():
                 rec["min_days"] = {d: (0 if v[1] == 0 else (30 if d >= l14 else 24)) for d, v in rec["days"].items()}
             return rec
         mp.setattr(pa, "find_record", fr)
-        p = synth_payload()
+        p = build_synth_payload()               # S3: built under the patch, never the cached one
     return p, synth_cards(p)
 
 

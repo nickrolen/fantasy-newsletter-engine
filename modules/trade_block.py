@@ -315,9 +315,12 @@ def _resolve_listed(typed: str, manager: str, team: dict) -> str:
 
 
 def _where(team: dict, player: str):
+    """(list, entry) holding `player`, through PlayerIndex (S3: a listed name was
+    resolved when it was set; Yahoo's spelling may have changed since)."""
+    from . import move_ledger as ml
     for lst in LISTS:
         for e in team[lst]:
-            if e["player"] == player:
+            if ml._same(e["player"], player):
                 return lst, e
     return None, None
 
@@ -365,7 +368,7 @@ def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by:
                 raise BlockRefused(f"{n} is already {LIST_LABEL[action].lower()} for {m} (since "
                                    f"{md(e['set'])}): nothing to change")
             if cur == other:
-                team[other] = [x for x in team[other] if x["player"] != n]
+                team[other] = [x for x in team[other] if not ml._same(x["player"], n)]
                 moved.append(n)
                 notes.append(f"{n} moved from {LIST_LABEL[other]} to {LIST_LABEL[action]}.")
             team[action].append({"player": n, "set": day})
@@ -377,7 +380,7 @@ def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by:
             names.append(n)
         for n in names:
             cur, _ = _where(team, n)
-            team[cur] = [x for x in team[cur] if x["player"] != n]
+            team[cur] = [x for x in team[cur] if not ml._same(x["player"], n)]
             notes.append(f"{n} taken off {LIST_LABEL[cur]}.")
     elif action == "mode":
         mode = parsed["mode"]

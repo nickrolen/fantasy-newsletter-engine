@@ -74,8 +74,10 @@ def pytest_runtest_makereport(item, call):
         return
     if rep.when != "call" or not rep.passed or getattr(item, "_tier_setup_s", None) is None:
         return
+    # S3: a shared one-time build (tests/shared_build.py) is not this test's cost
+    shared = _shared_spent() - item._tier_shared0 if getattr(item, "_tier_shared0", None) is not None else 0.0
     msg = tier_overrun(item.get_closest_marker("slow") is not None,
-                       item.config.option.markexpr, item._tier_setup_s + rep.duration)
+                       item.config.option.markexpr, item._tier_setup_s + rep.duration - shared)
     if msg:
         rep.outcome = "failed"
         rep.longrepr = msg
@@ -139,6 +141,16 @@ def _guard_live_ledger():
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
     _CURRENT_TEST["item"] = item
+    item._tier_shared0 = _shared_spent()
+
+
+def _shared_spent() -> float:
+    """Seconds this process has spent on shared one-time builds (tests/shared_build.py)."""
+    try:
+        import shared_build
+    except ImportError:
+        return 0.0
+    return shared_build.spent()
 
 
 @pytest.hookimpl(trylast=True)

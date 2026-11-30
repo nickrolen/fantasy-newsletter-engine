@@ -639,14 +639,18 @@ class Availability:
                             "kind": "note"})
         return out
 
-    def for_free_agents(self, names, tags: dict, extra_info: dict = None) -> "Availability":
+    def for_free_agents(self, names, tags: dict, extra_info: dict = None,
+                        decided: dict = None) -> "Availability":
         """The same rule for the listed free agents (task 39): this instance's
         schedule, weeks, overrides, player info and today, with the free
         agents' own tags, as one "roster" (FREE_AGENTS) with no IL slots.
         Raises, as the constructor does, for a free agent with no NBA team.
         extra_info (5c): player-info entries for free agents the info lacks
         (their team from the reference fallback, hub_v2.players.fa_team); an
-        entry the info already has is never replaced."""
+        entry the info already has is never replaced.
+        decided (S3): the free agents' NBA-report verdicts (free_agent_decided:
+        {"nba_report": ...}), read exactly as a rostered player's (verdict(),
+        out(), grid_status()); None: none decided, as before."""
         info = self.info
         if extra_info:
             from .data_loader import PlayerIndex
@@ -655,14 +659,20 @@ class Availability:
                 if (info.get(n) or {}).get("nba_team") is None:
                     info[n] = v
         return Availability({FREE_AGENTS: list(names)}, {}, tags, self.overrides, self.this_week,
-                            info, self.team_dates, self.weeks, self.today)
+                            info, self.team_dates, self.weeks, self.today, None, decided)
 
-    def with_rosters(self, rosters: dict, il_slots: dict, tags: dict) -> "Availability":
+    def with_rosters(self, rosters: dict, il_slots: dict, tags: dict,
+                     joiner_decided: dict = None) -> "Availability":
         """The same rule for other rosters (task 43a: next week's, with the
         ledger's pending moves applied): this instance's schedule, weeks,
-        overrides, player info and today."""
+        overrides, player info and today. joiner_decided (S3): the joining
+        free agents' verdicts (free_agent_decided), added to this instance's."""
+        dec = self.decided
+        if joiner_decided and joiner_decided.get("nba_report"):
+            dec = dict(self.decided)
+            dec["nba_report"] = {**dict(self.decided.get("nba_report") or {}), **joiner_decided["nba_report"]}
         return Availability(rosters, il_slots, tags, self.overrides, self.this_week, self.info,
-                            self.team_dates, self.weeks, self.today, dict(self.nba_outs), self.decided)
+                            self.team_dates, self.weeks, self.today, dict(self.nba_outs), dec)
 
     def plays(self, name: str, d: date) -> bool:
         """His team plays on d and he is not out (OFS, an O tag's next 3
@@ -837,6 +847,29 @@ def free_agent_tags(tag_row: dict, names) -> dict:
     if bad:
         raise HubInputError("; ".join(bad))
     return out
+
+
+def free_agent_decided(tag_row: dict, names) -> dict:
+    """S3: {"nba_report": {free agent (the caller's spelling): {"YYYY-MM-DD":
+    verdict}}} for `names`, from a tag record: the record's free-agent verdicts
+    (Tags.free_agent_decided) first; a player dropped since the run is found
+    among its rostered verdicts (decided), as free_agent_tags finds his tag.
+    Names through PlayerIndex. A record from before S3 has none: {} (nothing
+    decided; Yahoo's tag stands, as before). A malformed part raises."""
+    from .data_loader import PlayerIndex
+    from .fetch_injury_statuses import free_agent_decided_checked
+    from . import absence
+    t = tag_row.get("tags") or {}
+    fa = PlayerIndex(dict(free_agent_decided_checked(t.get("free_agent_decided")).get("nba_report") or {}))
+    ro = PlayerIndex(dict(absence.decided_checked(t.get("decided")).get("nba_report") or {}))
+    rep = {}
+    for n in names:
+        v = fa.get(n)
+        if v is None:
+            v = ro.get(n)
+        if v:
+            rep[n] = dict(v)
+    return {"nba_report": rep} if rep else {}
 
 
 def override_back(entry: dict, weeks: dict) -> Optional[date]:
@@ -1470,7 +1503,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                                 "data/PLAYERLIST.xlsx")
         dropped[row["player_name"]] = info
     fa_names = [r["player_name"] for r in fa_records] + list(dropped)
-    fa_av = av.for_free_agents(fa_names, free_agent_tags(tag_row, fa_names))
+    fa_av = av.for_free_agents(fa_names, free_agent_tags(tag_row, fa_names),
+                               decided=free_agent_decided(tag_row, fa_names))
     if fcols["join"] is None:                       # the season's last window has closed
         ranked_fa = []
     else:
@@ -1964,7 +1998,8 @@ def next_week_availability(base: Path, now: datetime, data, av: Availability, we
             "Monday windows, in the checklist's order (" + "; ".join(after["lines"]) + ").")
     if after["notes"]:
         note += " Pending parts that cannot apply: " + "; ".join(after["notes"]) + "."
-    return av.with_rosters(after["rosters"], after["il"], tag_now), note
+    return av.with_rosters(after["rosters"], after["il"], tag_now,
+                           joiner_decided=free_agent_decided(tag_row, joiners) if joiners else None), note
 
 
 def newsletter_block(index: dict, schedule: dict) -> dict:

@@ -623,12 +623,35 @@ def _parts(e: dict) -> list:
 
 
 class _Team:
+    """One team's active and IL names as a window applies. S3 (11-29's
+    "Nickeil" lesson): a ledger name and a roster name may be spelled two ways,
+    so every look-up goes through PlayerIndex (_in) and returns the roster's
+    own spelling; nothing here compares names with == or `in`."""
+
     def __init__(self, active, il):
         self.active = list(active)
         self.il = list(il)
 
+    def in_active(self, n):
+        """The active list's spelling of n, or None."""
+        return _in(n, self.active)
+
+    def in_il(self, n):
+        """The IL list's spelling of n, or None."""
+        return _in(n, self.il)
+
     def has(self, n):
-        return n in self.active or n in self.il
+        return self.in_active(n) is not None or self.in_il(n) is not None
+
+    def take(self, n):
+        """Remove n from whichever list holds him; his spelling there."""
+        hit = self.in_il(n)
+        if hit is not None:
+            self.il.remove(hit)
+            return hit
+        hit = self.in_active(n)
+        self.active.remove(hit)
+        return hit
 
 
 def _start(world: World) -> dict:
@@ -698,11 +721,11 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                     continue
                 label = {"entry": x["entry"], "team": m, "player": n, "phase": ph}
                 if ph == "il_place":
-                    if n in t.il:
+                    if t.in_il(n) is not None:
                         if x["strict"]:
                             problem(x, f"{n} is already in an IL slot ({m}'s IL: {', '.join(t.il)})")
                         continue
-                    if n not in t.active:
+                    if t.in_active(n) is None:
                         if x["strict"]:
                             problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window")
                         else:
@@ -725,15 +748,15 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                                        "open slot, or an activation in the same window (a swap)")
                         continue
                     if sw is not None:
-                        if sw["player"] not in t.il:
+                        back = t.in_il(sw["player"])
+                        if back is None:
                             if x["strict"]:
                                 problem(x, f"{sw['player']} is not in {m}'s IL slot ({', '.join(t.il)})")
                             continue
-                        t.il.remove(sw["player"])
-                        t.active.append(sw["player"])
+                        t.il.remove(back)
+                        t.active.append(back)
                         label.update(phase="il_swap", player=n, other=sw["player"])
-                    t.active.remove(n)
-                    t.il.append(n)
+                    t.il.append(t.take(n))
                 elif ph in ("drop", "drop_after_join"):
                     if not t.has(n):
                         if x["strict"]:
@@ -741,21 +764,20 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         else:
                             notes.append(f"entry {x['entry']}: -{n} skipped, not on {m}'s roster")
                         continue
-                    (t.il if n in t.il else t.active).remove(n)
+                    t.take(n)
                 elif ph == "trade":
                     giver = teams[x["other"]]
                     if t.has(n) and not giver.has(n):
                         notes.append(f"entry {x['entry']}: {n} is already {m}'s")
                         continue
-                    if n in giver.il:
+                    if giver.in_il(n) is not None:
                         problem(x, f"{n} is in {x['other']}'s IL slot: trading an IL player is not "
                                    "modelled -- ask before entering it")
                         continue
-                    if n not in giver.active:
+                    if giver.in_active(n) is None:
                         problem(x, f"{n} is not on {x['other']}'s roster as of the {day:%m-%d} window")
                         continue
-                    giver.active.remove(n)
-                    t.active.append(n)
+                    t.active.append(giver.take(n))
                     label["other"] = x["other"]
                 elif ph == "add":
                     if t.has(n):
@@ -764,21 +786,22 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         continue
                     t.active.append(n)
                     if len(t.active) > world.active_spots and x["strict"]:
-                        t.active.remove(n)
+                        t.active.pop()                      # the add just appended (S3: no name look-up)
                         problem(x, f"{m}'s roster is full ({world.active_spots} active at the "
                                    f"{day:%m-%d} window); add a drop (-Player) or an IL placement "
                                    "(IL+Player)")
                         continue
                 elif ph == "il_activate":
-                    if n not in t.il:
+                    back = t.in_il(n)
+                    if back is None:
                         if x["strict"]:
                             problem(x, f"{n} is not in {m}'s IL slot ({', '.join(t.il) or 'empty'})")
                         continue
-                    t.il.remove(n)
-                    t.active.append(n)
+                    t.il.remove(back)
+                    t.active.append(back)
                     if len(t.active) > world.active_spots and x["strict"]:
-                        t.active.remove(n)
-                        t.il.append(n)
+                        t.active.remove(back)
+                        t.il.append(back)
                         problem(x, f"{m}'s active roster is full at the {day:%m-%d} window: IL-{n} "
                                    "needs a drop (-Player)")
                         continue

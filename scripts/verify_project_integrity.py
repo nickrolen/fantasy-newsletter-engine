@@ -1131,6 +1131,72 @@ def _check_override_entries(blob, warnings, today, base=None):
     return failures
 
 
+PLAYS_ENTRY_KEYS = ("player_name", "nba_team", "plays_from", "tag_at_entry", "set_at", "set_by")
+
+
+def _check_plays_entries(blob) -> list:
+    """S3 (IA1 decision 8): INJURY_OVERRIDES.json's "plays" list, the shape
+    scripts/overrides.py's plays_change writes -- absent, or a list of entries
+    with exactly PLAYS_ENTRY_KEYS: a player name, his NBA team (or null when
+    the reference had none), plays_from YYYY-MM-DD, the Q/D/O tag the entry
+    turns off, set_at an ISO time and set_by. One entry per player (names
+    through PlayerIndex). The writer refuses bad entries; this catches a hand
+    edit. Every problem is a failure (the engine raises on them anyway)."""
+    from datetime import datetime as _dt
+    from modules import absence
+    from modules.data_loader import PlayerIndex
+    plays = blob.get("plays")
+    if plays is None:
+        return []
+    if not isinstance(plays, list):
+        return [f"[INJURY] INJURY_OVERRIDES.json \"plays\" must be a list of entries, not "
+                f"{type(plays).__name__}"]
+    failures, seen = [], PlayerIndex()
+    for i, e in enumerate(plays):
+        where = f"[INJURY] INJURY_OVERRIDES.json plays[{i}]"
+        if not isinstance(e, dict):
+            failures.append(f"{where} is not an entry ({type(e).__name__})")
+            continue
+        name = e.get("player_name")
+        if isinstance(name, str) and name.strip():
+            where += f" ({name})"
+        missing = [k for k in PLAYS_ENTRY_KEYS if k not in e]
+        extra = sorted(set(e) - set(PLAYS_ENTRY_KEYS))
+        if missing:
+            failures.append(f"{where}: missing {', '.join(missing)}")
+        if extra:
+            failures.append(f"{where}: unknown key(s) {', '.join(extra)}")
+        if not (isinstance(name, str) and name.strip()):
+            failures.append(f"{where}: player_name must be a name")
+        elif seen.get(name) is not None:
+            failures.append(f"{where}: a second plays entry for {seen.canonical(name)} (one per player)")
+        else:
+            seen[name] = True
+        team = e.get("nba_team")
+        if "nba_team" in e and team is not None and not (isinstance(team, str) and team.strip()):
+            failures.append(f"{where}: nba_team must be a team code or null, not {team!r}")
+        if "plays_from" in e:
+            try:
+                absence.parse_plays_from(e["plays_from"], name if isinstance(name, str) else None)
+            except ValueError as err:
+                failures.append(f"{where}: {err}")
+        if "tag_at_entry" in e:
+            try:
+                if absence.chain_tag(e["tag_at_entry"]) is None:
+                    failures.append(f"{where}: tag_at_entry {e['tag_at_entry']!r} is not Q, D or O "
+                                    "(a plays entry turns a Q/D/O tag off)")
+            except absence.UnmodelledTag as err:
+                failures.append(f"{where}: tag_at_entry: {err}")
+        if "set_at" in e:
+            try:
+                _dt.fromisoformat(str(e["set_at"]))
+            except ValueError:
+                failures.append(f"{where}: set_at {e['set_at']!r} is not an ISO time")
+        if "set_by" in e and not (isinstance(e["set_by"], str) and e["set_by"].strip()):
+            failures.append(f"{where}: set_by must say who set it")
+    return failures
+
+
 def _check_injury_overrides_current(cfg, warnings, today=None):
     """last_updated is the review stamp. Empty players[] can be legitimate;
     an empty last_updated means nobody looked."""
@@ -1156,6 +1222,7 @@ def _check_injury_overrides_current(cfg, warnings, today=None):
 
     # Every name must be an NBA player, and every entry well formed.
     failures.extend(_check_override_entries(blob, warnings, today))
+    failures.extend(_check_plays_entries(blob))          # S3: IA1's plays list
 
     if not stamp:
         if today >= week1:

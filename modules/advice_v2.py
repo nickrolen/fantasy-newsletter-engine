@@ -470,6 +470,8 @@ class MondayInputs:
     tie_value: dict = field(default_factory=dict)
     nba_outs: dict = field(default_factory=dict)   # step 3b: {player: date} out tonight
     decided: dict = field(default_factory=dict)    # IA1: the report's verdicts, live plays entries
+    # S3: the free agents' verdicts (Tags.free_agent_decided): the SCREEN only (_mv_ctx), never priced
+    fa_decided: dict = field(default_factory=dict)
     reserved: frozenset = frozenset()  # players claimed (pending) by anyone: never in the pool
     # the season pass's roster plan (PlanSpec): REQUIRED -- the horizon's
     # baseline and the later weeks are read off it (HANDOFF_ADVICE_TITLE_TERM)
@@ -596,7 +598,7 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
              stakes: Mapping = None, drop_config: Optional[injured_drop.Config] = None,
              tie_value: Mapping = None, nba_outs: Mapping = None,
              weekly_sd: Mapping = None, plan: Optional[PlanSpec] = None,
-             decided: Mapping = None) -> MondayInputs:
+             decided: Mapping = None, fa_decided: Mapping = None) -> MondayInputs:
     """MondayInputs from explicit parts, checked. rosters: {manager:
     (active, il)} in the horizon's first week, the ledger's pending moves
     applied; later: the same for the second week where it differs. The World's
@@ -622,7 +624,8 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
                        pool=tuple(pool), anchor=anchor, stakes=dict(stakes or {}), drop_config=drop_config,
                        kind=horizon.kind, il_eligible=frozenset(il_eligible),
                        tie_value=dict(tie_value or {}), nba_outs=dict(nba_outs or {}),
-                       decided=dict(decided or {}), reserved=frozenset(reserved), weekly_sd=dict(weekly_sd or {}), plan=plan)
+                       decided=dict(decided or {}), reserved=frozenset(reserved), weekly_sd=dict(weekly_sd or {}), plan=plan,
+                       fa_decided=dict(fa_decided or {}))
     inp.check()
     return inp
 
@@ -923,11 +926,27 @@ def _mv_ctx(inputs: MondayInputs, weeks: Sequence[int], sims: int, seed: int):
                            inputs.world.nba_schedule, inputs.world.schedule["weeks"],
                            "this_week", span[0] - 1, injury_statuses=inputs.statuses,
                            extra_players=names, durability_prior=inputs.world.durability_prior,
-                           sims=sims, seed=seed, season=inputs.season, tag_anchor=inputs.anchor)
+                           sims=sims, seed=seed, season=inputs.season, tag_anchor=inputs.anchor,
+                           decided=screen_decided(inputs))
     ctx.weeks = span
     ctx.days = [(d, w, inputs.world.teams_on(d)) for w in span for d in inputs.world.dates(w)]
     inputs._ctx[ck] = ctx
     return ctx
+
+
+def screen_decided(inputs: MondayInputs) -> dict:
+    """S3: what decides games on the screen (marginal_value): the report's
+    verdicts on rostered players and free agents, and the live plays entries
+    -- the same verdicts the prices read for rostered players (inputs.decided),
+    plus the free agents' (inputs.fa_decided), which nothing prices."""
+    rep = {**dict((inputs.fa_decided or {}).get("nba_report") or {}),
+           **dict((inputs.decided or {}).get("nba_report") or {})}
+    out = {}
+    if rep:
+        out["nba_report"] = rep
+    if (inputs.decided or {}).get("plays"):
+        out["plays"] = dict(inputs.decided["plays"])
+    return out
 
 
 def _totals(ctx, roster) -> tuple:
