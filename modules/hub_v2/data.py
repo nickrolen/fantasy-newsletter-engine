@@ -551,6 +551,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("tstats") or {}).get("error")              # TS2
     if e:
         out.append(f"Team stats couldn't update: {e}")
+    e = (v2.get("box") or {}).get("error")                 # BX1
+    if e:
+        out.append(f"Box score couldn't update: {e}")
     return out
 
 
@@ -696,7 +699,9 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("market", "ranges"),               # 5d2: Market's range tables (~50 KB)
              ("league", "managers"),             # MC2: the manager cards (~25 KB a manager)
              ("league", "money"),                # MV1: League > Money (~10 KB)
-             ("tstats", "parts"))                # TS2: Team > Stats, every season (~0.8 MB)
+             ("tstats", "parts"),                # TS2: Team > Stats, every season (~0.8 MB)
+             ("box", "views"),                   # BX1: every matchup's box score, every view
+             ("box", "past"))                    # BX1: the week picker's earlier weeks (charts, lines)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"
@@ -1160,39 +1165,67 @@ def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
     return text, verdict
 
 
-def last_week(base, data, week: int, cur_last: Optional[dict], team_of: dict, mono: dict, tz) -> Optional[dict]:
-    """Last week's matchups as they ended: final scores (equal to the current
-    hub's, hub_matchups' last-week block: RAISES otherwise), the closing line
-    and its verdict ("No closing line that week" without one), and each
-    matchup's Win % and Game flow as at the end (the final point; every day
-    banked). None in week 1."""
+def week_title(entry: dict) -> str:
+    """"Week 5 · Nov 16–22" (the dates as hub_matchups' last-week title)."""
+    w0 = date.fromisoformat(str(entry["start_date"])[:10])
+    w1 = date.fromisoformat(str(entry["end_date"])[:10])
+    return (f"Week {int(entry['week'])} · {w0:%b} {w0.day}–"
+            + (f"{w1.day}" if w1.month == w0.month else f"{w1:%b} {w1.day}"))
+
+
+NO_CLOSE = "No closing line that week."
+NO_WIN_HISTORY = ("No Win % history that week: the engine's run history starts in week 4, so there is only the "
+                  "final result.")
+
+
+def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str, fa: float, fb: float) -> dict:
+    """BX1: a finished matchup's Lines pane: the closing line it had (Spread,
+    Total, Moneyline, Win % at the close) against the final, or "No closing
+    line that week"."""
+    from ..hub_state import build_matchups
+    from ..hub_charts import pts
+    if close2 is None or close_ln is None:
+        return {"rows": [], "note": NO_CLOSE}
+    cl = None
+    for cc in build_matchups(close2)["cards"]:
+        if {cc["a"]["manager"], cc["b"]["manager"]} == {a, b}:
+            cl = cc
+    if cl is None:
+        raise V2Error(f"closing_line_week{close2.get('week')}.json has no card for {a} vs {b}")
+    ml = cl["moneyline"] if cl["a"]["manager"] == a else " / ".join(reversed(cl["moneyline"].split(" / ")))
+    ca = cl["a"]["win"] if cl["a"]["manager"] == a else cl["b"]["win"]
+    _t, verdict = line_verdict(close_ln, a, b, int(round(fa)), int(round(fb)))
+    rows = [{"label": "Spread", "value": cl["spread"], "ctx": verdict or "At the close", "close": cl["spread"]},
+            {"label": "Total", "value": cl["total"], "ctx": f"Final total {pts(fa + fb)}", "close": cl["total"]},
+            {"label": "Moneyline", "value": ml, "ctx": "At the close", "close": ml},
+            {"label": "Win %", "value": ca, "ctx": f"{a} at the close", "close": ca}]
+    return {"rows": rows, "note": ("The close is the official line, priced once after Monday's window "
+                                   f"({close2['closing']['window_close'][:10]}).")}
+
+
+def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
+    """(cards, raw, entry): week `w`'s matchups as they ended -- final
+    scores, the result line, the closing line and its verdict ("No closing
+    line that week" without one), the Lines pane (BX1), and each matchup's
+    Win % (None, with win_note, in a week before the win-% history) and Game
+    flow as at the end. The one builder of a finished week's cards: last
+    week's (last_week, checked against the payload's last-week block) and
+    every earlier week's (the week picker, BX1)."""
     from .. import hub_charts as hc, winprob_history as wh
     from ..hub_matchups import week_flow
     from ..week_state import week_entry
     from datetime import time as _time
-    lw = int(week) - 1
-    if lw < 1:
-        return None
-    if cur_last is None:
-        raise V2Error(f"week {week}: the payload has no last-week block to match")
-    e2 = week_entry(data, lw)
+    e2 = week_entry(data, w)
     end2 = date.fromisoformat(str(e2["end_date"])[:10])
-    flow = week_flow(data, lw, end2 + timedelta(days=1))
-    rows2 = wh.read(base, lw)
-    cp = Path(base) / "output" / f"closing_line_week{lw}.json"
+    flow = week_flow(data, w, end2 + timedelta(days=1))
+    rows2 = wh.read(base, w)
+    cp = Path(base) / "output" / f"closing_line_week{w}.json"
     close2 = json.loads(cp.read_text(encoding="utf-8")) if cp.is_file() else None
     at = datetime.combine(end2 + timedelta(days=1), _time(0), tzinfo=tz)
     cards, raw = [], []
-    mus = e2.get("matchups", [])
-    if len(mus) != len(cur_last["cards"]):
-        raise V2Error(f"week {lw}: {len(mus)} matchups, the payload's last-week block has {len(cur_last['cards'])}")
-    for i, (mu, lc) in enumerate(zip(mus, cur_last["cards"])):
+    for i, mu in enumerate(e2.get("matchups", [])):
         a, b = mu["manager_a"], mu["manager_b"]
         fa_, fb_ = float(flow["total"][a]), float(flow["total"][b])
-        if (lc["a"]["manager"], lc["b"]["manager"]) != (a, b) or hc.pts(fa_) != lc["a"]["score"] \
-                or hc.pts(fb_) != lc["b"]["score"]:
-            raise V2Error(f"week {lw} {a} vs {b}: {hc.pts(fa_)}\u2013{hc.pts(fb_)} here, "
-                          f"{lc['a']['score']}\u2013{lc['b']['score']} in the payload's results")
         fa, fb = int(round(fa_)), int(round(fb_))
         close_ln = None
         if close2 is not None:
@@ -1200,21 +1233,112 @@ def last_week(base, data, week: int, cur_last: Optional[dict], team_of: dict, mo
                 if {x["manager_a"], x["manager_b"]} == {a, b}:
                     close_ln = x
             if close_ln is None:
-                raise V2Error(f"closing_line_week{lw}.json has no line for {a} vs {b}")
+                raise V2Error(f"closing_line_week{w}.json has no line for {a} vs {b}")
         if close_ln is None:
-            ltext, verdict = "No closing line that week", ""
+            ltext, verdict = NO_CLOSE[:-1], ""
         else:
             ltext, verdict = line_verdict(close_ln, a, b, fa, fb)
         wpts = hc.winprob_points(a, b, rows2, close2, {"at": at, "a": fa_, "b": fb_})
-        win = win_series(e2, a, b, wpts, tz, team_of, mono)
-        raw.append({"a": a, "b": b, "pts": _raw_pts(wpts), "fa": fa_, "fb": fb_, "id": f"w{lw}-{i}"})   # 5e
+        has_hist = bool(rows2) or close2 is not None
+        win = win_series(e2, a, b, wpts, tz, team_of, mono) if has_hist else None
+        raw.append({"a": a, "b": b, "pts": _raw_pts(wpts), "fa": fa_, "fb": fb_, "id": f"w{w}-{i}"})   # 5e
         fl = flow_series(e2, a, b, {a: flow["banked"][a], b: flow["banked"][b]}, None, team_of, mono)
         win_a = "100.0%" if fa > fb else "0.0%" if fa < fb else "50.0%"
         win_b = "100.0%" if fb > fa else "0.0%" if fb < fa else "50.0%"
-        cards.append({"id": f"w{lw}-{i}", "a": a, "b": b, "score_a": lc["a"]["score"], "score_b": lc["b"]["score"],
-                      "result": lc["result"], "line": ltext, "verdict": verdict, "views": dict(lc["views"]),
+        lead = a if fa_ > fb_ else b if fb_ > fa_ else None
+        # the margin of the PRINTED scores (hub_matchups' last-week block's rule)
+        result = (f"Final: {lead} by {hc.pts(abs(round(fa_) - round(fb_)))}" if lead else "Final: tied")
+        cards.append({"id": f"w{w}-{i}", "a": a, "b": b, "score_a": hc.pts(fa_), "score_b": hc.pts(fb_),
+                      "result": result, "line": ltext, "verdict": verdict,
                       "win_a": win_a, "win_b": win_b, "won": "a" if fa > fb else "b" if fb > fa else "",
-                      "win": win, "flow": fl})
+                      "win": win, "win_note": "" if has_hist else NO_WIN_HISTORY, "flow": fl,
+                      "lines": final_lines(close2, close_ln, a, b, fa_, fb_)})
+    return cards, raw, e2
+
+
+def last_week(base, data, week: int, cur_last: Optional[dict], team_of: dict, mono: dict, tz) -> Optional[dict]:
+    """Last week's matchups as they ended (final_cards), each checked against
+    the current hub's last-week block (hub_matchups: the same final scores and
+    result line, RAISES otherwise), with its Summary view. None in week 1."""
+    lw = int(week) - 1
+    if lw < 1:
+        return None
+    if cur_last is None:
+        raise V2Error(f"week {week}: the payload has no last-week block to match")
+    cards, raw, _e2 = final_cards(base, data, lw, team_of, mono, tz)
+    if len(cards) != len(cur_last["cards"]):
+        raise V2Error(f"week {lw}: {len(cards)} matchups, the payload's last-week block has {len(cur_last['cards'])}")
+    for c, lc in zip(cards, cur_last["cards"]):
+        a, b = c["a"], c["b"]
+        if (lc["a"]["manager"], lc["b"]["manager"]) != (a, b) or c["score_a"] != lc["a"]["score"] \
+                or c["score_b"] != lc["b"]["score"] or c["result"] != lc["result"]:
+            raise V2Error(f"week {lw} {a} vs {b}: {c['score_a']}–{c['score_b']} ({c['result']}) here, "
+                          f"{lc['a']['score']}–{lc['b']['score']} ({lc['result']}) in the payload's results")
+        c["views"] = dict(lc["views"])
     return {"week": lw, "title": cur_last["title"], "cards": cards, "_raw": raw,
             "note": ("How last week ended, and how Monday's closing line did: the favourite by the spread, "
                      "against the final scores. Tap a matchup for its charts at the end.")}
+
+
+# =============================================================================
+# BX1: the matchup box score and the week picker's earlier weeks
+# =============================================================================
+
+def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
+    """BX1: v2["box"] -- every matchup of the season so far, each view (the
+    week and every banked night) formatted (hub_v2/box_parts, from
+    modules/box_score: team_stats, blunders and player_actuals, the one
+    definitions), and the week picker's weeks (this week, then each finished
+    week newest first; weeks before last week with their final cards, built
+    by final_cards as last week's are). After the cards are annotated (each
+    name's card key). Soft on its own, like Team > Stats: a failure is
+    v2["box"]["error"] (each Box score segment and the picker say so;
+    soft_notes names it for the run row) and the rest of the hub goes on.
+        {"error", "seconds", "week", "grade_rule", "dist" ({grade: count}
+         over every week view's starters), "views" (side file: SIDE_KEYS)
+         {matchup id: box_parts.matchup_parts}, "past" (side file) {week:
+         {"title", "cards"}}, "weeks": [{"week", "label", "state"}]}"""
+    import time as _time
+    from .. import box_score as bxs
+    from ..week_state import week_entry
+    from . import box_parts as bp
+    v2 = payload["v2"]
+    t0 = _time.perf_counter()
+    week = int(ctx["week"])
+    try:
+        data = ctx["data"]
+        I = bxs.inputs(base, data)
+        reg = (payload.get("cards") or {}).get("players") or {}
+        key_of = {v["name"]: k for k, v in reg.items()}
+        team_of = dict(ctx["team_of"])
+        values = dict(zip(I.blob["cats"]["order"], I.blob["cats"]["values"]))
+        today = ctx["today"].isoformat()
+        this_ids = {(mu["a"], mu["b"]): mu["id"] for mu in v2.get("matchups") or []}
+        views, weeks = {}, []
+        for w in range(1, week + 1):
+            e = week_entry(data, w)
+            for i, x in enumerate(bxs.week_views(I, w)):
+                mid = f"w{w}-{i}"
+                if w == week:
+                    if (x["a"], x["b"]) not in this_ids:
+                        raise V2Error(f"week {w}: the schedule's {x['a']} vs {x['b']} is not one of this week's "
+                                      "matchup pages")
+                    mid = this_ids[(x["a"], x["b"])]
+                views[mid] = bp.matchup_parts(x, mid, team_of=team_of, card_of=key_of.get, values=values,
+                                              today=today if w == week else None)
+            weeks.append({"week": str(w), "label": week_title(e), "state": "this week" if w == week else "final"})
+        weeks.reverse()
+        mono = monograms(team_of)
+        past = {}
+        for w in range(1, week - 1):
+            cards, _raw, e = final_cards(base, data, w, team_of, mono, ctx["tz"])
+            past[str(w)] = {"title": week_title(e), "cards": cards}
+        v2["box"] = {"error": None, "week": str(week), "grade_rule": bp.grade_rule(I.cfg),
+                     "dist": bp.distribution({0: list(views.values())}), "views": views, "past": past,
+                     "weeks": weeks, "seconds": round(_time.perf_counter() - t0, 1)}
+    except Exception as e:                       # noqa: BLE001 -- the box score fails softly
+        err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
+        v2["box"] = {"error": err, "week": str(week), "grade_rule": "", "dist": {}, "views": {}, "past": {},
+                     "weeks": [], "seconds": round(_time.perf_counter() - t0, 1)}
+        echo(f"BOX SCORE FAILED (each Box score says so; the hub goes on): {err}")
+    return v2

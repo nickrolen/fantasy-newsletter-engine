@@ -93,6 +93,24 @@ def _spread(ys: List[float], gap: float = 12.0) -> List[float]:
     return list(ys)
 
 
+def final_card(c: dict, teams: dict, *, sub: str, paras: list) -> dict:
+    """A finished matchup (data.final_cards) for its card and its page: last
+    week's (with its Summary) and every earlier week's (BX1: the week picker)."""
+    a, b = c["a"], c["b"]
+    sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
+              "win": w, "won": c["won"] == s}
+             for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
+    return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}",
+            "sides": sides, "result": c["result"], "line": c["line"], "verdict": c["verdict"],
+            "bar_a": c["win_a"],
+            "bar_aria": f"Final: {teams[a]['team']} {c['score_a']}, {teams[b]['team']} {c['score_b']}",
+            "title": f"{teams[a]['team']} vs {teams[b]['team']}", "sub": sub,
+            "paras": paras, "win": win_chart(c["win"], a, b, teams) if c.get("win") is not None else None,
+            "win_note": c.get("win_note") or "", "flow": flow_chart(c["flow"], a, b, teams),
+            "lines": c.get("lines") or {"rows": [], "note": "The lines aren't in this payload: rebuild it."},
+            "box_id": c["id"]}
+
+
 def win_chart(win: dict, a: str, b: str, teams: dict) -> dict:
     """Team a's win chance through the week (b's is its mirror), 0-100% with
     the 50% reference, end labels for both, hollow markers where the engine
@@ -284,7 +302,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "missing": missing,
             "win": win_chart(mv["win"], a, b, teams),
             "flow": flow_chart(mv["flow"], a, b, teams),
-            "lines": mv["lines"]})
+            "lines": mv["lines"], "box_id": mv["id"]})
 
     # ------------------------------------------------------------------ teams
     # TS2: Team > Stats -- each team page carries the seasons (and the run's
@@ -373,19 +391,31 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         lw = v2["last"]
         lcards = []
         for c in lw["cards"]:
-            a, b = c["a"], c["b"]
             sv = views[c["views"]["sum"]]
-            sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
-                      "win": w, "won": c["won"] == s}
-                     for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
-            lcards.append({"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}",
-                           "sides": sides, "result": c["result"], "line": c["line"], "verdict": c["verdict"],
-                           "bar_a": c["win_a"],
-                           "bar_aria": f"Final: {teams[a]['team']} {c['score_a']}, {teams[b]['team']} {c['score_b']}",
-                           "title": f"{teams[a]['team']} vs {teams[b]['team']}", "sub": sv["sub"],
-                           "paras": sv["paras"], "win": win_chart(c["win"], a, b, teams),
-                           "flow": flow_chart(c["flow"], a, b, teams)})
+            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"]))
         last = {"title": lw["title"], "note": lw["note"], "cards": lcards}
+    # BX1: the box score (each matchup's parts, drawn by page_box) and the
+    # week picker (this week, last week, and each earlier week's final cards)
+    bxd = v2.get("box")
+    box = ({"matchups": bxd.get("views") or {}, "grade_rule": bxd.get("grade_rule") or "",
+            "error": bxd.get("error"), "refs": {}} if bxd is not None else
+           {"matchups": {}, "grade_rule": "", "refs": {},
+            "error": "the payload predates the box score: rebuild it (python scripts/build_hub_state.py)"})
+    mweeks = None
+    if bxd is not None and not bxd.get("error") and bxd.get("weeks"):
+        mw_weeks = {}
+        if last is not None:
+            mw_weeks[str(lw["week"])] = {"list": dict(last, note=lw["note"]), "pages": []}
+        for w, blk in (bxd.get("past") or {}).items():
+            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[]) for c in blk["cards"]]
+            mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
+                                    "note": "How the week ended, and how its closing line did. Tap a matchup "
+                                            "for its box score and charts."},
+                           "pages": cards}
+        cur = next(x for x in bxd["weeks"] if x["state"] == "this week")
+        lab = cur["label"].split(" \u00b7 ", 1)
+        mweeks = {"current": cur["week"], "label_week": lab[0], "label_dates": lab[1] if len(lab) > 1 else "",
+                  "label_state": "this week", "options": list(bxd["weeks"]), "weeks": mw_weeks, "refs": {}}
     grid3 = {"cols": v2["grid3"]["cols"], "note": v2["grid3"]["note"],
              "idle_label": v2["grid3"].get("idle_label"),                      # 5b: the Idle column
              "rows": [{"team": teams[r["m"]], "cells": r["cells"], "total": r.get("idle", "")}
@@ -429,6 +459,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                       "cards": {m: _with_pic(_known_cards(c, (payload.get("cards") or {}).get("players") or {}), teams)
                                 for m, c in mcards.items()}} if mcards else None),
         "tstats": tsd or None,                      # TS2: the parts (side file), drawn by page_stats
+        "box": box, "mweeks": mweeks,               # BX1: the box score's parts and the week picker
         "league": dict(league(payload, teams, mode, archive_href),
                        history=league_history(payload, teams) if "league_history" in v2 else None),
         "pictures": [{"slot": teams_v2[m]["slot"], "uri": uri} for m, uri in sorted(inline_pics.items())

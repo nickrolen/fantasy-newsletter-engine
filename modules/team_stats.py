@@ -1083,6 +1083,22 @@ def _trades(S: Season, root, inp) -> list:
     return list(R.build_trades(S.season, cfg, _LEAGUE_CONFIG) or [])
 
 
+def category_points(c: dict, v: dict) -> dict:
+    """One category line ({category: count}, player_actuals' cats.order)
+    as fantasy points by category ({category: points per count},
+    cats.values), with FGM/FGA and FTM/FTA as makes and misses (a make:
+    its value plus its attempt's; a miss: the attempt's). Its values add to
+    the line's points. Team > Stats' By category and the box score's
+    "Where it's being won" (BX1) both read it."""
+    return {
+        "PTS": c["PTS"] * v["PTS"], "REB": c["REB"] * v["REB"], "AST": c["AST"] * v["AST"],
+        "ST": c["ST"] * v["ST"], "BLK": c["BLK"] * v["BLK"], "3PTM": c["3PTM"] * v["3PTM"],
+        "TO": c["TO"] * v["TO"],
+        "FG makes": c["FGM"] * (v["FGM"] + v["FGA"]), "FG misses": (c["FGA"] - c["FGM"]) * v["FGA"],
+        "FT makes": c["FTM"] * (v["FTM"] + v["FTA"]), "FT misses": (c["FTA"] - c["FTM"]) * v["FTA"],
+    }
+
+
 def categories(S: Season, root=ROOT) -> Optional[dict]:
     """This season: {manager: {category: points}} from player_actuals.json's
     cat_days on started days he played, in this league's scoring, with
@@ -1109,14 +1125,7 @@ def categories(S: Season, root=ROOT) -> Optional[dict]:
         if line is None:
             miss.append(f"{r.date} {r.player}")
             continue
-        c = dict(zip(order, line))
-        pts = {
-            "PTS": c["PTS"] * v["PTS"], "REB": c["REB"] * v["REB"], "AST": c["AST"] * v["AST"],
-            "ST": c["ST"] * v["ST"], "BLK": c["BLK"] * v["BLK"], "3PTM": c["3PTM"] * v["3PTM"],
-            "TO": c["TO"] * v["TO"],
-            "FG makes": c["FGM"] * (v["FGM"] + v["FGA"]), "FG misses": (c["FGA"] - c["FGM"]) * v["FGA"],
-            "FT makes": c["FTM"] * (v["FTM"] + v["FTA"]), "FT misses": (c["FTA"] - c["FTM"]) * v["FTA"],
-        }
+        pts = category_points(dict(zip(order, line)), v)
         for k, x in pts.items():
             out[r.manager][k] = out[r.manager].get(k, 0.0) + x
     if miss:
@@ -1263,31 +1272,7 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
         ild = sum(1 for (mm, _d), rows in D["by"].items() if mm == m for r in rows if r.il)
         x["il_slot_days"] = ild
         x["il_slot_share"] = ild / ILA[m] if ILA and ILA.get(m) else None
-        cost: dict = {}
-        for d, _c, det in C[m]["days"]:
-            for n, v, src, seated in det["lost"]:
-                e = cost.setdefault(n, {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0})
-                e["missed"] += 1
-                e["starts_lost"] += int(seated)
-            for n in det["il"]:
-                cost.setdefault(n, {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0})["il_games"] += 1
-            for n, _src in det["unvalued"]:
-                cost.setdefault(n, {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0})["missed"] += 1
-        # points lost per player: his share of the day's points lost is not
-        # separable when two miss the same day; each player's own marginal
-        # (the day's best with only him back) is what the list shows
-        for d, _c, det in C[m]["days"]:
-            if not det["lost"]:
-                continue
-            rows = D["by"][(m, d)]
-            played = [(("P", r.player), r.positions, r.fp) for r in rows if not r.il and r.appeared]
-            base, _s = best_lineup(played)
-            for n, v, src, seated in det["lost"]:
-                if not seated:
-                    continue
-                r0 = next(r for r in rows if r.player == n)
-                tot, _s2 = best_lineup(played + [(("M", n), r0.positions, v)])
-                cost[n]["points"] += tot - base
+        cost = who_it_cost(C[m]["days"], {d: D["by"][(m, d)] for d, _c, _det in C[m]["days"]})
         absn = _absences(S, m)
         # roster
         pk = [(k, v) for k, v in arr.items() if k[1] == m and v == "pickup"]
@@ -1405,6 +1390,47 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
     return {"season": S.season, "current": S.current, "managers": list(S.managers), "values": values,
             "detail": detail, "support": support, "notes": notes, "weekly": weekly,
             "finished_weeks": list(fin), "last_day": last_day, "weeks_logged": sorted({r.week for r in S.rows})}
+
+
+def who_it_cost(days: list, rows_by_day: dict) -> dict:
+    """{player: {"missed", "starts_lost", "points", "il_games", "dead"}} over
+    one manager's days (counts' keep_days: [(date, Counts, detail)]) and that
+    manager's rows by date: the "who it cost" list (Team > Stats' Health and
+    the matchup box score, BX1). missed: his missed games (valued or not);
+    starts_lost: those he'd have started; dead: those he was seated for
+    (a dead start); il_games: his games in an IL slot. points: his points
+    lost -- his share of a day's points lost is not separable when two miss
+    the same day, so each player's own marginal (the day's best lineup with
+    only him back, minus the day's best without any missed player) is what
+    the list shows. The players' points can therefore add to more (or less)
+    than the team's points lost when two miss one day."""
+    def blank():
+        return {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0, "dead": 0}
+    cost: dict = {}
+    for d, _c, det in days:
+        for n, v, src, seated in det["lost"]:
+            e = cost.setdefault(n, blank())
+            e["missed"] += 1
+            e["starts_lost"] += int(seated)
+        for n in det["il"]:
+            cost.setdefault(n, blank())["il_games"] += 1
+        for n, _src in det["unvalued"]:
+            cost.setdefault(n, blank())["missed"] += 1
+        rows = rows_by_day[d]
+        for r in rows:
+            if r.starter and r.had_game and r.is_injured:
+                cost.setdefault(r.player, blank())["dead"] += 1
+        if not det["lost"]:
+            continue
+        played = [(("P", r.player), r.positions, r.fp) for r in rows if not r.il and r.appeared]
+        base, _s = best_lineup(played)
+        for n, v, src, seated in det["lost"]:
+            if not seated:
+                continue
+            r0 = next(r for r in rows if r.player == n)
+            tot, _s2 = best_lineup(played + [(("M", n), r0.positions, v)])
+            cost[n]["points"] += tot - base
+    return cost
 
 
 def _absences(S: Season, m: str) -> Optional[dict]:

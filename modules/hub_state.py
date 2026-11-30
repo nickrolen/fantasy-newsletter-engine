@@ -1725,6 +1725,13 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     # History gets the season records; before the side file takes the parts.
     if payload["v2"] is not None:
         v2data.tstats_soft(base, payload, {"data": data}, echo=echo)
+    # BX1: the matchup box score (every matchup of the season so far, every
+    # view) and the week picker's earlier weeks; soft on its own (v2.box.error).
+    # After annotate (each name's card key); before the side file takes the views.
+    if payload["v2"] is not None:
+        from .league_clock import league_tz
+        v2data.box_soft(base, payload, {"data": data, "week": week, "team_of": dict(MANAGER_TO_TEAM),
+                                        "today": today, "tz": league_tz()}, echo=echo)
     if payload["v2"] is not None:
         obj = v2data.players_file(payload)
         if players_out is not None:

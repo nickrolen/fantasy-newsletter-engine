@@ -252,6 +252,26 @@ TEAM_STATS = {
 }
 TIPS.update({f"ts_{k}": v for k, v in TEAM_STATS.items()})
 
+# BX1 (11-29): the matchup box score (hub_v2/page_box). The team rows of its
+# comparison reuse TEAM_STATS' words (ts_<key>); these are the rest.
+TIPS.update({
+    "bx_cat": ("Categories",
+               "The starters' totals in this view: what counted toward the score. Bench games are in the box "
+               "below, not here."),
+    "bx_fg_pct": ("FG%",
+                  "The starters' field goals made divided by attempted, in this view."),
+    "bx_won": ("Where it's being won",
+               "The score difference split by category, in the league's own scoring: each side's starters' "
+               "points from rebounds, threes and so on. Points, shooting is points scored plus field goals and "
+               "free throws made and missed. The rows add up to the score difference; a stat correction "
+               "(Yahoo changed a line after it counted) gets a row of its own."),
+    "bx_abs": ("Absences",
+               "Missed games are games a player didn't play (hurt, resting or otherwise out: the logs can't "
+               "tell which). Starts lost are the missed games he'd have started; points lost is what those "
+               "starts would have added, the day's best lineup with him back minus without. A reason shows "
+               "only when Yahoo's tag or the NBA's injury report gave one that day."),
+})
+
 
 def tip(key: str) -> tuple:
     if key not in TIPS:
@@ -595,6 +615,41 @@ COLUMNS = {
                                 "and tags applied)."),
         "finals": ("Finals", "Games he will play in weeks 19\u201321, the final and the third-place series."),
         "cup": ("Cup", "Games he will play in weeks 22\u201323, the Cup."),
+    },
+    # BX1: the matchup box score's player table and its Absences table
+    "box": {
+        "name": ("Player", "Starters: his starts this week (or tonight). Bench: his games on the bench. Did not "
+                           "play: no game played. Tap his name for his card."),
+        "fpts": ("FPTS", "Fantasy points in those games. The Starters' FPTS add up to the team's score."),
+        "gr": ("GR", "His grade: his points against his projection over the games he started (the rule is in "
+                     "the Box's i). On the bench: blunder or overflow instead."),
+        "pm": ("+/\u2212", "His points minus his projection over the games he started."),
+        "g": ("G", "Games in that section: starts, or games on the bench."),
+        "min": ("MIN", "Minutes played in those games."),
+        "pts": ("PTS", "Points scored."),
+        "reb": ("REB", "Rebounds."),
+        "ast": ("AST", "Assists."),
+        "stl": ("STL", "Steals."),
+        "blk": ("BLK", "Blocks."),
+        "tpm": ("3PM", "Threes made."),
+        "to": ("TO", "Turnovers."),
+        "fg": ("FG", "Field goals made-attempted."),
+        "ft": ("FT", "Free throws made-attempted."),
+    },
+    "box_line": {
+        "day": ("Day", "That day's fantasy points for each team; the day's winner bold. A dash: the day isn't "
+                       "banked yet (tonight's games arrive with the 12:05 AM run)."),
+        "tot": ("Tot", "The score so far: the days added up."),
+    },
+    "box_abs": {
+        "missed": ("Missed games", "Roster games a player didn't play (hurt, resting or otherwise out), bench "
+                                   "included."),
+        "lost_starts": ("Starts lost", "Missed games he'd have started: he'd have been in that day's best "
+                                       "lineup had he played."),
+        "lost_points": ("Points lost", "What those starts would have added: the day's best lineup with him "
+                                       "back, minus without."),
+        "il": ("IL games", "Games by players in IL slots."),
+        "dead": ("Dead starts", "Starters who didn't play (hurt, resting or otherwise out)."),
     },
     # 5d2 s.2: Matchups > Next week, before its opponents are set
     "nextwk": {

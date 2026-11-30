@@ -256,7 +256,8 @@ def test_every_lazy_part_decrypts_by_its_content_and_every_file_is_reached(tmp_p
     assert len(rep["opened"]["parts"]) == (7 + 1 + 1 + len(rep["build"]["market_parts"]) + n_seasons   # MV1: + Money
                                            + len(rep["build"]["players_parts"])            # 5d2: Players groups,
                                            + len(rep["build"]["market_range_parts"])            # Market ranges,
-                                           + len(rep["build"].get("advice_goal_parts") or {})) and n_seasons   # Advice goals
+                                           + len(rep["build"].get("advice_goal_parts") or {})   # Advice goals,
+                                           + rep["build"]["box_parts"]["files"]) and n_seasons   # BX1: box, weeks
     assert rep["opened"]["screens"] == len(rep["build"]["screen_parts"]) > 0
     assert rep["opened"]["issues"] == 1 and not rep["orphans"]
     assert rep["scan"]["control"] and rep["routes"]["unresolved"] == []

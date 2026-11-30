@@ -33,7 +33,10 @@ season) is a state of its own; the title-odds chart opened from a team's odds
 (?hl=) is a route of its own. AC1: each Advice goal's first move opened with a
 day of its strip tapped (the readout), and Rest of season's week chip opened
 with a day in it, are states of their own. TS2: Team > Stats' six chips (one
-team), Luck with All teams on and the oldest season are states of their own. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
+team), Luck with All teams on and the oldest season are states of their own. BX1: every week of the
+week picker, a matchup page of each kind on its Box score (its first and last night and the second
+team's box are states of their own), and on every state the page's names check (window.namesCut: no
+player name ellipsized or clipped below its full text) -- every place it finds is a failure. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
 [data-goal] chip like any other (tapped, never set through the "A week" select).
 
     python scripts/hub_tap_sweep.py PUBLISH_DIR PASSPHRASE [--widths 390,360,1280] [--out report.json]
@@ -176,7 +179,9 @@ async function clicks(h0){
   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
   return {clicked:n,bad:bad};
 }
-return {sweep:sweep,popovers:popovers,clicks:clicks,screen:function(){var s=screen();return s?s.getAttribute('data-route'):null;}};
+// BX1: names over chips -- the page's own check (every player name drawn in full)
+function names(){return window.namesCut?window.namesCut(screen()):['the page has no names check (window.namesCut)'];}
+return {sweep:sweep,popovers:popovers,clicks:clicks,names:names,screen:function(){var s=screen();return s?s.getAttribute('data-route'):null;}};
 })();
 """
 
@@ -232,6 +237,9 @@ def states_for(page, route):
           s.querySelectorAll('[data-goal]').forEach(b=>{const g=b.getAttribute('data-goal');
             if(g!=='balanced') out.push(['advday', g]); if(g==='ros') out.push(['advchip', g]);});
           if(gw){const f2=[...gw.options].find(o=>o.value); if(f2) out.push(['advday', f2.value]);}}
+        // BX1: the Box score's first and last banked night, and the second team's box
+        if(s.querySelector('.lh-seg button[data-pane="box"]')){out.push(['bxday','first']); out.push(['bxday','last']);
+          out.push(['bxteam','1']);}
         // 5e: the "I'm..." picker opened, and a team picked (Value to you, the light-days chip)
         if(document.getElementById('me-btn')&&['home','players','market'].includes(s.getAttribute('data-route'))){
           out.push(['me','open']); out.push(['me','pick']);
@@ -264,6 +272,10 @@ APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')]
       const det=pane.querySelector('.adv-det:not([hidden])'); if(!det) return;
       if(k==='advchip'){const c=det.querySelector('.adv-wchip'); if(c) c.click();}
       const d=[...det.querySelectorAll('.adv-dy')].find(x=>x.offsetParent); if(d) d.click();},400);}
+  else if(k==='bxday'||k==='bxteam'){const b0=s.querySelector('.lh-seg button[data-pane="box"]'); if(b0) b0.click();
+    setTimeout(()=>{const bx=s.querySelector('.v2-bx'); if(!bx) return;
+      if(k==='bxteam'){const t=bx.querySelector('[data-bx-team="1"]'); if(t) t.click(); return;}
+      const ds=[...bx.querySelectorAll('[data-bx-day][data-part]')]; const d=p==='first'?ds[0]:ds[ds.length-1]; if(d) d.click();},400);}
   else if(k==='me'){const sh=document.getElementById('me-sheet');
     if(p==='open'){if(sh.hidden) document.getElementById('me-btn').click();}
     else{const b=document.querySelector('[data-me-pick]:not([data-me-pick=""])'); if(b) b.click();
@@ -311,6 +323,12 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
               if(tm){const m=tm.getAttribute('data-route').slice(6);
                 ['summary','scoring','lineups','health','roster','luck'].forEach(c=>out.push('teams/'+m+'/stats/'+c));
                 out.push('teams/'+m+'/stats/luck?all=1');}
+              // BX1: the week picker's weeks, and a matchup page of each kind on its Box score
+              document.querySelectorAll('[data-mw]').forEach(o=>out.push('matchups/week/'+o.getAttribute('data-mw')));
+              const mus=[...document.querySelectorAll('.v2-screen[data-route^="matchups/w"]')].map(x=>x.getAttribute('data-route'));
+              if(mus.length){out.push(mus[0]+'/box'); out.push(mus[mus.length-1]+'/box');}
+              const old=[...document.querySelectorAll('[data-mw][data-part]')].map(o=>o.getAttribute('data-mw'));
+              if(old.length){out.push('matchups/w'+old[old.length-1]+'-0/box');}
               // 5e: Home's Moves window links open Market on its segment
               if(document.querySelector('a[href="#/market?seg=moves"]')) out.push('market?seg=moves');
               return out; }""")
@@ -336,7 +354,7 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
                                           " const x=s.querySelector('select[data-ts-season]'); x.value=v;"
                                           " x.dispatchEvent(new Event('change',{bubbles:true})); }", p)
                         elif k in ("swk", "sday", "pgrp", "boxv", "mkr", "me", "goal", "goalstrip", "advday",
-                                   "advchip"):                          # 5d2, 5e, goals, AC1
+                                   "advchip", "bxday", "bxteam"):       # 5d2, 5e, goals, AC1, BX1
                             page.evaluate(APPLY_5D2, [k, p])
                             page.wait_for_timeout(500)
                         elif k == "toggle":
@@ -381,8 +399,10 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
                     ck = page.evaluate("h => __sw.clicks(h)", h0)
                     if page.evaluate("() => location.hash") != h0:
                         go(page, route)
+                    nm = page.evaluate("() => __sw.names()")       # BX1: names over chips
                     W["states"].append({"state": f"{route} [{lab}]", "screen": page.evaluate("() => __sw.screen()"),
-                                        "sweep": res, "pops": pt["pops"], "tips": pt["tips"], "clicks": ck})
+                                        "sweep": res, "pops": pt["pops"], "tips": pt["tips"], "clicks": ck,
+                                        "names_cut": nm})
             # the Forget button: asks first; Cancel forgets nothing; Forget forgets once
             go(page, "home")
             page.evaluate("() => window.scrollTo(0, document.documentElement.scrollHeight)")
@@ -433,6 +453,8 @@ def failures(report: dict) -> list:
                     out.append(f"{w}px {s['state']}: chart tooltip {t['tip']}: {t['bad']} {t.get('rect')}")
             for x in s["clicks"]["bad"]:
                 out.append(f"{w}px {s['state']}: {x}")
+            for x in s.get("names_cut") or []:                 # BX1: every place a name was cut
+                out.append(f"{w}px {s['state']}: a player name cut: {x}")
         f = W["forget"]
         if not (f["asked"] and f["after_cancel"] == [True, []] and f["after_yes"] == ["forget"]):
             out.append(f"{w}px: Forget: {f}")
@@ -453,7 +475,8 @@ def summary(report: dict) -> list:
                      f"{sum(len(s['pops']) for s in S)} popovers, {sum(len(s['tips']) for s in S)} chart tooltips, "
                      f"{sum(s['clicks']['clicked'] for s in S)} taps; covered targets tapped {len(ver)} "
                      f"(reached the drawn one: {sum(ver)}); overlapping tap areas "
-                     f"{sum(len(s['sweep']['overlap']) for s in S)}; script errors {len(W['errors'])}")
+                     f"{sum(len(s['sweep']['overlap']) for s in S)}; player names cut "
+                     f"{sum(len(s.get('names_cut') or []) for s in S)}; script errors {len(W['errors'])}")
     return lines
 
 

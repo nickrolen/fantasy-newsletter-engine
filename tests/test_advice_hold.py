@@ -404,7 +404,7 @@ def test_the_v2_hold_row_label_no_minus_and_numbers_against_activating_now():
     assert c.count("adv-row--il") == 1 and "Keep in IL this week \u00b7 no moves" in c and "&#8634;" in c
     assert "Activate from IL" not in c
     row = c[c.index("adv-row--il"):c.index("</button>", c.index("adv-row--il"))]
-    assert "<b>Marcus Hurt</b>" in row and "adv-down" not in row and "Marcus Bench" not in row
+    assert "<b data-nm>Marcus Hurt</b>" in row and "adv-down" not in row and "Marcus Bench" not in row
     assert "activate at week 11\u2019s window" in visible_text(row)
     for w in h["texts"]["v2"]["weeks"]:
         assert f'>{w["value"]}</span>' in row

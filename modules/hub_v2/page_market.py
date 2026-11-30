@@ -72,9 +72,11 @@ CSS = """
 .adv-row:focus-visible,.adv-bk:focus-visible{outline:var(--hairline) solid var(--accent);outline-offset:calc(-1 * var(--space-2))}
 .adv-n{width:var(--adv-dot);height:var(--adv-dot);box-sizing:border-box;border-radius:50%;border:var(--hairline) solid var(--ink-3);color:var(--ink-2);font-size:var(--type-small-size);font-weight:800;display:inline-flex;align-items:center;justify-content:center}
 .adv-mv{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
-.adv-add,.adv-drop{display:flex;align-items:baseline;gap:var(--space-6);min-width:0;white-space:nowrap}
-.adv-add b{font-size:var(--type-heading-size);font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis}
-.adv-drop span:last-child{font-size:var(--type-body-size);color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
+.adv-add,.adv-drop{display:flex;align-items:baseline;gap:var(--space-6);min-width:0}
+.adv-nms{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.adv-add b{font-size:var(--type-heading-size);font-weight:700;color:var(--ink)}
+.adv-drop .adv-nms{font-size:var(--type-body-size);color:var(--ink-2)}
+.adv-nms .adv-tagc{margin-left:var(--space-2);vertical-align:var(--hairline)}
 .adv-sign{font-weight:800;width:var(--space-10);flex:none;text-align:center}
 .adv-sign-il{width:auto;font-size:var(--type-label-size);color:var(--status-il)}
 .adv-up{color:var(--up)}
@@ -260,7 +262,7 @@ function advGoal(key,push){
   if(push){try{history.replaceState(null,'','#/market?goal='+encodeURIComponent(key));}catch(e){}}
 }
 function advLoad(b){b.setAttribute('data-loaded','1');b.innerHTML='<p class="v2-card-load v2-pad">Opening\u2026</p>';
-  window.HUB.part(JSON.parse(b.getAttribute('data-part'))).then(function(p){b.innerHTML=p.html;},
+  window.HUB.part(JSON.parse(b.getAttribute('data-part'))).then(function(p){b.innerHTML=p.html;if(window.nameFit){window.nameFit(b);}},
     function(){b.innerHTML='<p class="v2-card-load v2-pad">This goal could not be opened. Reload the page.</p>';});}
 function advRoute(){
   var h=location.hash;if(h.indexOf('#/market')!==0){return;}
@@ -626,13 +628,13 @@ def _lines(lines: list) -> str:
     out = []
     for x in lines:
         if x["kind"] == "note":           # H54: the hold row's sub-line, no sign
-            out.append(f'<span class="adv-drop"><span>{clean(x["name"])}</span></span>')
+            out.append(f'<span class="adv-drop"><span class="adv-nms">{clean(x["name"])}</span></span>')
         elif x["kind"] == "il":
             out.append(f'<span class="adv-drop"><span class="adv-sign adv-sign-il">IL</span>'
-                       f'<span>{clean(x["name"])}</span></span>')
+                       f'<span class="adv-nms">{clean(x["name"])}</span></span>')
         else:
             out.append(f'<span class="adv-drop"><span class="adv-sign adv-down">{clean(x["sign"])}</span>'
-                       f'<span>{clean(x["name"])}{_tagc(x)}</span></span>')
+                       f'<span class="adv-nms"><span data-nm>{clean(x["name"])}</span>{_tagc(x)}</span></span>')
     return "".join(out)
 
 
@@ -644,13 +646,17 @@ def _cards(players: list) -> str:
     return '<div class="adv-cards">Cards: ' + " &middot; ".join(_name(p) for p in linked) + "</div>"
 
 
+MID = " \u00b7 "
+
+
 def _tagc(p: dict) -> str:
     """AC1: the move's tags (his status chips, the Players row's text)."""
     out = []
     for t in p.get("tags") or []:
         k = " adv-tagc--out" if t.startswith(("O", "OFS")) and not t.startswith("OVR") else \
             " adv-tagc--q" if t.startswith(("Q", "D")) else ""
-        out.append(f' <span class="adv-tagc{k}">{clean(t)}</span>')
+        short = t.split(MID)[0]                       # BX1: names over chips ("O", the full text its tooltip)
+        out.append(f' <span class="adv-tagc{k}" data-short="{clean(short)}">{clean(t)}</span>')
     return "".join(out)
 
 
@@ -718,17 +724,17 @@ def _foot(lines: list) -> str:
 
 def _adv_row(r: dict, ids) -> str:
     did = ids.next("adv")
-    adds = ", ".join(f"<b>{clean(p['name'])}</b>{_tagc(p)}" for p in r["adds"])
+    adds = ", ".join(f"<b data-nm>{clean(p['name'])}</b>{_tagc(p)}" for p in r["adds"])
     flag = ' <span class="adv-flag" title="Also in another team\u2019s plan" aria-label="Another team wants him too">&#9873;</span>' \
         if r["flag"] else ""
     if r["kind"] == "act":
         head = (f'<button type="button" class="adv-row adv-row--il" aria-expanded="false" aria-controls="{did}">'
                 f'<span class="adv-ilic" aria-hidden="true">&#8634;</span><span class="adv-mv">'
-                f'<span class="adv-ilk">{clean(r["label"])}</span><span class="adv-add">{adds}</span>{_lines(r["lines"])}</span>')
+                f'<span class="adv-ilk">{clean(r["label"])}</span><span class="adv-add"><span class="adv-nms">{adds}</span></span>{_lines(r["lines"])}</span>')
     else:
         head = (f'<button type="button" class="adv-row" aria-expanded="false" aria-controls="{did}">'
                 f'<span class="adv-n" aria-label="Step {clean(r["n"])}">{clean(r["n"])}</span><span class="adv-mv">'
-                f'<span class="adv-add"><span class="adv-sign adv-up">+</span>{adds}{flag}</span>{_lines(r["lines"])}</span>')
+                f'<span class="adv-add"><span class="adv-sign adv-up">+</span><span class="adv-nms">{adds}{flag}</span></span>{_lines(r["lines"])}</span>')
     head += f'{_weeks(r["weeks"])}<span class="adv-chev" aria-hidden="true">&rsaquo;</span></button>'
     det = [f'<div class="adv-det" id="{did}" hidden>']
     if r.get("why"):

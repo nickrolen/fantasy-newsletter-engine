@@ -817,5 +817,11 @@
         "_close_week_margin": "A close week: decided by under this many points (Nick, 11-29: a fixed margin, 50; the number itself can move).",
         "points_lost_min_games": 5,
         "_points_lost_min_games": "A missed player's value for starts lost and points lost: his season average to that date once he has played this many games; before that, his projection (Nick, 11-29: 'about 5 games')."
+    },
+    "box_score": {
+        "_comment": "The matchup box score (BX1, 11-29; claude/HANDOFF_BX1_BOX_SCORE_2026-11-29.md): each player's grade from his fantasy points against his projection over the games he started (the projection team_stats.vs_projection uses). Every key is required; a missing one raises.",
+        "grade_cutoffs": [["A+", 0.20], ["A", 0.10], ["B+", 0.05], ["B", 0.0], ["C+", -0.05], ["C", -0.10], ["D", -0.20]],
+        "_grade_cutoffs": "Highest first: [grade, the lowest ratio to projection that earns it] (+0.20 = 20% over his projection). Below the last: F. Fewer than 1 game: no grade. The reviewer's proposal in the handoff (11-29); Nick to confirm or move them (BX1_RESULT reports this season's distribution).",
+        "grade_below": "F"
     }
 }

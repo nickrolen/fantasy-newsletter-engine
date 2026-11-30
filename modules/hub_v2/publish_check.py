@@ -109,6 +109,10 @@ def routes(page: str) -> dict:
             want = "/".join(parts[:2])
         if parts[0] == "teams" and len(parts) > 2 and parts[2] == "stats":   # TS2: the team page's Stats tab
             want = "/".join(parts[:2])
+        if parts[0] == "matchups" and len(parts) > 1 and parts[1] == "week":   # BX1: the week picker
+            want = "matchups"
+        if parts[0] == "matchups" and len(parts) > 2 and re.fullmatch(r"w\d+-\d+", parts[1]):   # BX1: a segment
+            want = "/".join(parts[:2])
         if want not in screens:
             bad.append(r)
     return {"screens": sorted(screens), "links": links, "unresolved": bad}
@@ -386,6 +390,15 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     ts_links = routes(page + "".join(h for k, h in shown.items() if k.startswith("stats")))["unresolved"]
     if ts_links:
         problems.append(f"Team > Stats links with no screen: {ts_links[:5]}")
+    # BX1: the week picker's parts carry the earlier weeks' matchup pages (and
+    # each Box score part opened above, through data-part): every link in them
+    # lands on a screen of the page, its lazy screens or those parts
+    bx_links = routes(page + "".join(h for k, h in shown.items() if k.startswith("part ")))["unresolved"]
+    if bx_links:
+        problems.append(f"links in the lazy parts with no screen: {bx_links[:5]}")
+    opened["box"] = {"frames": sum(1 for h in shown.values() if 'data-bx-day="week"' in h),
+                     "weeks": sum(1 for k, h in shown.items() if k.startswith("part ")
+                                  and 'class="v2-sec" data-section="last"' in h)}
     # 5b: the team pages' full pictures (data-pic on the 72 TeamMark): each an image
     for raw in re.findall(r"data-pic='([^']*)'", page):
         ref = json.loads(_html.unescape(raw))

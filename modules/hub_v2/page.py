@@ -18,7 +18,8 @@ as it is, then LAYOUT_CSS -- which may hold no hex colour and no px literal
 
 OFFLINE: no http(s) anywhere in the page, fonts embedded, icons inline SVG.
 
-ROUTES (hash): #/home, #/matchups, #/matchups/<id>, #/teams, #/teams/<manager>,
+ROUTES (hash): #/home, #/matchups, #/matchups/<id>[/<segment>] and #/matchups/week/<n> (BX1:
+page_box.py), #/teams, #/teams/<manager>,
 #/players, #/players/<key>, #/players/compare/<a>[/<b>], #/market (4c3: page_market.py), #/league. Every screen is in the page; the script shows
 the one the hash names (an unknown hash shows Home), so the back button
 works and a deep link opens its screen after the unlock (the decrypt shell
@@ -50,6 +51,7 @@ from . import page_league as pl
 from . import page_sched as ps
 from . import page_manager as pmg
 from . import page_stats as pst
+from . import page_box as pbx
 
 # tap targets: an interactive element carries one of these classes (or sits
 # in one of TAP_PARENTS); each class's CSS gives it at least tap-min (or
@@ -59,7 +61,7 @@ from . import page_stats as pst
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
                "v2-oddslink", "v2-rank-team", "v2-tc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
-    + pmg.TAP_CLASSES + pst.TAP_CLASSES
+    + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
 DETAIL_GROUPS = ("value", "form", "schedule", "health", "keeper", "profile", "all")
@@ -138,7 +140,8 @@ LAYOUT_CSS = """
 .v2-tap{position:relative;cursor:pointer}
 .v2-tap::after{content:"";position:absolute;left:0;right:0;top:50%;height:var(--tap-min);min-width:var(--tap-min);transform:translateY(-50%)}
 button.v2-pl{all:unset;position:relative;cursor:pointer;color:var(--ink);font-weight:var(--type-row-weight);text-decoration:underline dotted var(--axis-strong);text-underline-offset:var(--space-2)}
-button.lh-name{all:unset;position:relative;cursor:pointer;font-size:var(--type-row-size);font-weight:var(--type-row-weight);display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+button.lh-name{all:unset;position:relative;cursor:pointer;font-size:var(--type-row-size);font-weight:var(--type-row-weight);display:block;max-width:100%;overflow-wrap:anywhere;white-space:normal;color:var(--ink)}
+.lh-name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .v2-topbar{background:var(--surface);border-bottom:var(--hairline) solid var(--line);padding:0 var(--space-16);display:flex;align-items:center;justify-content:space-between;gap:var(--space-8)}
 .v2-mono-72{--s:var(--mono-72)}
 .v2-mono-36{--s:var(--mono-36)}
@@ -877,7 +880,8 @@ def _matchup_page(mu: dict, vm: dict, ids: _Ids) -> str:
              f'{_info(ids, "win")}'
              f'<span class="{b["team"]["cls"]} lh-team-text">{clean(b["team"]["mono"])} {clean(b["win"])}</span></span>'
              f'<span class="lh-meta">{clean(mu["sub"])}</span></div><div class="v2-stack">')
-    o.append(_seg("matchup", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines")]))
+    o.append(_seg("matchup", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"),
+                              ("box", "Box score")]))
     # summary
     o.append('<div class="v2-pane" data-pane-of="summary"><section class="lh-card">')
     for p in mu["paras"]:
@@ -911,14 +915,82 @@ def _matchup_page(mu: dict, vm: dict, ids: _Ids) -> str:
         o.append(f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">{clean(r["label"])}</span>'
                  f'<span class="lh-kpi__value">{clean(r["value"])}</span><span class="lh-kpi__ctx">{clean(r["ctx"])}</span></div>')
     o.append(f'</div><span class="lh-sub">{clean(mu["lines"]["note"])}</span></section></div>')
+    o.append(_box_pane(mu, vm))                     # BX1
     o.append("</div></section>")
     return "".join(o)
 
 
-def _last_week(lw: dict) -> str:
+def _box_pane(mu: dict, vm: dict) -> str:
+    """BX1: a matchup page's Box score pane (page_box.pane): the frame's ref,
+    or why the run has none."""
+    bxd = vm.get("box") or {}
+    if bxd.get("error"):
+        return pbx.pane(None, note=f"The box score couldn't update on this run: {bxd['error']}")
+    return pbx.pane((bxd.get("refs") or {}).get(mu.get("box_id")))
+
+
+def _final_lines(lc: dict, ids: _Ids) -> str:
+    """BX1: a finished matchup's Lines pane: the closing line it had."""
+    o = ['<div class="v2-pane" data-pane-of="lines" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">The closing line</h2>{_info(ids, "lines")}</div>']
+    if lc["lines"]["rows"]:
+        o.append('<div class="lh-kpis">')
+        for r in lc["lines"]["rows"]:
+            o.append(f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">{clean(r["label"])}</span>'
+                     f'<span class="lh-kpi__value">{clean(r["value"])}</span>'
+                     f'<span class="lh-kpi__ctx">{clean(r["ctx"])}</span></div>')
+        o.append("</div>")
+    o.append(f'<span class="lh-sub">{clean(lc["lines"]["note"])}</span></section></div>')
+    return "".join(o)
+
+
+def _final_win(lc: dict, ids: _Ids, first: bool) -> str:
+    a = lc["sides"][0]
+    o = [f'<div class="v2-pane" data-pane-of="win"{"" if first else " hidden"}><section class="lh-card v2-gap8">'
+         f'<div class="lh-sechead"><h2 class="lh-eyebrow">Win chance through the week</h2>'
+         f'{_info(ids, "win", a["team"]["team"])}</div>']
+    o.append(_chart(lc["win"], ids.next("ch")) if lc["win"] is not None else f'<p class="v2-p">{clean(lc["win_note"])}</p>')
+    o.append("</section></div>")
+    return "".join(o)
+
+
+def _final_head(lc: dict, vm: dict) -> list:
+    o = [f'<section class="v2-screen" data-route="{clean(lc["route"])}" data-detail="1" hidden>',
+         _topbar("#/matchups", "Matchups", vm["age"]), '<div class="v2-mhead">']
+    for s in lc["sides"]:
+        t = s["team"]
+        o.append(f'<div class="v2-mside {t["cls"]}">{_mono(t, "36")}<span class="v2-minw">'
+                 f'<a class="lh-mrow__name v2-tap" href="{t["href"]}">{clean(s["name"])}</a>'
+                 f'<span class="lh-sub">{clean(s["manager"])} &middot; final</span>'
+                 f'</span><span class="v2-score">{clean(s["score"])}</span></div>')
+    a, b = lc["sides"]
+    o.append(f'<span class="lh-winbar" role="img" aria-label="{clean(lc["bar_aria"])}">'
+             f'<span class="{a["team"]["cls"]}" style="width:{clean(lc["bar_a"])}"></span><span class="{b["team"]["cls"]}"></span></span>'
+             f'<span class="lh-meta">{clean(lc["result"])} &middot; {clean(lc["sub"])}</span></div><div class="v2-stack">')
+    return o
+
+
+def _past_page(lc: dict, vm: dict, ids) -> str:
+    """BX1: a matchup of a week before last week, as it ended (the week
+    picker's part carries it): Win %, Game flow, the closing line, Box score."""
+    o = _final_head(lc, vm)
+    o.append(_seg("pastmu", [("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"), ("box", "Box score")]))
+    o.append(_final_win(lc, ids, True))
+    o.append('<div class="v2-pane" data-pane-of="flow" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
+             '<h2 class="lh-eyebrow">Game flow</h2><span class="lh-meta">Points by day &middot; final</span></div>'
+             + _chart(lc["flow"], ids.next("ch")) + "</section></div>")
+    o.append(_final_lines(lc, ids))
+    o.append(_box_pane(lc, vm))
+    o.append("</div></section>")
+    return "".join(o)
+
+
+def _last_week(lw: dict, heading: str = "Last week") -> str:
     """Matchups' Last week (4b decision 11): final scores and how the closing
-    line did; each opens the matchup as it stood at the end."""
-    o = ['<section class="v2-sec" data-section="last"><div class="lh-sechead"><h2 class="lh-eyebrow">Last week</h2>'
+    line did; each opens the matchup as it stood at the end. BX1: the week
+    picker's earlier weeks are drawn the same way, headed "Final scores"."""
+    o = ['<section class="v2-sec" data-section="last"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">{clean(heading)}</h2>'
          f'<span class="lh-meta lh-meta--canvas">{clean(lw["title"])}</span></div>']
     for lc in lw["cards"]:
         o.append(f'<a class="lh-card v2-lcard" href="{lc["href"]}" data-last="{clean(lc["id"])}">')
@@ -940,20 +1012,11 @@ def _last_week(lw: dict) -> str:
 
 def _last_page(lc: dict, vm: dict, ids: _Ids) -> str:
     """Last week's matchup as it stood at the end: Summary (the final
-    paragraph, Monday's preview, the closing line), Win % and Game flow."""
-    o = [f'<section class="v2-screen" data-route="{clean(lc["route"])}" data-detail="1" hidden>',
-         _topbar("#/matchups", "Matchups", vm["age"]), '<div class="v2-mhead">']
-    for s in lc["sides"]:
-        t = s["team"]
-        o.append(f'<div class="v2-mside {t["cls"]}">{_mono(t, "36")}<span class="v2-minw">'
-                 f'<a class="lh-mrow__name v2-tap" href="{t["href"]}">{clean(s["name"])}</a>'
-                 f'<span class="lh-sub">{clean(s["manager"])} &middot; final</span>'
-                 f'</span><span class="v2-score">{clean(s["score"])}</span></div>')
-    a, b = lc["sides"]
-    o.append(f'<span class="lh-winbar" role="img" aria-label="{clean(lc["bar_aria"])}">'
-             f'<span class="{a["team"]["cls"]}" style="width:{clean(lc["bar_a"])}"></span><span class="{b["team"]["cls"]}"></span></span>'
-             f'<span class="lh-meta">{clean(lc["result"])} &middot; {clean(lc["sub"])}</span></div><div class="v2-stack">')
-    o.append(_seg("lastmu", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow")]))
+    paragraph, Monday's preview, the closing line), Win %, Game flow, the
+    closing line (BX1) and the Box score (BX1)."""
+    o = _final_head(lc, vm)
+    o.append(_seg("lastmu", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"),
+                             ("box", "Box score")]))
     o.append('<div class="v2-pane" data-pane-of="summary"><section class="lh-card v2-gap8">'
              '<h2 class="lh-eyebrow">The closing line</h2>'
              f'<p class="v2-p">{clean(lc["line"])}</p>'
@@ -963,12 +1026,12 @@ def _last_page(lc: dict, vm: dict, ids: _Ids) -> str:
         o.append('<div class="v2-para">' + (f'<h3 class="lh-eyebrow">{clean(p["head"])}</h3>' if p["head"] else "")
                  + f'<p class="v2-p">{clean(p["text"])}</p></div>')
     o.append("</section></div>")
-    o.append('<div class="v2-pane" data-pane-of="win" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-             f'<h2 class="lh-eyebrow">Win chance through the week</h2>{_info(ids, "win", a["team"]["team"])}</div>'
-             + _chart(lc["win"], ids.next("ch")) + "</section></div>")
+    o.append(_final_win(lc, ids, False))
     o.append('<div class="v2-pane" data-pane-of="flow" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
              '<h2 class="lh-eyebrow">Game flow</h2><span class="lh-meta">Points by day &middot; final</span></div>'
              + _chart(lc["flow"], ids.next("ch")) + "</section></div>")
+    o.append(_final_lines(lc, ids))
+    o.append(_box_pane(lc, vm))
     o.append("</div></section>")
     return "".join(o)
 
@@ -985,10 +1048,14 @@ def render(vm: dict, *, cards: dict = None) -> str:
     if cards is not None and vm["mode"] != "preview":
         raise ValueError("the cards are embedded only in the plaintext preview")
     ids = _Ids()
+    # BX1: the preview's box score and week parts as templates, first (the
+    # matchup pages and the week picker carry their template ids); published,
+    # publish.box_files filled the refs before this call
+    bx_tpl = pbx.templates(vm) if vm["mode"] == "preview" else ""
     o = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="robots" content="noindex">',
          f"<title>{clean(vm['title'])}</title>",
-         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
+         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + pbx.CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
          "</style>",
          _pictures_style(vm.get("pictures") or []) + "</head><body>",
          f'<div class="v2-app" id="hub" data-epoch="{vm["epoch"]}" data-stale-hours="{vm["stale_hours"]}">']
@@ -1047,7 +1114,8 @@ def render(vm: dict, *, cards: dict = None) -> str:
 
     # ---------------------------------------------------------------- matchups
     g = vm["grid3"]
-    o.append('<section class="v2-screen" data-route="matchups" hidden><div class="v2-stack"><div class="v2-cols">'
+    o.append('<section class="v2-screen" data-route="matchups" hidden><div class="v2-stack">'
+             + pbx.picker_html(vm.get("mweeks")) + '<div class="v2-cols" data-mw-now>'
              '<section class="v2-sec"><div class="lh-sechead">'
              f'<h2 class="lh-eyebrow">This week\'s matchups</h2><span class="lh-meta lh-meta--canvas">{clean(vm["clock"])}</span></div>'
              + "".join(_matchup_card(mu) for mu in vm["matchups"]) + "</section>"
@@ -1117,6 +1185,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     if vm["mode"] == "preview":                    # 4c4: History's chips, plaintext, this machine only
         o.append(pl.templates(vm["league"], _mono))
         o.append(pst.templates(vm))                # TS2: Team > Stats' frames and chips, the same way
+        o.append(bx_tpl)                           # BX1: the box score and the week picker's weeks
     # 5d1 s.5: every column's definition, once (the header popovers read it)
     from .infotips import columns_flat
     cdefs = json.dumps(columns_flat(), separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
@@ -1146,7 +1215,7 @@ def script() -> str:
     tail = "route();check130();\n})();\n"
     if not PAGE_JS.endswith(tail):
         raise ValueError("PAGE_JS no longer ends with its first route() call")
-    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + tail
+    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + tail
 
 
 PAGE_JS = r"""
@@ -1278,12 +1347,17 @@ function route(){
   if(parts[0]==='manager'&&parts[1]){want='manager/'+decodeURIComponent(parts[1]);seen['mgr']=parts[2]||'overview';}
   // TS2: #/teams/<m>/stats[/<chip>][?season=&all=1] -- the team page, its Stats tab
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='stats'){want='teams/'+decodeURIComponent(parts[1]);dyn='tstats';seen['team']='stats';}
+  // BX1: #/matchups/week/<n> (the week picker) and #/matchups/w<n>-<i>/<segment>
+  if(parts[0]==='matchups'&&parts[1]==='week'){want='matchups';dyn='mweek';}
+  if(parts[0]==='matchups'&&/^w\d+-\d+$/.test(parts[1]||'')&&parts[2]){want='matchups/'+parts[1];
+    seen['matchup']=seen['lastmu']=seen['pastmu']=parts[2];}
   if(parts[0]==='players'&&parts.length>1&&parts[1]){
     if(parts[1]==='compare'){dyn=(parts.length>3&&parts[3])?'compare':'compare-pick';}else{dyn='player';}
     want=dyn;
   }
   var target=null,all=screens();
   for(var i=0;i<all.length;i++){if(all[i].getAttribute('data-route')===want){target=all[i];}}
+  if(!target&&window.mwFind&&window.mwFind(want)){return;}     // BX1: an earlier week's page opens its week first
   if(!target){r='home';for(var j=0;j<all.length;j++){if(all[j].getAttribute('data-route')==='home'){target=all[j];}}}
   for(var k=0;k<all.length;k++){all[k].hidden=(all[k]!==target);}
   header.hidden=!!target.getAttribute('data-detail');
@@ -1303,6 +1377,9 @@ function route(){
   else if(dyn==='compare'){showCompare(parts[2],parts[3]);}
   else if(dyn==='league'&&window.lgRoute){window.lgRoute(parts.slice(1));}
   if(window.tsRoute&&want.indexOf('teams/')===0){window.tsRoute(target,dyn==='tstats'?parts:null,q);}
+  if(window.mwRoute&&want==='matchups'){window.mwRoute(dyn==='mweek'?(parts[2]||''):'');}
+  if(window.bxRoute){window.bxRoute(target);}
+  nameFit(target);
   if(window.lgOdds){window.lgOdds();}
   if(window.lgHl){window.lgHl(dyn==='league'&&parts[1]==='standings'?(q.hl||''):'');}
   if(r==='players'&&focusSearch){focusSearch=false;var sf=document.getElementById('pl-search');if(sf){sf.focus();}}
@@ -1322,6 +1399,7 @@ function age(){
 }
 age();setInterval(age,60000);
 function pick(seg,key){
+  if(!seg.querySelector('button[data-pane="'+key+'"]')){return;}   // BX1: a pane this screen lacks
   var bs=seg.querySelectorAll('button');
   for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-selected',String(bs[i].getAttribute('data-pane')===key));}
   var root=seg.parentNode,ps=root.querySelectorAll(':scope > [data-pane-of]');
@@ -1718,6 +1796,42 @@ document.addEventListener('pointermove',function(e){
   var el=document.elementFromPoint(e.clientX,e.clientY);
   if(el&&el.classList&&el.classList.contains('lh-c-hit')){readout(el);}
 });
+// BX1 (Nick, 11-29: "The injury tag shouldn't be so big it blocks out the
+// entire player's name"): NAMES OVER CHIPS. A player's name is never cut (the
+// CSS lets it wrap); a chip beside it (data-short: its short text) shows its
+// full text until it would have to leave the name's line, then its short text
+// (the full text in its tooltip), and when even that doesn't fit it moves
+// under the name (the row wraps). Layout only: run on every route, after a
+// part opens and when the window resizes.
+function nameFit(root){
+  var cs=(root||document).querySelectorAll('[data-short]');
+  for(var i=0;i<cs.length;i++){var c=cs[i];
+    if(!c.hasAttribute('data-full')){c.setAttribute('data-full',c.textContent);c.title=c.textContent;}
+    c.textContent=c.getAttribute('data-full');}
+  for(var j=0;j<cs.length;j++){var c2=cs[j],row=c2.parentNode,nm=row?row.querySelector('[data-nm]'):null;
+    if(!nm||!c2.getClientRects().length){continue;}
+    if(c2.getBoundingClientRect().top>=nm.getBoundingClientRect().bottom-2){c2.textContent=c2.getAttribute('data-short');}}
+}
+window.nameFit=nameFit;
+window.addEventListener('resize',function(){var s=document.querySelector('.v2-screen:not([hidden])');if(s){nameFit(s);}});
+// the check: every player name drawn in full (none ellipsized or clipped by a
+// box around it); the tap sweep and the 130% check read it
+function namesCut(scr){
+  var out=[],els=(scr||document).querySelectorAll('[data-card], .lh-name, [data-nm]');
+  for(var i=0;i<els.length;i++){var el=els[i];
+    if(el.closest('[hidden]')||!el.getClientRects().length||el.closest('template')){continue;}
+    var cs=getComputedStyle(el),cut=el.scrollWidth>el.clientWidth+1&&(cs.overflow!=='visible'||cs.textOverflow==='ellipsis');
+    var r=el.getBoundingClientRect(),p=el.parentElement,k=0;
+    while(p&&k<5&&!cut){var pc=getComputedStyle(p);
+      if(pc.overflowX==='auto'||pc.overflowX==='scroll'){break;}
+      if(pc.overflow!=='visible'||pc.overflowX!=='visible'){var pr=p.getBoundingClientRect();
+        if(r.right>pr.right+1||r.left<pr.left-1){cut=true;}break;}
+      p=p.parentElement;k++;}
+    if(cut){var w=el.closest('section[data-section], .lh-card, td, li, .adv');
+      out.push((el.textContent||'').trim().slice(0,40)+' ('+(w?(w.getAttribute('data-section')||w.className||w.tagName):'')+')');}}
+  return out;
+}
+window.namesCut=namesCut;
 // preview only (#check130 after the route): the page at 130% root size, and
 // every clipped text in the roster tables and matchup cards listed on top
 function check130(){
@@ -1735,6 +1849,8 @@ function check130(){
         var cs=getComputedStyle(x);if(cs.overflow!=='visible'||cs.textOverflow==='ellipsis'){bad.push((x.className||x.tagName)+': '+x.textContent.slice(0,40));}}
       var box=x.closest('.lh-kpi, .v2-mcard, .v2-tcard, .v2-stile, .v2-nwcard, .v2-nxcard, .v2-hm-best, .v2-hm-ton, .v2-hm-ad, .v2-me-pick');
       if(box&&x.getBoundingClientRect().right>box.getBoundingClientRect().right+1){bad.push((x.className||x.tagName)+' (past its tile): '+x.textContent.slice(0,40));}}
+    var nc=namesCut(document.querySelector('.v2-screen:not([hidden])'));        // BX1: names over chips
+    for(var n=0;n<nc.length;n++){bad.push('a player name cut: '+nc[n]);}
     var d=document.createElement('div');d.className='v2-check';
     d.textContent='Text-size check at 130%: '+(bad.length?bad.length+' clipped on this screen:\n'+bad.join('\n'):'nothing clipped on this screen.');
     hub.insertBefore(d,hub.firstChild);},300);

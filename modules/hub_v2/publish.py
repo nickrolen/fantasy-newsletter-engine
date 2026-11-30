@@ -62,6 +62,9 @@ encrypted parts too (parts/<sha16>.enc, content-keyed, opened by HUB.part):
         team page's 72 mark carries data-pic, opened with the page
     the title-odds chart (League > Standings: league_files "odds")
     Market > Moves' older budget weeks (market_files; "Show older weeks")
+    BX1: the matchup Box score (each matchup's frame and each banked night)
+        and the Matchups week picker's finished weeks (box_files; the refs
+        ride in the matchup pages' Box score panes and on the picker)
 The plaintext preview keeps all of them inline.
 
 An ARCHETYPE PREVIEW (build_hub.py --v2 --archetype-preview) is never built in
@@ -332,6 +335,43 @@ def stats_files(vm: dict, root_key: bytes, terms=()) -> tuple:
                          "frames": {k[6:]: n for k, n in sizes.items() if k.startswith("frame:")}}
 
 
+def box_files(vm: dict, root_key: bytes, terms=()) -> tuple:
+    """BX1: ({relative path: bytes}, a size report) -- the matchup Box score
+    (page_box.build_parts: each matchup's frame and each night, one
+    encrypted part each; the frame's ref rides in its matchup page's Box
+    score pane, data-part) and the Matchups week picker (page_box.build_weeks:
+    each finished week's cards, and the matchup pages of weeks before last
+    week, one part a week; its ref rides on the picker's option). Fills
+    vm["box"]["refs"] and vm["mweeks"]["refs"] for page.render. Nothing
+    reaches the first load but the refs."""
+    import hashlib
+    from .. import hub_crypto, hub_cards
+    from . import page_box
+    K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
+    files, sizes = {}, {}
+
+    def put(key, html):
+        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": html}), terms)
+        rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+        files[rel] = blob
+        sizes[key] = len(blob)
+        return {"file": rel, "key": hub_crypto.b64(k)}
+    refs = page_box.build_parts(vm, put)
+    if vm.get("box") is not None:
+        vm["box"]["refs"] = refs
+    wrefs = page_box.build_weeks(vm, put)
+    if vm.get("mweeks") is not None:
+        vm["mweeks"]["refs"] = wrefs
+    box_sizes = [n for k, n in sizes.items() if not k.startswith("week:")]
+    week_sizes = {k[5:]: n for k, n in sizes.items() if k.startswith("week:")}
+    return files, {"parts": len(sizes), "files": len(files), "bytes": sum(sizes.values()),
+                   "box_parts": len(box_sizes), "box_bytes": sum(box_sizes),
+                   "box_largest": max(box_sizes) if box_sizes else 0,
+                   "box_largest_part": max((k for k in sizes if not k.startswith("week:")), key=sizes.get, default=None),
+                   "frames": {k[:-6]: n for k, n in sizes.items() if k.endswith(":frame")},
+                   "weeks": week_sizes, "weeks_bytes": sum(week_sizes.values())}
+
+
 LAZY_SCREENS = ("team pages", "last week's matchup pages", "next week's matchup previews", "manager cards")
 
 
@@ -449,6 +489,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
         mfiles, mrefs = market_files(vm, root, terms)
         plfiles, plrefs, plsizes = players_files(vm, root, terms)          # 5d2
         tsfiles, tsrefs, tsrep = stats_files(vm, root, terms)              # TS2
+        bxfiles, bxrep = box_files(vm, root, terms)                         # BX1
     except hub_crypto.SealExhausted as e:
         raise hub_publish.PlaintextLeak(str(e)) from None
     for tp in vm.get("team_pages") or []:          # 5b: the full picture rides on the 72 TeamMark
@@ -475,6 +516,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     cfiles.update(mfiles)
     cfiles.update(plfiles)
     cfiles.update(tsfiles)
+    cfiles.update(bxfiles)
     if cards is not None:
         try:
             files2, cref, crep = card_files(base, payload, cards, root, terms)
@@ -520,7 +562,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
             "market_parts": {k: (out / r["file"]).stat().st_size for k, r in mrefs.items() if k not in ("ranges", "goals")},
             "market_range_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("ranges") or {}).items()},
             "advice_goal_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("goals") or {}).items()},
-            "screen_parts": ssizes, "stats_parts": tsrep,
+            "screen_parts": ssizes, "stats_parts": tsrep, "box_parts": bxrep,
             "iterations": bundle["iter"], "bundle_salt": bundle["salt"],
             "budget_bytes": budget, "over_budget": len(sh) > budget, "lazy_cap_bytes": LAZY_CAP_BYTES,
             "over_cap": over_cap,
