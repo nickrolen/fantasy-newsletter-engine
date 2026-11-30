@@ -88,6 +88,31 @@ def _lines(d: dict, key_of) -> list:
     return out
 
 
+def _pts3(d: dict, weeks, xs_all: list) -> float:
+    """The Proj points tile (and compare's row): the engine's points change over
+    the grid's weeks (dpts_grid: the same draws as the Win % rows), so the tile
+    can't contradict them (Nick, 11-30: -25 beside +1.0/+0.3/+2.7%, from
+    Yahoo's projections); an advice file from before it carries none: the
+    fill's projected points, as before (advice_live.proj_points)."""
+    from .. import advice_live as al
+    g = d.get("dpts_grid")
+    if g:
+        v = [g.get(str(w["w"])) for w in weeks]
+        if all(x is not None for x in v):
+            return round(sum(float(x) for x in v), 3)
+    return al.proj_points(xs_all)
+
+
+def _engine_pts(d: dict, goal: dict, gw) -> Optional[float]:
+    """The engine's points change over a row's weeks: a wins goal's own
+    target_pts (its weeks), else the grid weeks' dpts_grid; None if absent."""
+    if goal.get("target") == "wins" and d.get("target_pts") is not None:
+        return float(d["target_pts"])
+    g = d.get("dpts_grid") or {}
+    v = [g.get(str(w)) for w in gw]
+    return round(sum(float(x) for x in v), 3) if v and all(x is not None for x in v) else None
+
+
 def _value(goal: dict, d: dict, show_title: bool) -> tuple:
     """(value, label) of a row: the goal's own number."""
     if goal["key"] == "balanced":
@@ -200,7 +225,7 @@ class Builder:
             mvw = gd.moved_view(base, by, self.positions)
             out["grid"], out["notes"] = mvw["weeks"], mvw["notes"]
             xs_all = [x for w in self.weeks for x in by[int(w["w"])]]
-            out["tiles"] = al.day_tiles(al.proj_points(xs_all), win, title)
+            out["tiles"] = al.day_tiles(_pts3(d, self.weeks, xs_all), win, title)
             delta = mvw["delta"]
         cost = [adds_text]
         if d.get("drop"):
@@ -210,7 +235,7 @@ class Builder:
         also = list(d.get("also_wanted_by") or [])
         cost.append("Also wanted by " + ", ".join(also) if also else "Nobody else’s advice adds him")
         out["cost"] = cost
-        pts = al.proj_points(xs_all) if by is not None else None
+        pts = _pts3(d, self.weeks, xs_all) if by is not None else None
         out["cmp"] = {
             "name": d["add"],
             "rows": [
@@ -410,7 +435,7 @@ class Builder:
                 lead = f"1 add{DOT}week {budget}"
             mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=adds, goal_weeks=gw)
             moves[mvd["id"]] = mvd
-            why = gd.why_line(self._xs(mvd, gw), noise=bool(d.get("noise")))
+            why = gd.why_line(self._xs(mvd, gw), noise=bool(d.get("noise")), pts=_engine_pts(d, goal, gw))
             val, lab = _value(goal, d, self.show_title)
             row = {"id": mvd["id"], "rank": str(d.get("rank", i)), "add": _who(d["add"], self.key_of),
                    "lines": _lines(d, self.key_of), "why": lead + (DOT + why if why else ""),
@@ -424,7 +449,8 @@ class Builder:
                 v2, l2 = _value(goal, step2, self.show_title)
                 row["then"] = {"id": m2["id"], "add": _who(step2["add"], self.key_of),
                                "lines": _lines(step2, self.key_of), "value": v2, "label": l2,
-                               "why": gd.why_line(self._xs(m2, gw), noise=bool(step2.get("noise")))}
+                               "why": gd.why_line(self._xs(m2, gw), noise=bool(step2.get("noise")),
+                                                  pts=_engine_pts(step2, goal, gw))}
             p["rows"].append(row)
 
 

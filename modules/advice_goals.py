@@ -370,6 +370,7 @@ class GoalPriced:
     weeks: dict = field(default_factory=dict)   # {week: WeekDraws} of the move's plan
     base: dict = field(default_factory=dict)    # {week: WeekDraws} standing pat at this step (S2)
     grid: dict = field(default_factory=dict)    # AR1 s.1b: {grid week: win-chance change, None: no matchup}
+    grid_pts: dict = field(default_factory=dict)  # {grid week: the points change, same draws} (Nick, 11-30)
 
 
 def week_changes(gp: GoalPriced) -> dict:
@@ -511,18 +512,31 @@ def grid_changes(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Seq
     week once and its number is the same under every chip. None: no matchup
     that week. A week before the move joins (a claim's, a chat move's) is the
     same roster both ways: 0.0 by construction, priced on the same path."""
+    return grid_both(inputs, manager, p, weeks, settings, opponents, ties)[0]
+
+
+def grid_both(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequence[int],
+              settings: av.Settings, opponents: Mapping[int, Optional[str]],
+              ties: Mapping[int, float]) -> tuple:
+    """(grid_changes' win-chance changes, {week: the move's points change in
+    that week}) from the same two plan_weeks calls: the same draws, so the
+    hub's Proj points agree with its Win % (Nick, 11-30: the hub's tile summed
+    Yahoo's projections and said -25 beside +1.0/+0.3/+2.7%). The points are
+    WeekDraws.pts, the mean of the starters' simulated points, as the goals'
+    target_pts and price's per-week points."""
     if not weeks:
-        return {}
+        return {}, {}
     w1, w2 = inputs.horizon
     step = av.activation_step(inputs, manager)
     P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
     mine = plan_weeks(inputs, manager, P, weeks, settings, opponents, ties)
     base = plan_weeks(inputs, manager, av._plan(inputs), weeks, settings, opponents, ties)
-    out = {}
+    out, pts = {}, {}
     for w in weeks:
         x, y = mine[int(w)], base[int(w)]
         out[int(w)] = None if x.wins is None or y.wins is None else float((x.wins - y.wins).mean())
-    return out
+        pts[int(w)] = float(x.pts - y.pts)
+    return out, pts
 
 
 def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Sequence[int], settings,
@@ -530,7 +544,8 @@ def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Seque
     from dataclasses import replace as _replace
     if not grid:
         return gp
-    return _replace(gp, grid=grid_changes(inputs, manager, gp.priced, grid, settings, opponents, ties))
+    g, gpts = grid_both(inputs, manager, gp.priced, grid, settings, opponents, ties)
+    return _replace(gp, grid=g, grid_pts=gpts)
 
 
 def noise(gp: GoalPriced) -> bool:
@@ -855,9 +870,10 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
 
     def one(p, inp, rank=None):
         d = move_dict(p)
+        g, gpts = grid_both(inp, manager, p, grid, settings, opponents, ties)
         d.update({"noise": bool(p.flat()),
-                  "dwp_grid": {str(w): _r(v) for w, v in
-                               sorted(grid_changes(inp, manager, p, grid, settings, opponents, ties).items())}})
+                  "dwp_grid": {str(w): _r(v) for w, v in sorted(g.items())},
+                  "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gpts.items())}})
         if rank is not None:
             d["rank"] = rank
         return d
@@ -866,8 +882,8 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
         raise AssertionError(f"{manager} balanced: option 1 is not the plan's step 1")
     out["options"] = [one(p, stage0, i) for i, p in enumerate(qual, 1)]
     for k, s_ in enumerate(pl.steps):
-        out["steps"].append({"step": k + 1, "dwp_grid": (out["options"][0]["dwp_grid"] if k == 0 and out["options"]
-                                                         else one(s_.priced, pl.stages[k])["dwp_grid"])})
+        src = out["options"][0] if k == 0 and out["options"] else one(s_.priced, pl.stages[k])
+        out["steps"].append({"step": k + 1, "dwp_grid": src["dwp_grid"], "dpts_grid": src["dpts_grid"]})
     if not qual and rec.ranked:
         out["closest"] = one(rec.ranked[0][1], stage0)
     return out
@@ -894,7 +910,8 @@ def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None) -> dict:
     the grid weeks' win-chance changes (dwp_grid; AR1 s.1b)."""
     d = move_dict(gp.priced)
     d.update({"target": _r(gp.target), "target_pts": _r(gp.pts, 3), "noise": noise(gp),
-              "dwp_grid": {str(w): _r(v) for w, v in sorted(gp.grid.items())}})
+              "dwp_grid": {str(w): _r(v) for w, v in sorted(gp.grid.items())},
+              "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_pts.items())}})
     if rank is not None:
         d["rank"] = rank
     return d

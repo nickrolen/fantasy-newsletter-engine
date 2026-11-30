@@ -50,6 +50,43 @@ def test_options_are_the_plans_own_ranking_option_1_is_step_1():
             assert set(s.grid) == set(GRID)                                    # every week of the grid
 
 
+def test_the_grid_points_are_the_goals_own_points_on_the_same_draws():
+    # Nick, 11-30: the hub's Proj points summed Yahoo's projections (-25 beside
+    # +1.0/+0.3/+2.7% win); grid_pts are the engine's, from the same plan_weeks
+    # draws as the win %, so in a goal's own weeks they equal its points change
+    fx = GF.fixture()
+    inp = GF.inputs(fx, 2)
+    bal = av.plan_for(inp, "Nick", ST, av.RECOMMENDED, max_steps=2)
+    opp, ties = GF.opponents()
+    gp = ag.plan_goal(inp, "Nick", _goals(fx)["next3"], ST, opp, ties, max_steps=2, balanced=bal, grid=GRID,
+                      options_n=3)
+    checked = 0
+    for s in gp.options:
+        assert set(s.grid_pts) == set(GRID)
+        for w in set(s.weeks) & set(GRID) & set(s.base):
+            assert s.grid_pts[w] == pytest.approx(s.weeks[w].pts - s.base[w].pts, abs=1e-9)
+            checked += 1
+        d = ag.option_dict(s, _md)
+        assert set(d["dpts_grid"]) == set(d["dwp_grid"])
+    assert checked
+    adv = av.advise_all(inp, ST, av.RECOMMENDED, max_steps=2)
+    b = ag.balanced_entry(inp, "Nick", adv["Nick"], GRID, 3, ST, opp, ties, _md)
+    for d in b["options"] + b["steps"]:
+        assert set(d["dpts_grid"]) == set(d["dwp_grid"])
+
+
+def test_the_proj_points_tile_is_the_engines_and_falls_back_on_an_old_file():
+    from modules.hub_v2 import advice_page as ap
+    weeks = [{"w": 7}, {"w": 8}, {"w": 9}]
+    xs = [{"pts": -10.0}, {"pts": -15.0}]                       # the fill's (Yahoo's) projection
+    assert ap._pts3({"dpts_grid": {"7": 12.7, "8": -2.1, "9": 14.0}}, weeks, xs) == pytest.approx(24.6)
+    assert ap._pts3({}, weeks, xs) == pytest.approx(-25.0)      # an advice file from before
+    assert ap._engine_pts({"target_pts": 5.0}, {"target": "wins"}, [7]) == 5.0
+    assert ap._engine_pts({"dpts_grid": {"7": 1.0, "8": 2.0, "9": 3.0}}, {"target": "rs_title"}, [7, 8, 9]) == 6.0
+    from modules.hub_v2 import grid as gd
+    assert gd.why_line([{"delta": 0, "pts": -25.0}], noise=False, pts=24.6) == "same starts, +25 proj points"
+
+
 def test_one_moves_week_is_the_same_under_every_chip():
     fx = GF.fixture()
     inp = GF.inputs(fx, 2)
