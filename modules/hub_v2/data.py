@@ -701,7 +701,8 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("league", "money"),                # MV1: League > Money (~10 KB)
              ("tstats", "parts"),                # TS2: Team > Stats, every season (~0.8 MB)
              ("box", "views"),                   # BX1: every matchup's box score, every view
-             ("box", "past"))                    # BX1: the week picker's earlier weeks (charts, lines)
+             ("box", "past"),                    # BX1: the week picker's earlier weeks (charts, lines)
+             ("market", "advice"))               # AR1: each team's Advice page (the grid, every move's grid)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"

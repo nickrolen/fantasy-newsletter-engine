@@ -1355,6 +1355,9 @@ function route(){
   // 5e: Home's Moves window links (#/market?seg=moves, ?seg=advice) open that segment
   if(r==='market'&&q.seg&&document.querySelector('.lh-seg[data-seg="market"] [data-pane="'+q.seg+'"]')){seen['market']=q.seg;}
   var parts=r.split('/'),want=r,dyn='';
+  // AR1: #/market/advice/<team>[/<goal>] -- Market, its Advice segment (page_advice's arRoute reads the rest)
+  if(parts[0]==='market'&&parts[1]==='advice'){want='market';
+    if(document.querySelector('.lh-seg[data-seg="market"] [data-pane="advice"]')){seen['market']='advice';}}
   if(parts[0]==='league'&&parts.length>1&&parts[1]){want='league';dyn='league';}
   if(parts[0]==='manager'&&parts[1]){want='manager/'+decodeURIComponent(parts[1]);seen['mgr']=parts[2]||'overview';}
   // TS2: #/teams/<m>/stats[/<chip>][?season=&all=1] -- the team page, its Stats tab

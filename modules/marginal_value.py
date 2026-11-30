@@ -578,6 +578,40 @@ def release_caches(ctx: MVContext) -> None:
     ctx._totals.clear()
 
 
+def roster_week_totals(ctx: MVContext, roster: Sequence[str], weeks: Sequence[int]) -> tuple[dict, np.ndarray]:
+    """({week: per-simulation points}, per-simulation starters) over `weeks`
+    only: roster_totals' own day totals (_day_totals, cached per day and
+    playing set) summed per week over those weeks' days, in day order, so each
+    week's array is exactly roster_totals' by_week[week] (AR1, 11-30: a goal
+    for week 12 screened every day from the horizon's first through week 12,
+    9 weeks of days for 1 week's number -- roster_plan.LongRun.draws'
+    technique). Cached per roster and weeks. Callers must not mutate what is
+    returned."""
+    names = tuple(sorted({c for c in (ctx.players.canonical(n) for n in roster) if c is not None}))
+    want = tuple(sorted({int(w) for w in weeks}))
+    key = ("weeks", names, want)
+    hit = ctx._totals.get(key)
+    if hit is not None:
+        return hit
+    have = {wk for _d, wk, _t in ctx.days}
+    missing = [w for w in want if w not in have]
+    if missing:
+        raise KeyError(f"week(s) {missing} are not in the valuation context")
+    starts = np.zeros(ctx.sims)
+    by_week: dict = {}
+    ws = set(want)
+    for di, (_d, week, teams) in enumerate(ctx.days):
+        if week not in ws:
+            continue
+        playing = tuple(n for n in names if ctx.player(n).team in teams)
+        p, s = _day_totals(ctx, di, playing)
+        starts += s
+        by_week[week] = by_week.get(week, 0.0) + p
+    starts.flags.writeable = False
+    ctx._totals[key] = (by_week, starts)
+    return by_week, starts
+
+
 def roster_totals(ctx: MVContext, roster: Sequence[str]) -> tuple[np.ndarray, np.ndarray, dict]:
     """Per-simulation (points, starters) over the window, and points by week.
 

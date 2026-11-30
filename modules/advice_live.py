@@ -197,6 +197,24 @@ def plan_steps_max(cfg: dict = None) -> int:
     return v
 
 
+def options_n(cfg: dict = None) -> int:
+    """league_config.json advice.options_n (AR1 s.1a): how many first moves each
+    goal (and Balanced) lists, best first, from the ranking the plan's step 1
+    is chosen from. An integer from 1 to 5, required. Missing raises
+    UnspecifiedRule; anything else raises AdviceInputError."""
+    if cfg is None:
+        from .data_loader import league_rule
+        v = league_rule("advice", "options_n")
+    else:
+        if "advice" not in cfg or "options_n" not in (cfg["advice"] or {}):
+            from .data_loader import UnspecifiedRule
+            raise UnspecifiedRule("league_config.json has no advice.options_n")
+        v = cfg["advice"]["options_n"]
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 5:
+        raise AdviceInputError(f"league_config.json advice.options_n is {v!r}; it must be an integer from 1 to 5")
+    return v
+
+
 def show_title_odds(cfg: dict = None) -> bool:
     """league_config.json advice.show_title_odds: true or false, required.
     Missing raises UnspecifiedRule; anything but a JSON boolean raises."""
@@ -1389,7 +1407,29 @@ def history_row(payload: dict, *, published: bool) -> dict:
                              # H54: option B's numbers (V4 scores it) and the choice; A's plan when B won
                              **_hist_hold(e)}
                          for m, e in payload["managers"].items()},
+            # AR1: each chip's options (Balanced and every goal priced), for a later replay of how
+            # the runners-up did: the move, the goal's number, the grid weeks' changes
+            "options": _hist_options(payload.get("goals")),
             "error": payload["error"]}
+
+
+def _hist_options(goals: Optional[dict]) -> Optional[dict]:
+    """{manager: {chip key: [option]}} from the goals block (AR1), or None."""
+    if not goals or goals.get("error"):
+        return None
+    keep = ("rank", "kind", "add", "drop", "to_il", "followup_drop", "target", "target_pts", "noise", "dwp",
+            "title_odds", "dwp_grid")
+    out = {}
+    for m, by in (goals.get("managers") or {}).items():
+        row = {}
+        b = (goals.get("balanced") or {}).get(m) or {}
+        if b.get("options"):
+            row["balanced"] = [{k: d.get(k) for k in keep if k in d} for d in b["options"]]
+        for key, e in by.items():
+            if e.get("options") and "pending" not in e:
+                row[key] = [{k: d.get(k) for k in keep if k in d} for d in e["options"]]
+        out[m] = row
+    return out
 
 
 def write(base_path, payload: dict, row: dict) -> None:
@@ -1636,6 +1676,12 @@ def _carried_stale(e: dict, adds_left: int) -> bool:
     return sum(1 for d in e.get("plan") or [] if d.get("add")) > int(adds_left)
 
 
+def grid_goals(goal) -> bool:
+    """AR1 s.1b: whether a goal's steps and options are priced in the grid's
+    three weeks. Every goal the hub can show."""
+    return True
+
+
 def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None) -> dict:
     """advice_latest.json's "goals" (Part C.1): the picker's goals, and per manager
     each goal's plan, vs_balanced, target gain / SE / bar, cost and texts.
@@ -1657,10 +1703,12 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     as_of = now.isoformat(timespec="seconds")
     priced = [g for g in goals if g.key != "balanced" and (g.near or nightly_run)]
     claims = [g for g in priced if g.claim]              # AG3a: the chat-claim weeks (nightly, like every far goal)
+    data = data or load_all_data(Path(base_path), current_week=None)
+    grid = ag.grid_weeks(ag.week_of_day(now.date(), wk), wk)          # AR1 s.3: the grid's three weeks
     weeks = sorted({int(w) for g in priced for w in g.weeks} | {int(w) for w in inputs.weeks()}
                    | set(range(first, max([first] + [int(w) for g in priced for w in g.weeks]) + 1))
-                   | {int(g.weeks[0]) + 1 for g in claims if int(g.weeks[0]) + 1 in wk})   # a claim's second week
-    data = data or load_all_data(Path(base_path), current_week=None)
+                   | {int(g.weeks[0]) + 1 for g in claims if int(g.weeks[0]) + 1 in wk}   # a claim's second week
+                   | set(grid))
     opp, ties = opponents_for(data, weeks, list(MANAGERS))
     show = show_title_odds()
     md = lambda p: _move_dict(p, 0.0, inputs, hz, cfg)
@@ -1668,8 +1716,18 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     claim_md = lambda k: (lambda p: _move_dict(p, 0.0, inputs, _NS(weeks=(int(k), int(k) + 1)), cfg))
     claim_left = (claim_adds_left(base_path, now, data, hz, advice, [g.weeks[0] for g in claims])
                   if claims else {})
+    n_opt = options_n()
     res = ag.price_all(inputs, advice, priced, settings, opp, ties, rules, md, max_steps=plan_steps_max(),
-                       claim_adds=claim_left, claim_move_dict=claim_md)
+                       claim_adds=claim_left, claim_move_dict=claim_md, grid=grid, options_n=n_opt,
+                       grid_goals=grid_goals)
+    # AR1: Balanced's options and its steps' grid weeks (the same pricing as the goals')
+    bal = {}
+    for m in sorted(inputs.managers):
+        tv = {w: float(ties.get((m, w), 0.5)) for w in opp[m]}
+        try:
+            bal[m] = ag.balanced_entry(inputs, m, advice[m], grid, n_opt, settings, dict(opp[m]), tv, md)
+        except Exception as ex:                    # noqa: BLE001 -- soft, like every goal
+            bal[m] = {"error": f"{type(ex).__name__}: {ex}", "options": [], "steps": [], "closest": None}
     prev = None
     if not nightly_run:
         try:
@@ -1744,6 +1802,12 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                 d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
                 others = sorted(o for o in named if o != m and d["add"] in named[o])
                 d["claim_risk"] = {"by": others, "text": claim_risk_text(others)} if others else None
+    # AR1: every option's "also wanted by" (another team's Balanced plan adds him), as a step's
+    for m in mans:
+        for e in list(mans[m].values()) + [bal.get(m) or {}]:
+            for d in (e.get("options") or []) + ([e["closest"]] if e.get("closest") else []):
+                if "also_wanted_by" not in d and d.get("add"):
+                    d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
     picker = [{"key": g.key, "chip": g.chip, "sub": g.sub, "weeks": list(g.weeks), "near": g.near,
                "refresh": g.refresh, "target": g.target, "long_weeks": list(g.long_weeks),
                "public": ag.public(g), "claim": g.claim,
@@ -1752,7 +1816,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
               for g in goals]
     return {"as_of": as_of, "mode": mode, "first_week": first, "error": None, "far_public": public_far,
             "ros_public": ag.ros_public(), "claim_weeks_public": ag.claim_weeks_public(),
-            "goals": picker, "managers": mans, "carried": bool(prev)}
+            "goals": picker, "managers": mans, "carried": bool(prev),
+            "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal}
 
 
 def goals_block(goals: Optional[dict], seconds: Optional[float]) -> dict:

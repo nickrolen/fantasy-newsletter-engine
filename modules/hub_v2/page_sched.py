@@ -20,6 +20,7 @@ definition (infotips.COLUMNS "sched", "sgrid", "splay").
 from __future__ import annotations
 
 from .text import clean, colh, colh_btn
+from .page_grid import grid_html
 
 CSS = """
 .v2-sov{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -269,7 +270,7 @@ def schedule_pane(sp: dict, t: dict, pl_link) -> str:
                  + "".join(f'<div class="v2-stile"><span>{clean(x["label"])}</span><b>{clean(x["v"])}</b>'
                            f'<em>{clean(x["ctx"])}</em></div>' for x in p["tiles"])
                  + '</div><h3 class="lh-eyebrow">Day by day</h3>'
-                 + _strip(p["strip"], f'{t["slot"]}-{w["w"]}') + LEGEND
+                 + grid_html(p["grid"], f'{t["slot"]}-{w["w"]}')
                  + '<span class="lh-sub">Tap a day for who starts, who sits and who is out.</span></section>')
         if tm["pickups"] is not None and tm["pickups"]["w"] == w["w"]:
             o.append(_pickups(tm["pickups"], pl_link))

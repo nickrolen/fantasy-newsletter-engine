@@ -165,12 +165,19 @@ def add_market(p: dict, *, advice=None, advice_on: bool = True, show_title: bool
     p["free_agents"]["range_rows"] = []
     p["stash"] = stash()
     p["v2"]["market"] = market.build(p, {
-        "fa_av": fa_av or FaAv(), "col_specs": col_specs(), "advice_on": advice_on,
-        "advice": advice if advice is not None else advice_latest(show_title=show_title),
+        # AR1: the Advice segment is built on tests/hub_ar1_fixture's world (its grid needs a
+        # range source and the days); the rest of Market on this file's made-up weeks
+        "fa_av": fa_av or FaAv(), "col_specs": col_specs(), "advice_on": False,
+        "advice": None,
         "show_title": show_title, "first_day": date(2026, 10, 20),
         # 5d2 s.4: the ranges over the made-up weeks (only weeks 9-11 exist here)
         "range_list": _ranges.ranges(WEEKS[9][0], 9, WEEKS), "wk_dates": WEEKS, "ranges": None,
         "proj": {FA_NAME: {"projectedFPPG": 31.0}, "Stash Guy": {"projectedFPPG": 28.0}}})
+    if advice_on:
+        import hub_ar1_fixture as AR
+        ok = advice is not None and (advice.get("error") or advice.get("season_over")
+                                     or "balanced" in (advice.get("goals") or {}))
+        AR.build_view(p, adv=advice if ok else None)
     return p
 
 

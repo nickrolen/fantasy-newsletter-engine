@@ -192,6 +192,43 @@ def _short(t: dict) -> str:
             + (f" IL+{t['to_il']}" if t.get("to_il") else ""))
 
 
+def _opt_line(d: dict) -> str:
+    """One option (AR1): the move, the goal's number, the grid weeks' win-chance changes."""
+    mv = d.get("describe") or f"add {d.get('add')}, drop {d.get('drop')}"
+    g = d.get("dwp_grid") or {}
+    weeks = ", ".join(f"wk {w} " + ("-" if v is None else f"{100 * v:+.1f}%") for w, v in g.items())
+    t = d.get("target")
+    return (f"{d.get('rank', '?')}. {mv}; goal {'-' if t is None else f'{t:+.4f}'}"
+            + (" (within the noise)" if d.get("noise") else "") + (f"; {weeks}" if weeks else ""))
+
+
+def show_options(latest: dict, out=print) -> None:
+    """AR1: each manager's options per chip (Balanced first), from the goals block."""
+    g = latest.get("goals")
+    if not g or g.get("error") or "balanced" not in g:
+        return
+    out("")
+    out(f"Options (AR1): the top {g.get('options_n')} first moves per goal; win % change in the grid's weeks "
+        f"{', '.join(str(w) for w in g.get('grid_weeks') or [])}")
+    chips = {x["key"]: x["chip"] for x in g.get("goals") or []}
+    for m in sorted(g.get("managers") or {}):
+        out(f"{m}:")
+        b = (g.get("balanced") or {}).get(m) or {}
+        rows = [("Balanced", b)] + [(chips.get(k, k), e) for k, e in (g["managers"][m] or {}).items()]
+        for chip, e in rows:
+            if e.get("pending") or e.get("error") or e.get("not_priced"):
+                out(f"  {chip}: {'pending' if e.get('pending') else 'not priced'}")
+                continue
+            opts = e.get("options") or []
+            if not opts:
+                c = e.get("closest")
+                out(f"  {chip}: no option" + (f" (closest: {_opt_line(c)})" if c else ""))
+                continue
+            out(f"  {chip}:")
+            for d in opts:
+                out(f"    {_opt_line(d)}")
+
+
 def main(argv=None) -> int:
     from modules import advice_live as al
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -204,6 +241,7 @@ def main(argv=None) -> int:
         print(f"REFUSED: {e}")
         return 1
     show(latest)
+    show_options(latest)
     if a.runs:
         show_runs(al.read_history(a.base_path), a.runs)
     return 1 if latest.get("error") else 0

@@ -561,28 +561,31 @@ def market(payload: dict, teams: dict) -> dict:
                                  for p in it["parts"]]) for it in mk["moves"]["items"]])
     adv = None
     if mk["advice"] is not None:
+        # AR1: one team per screen (hub_v2/advice_page.py): each team's view joined to its
+        # team (class, colour, route), the other teams for its switch, and every name to his card
         a2 = mk["advice"]
-        cards = []
-        for c in a2["cards"]:
-            rows = [dict(r, adds=[who(p) for p in r["adds"]], lines=[who(x) for x in r["lines"]],
-                         also=[teams[o["m"]] for o in r["also"]]) for r in c["rows"]]
-            bk = c["backup"]
-            if bk is not None:
-                bk = dict(bk, add=who(bk["add"]), lines=[who(x) for x in bk["lines"]])
-            cards.append(dict(c, team=teams[c["m"]], rows=rows, backup=bk))
-        adv = dict(a2, cards=cards)
-        gv = a2.get("goals")
-        if gv:                                    # Advice goals (Part D): the same, per goal
+        tvs = {}
+        for m, tv in (a2.get("teams") or {}).items():
             panes = {}
-            for k, pane in gv["panes"].items():
-                gc = []
-                for c in pane["cards"]:
-                    # AG3a: a claim week's step names the teams that also want its add
-                    rows = [dict(r, adds=[who(p) for p in r["adds"]], lines=[who(x) for x in r["lines"]],
-                                 also=[teams[o["m"]] for o in r["also"]]) for r in c["rows"]]
-                    gc.append(dict(c, team=teams[c["m"]], rows=rows))
-                panes[k] = dict(pane, cards=gc)
-            adv["goals"] = dict(gv, panes=panes)
+            for k, p in tv["panes"].items():
+                rows = []
+                for r in p["rows"]:
+                    th = r.get("then")
+                    rows.append(dict(r, add=who(r["add"]), lines=[who(x) for x in r["lines"]],
+                                     then=None if th is None else dict(th, add=who(th["add"]),
+                                                                       lines=[who(x) for x in th["lines"]])))
+                panes[k] = dict(p, rows=rows)
+            moves = {}
+            for mid, mv_ in tv["moves"].items():
+                moves[mid] = dict(mv_)
+            # each move's players (the cards line): the rows that open it
+            for p in panes.values():
+                for r in p["rows"]:
+                    for rr in [r] + ([r["then"]] if r.get("then") else []):
+                        moves[rr["id"]]["players"] = [rr["add"]] + [x for x in rr["lines"]]
+            tvs[m] = dict(tv, panes=panes, moves=moves, teamd=teams[m],
+                          others=[{"m": o, "team": teams[o]["team"]} for o in a2["order"] if o != m])
+        adv = dict(a2, teams=tvs)
     return {"segs": mk["segs"], "available": av, "stash": st, "advice": adv, "block": bl, "moves": mv}
 
 

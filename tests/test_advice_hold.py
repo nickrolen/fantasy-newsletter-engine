@@ -395,30 +395,6 @@ def _render(adv):
     return render(mp(advice=adv))
 
 
-def test_the_v2_hold_row_label_no_minus_and_numbers_against_activating_now():
-    from test_hub_v2_market import _card
-    from test_hub_v2 import visible_text
-    adv = _hold_file(True)
-    c = _card(_render(adv), "Marcus")
-    h = adv["managers"]["Marcus"]["hold"]
-    assert c.count("adv-row--il") == 1 and "Keep in IL this week \u00b7 no moves" in c and "&#8634;" in c
-    assert "Activate from IL" not in c
-    row = c[c.index("adv-row--il"):c.index("</button>", c.index("adv-row--il"))]
-    assert "<b data-nm>Marcus Hurt</b>" in row and "adv-down" not in row and "Marcus Bench" not in row
-    assert "activate at week 11\u2019s window" in visible_text(row)
-    for w in h["texts"]["v2"]["weeks"]:
-        assert f'>{w["value"]}</span>' in row
-    assert h["texts"]["v2"]["weeks"][0]["value"].startswith("\u2212")       # vs activating now, not vs C
-    det = c[c.index('class="adv-det"'):]
-    assert "Against activating him now:" in visible_text(det) and "Marcus Bench" in visible_text(det)
-    assert 'aria-label="Step 1"' not in c and 'class="adv-plan"' not in c and 'class="adv-bk"' not in c
-    assert "adv-then" not in c and "adv-empty" not in c          # 2 adds left: the hold row alone
-    adv0 = _hold_file(True)
-    adv0["managers"]["Marcus"]["adds_left"] = 0
-    c0 = _card(_render(adv0), "Marcus")
-    assert "No adds left. Resets Monday." in visible_text(c0)
-
-
 def test_the_rest_of_the_view_is_byte_identical_when_a_wins_and_a_pre_54_file_renders():
     from test_hub_v2_market import _pane
     old = _pane(_render(MF.advice_latest()), "advice")
@@ -544,3 +520,7 @@ def test_a_monday_move_holds_him_at_the_open_window_and_activates_him_next_monda
     P = av._plan(inp, av.hold_one_known(inp, "Nick", step))
     assert P[2]["Nick"]["held"] == ["Hurt"] and P[3]["Nick"]["activated"] == ["Hurt"]
     assert pl.il.choice == ("hold" if pl.il.margin > FAST.hold_bar else "activate")
+
+
+# AR1 (11-30): the hold row of Advice.html v5 is now the Balanced list's line (advice_page: the hold's
+# own sentence and its numbers against activating now); tested in tests/test_ar1_advice_redesign.py.

@@ -97,6 +97,8 @@ class Day:
     nba_out: Tuple[str, ...]       # out that game on the NBA's injury report
     est: bool                      # counts a stand-in game the NBA hasn't scheduled
     kind: str                      # the grid's kind: off / over / light / normal
+    # AR1: the fill's open seats (slot names, seat order), the sure players' fill and the hi fill's
+    open_s: Tuple[Tuple[str, ...], Tuple[str, ...]] = ((), ())
 
     @property
     def idle_s(self) -> Tuple[int, int]:
@@ -129,6 +131,20 @@ class Day:
         return self.kind == "over"
 
     @property
+    def lost(self) -> int:
+        """STARTS LOST TO POSITIONS (AR1; POSITIONAL_FIT_BRAINSTORM s.1, the one
+        measure): min(10, his sure players who play) - the sure fill's starts.
+        More than 0 only when a player with a game sits while a seat is empty:
+        no seat he is eligible for is open (positions, not count)."""
+        return max(0, min(SEATS, self.count[0]) - self.starts[0])
+
+    @property
+    def seats(self) -> Tuple[str, ...]:
+        """The empty seats on a day positions bind (lost > 0): the sure fill's
+        own open seats (lineup_fill.open_seats), never guessed; () otherwise."""
+        return tuple(self.open_s[0]) if self.lost else ()
+
+    @property
     def sitting(self) -> Tuple[str, ...]:
         on = set(self.started)
         return tuple(n for n in self.sure + self.maybe if n not in on)
@@ -146,6 +162,20 @@ def fill(av, names: Sequence[str]) -> Tuple[List[str], float]:
     return st, sum(float(av.info[p].get("proj_fppg", 0.0)) for p in st)
 
 
+def fill_seats(av, names: Sequence[str]) -> Tuple[List[str], float, Tuple[str, ...]]:
+    """fill() plus the fill's open seats (slot names in seat order, a slot
+    with two seats named twice): schedule_strength.fill_daily_lineup_detail's
+    own remaining capacity, the one exact fill (AR1)."""
+    from ..schedule_strength import fill_daily_lineup_detail, SLOT_DEFINITIONS
+    rows = []
+    for p in names:
+        inf = av.info[p]
+        rows.append((p, set(inf["positions"]), float(inf.get("proj_fppg", 0.0))))
+    st, _b, remaining = fill_daily_lineup_detail(rows)
+    open_ = tuple(n for n, _e, _c in SLOT_DEFINITIONS for _ in range(int(remaining.get(n, 0))))
+    return st, sum(float(av.info[p].get("proj_fppg", 0.0)) for p in st), open_
+
+
 def nba_games_on(team_dates: dict, d: date) -> int:
     return sum(1 for ds in team_dates.values() if d in ds) // 2
 
@@ -156,8 +186,8 @@ def day_fill(av, m: str, d: date, light_max: int, standins: dict = None, nba: in
     "light" kind); standins {NBA team: {dates}} marks estimated days."""
     standins = standins or {}
     sure, maybe, nba_out = av.grid_players(m, d)
-    s_lo, p_lo = fill(av, sure)
-    s_hi, p_hi = fill(av, sure + maybe)
+    s_lo, p_lo, o_lo = fill_seats(av, sure)
+    s_hi, p_hi, o_hi = fill_seats(av, sure + maybe)
     lo, hi = len(sure), len(sure) + len(maybe)
     n = nba_games_on(av.team_dates, d) if nba is None else int(nba)
     if n == 0:
@@ -171,7 +201,7 @@ def day_fill(av, m: str, d: date, light_max: int, standins: dict = None, nba: in
     est = bool(standins) and any(d in standins.get(av.info[p]["nba_team"], ()) for p in sure + maybe)
     return Day(d=d, nba=n, count=(lo, hi), starts=(len(s_lo), len(s_hi)), pts=(p_lo, p_hi),
                started=tuple(s_hi), sure_started=tuple(s_lo), sure=tuple(sure), maybe=tuple(maybe),
-               nba_out=tuple(nba_out), est=est, kind=kind)
+               nba_out=tuple(nba_out), est=est, kind=kind, open_s=(o_lo, o_hi))
 
 
 # =============================================================================
@@ -381,6 +411,26 @@ class Source:
 
 
 # =============================================================================
+# AR1: the positional-fit measure (POSITIONAL_FIT_BRAINSTORM_2026-11-29.md s.1)
+# =============================================================================
+
+def positional_days(src: "Source", m: str, days: Sequence[date]) -> List[dict]:
+    """THE ONE DEFINITION of starts lost to positions ahead (AR1 builds it;
+    PF1's Team > Roster line and "what would fix it" reuse it): per day of
+    `days`, from the same day_fill Team > Schedule and the Advice grid count,
+        {"d", "play": his sure players who play, "starts": the sure fill's
+         starts, "lost": min(10, play) - starts, "seats": the fill's empty
+         seats when lost > 0 (slot names, seat order), else ()}.
+    Every day is listed (lost 0 included), so a sum over any span is a sum of
+    these rows."""
+    out = []
+    for d in days:
+        x = src.day(m, d)
+        out.append({"d": d, "play": x.count[0], "starts": x.starts[0], "lost": x.lost, "seats": x.seats})
+    return out
+
+
+# =============================================================================
 # Part B (Advice goals handoff; 5F_NOTES item 7): a move's starts, counted
 # like Team > Schedule -- the same day_fill on a roster with the move applied
 # =============================================================================
@@ -491,6 +541,10 @@ def move_days(src: "Source", fa_av, m: str, earlier: Sequence[dict], move,
         outs_p = [n for n in outs if n in a.sure]
         full = delta == 0 and a.count[0] >= SEATS and bool(ins_p)
         x = {"d": d, "nba": a.nba, "n": a.count[0], "s": a.starts[0], "delta": delta,
+             # AR1: the positions both ways (the grid's "+1 fills C" and its explanation line)
+             "lost": a.lost, "seats": list(a.seats), "lost_after": b.lost, "seats_after": list(b.seats),
+             "n_after": b.count[0], "started": list(a.sure_started), "started_after": list(b.sure_started),
+             "plays": list(a.sure),
              "pts": round(b.pts[0] - a.pts[0], 3), "ins": ins_p, "outs": outs_p,
              "in_names": list(ins), "drop_names": list(drops), "out_names": list(outs), "full": bool(full)}
         memo[key] = x

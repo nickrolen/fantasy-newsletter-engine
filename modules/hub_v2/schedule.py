@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from .ranges import rng, SEATS
+from . import grid as gd
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -329,6 +330,11 @@ def build(ctx: dict) -> tuple:
                     {"k": "days", "label": "Light / overflow", "v": f"{tx['light']} / {tx['over']}",
                      "ctx": "days (4 or fewer / more than 10 with a game)"}],
                 "strip": [strip_day(src, m, d, today, standins) for d in days],
+                # AR1: the grid (hub_v2/grid.py), the one component Market > Advice shows too:
+                # each day's starts, light / full / a seat empty by position; the tap's detail
+                # keeps this pane's own lines (strip_day's)
+                "grid": gd.week_view(src, m, gd.days_of([x]), today,
+                                     dd_of=lambda d, m=m: strip_day(src, m, d, today, standins)["dd"]),
                 "heads": heads, "rows": rows})
     # where pickups would help: the week a pickup made now joins (rule 7)
     jw = next((x for x in weeks if x["w"] == J), None)

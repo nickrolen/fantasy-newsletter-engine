@@ -251,105 +251,6 @@ def _view():
 
 
 @pytest.mark.slow
-def test_the_picker_is_in_nicks_order_and_later_weeks_stay_in_the_list():
-    _p, _adv, g = _view()
-    assert [x["chip"] for x in g["picker"]] == ["Balanced", "Wk 7", "Wk 8", "Wk 9", "Wks 7\u20138", "Wks 7\u20139",
-                                               "Rest of season"]
-    assert [x["key"] for x in g["weeks"]] == ["week:11"]                      # a far week: "A week", as before
-    assert g["panes"]["week:8"]["intro"].startswith("A plan for week 8 alone: the claim to post in the chat "
-                                                    "during week 7 (14 days).")
-
-
-@pytest.mark.slow
-def test_the_claim_card_says_when_and_how_and_shows_week_k_alone():
-    _p, _adv, g = _view()
-    x = F.names()
-    wk = x["w"]["wk_dates"]
-    cards = {c["m"]: c for c in g["panes"]["week:8"]["cards"]}
-    m = cards["Marcus"]
-    assert m["adds"] == "3 week-7 adds left" and len(m["rows"]) == 1
-    r = m["rows"][0]
-    dc = r["card"]
-    assert dc["head"] == "Claim in the chat during week 7 (uses a week-7 add) \u00b7 joins Mon 12-14"
-    assert dc["foot"][0] == "Uses 1 of your 3 week-7 adds" and not [f for f in dc["foot"] if f.startswith("Joins")]
-    sv = dc["strip"]
-    assert [b["week"] for b in sv["weeks"]] == [8] and not sv.get("between")  # week 8 only; nothing before it
-    assert [d["d"] for d in sv["weeks"][0]["days"]] == [str(d.day) for d in wk[8]] and len(wk[8]) == 7
-    tiles = {t["label"]: t for t in dc["tiles"]}
-    assert [w["label"] for w in tiles["Win %"]["rows"]] == ["Wk 8"] and tiles["Win %"]["rows"][0]["value"] == "+4.9%"
-    assert "Title odds" in tiles and r["weeks"] == [{"label": "Wk 8", "value": "+4.9%", "dir": "up"}]
-    # Proj points sums week 8's days: on the roster Balanced's plan leaves (its two moves first)
-    adv = _adv["managers"]["Marcus"]["plan"]
-    earlier = [{"add": d["add"], "drop": d["drop"], "to_il": d["to_il"]} for d in adv]
-    xs = R.move_days(x["w"]["src"], x["w"]["fa_av"], "Marcus", earlier,
-                     {"add": x["m8_add"], "drop": x["m8_drop"], "to_il": None}, list(wk[8]))
-    assert tiles["Proj points"]["value"].replace("\u2212", "-").replace("+", "") == f"{al.proj_points(xs):.0f}"
-    # week 9's plan: two claims, the second after the first, each on week 8's adds
-    w9 = {c["m"]: c for c in g["panes"]["week:9"]["cards"]}["Marcus"]
-    assert [r["card"]["foot"][0] for r in w9["rows"]] == ["Uses 1 of your 3 week-8 adds", "Uses 1 of your 2 week-8 adds"]
-    assert all(r["card"]["head"].endswith("joins Mon 12-21") for r in w9["rows"])
-    assert [b["week"] for r in w9["rows"] for b in r["card"]["strip"]["weeks"]] == [9, 9]
-
-
-@pytest.mark.slow
-def test_no_add_left_is_the_line_not_a_move_and_the_availability_lines_name_teams():
-    _p, _adv, g = _view()
-    cards = {c["m"]: c for c in g["panes"]["week:8"]["cards"]}
-    t = cards["Tyler"]
-    assert t["rows"] == [] and t["line"] == "No week-7 add left for a week-8 claim." and t["adds"] == "0 week-7 adds left"
-    d = cards["Dana"]["rows"][0]
-    assert [a["m"] for a in d["also"]] == ["Marcus", "Tyler"] and d["flag"] is True
-    assert d["risk"] == "Marcus\u2019s and Tyler\u2019s advice names him too: another team may claim him first."
-    j = cards["Jordan"]["rows"][0]
-    assert j["also"] == [] and j["risk"].startswith("Marcus\u2019s advice names him too") and j["flag"] is True
-    w9 = {c["m"]: c for c in g["panes"]["week:9"]["cards"]}
-    assert w9["Dana"]["line"] == "No claim for week 9 beats making none by more than the noise."
-    from test_hub_v2 import render
-    page = render(_p)                                                         # the preview: every pane in the page
-    html = page[page.index('data-goal-pane="week:8"'):page.index('data-goal-pane="week:9"')]
-    assert "Claim in the chat during week 7 (uses a week-7 add)" in html
-    assert "another team may claim him first" in html and "Also wanted by" in html
-    assert "No week-7 add left for a week-8 claim." in html
-    assert not re.search(r"\d+(?:\.\d+)?% (?:chance|likely)", html)           # no probability is invented
-
-
-@pytest.mark.slow
-def test_the_claim_strip_counts_like_team_schedule_day_by_day():
-    """Jordan makes no move before his week-8 claim, so every box of his card
-    is Team > Schedule's own day: its count, the starts under it, and the
-    change on an independent route (AC1's test, on week 8's and week 9's days)."""
-    from copy import copy
-    _p, _adv, g = _view()
-    x = F.names()
-    w = x["w"]
-    src, fa_av, m = w["src"], w["fa_av"], "Jordan"
-    mv = {"add": x["j8_add"], "drop": x["j8_drop"], "to_il": None}
-    card = {c["m"]: c for c in g["panes"]["week:8"]["cards"]}[m]["rows"][0]["card"]
-    boxes = card["strip"]["weeks"][0]["days"]
-    days = list(w["wk_dates"][8])
-    xs = R.move_days(src, fa_av, m, [], mv, days)
-    assert [b["n"] for b in boxes] == [str(src.day(m, d).count[0]) for d in days]
-    assert boxes == al.week_block(8, xs)["days"]                             # the card shows that same source
-    checked = 0
-    for K in (8, 9):
-        for d, y in zip(w["wk_dates"][K], R.move_days(src, fa_av, m, [], mv, list(w["wk_dates"][K]))):
-            team = src.day(m, d)
-            sd = S.strip_day(src, m, d, F.AC1.TODAY, {})
-            assert y["d"] == d and y["n"] == team.count[0] and y["s"] == sd["s"] == team.starts[0]
-            av_ = src.av_on(d)
-            plain = copy(av_)
-            plain.rosters = {**av_.rosters, m: [n for n in av_.rosters[m] if n != mv["drop"]] + [mv["add"]]}
-            plain.info = {**fa_av.info, **av_.info}
-            plain.grid_status = (lambda base, fa, a_: (lambda n, dd: fa.grid_status(n, dd) if n == a_
-                                                       else base.grid_status(n, dd)))(av_, fa_av, mv["add"])
-            b = R.day_fill(plain, m, d, src.light_max, src.standins, src.nba(d))
-            assert y["delta"] == b.starts[0] - sd["s"]
-            assert y["pts"] == pytest.approx(b.pts[0] - team.pts[0], abs=1e-3)
-            checked += 1
-    assert checked == 14
-
-
-@pytest.mark.slow
 def test_each_claim_weeks_cards_are_a_lazy_part_and_the_chips_cost_little(tmp_path):
     import hub_ac1_fixture as AC1
     from test_hub_v2 import synth_payload, PASS, TERMS, GEN, _archive
@@ -368,18 +269,22 @@ def test_each_claim_weeks_cards_are_a_lazy_part_and_the_chips_cost_little(tmp_pa
         p["newsletter"]["current"]["file"] = e["enc"]
         rep = v2pub.build(base, p, PASS, salt=b"\x09" * 16, out_dir=out, iterations=1000, terms=TERMS, now=GEN,
                           pictures=[], cards=synth_cards(p))
-        sizes[label] = (rep["served_bytes"], rep["advice_goal_parts"])
+        sizes[label] = (rep["served_bytes"], rep["advice_team_parts"])
         if label == "ag3a":
             inner = v2pub.open_inner(PASS, json.loads(re.search(r'id="hub-bundle">(.*?)</script>',
                                                                 (out / "index.html").read_text(encoding="utf-8"),
                                                                 re.S).group(1)))
             page = inner["page"]
-            assert 'data-goal="week:8"' in page and 'data-goal="week:9"' in page       # the chips
-            assert "Claim in the chat during week" not in page                           # the cards: lazy
-            assert "may claim him first" not in page
-    assert {"week:8", "week:9"} <= set(sizes["ag3a"][1]) and "week:8" not in sizes["ac1"][1]
+            # AR1: the claim weeks' lists ride in each team's part; nothing of them in the first load
+            assert 'data-ar-chip="' not in page and "may claim him first" not in page
+    assert set(sizes["ag3a"][1]) == set(sizes["ac1"][1]) and len(sizes["ag3a"][1]) == 4
     grew = sizes["ag3a"][0] - sizes["ac1"][0]
     print("AG3a first-load growth (two chips, the picker's rule)", sizes["ac1"][0], sizes["ag3a"][0], grew,
           {k: v for k, v in sizes["ag3a"][1].items() if k in ("week:8", "week:9")})
     assert grew <= 400, grew
     assert sizes["ag3a"][0] <= v2pub.target_bytes()
+
+
+# AR1 (11-30): the claim weeks' cards on the hub became chips over one list on one team's page;
+# their order, the claim line, the adds line and the availability line are tested in
+# tests/test_ar1_advice_redesign.py (the engine tests above stand).

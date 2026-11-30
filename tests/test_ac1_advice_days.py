@@ -156,44 +156,6 @@ def _row(cards, m, k=0):
     return next(c for c in cards if c["m"] == m)["rows"][k]
 
 
-def test_balanced_has_the_two_matchup_weeks_the_tiles_and_the_footer():
-    a = _view()
-    r = _row(a["cards"], "Marcus")
-    c = r["card"]
-    sv = c["strip"]
-    assert [b["week"] for b in sv["weeks"]] == [7, 8] and sv["per_week"] and len(sv["weeks"][0]["days"]) == 14
-    assert [t["label"] for t in c["tiles"]] == ["Proj points", "Win %", "Title odds"]
-    assert [x["label"] for x in c["tiles"][1]["rows"]] == ["Wk 7", "Wk 8"]
-    assert c["tiles"][1]["rows"][0]["value"] == r["weeks"][0]["value"]        # the row's own Wk 7 number
-    assert c["foot"] == ["Joins Mon 11-30 (chat claim)", "Uses 1 of your 2 adds left this week",
-                         f"{F.world()['names']['m_drop1']}\u2019s keep chance: 4%"]
-    r2 = _row(a["cards"], "Marcus", 1)
-    assert r2["card"]["foot"][1] == "Uses your last add this week"       # step 2: the second of two adds
-    assert r["why"] == "" and all(t["label"] not in ("Points", "Exp. starts", "Starts") for t in c["tiles"])
-    assert "expected lineup" not in str(a["cards"])                     # the starts sentence is gone
-
-
-def test_proj_points_is_the_sum_of_the_strip_days():
-    w = W.world(today=F.TODAY)
-    N = F.world()["names"]
-    a = _view()
-    c = _row(a["cards"], "Marcus")["card"]
-    days = [d for k in (7, 8) for d in w["wk_dates"][k]]
-    xs = R.move_days(w["src"], w["fa_av"], "Marcus", [], {"add": N["m_add1"], "drop": N["m_drop1"], "to_il": None}, days)
-    assert c["tiles"][0]["value"] == f"{sum(x['pts'] for x in xs):+.0f}".replace("-", MINUS)
-    g = sum(x["delta"] for x in xs if x["delta"] > 0)
-    l = -sum(x["delta"] for x in xs if x["delta"] < 0)
-    assert c["strip"]["total"] == al.games_text(g, l)
-
-
-def test_the_depth_line_shows_on_a_move_whose_days_barely_move():
-    a = _view()
-    t = _row(a["cards"], "Tyler")["card"]
-    assert t["depth"] == al.DEPTH_TEXT
-    assert abs(t["strip"]["net"]) <= al.DEPTH_MAX_NET
-    assert _row(a["cards"], "Marcus")["card"]["depth"] == ""
-
-
 def test_a_three_week_goals_win_rows_are_its_own_pricing_week_by_week():
     # S2: every goal week's change against standing pat, adding up to the step's target
     d = {"dwp": [0.052, 0.047], "target": 0.142, "dwp_weeks": {"7": 0.052, "8": 0.047, "9": 0.043}}
@@ -212,83 +174,6 @@ def test_a_three_week_goals_win_rows_are_its_own_pricing_week_by_week():
     assert al.day_tiles(None, old, None)[0]["rows"][2]["value"] == "\u2014"
 
 
-def test_the_third_weeks_number_changes_only_that_goals_own_pane():
-    # S2: the hub's first load carries Balanced and the picker; each goal's cards are a lazy part.
-    # Giving the three-week goal its third week changes that one pane's third row and nothing else
-    from test_hub_v2_market import _payload
-    views = []
-    for strip_weeks in (False, True):
-        adv = F.advice()
-        if strip_weeks:                                   # an entry priced before S2
-            for by in adv["goals"]["managers"].values():
-                for e in by.values():
-                    for d in e.get("plan") or []:
-                        d.pop("dwp_weeks", None)
-        p = _payload(advice=adv)
-        F.advice_view(p, adv)
-        views.append(p["v2"]["market"]["advice"])
-    new, old = views
-    rows = lambda v: _row(v["goals"]["panes"]["next3"]["cards"], "Marcus")["card"]["tiles"][1]["rows"]
-    assert rows(new)[:2] == rows(old)[:2] and rows(old)[2]["value"] == "\u2014" and rows(new)[2]["value"] == "+4.3%"
-    rows(new)[2] = rows(old)[2]
-    _row(new["goals"]["panes"]["next3"]["cards"], "Marcus")["tiles"][1]["rows"][2] = rows(old)[2]
-    assert new == old
-
-
-def test_the_strip_follows_the_play_for_choice():
-    g = _view()["goals"]["panes"]
-    one = _row(g["next"]["cards"], "Marcus")["card"]
-    assert [b["week"] for b in one["strip"]["weeks"]] == [7] and not one["strip"]["per_week"]
-    assert [x["label"] for x in one["tiles"][1]["rows"]] == ["Wk 7"]
-    three = _row(g["next3"]["cards"], "Marcus")["card"]
-    assert [b["week"] for b in three["strip"]["weeks"]] == [7, 8, 9] and three["strip"]["per_week"]
-    # S2 (AC1 decision 5): the third week has its number, from the goal's own pricing
-    assert [(x["label"], x["value"], x["dir"]) for x in three["tiles"][1]["rows"]] == [
-        ("Wk 7", "+5.2%", "up"), ("Wk 8", "+4.7%", "up"), ("Wk 9", "+4.3%", "up")]
-    far = _row(g["week:9"]["cards"], "Marcus")["card"]
-    assert [b["week"] for b in far["strip"]["weeks"]] == [9]
-    assert far["strip"]["between"].startswith("Joins Mon 11-30. Weeks 7\u20138: ")
-    assert [x["label"] for x in far["tiles"][1]["rows"]] == ["Wk 9"]
-    assert not any(f.startswith("Joins") for f in far["foot"])           # said once, above the strip
-    ros = _row(g["ros"]["cards"], "Marcus")["card"]
-    assert ros["strip"]["weeks"] == [] and [c["week"] for c in ros["strip"]["chips"]] == list(range(7, 16))
-    assert [t["label"] for t in ros["tiles"]] == ["Proj points", "Title odds"]           # no Win %
-    assert sum(c["block"]["net"] for c in ros["strip"]["chips"]) == ros["strip"]["net"]
-    assert len(ros["strip"]["chips"][0]["block"]["days"]) == 14
-    # a goal with the same move as Balanced: its one line, no card
-    assert next(c for c in g["next2"]["cards"] if c["m"] == "Marcus")["line"] == al.GOALS_SAME
-
-
-def test_every_card_string_is_filled():
-    """The publish check's rule on the cards: no None / NaN / undefined, no empty box."""
-    def strings(o):
-        if isinstance(o, dict):
-            for v in o.values():
-                yield from strings(v)
-        elif isinstance(o, list):
-            for v in o:
-                yield from strings(v)
-        elif isinstance(o, str):
-            yield o
-    a = _view()
-    for s_ in strings(a):
-        assert not any(b in s_ for b in ("None", "NaN", "undefined")), s_
-    for cards in [a["cards"]] + [p["cards"] for p in a["goals"]["panes"].values()]:
-        for c in cards:
-            for r in c["rows"]:
-                sv = (r.get("card") or {}).get("strip")
-                for b in (sv["weeks"] + [ch["block"] for ch in sv["chips"] or []]) if sv else []:
-                    assert all(x["n"] and x["mark"] and x["line"] and x["d"] for x in b["days"])
-
-
-def test_without_a_range_source_the_card_says_so():
-    from test_hub_v2_market import _payload
-    a = _payload(advice=F.advice())["v2"]["market"]["advice"]           # the plain fixture: no range source
-    c = _row(a["cards"], "Marcus")["card"]
-    assert c["strip"] is None and c["missing"] == al.DAYS_MISSING
-    assert [t["label"] for t in c["tiles"]] == ["Win %", "Title odds"]
-
-
 # =============================================================================
 # the page
 # =============================================================================
@@ -301,30 +186,6 @@ def _page():
     return T2.render(p)
 
 
-@pytest.mark.slow
-def test_the_page_draws_one_tap_control_per_week_with_its_readout():
-    import re
-    import test_hub_v2 as T2
-    h = _page()
-    i = h.index('data-pane-of="advice"')
-    a = h[i:h.find('data-pane-of="', i + 20)]
-    btns = re.findall(r'<button type="button" class="adv-days" data-days data-out="([^"]+)"', a)
-    assert btns
-    for rid in set(btns):
-        assert f'<p class="adv-dayl" id="{rid}" aria-live="polite">' in a
-    assert a.count('class="adv-dy ') == len(re.findall(r'data-l="[^"]+"', a))       # every box carries its line
-    chips = re.findall(r'<button type="button" class="adv-wchip" aria-expanded="false" aria-controls="([^"]+)"', a)
-    assert len(chips) == 9 and all(f'<div class="adv-wblk" id="{c}" hidden>' in a for c in chips)
-    ids = re.findall(r'id="([^"]+)"', a)
-    assert len(ids) == len(set(ids))
-    assert not [b for b in T2.tap_violations(h) if any(c.startswith("adv") for c in b[1])]
-    for gone in ("Exp. starts", "expected lineup", "Simulated:"):
-        assert gone not in a
-    assert "Most of this is depth" in a and "Proj points" in a and "Joins Mon 11-30 (chat claim)" in a
-
-
-def test_the_tap_classes_include_the_strip_and_the_week_chips():
-    from modules.hub_v2 import page_market as pm
-    assert {"adv-days", "adv-wchip"} <= set(pm.TAP_CLASSES)
-    assert ".adv-days{all:unset;box-sizing:border-box;cursor:pointer;width:100%;min-height:var(--tap-min)" in pm.CSS
-    assert "min-width:var(--tap-min);min-height:var(--tap-min)" in pm.CSS[pm.CSS.index(".adv-wchip{"):]
+# AR1 (11-30): AC1's per-card strip (market.DayCards, the per-goal cards, the strip's tap control) was
+# replaced by the 3-week grid; its hub tests moved to tests/test_ar1_advice_redesign.py. The engine pieces
+# above (move_days, the strings) stand.

@@ -539,6 +539,7 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
         9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
         + len(rep["players_parts"]) + len(rep["market_range_parts"])    # 5d2: Players groups, Market ranges
+        + len(rep["advice_team_parts"])                                 # AR1: each team's Advice page
         + rep["stats_parts"]["files"]                                   # TS2: Team > Stats' frames and chips
         + rep["box_parts"]["files"])                                    # BX1: the box score and the past weeks
     assert rep["files"][1] == f"issues/{e['enc']}"

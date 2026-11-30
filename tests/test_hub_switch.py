@@ -256,7 +256,7 @@ def test_every_lazy_part_decrypts_by_its_content_and_every_file_is_reached(tmp_p
     assert len(rep["opened"]["parts"]) == (7 + 1 + 1 + len(rep["build"]["market_parts"]) + n_seasons   # MV1: + Money
                                            + len(rep["build"]["players_parts"])            # 5d2: Players groups,
                                            + len(rep["build"]["market_range_parts"])            # Market ranges,
-                                           + len(rep["build"].get("advice_goal_parts") or {})   # Advice goals,
+                                           + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team,
                                            + rep["build"]["box_parts"]["files"]) and n_seasons   # BX1: box, weeks
     assert rep["opened"]["screens"] == len(rep["build"]["screen_parts"]) > 0
     assert rep["opened"]["issues"] == 1 and not rep["orphans"]
@@ -525,7 +525,9 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
     assert len(rep["opened"]["parts"]) == (7 + 1 + len(rep["build"]["market_parts"]) + n_seasons
                                            + ("money" in rep["build"]["league_parts"]["bytes"])    # MV1: once a build carries it
                                            + len(rep["build"]["players_parts"]) + len(rep["build"]["market_range_parts"])
-                                           + len(rep["build"].get("advice_goal_parts") or {}))   # Advice goals (11-25)
+                                           + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team
+                                           + rep["build"]["box_parts"]["files"])                # BX1: box, weeks (TS2's
+                                           # Stats parts open inside the team screens; not in this count)
     assert rep["opened"]["screens"] >= 4 and rep["opened"]["pictures"] == len(pics)
     assert rep["opened"]["cards"] == len(cards["cards"])
     idx = hub_archive.verify(ROOT)

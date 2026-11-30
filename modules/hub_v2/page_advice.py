@@ -1,0 +1,341 @@
+"""
+hub_v2/page_advice.py -- AR1: THE RENDERER of Market > Advice, redesigned
+around the 3-week grid (the approved mock a1-a4; hub_v2/advice_page.py is
+the engine side). page.py's rules carry over: every printed value is an
+engine string through clean(); no arithmetic; no hex and no px in the CSS.
+
+    shell_html(av, mark_of, parts)   the segment in the first load: one box
+                                     per team (its lazy part when published,
+                                     inline in the preview); the script shows
+                                     the "I'm..." pick's (or the first team's)
+    team_html(tv, mark_of)           one team's page: the header, the grid,
+                                     the goal chips, each goal's list, each
+                                     move's grid, tiles and cost, compare
+
+WHAT THE SCRIPT DOES (no number is computed): shows a team; a chip shows its
+goal's list and opens its first move; opening a move shows that move's grid
+(drawn by the engine) and its tiles; Pin keeps a move (A); opening another
+(B) shows A's grid with B's tag on the days whose engine strings differ, and
+the side-by-side table (each row's better value bold, by the engine's numbers
+and the stat's direction) -- or, across a claim week and the rest, the line
+"Priced from a different roster". The route carries the team and the goal:
+#/market/advice/<team>[/<goal>].
+"""
+
+from __future__ import annotations
+
+import json
+
+from .text import clean
+from .page_grid import grid_html
+
+TAP_CLASSES = ("ar-mv", "ar-pin", "ar-then")
+
+CSS = """
+.ar{display:flex;flex-direction:column;gap:var(--space-10)}
+.ar-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-10)}
+.ar-who{display:flex;align-items:center;gap:var(--space-8);min-width:0}
+.ar-who b{font-size:var(--type-heading-size);font-weight:800}
+.ar-sw{position:relative}
+.ar-sw select{font:inherit;font-size:var(--type-meta-size);font-weight:700;color:var(--accent);background:transparent;border:0;min-height:var(--tap-min);cursor:pointer}
+.ar-pills{display:flex;flex-wrap:wrap;gap:var(--space-6)}
+.ar-pill{font-size:var(--type-meta-size);font-weight:700;background:var(--surface-sunken);border-radius:var(--radius-pill);padding:var(--space-4) var(--space-10);color:var(--ink-2)}
+.ar-pickline{font-size:var(--type-meta-size);color:var(--ink-2);margin:0}
+.ar-h3{margin:0;font-size:var(--type-heading-size);font-weight:800}
+.ar-chips{display:flex;flex-wrap:wrap;gap:var(--space-6)}
+.ar-list{display:flex;flex-direction:column;gap:var(--space-6)}
+.ar-row{display:flex;flex-direction:column;gap:var(--space-2)}
+button.ar-mv{all:unset;box-sizing:border-box;display:grid;grid-template-columns:var(--space-24) minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;cursor:pointer;min-height:var(--row-min);border:var(--hairline) solid var(--line);border-radius:var(--radius-9);padding:var(--space-8) var(--space-10);background:var(--surface)}
+button.ar-mv[aria-expanded="true"]{box-shadow:inset 0 0 0 var(--space-2) var(--ink)}
+.ar-k{width:var(--space-20);height:var(--space-20);border-radius:var(--radius-pill);box-shadow:inset 0 0 0 var(--hairline) var(--ink-3);display:grid;place-items:center;font-size:var(--type-small-size);font-weight:800;color:var(--ink-2)}
+.ar-p{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;font-size:var(--type-body-size)}
+.ar-p .ar-ad{color:var(--up);font-weight:800}
+.ar-p .ar-dr{color:var(--down)}
+.ar-p .ar-il{color:var(--status-il)}
+.ar-p em{font-style:normal;font-size:var(--type-small-size);color:var(--ink-3);overflow-wrap:anywhere}
+.ar-v{display:flex;flex-direction:column;align-items:flex-end;font-weight:800;font-size:var(--type-row-size);white-space:nowrap}
+.ar-v em{font-style:normal;font-size:var(--type-small-size);font-weight:600;color:var(--ink-3)}
+.ar-tools{display:flex;justify-content:flex-end;gap:var(--space-6)}
+button.ar-pin,button.ar-then{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);display:inline-flex;align-items:center;font-size:var(--type-meta-size);font-weight:700;color:var(--accent);padding:0 var(--space-6)}
+button.ar-then{justify-content:flex-start;color:var(--ink-2)}
+button.ar-then[aria-expanded="true"]{color:var(--ink);text-decoration:underline}
+button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--accent);border-radius:var(--radius-6)}
+.ar-tagc{display:inline-flex;font-size:var(--type-label-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-4);white-space:nowrap}
+.ar-tagc--out{color:var(--status-out);background:var(--status-out-tint)}
+.ar-tagc--q{color:var(--status-q);background:var(--status-q-tint)}
+.ar-line{font-size:var(--type-meta-size);color:var(--ink-2);margin:0;line-height:var(--type-meta-lh)}
+.ar-stop{font-size:var(--type-body-size);color:var(--ink);margin:0}
+.ar-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8);margin-top:var(--space-10)}
+.ar-tile{background:var(--surface-subtle);border-radius:var(--radius-9);padding:var(--space-8) var(--space-10);display:flex;flex-direction:column;gap:var(--space-2)}
+.ar-tile b{font-size:var(--type-display-row-size);font-weight:800}
+.ar-tile .ar-up{color:var(--up)} .ar-tile .ar-down{color:var(--down)}
+.ar-tile span{font-size:var(--type-meta-size);color:var(--ink-2)}
+.ar-tile .lh-label{color:var(--ink-3)}
+.ar-tw{display:grid;grid-template-columns:auto auto;justify-content:start;column-gap:var(--space-8)}
+.ar-tw b{font-size:var(--type-body-size)}
+.ar-notes{font-size:var(--type-meta-size);color:var(--ink-2);margin:var(--space-8) 0 0}
+.ar-cards{font-size:var(--type-meta-size);color:var(--ink-2)}
+.ar-tag{display:inline-block;min-width:var(--space-14);border-radius:var(--radius-3);font-size:var(--type-small-size);font-weight:800;text-align:center;color:var(--ink-on-dark);background:var(--ink)}
+.ar-tag.ar-tb{background:var(--accent)}
+.ar-cmp{width:100%;border-collapse:collapse;font-size:var(--type-meta-size);font-variant-numeric:tabular-nums}
+.ar-cmp th{font-size:var(--type-small-size);color:var(--ink-3);text-align:right;padding:var(--space-4);border-bottom:var(--hairline) solid var(--line)}
+.ar-cmp td{text-align:right;padding:var(--space-6) var(--space-4);border-bottom:var(--hairline) solid var(--line-soft)}
+.ar-cmp th:first-child,.ar-cmp td:first-child{text-align:left}
+.ar-cmp td.ar-best{font-weight:800}
+.ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-then{min-height:var(--tap-min)}
+.ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden]{display:none}
+"""
+
+JS = r"""
+// AR1: Market > Advice around the 3-week grid. One team shown (the "I'm..."
+// pick, or the first); a chip shows its goal's list and opens its first move;
+// a move shows its grid and tiles; Pin + another move compares them.
+var AR={team:'',goal:'',open:'',pin:''};
+function arBox(){return document.querySelector('[data-route="market"] [data-ar-shell]');}
+function arTeamEl(m){var b=arBox();return b?b.querySelector('[data-ar-team="'+m+'"]'):null;}
+function arShow(m,goal,push){
+  var b=arBox();if(!b){return;}
+  var ts=b.querySelectorAll('[data-ar-team]');if(!ts.length){return;}
+  var el=m?arTeamEl(m):null;if(!el){el=ts[0];}
+  m=el.getAttribute('data-ar-team');
+  for(var i=0;i<ts.length;i++){ts[i].hidden=(ts[i]!==el);}
+  var pl=b.querySelector('[data-ar-pickline]');if(pl){pl.hidden=!!(window.HUBVIEW&&window.HUBVIEW.get());}
+  if(AR.team!==m){AR.pin='';}
+  AR.team=m;
+  var go=function(){arGoal(el,goal||AR.goal||'',push);};
+  if(el.getAttribute('data-part')&&!el.getAttribute('data-loaded')&&window.HUB&&window.HUB.part){
+    el.setAttribute('data-loaded','1');el.innerHTML='<p class="v2-card-load v2-pad">Opening…</p>';
+    window.HUB.part(JSON.parse(el.getAttribute('data-part'))).then(function(p){el.innerHTML=p.html;
+      if(window.nameFit){window.nameFit(el);}go();},
+      function(){el.innerHTML='<p class="v2-card-load v2-pad">This team’s advice could not be opened. Reload the page.</p>';});
+    return;}
+  go();
+}
+function arGoal(el,key,push){
+  var ps=el.querySelectorAll('[data-ar-pane]');if(!ps.length){return;}
+  var has=false;for(var i=0;i<ps.length;i++){if(ps[i].getAttribute('data-ar-pane')===key){has=true;}}
+  if(!has){key=el.getAttribute('data-ar-default')||ps[0].getAttribute('data-ar-pane');}
+  AR.goal=key;
+  for(var j=0;j<ps.length;j++){ps[j].hidden=ps[j].getAttribute('data-ar-pane')!==key;}
+  var cs=el.querySelectorAll('[data-ar-chip]');
+  for(var k=0;k<cs.length;k++){cs[k].setAttribute('aria-pressed',String(cs[k].getAttribute('data-ar-chip')===key));}
+  var pane=el.querySelector('[data-ar-pane="'+key+'"]');var first=pane?pane.querySelector('[data-ar-mv]'):null;
+  arOpen(el,first?first.getAttribute('data-ar-mv'):'');
+  try{sessionStorage.setItem('hub.goal',key);}catch(e){}
+  if(push){try{history.replaceState(null,'','#/market/advice/'+encodeURIComponent(AR.team)+'/'+encodeURIComponent(key));}catch(e){}}
+}
+function arOpen(el,id){
+  AR.open=id;
+  var ms=el.querySelectorAll('[data-ar-mv]');
+  for(var i=0;i<ms.length;i++){ms[i].setAttribute('aria-expanded',String(ms[i].getAttribute('data-ar-mv')===id));}
+  var pins=el.querySelectorAll('[data-ar-pin]');
+  for(var p=0;p<pins.length;p++){var pk=pins[p].getAttribute('data-ar-pin');
+    pins[p].hidden=!(pk===id||(AR.pin&&pk===AR.pin));pins[p].setAttribute('aria-pressed',String(!!AR.pin&&pk===AR.pin));
+    pins[p].textContent=(AR.pin&&pk===AR.pin)?'Pinned (A) \u00b7 unpin':'Pin to compare';}
+  var A=(AR.pin&&AR.pin!==id&&id)?AR.pin:'';
+  var show=A||id||'base';
+  var gs=el.querySelectorAll('[data-ar-g]');
+  for(var j=0;j<gs.length;j++){gs[j].hidden=gs[j].getAttribute('data-ar-g')!==(el.querySelector('[data-ar-g="'+show+'"]')?show:'base');}
+  var ds=el.querySelectorAll('[data-ar-d]');
+  for(var k=0;k<ds.length;k++){ds[k].hidden=A?true:(ds[k].getAttribute('data-ar-d')!==id);}
+  var bs=el.querySelectorAll('.gd-b');for(var b=0;b<bs.length;b++){bs[b].hidden=true;}
+  var cmp=el.querySelector('[data-ar-cmp]');if(cmp){cmp.hidden=!A;cmp.innerHTML='';}
+  var gt=el.querySelector('[data-ar-gt]');
+  if(gt){gt.textContent=A?gt.getAttribute('data-cmp-t'):(id?gt.getAttribute('data-mv-t'):gt.getAttribute('data-base-t'));}
+  if(A){arCompare(el,A,id,cmp);}
+}
+function arData(el,id){var d=el.querySelector('[data-ar-d="'+id+'"]');
+  try{return d?JSON.parse(d.getAttribute('data-cmp')):null;}catch(e){return null;}}
+function arCompare(el,a,b,box){
+  var ga=el.querySelector('[data-ar-g="'+a+'"]'),gb=el.querySelector('[data-ar-g="'+b+'"]')||el.querySelector('[data-ar-g="base"]');
+  var A=arData(el,a),B=arData(el,b);if(!A||!B||!box){return;}
+  if(A.roster!==B.roster){box.innerHTML='<p class="ar-line">'+box.getAttribute('data-diff')+'</p>';return;}
+  if(ga&&gb){var ca=ga.querySelectorAll('.gd-c');for(var i=0;i<ca.length;i++){
+    var cb=gb.querySelector('.gd-c[data-gday="'+ca[i].getAttribute('data-gday')+'"]');
+    if(cb&&cb.getAttribute('data-gk')!==ca[i].getAttribute('data-gk')){var t=ca[i].querySelector('.gd-b');if(t){t.hidden=false;}}}}
+  var h=document.createElement('table');h.className='ar-cmp';
+  var hd=h.insertRow();var th0=document.createElement('th');hd.appendChild(th0);
+  [['A',A.name],['B',B.name]].forEach(function(x,ix){var th=document.createElement('th');
+    var s=document.createElement('span');s.className='ar-tag'+(ix?' ar-tb':'');s.textContent=x[0];th.appendChild(s);
+    th.appendChild(document.createTextNode(' '+x[1]));hd.appendChild(th);});
+  for(var r=0;r<A.rows.length;r++){var ra=A.rows[r],rb=B.rows[r];if(!rb||rb.k!==ra.k){continue;}
+    var tr=h.insertRow();var c0=tr.insertCell();c0.textContent=ra.label;
+    var c1=tr.insertCell(),c2=tr.insertCell();c1.textContent=ra.text;c2.textContent=rb.text;
+    if(ra.better&&ra.v!==null&&rb.v!==null&&ra.v!==rb.v){((ra.v>rb.v)===(ra.better==='high')?c1:c2).className='ar-best';}}
+  box.appendChild(h);
+}
+document.addEventListener('click',function(e){
+  var t=e.target.closest?e.target.closest('[data-ar-chip]'):null;
+  if(t){arGoal(t.closest('[data-ar-team]'),t.getAttribute('data-ar-chip'),true);return;}
+  t=e.target.closest?e.target.closest('[data-ar-mv]'):null;
+  if(t){var el=t.closest('[data-ar-team]'),id=t.getAttribute('data-ar-mv');
+    arOpen(el,(AR.open===id&&!AR.pin)?'':id);return;}
+  t=e.target.closest?e.target.closest('[data-ar-pin]'):null;
+  if(t){var el2=t.closest('[data-ar-team]'),pid=t.getAttribute('data-ar-pin');
+    AR.pin=(AR.pin===pid)?'':pid;arOpen(el2,AR.open);return;}
+});
+document.addEventListener('change',function(e){
+  var s=e.target.closest?e.target.closest('[data-ar-other]'):null;
+  if(s&&s.value){var v=s.value;s.value='';arShow(v,AR.goal,true);}
+});
+function arRoute(){
+  var h=location.hash;if(h.indexOf('#/market')!==0){return;}
+  var m=/^#\/market\/advice(?:\/([^\/?]+))?(?:\/([^\/?]+))?/.exec(h);
+  var team=m&&m[1]?decodeURIComponent(m[1]):((window.HUBVIEW&&window.HUBVIEW.get())||'');
+  var goal=m&&m[2]?decodeURIComponent(m[2]):'';
+  if(!goal){var q=/[?&]goal=([^&]+)/.exec(h);if(q){goal=decodeURIComponent(q[1]);}}
+  if(!goal){try{goal=sessionStorage.getItem('hub.goal')||'';}catch(e){goal='';}}
+  arShow(team,goal,false);
+}
+window.arRoute=arRoute;
+window.addEventListener('hashchange',arRoute);
+document.addEventListener('hub:viewer',function(){if(location.hash.indexOf('#/market')===0){arShow((window.HUBVIEW&&window.HUBVIEW.get())||'',AR.goal,false);}});
+setTimeout(arRoute,0);
+"""
+
+DIFF_LINE = "Priced from a different roster: a claim week’s moves compare only with each other."
+GRID_SUB = "Starts each day (who plays and fits a seat). Tap a day for who plays."
+
+
+def _name(p: dict, cls: str = "") -> str:
+    inner = clean(p["name"])
+    if p.get("href"):
+        return f'<a class="v2-pl v2-tap{" " + cls if cls else ""}" href="{clean(p["href"])}">{inner}</a>'
+    return f'<span class="{cls}">{inner}</span>'
+
+
+MID = " \u00b7 "
+
+
+def _tagc(p: dict) -> str:
+    """A move's tags (his status chips, the Players row's text): the short
+    form shown, the full text its title (BX1: names over chips)."""
+    out = []
+    for t in p.get("tags") or []:
+        k = " ar-tagc--out" if t.startswith(("O", "OFS")) and not t.startswith("OVR") else \
+            " ar-tagc--q" if t.startswith(("Q", "D")) else ""
+        short = t.split(MID)[0]
+        out.append(f' <span class="ar-tagc{k}" data-short="{clean(short)}" title="{clean(t)}">{clean(t)}</span>')
+    return "".join(out)
+
+
+def _move_text(r: dict) -> str:
+    o = [f'<span><span class="ar-ad">+ {clean(r["add"]["name"])}</span>{_tagc(r["add"])}']
+    for x in r["lines"]:
+        k = "ar-il" if x["kind"] == "il" else "ar-dr"
+        o.append(f' <span class="{k}">{clean(x["sign"])} {clean(x["name"])}</span>')
+    o.append("</span>")
+    return "".join(o)
+
+
+def _tiles(tiles: list, cost: list) -> str:
+    o = ['<div class="ar-mini">']
+    for t in tiles:
+        d = {"up": "ar-up", "down": "ar-down"}.get(t.get("dir"), "")
+        if t.get("rows"):
+            val = ('<span class="ar-tw">' + "".join(
+                f'<span>{clean(r["label"])}</span><b class="{ {"up": "ar-up", "down": "ar-down"}.get(r["dir"], "")}">'
+                f'{clean(r["value"])}</b>' for r in t["rows"]) + "</span>")
+        else:
+            val = f'<b class="{d}">{clean(t["value"])}</b>'
+        o.append(f'<div class="ar-tile"><span class="lh-label">{clean(t["label"])}</span>{val}</div>')
+    o.append('<div class="ar-tile"><span class="lh-label">The cost</span>'
+             + "".join(f"<span>{clean(c)}</span>" for c in cost) + "</div></div>")
+    return "".join(o)
+
+
+def _row(r: dict, show_pin: bool = True) -> str:
+    o = [f'<div class="ar-row"><button type="button" class="ar-mv" data-ar-mv="{clean(r["id"])}" aria-expanded="false">'
+         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}<em>{clean(r["why"])}</em>'
+         + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
+         + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>']
+    tools = []
+    th = r.get("then")
+    if th:
+        tools.append(f'<button type="button" class="ar-then" data-ar-mv="{clean(th["id"])}" aria-expanded="false">'
+                     f'Then: + {clean(th["add"]["name"])}'
+                     + "".join(f' {clean(x["sign"])} {clean(x["name"])}' for x in th["lines"])
+                     + f' &middot; {clean(th["value"])} {clean(th["label"])}</button>')
+    if show_pin:
+        tools.append(f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
+                     "Pin to compare</button>")
+        if th:
+            tools.append(f'<button type="button" class="ar-pin" data-ar-pin="{clean(th["id"])}" aria-pressed="false" '
+                         "hidden>Pin to compare</button>")
+    if tools:
+        o.append('<div class="ar-tools">' + "".join(tools) + "</div>")
+    o.append("</div>")
+    return "".join(o)
+
+
+def team_html(tv: dict, mark_of) -> str:
+    """One team's Advice page (lazy part when published)."""
+    t = tv["teamd"]
+    o = ['<div class="ar-top"><span class="ar-who">' + mark_of(t) + f'<b>{clean(t["team"])}</b></span>'
+         '<label class="ar-sw"><select data-ar-other aria-label="Other teams"><option value="" selected>Other teams '
+         '▾</option>' + "".join(f'<option value="{clean(x["m"])}">{clean(x["team"])}</option>'
+                                     for x in tv["others"]) + "</select></label></div>",
+         '<div class="ar-pills">' + "".join(f'<span class="ar-pill">{clean(x)}</span>'
+                                            for x in (tv["head"]["adds"], tv["head"]["window"]) if x) + "</div>"]
+    # the grid card: the base grid, each move's grid, its tiles, compare
+    o.append('<section class="lh-card v2-gap8"><h3 class="ar-h3" data-ar-gt data-base-t="Your next 3 weeks" '
+             'data-mv-t="Your next 3 weeks, with the move" data-cmp-t="Your next 3 weeks: A on the grid, B marked where it '
+             'differs">Your next 3 weeks</h3>'
+             f'<p class="ar-line">{clean(GRID_SUB)}</p>'
+             f'<div data-ar-g="base">{grid_html(tv["grid"], tv["m"] + "-base")}</div>')
+    for mid, mv in tv["moves"].items():
+        if mv["grid"]:
+            o.append(f'<div data-ar-g="{clean(mid)}" hidden>{grid_html(mv["grid"], tv["m"] + "-" + mid, legend="move")}'
+                     "</div>")
+    for mid, mv in tv["moves"].items():
+        cmp = dict(mv["cmp"], roster=mv["roster"])
+        o.append(f'<div data-ar-d="{clean(mid)}" hidden data-cmp=\'{clean(json.dumps(cmp, separators=(",", ":")))}\'>'
+                 f'<p class="ar-line"><b>{clean(mv["head"])}</b></p>'
+                 + (f'<p class="ar-line">{clean(mv["missing"])}</p>' if mv["missing"] else "")
+                 + _tiles(mv["tiles"], mv["cost"])
+                 + "".join(f'<p class="ar-notes">{clean(n)}</p>' for n in mv["notes"])
+                 + (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
+                    if mv.get("players") else "") + "</div>")
+    o.append(f'<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
+    # the chips and each goal's list
+    o.append('<div class="ar-chips" role="group" aria-label="Play for">'
+             + "".join(f'<button type="button" class="v2-fchip" data-ar-chip="{clean(c["key"])}" '
+                       f'aria-pressed="false">{clean(c["chip"])}</button>' for c in tv["chips"]) + "</div>")
+    for c in tv["chips"]:
+        p = tv["panes"][c["key"]]
+        o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
+                 f'<h3 class="ar-h3">{clean(p["title"])}</h3>'
+                 + (f'<p class="ar-line">{clean(p["sub"])}</p>' if p["sub"] else "")
+                 + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
+                 + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
+                 + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))
+        if p["rows"]:
+            o.append('<div class="ar-list">' + "".join(_row(r) for r in p["rows"]) + "</div>")
+        if p["stop"]:
+            o.append(f'<p class="ar-stop">{clean(p["stop"])}</p>')
+        if p["asof"]:
+            o.append(f'<span class="lh-sub">{clean(p["asof"])}</span>')
+        o.append("</section>")
+    return "".join(o)
+
+
+def shell_html(av: dict, mark_of, parts: dict = None) -> str:
+    """The Advice segment: the pick line, then one box per team (a lazy part
+    when published; inline in the preview). The script shows one."""
+    o = ['<div class="ar" data-ar-shell>']
+    if av.get("error") or av.get("empty"):
+        o.append(f'<section class="lh-card"><p class="ar-stop">{clean(av["error"] or av["empty"])}</p></section></div>')
+        return "".join(o)
+    o.append(f'<p class="ar-pickline" data-ar-pickline>{clean(av["pick_line"])}</p>')
+    for i, m in enumerate(av["order"]):
+        tv = av["teams"][m]
+        ref = (parts or {}).get(m)
+        attrs = f' data-ar-team="{clean(m)}" data-ar-default="{clean(tv["default"])}"' + ("" if i == 0 else " hidden")
+        if ref:
+            o.append(f'<div class="ar"{attrs} data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'></div>')
+        else:
+            o.append(f'<div class="ar"{attrs}>{team_html(tv, mark_of)}</div>')
+    if av.get("foot"):
+        o.append(f'<span class="lh-sub">{clean(av["foot"])}</span>')
+    o.append("</div>")
+    return "".join(o)

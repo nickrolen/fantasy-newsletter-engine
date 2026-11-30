@@ -165,16 +165,21 @@ def advice(goals: bool = True) -> dict:
 
 def advice_view(p: dict, adv: dict = None, *, keep: dict = None) -> dict:
     """p["v2"]["market"]["advice"] rebuilt from `adv` (default advice()) on the
-    world: the real strip (market._strip_fn over the world's range source)."""
-    from modules.hub_v2 import market
+    world. AR1: the redesigned page (hub_v2/advice_page.py) on the world's own
+    range source and day; a file without AR1's options lists Balanced's plan
+    step and each goal's stop line."""
+    from modules.hub_v2 import advice_page
     wd = world()
     w = wd["w"]
     adv = adv or advice()
     v2 = p["v2"]
     order = list(v2["team_order"])
     team_of = {m: v2["teams"][m]["team"] for m in order}
-    strip = market._strip_fn({"ranges": w["src"], "fa_av": w["fa_av"], "wk_dates": w["wk_dates"], "advice": adv})
     k = dict(KEEP if keep is None else keep)
-    p["v2"]["market"]["advice"] = market.advice_view(adv, order, team_of, lambda n: "", show_title=True,
-                                                     strip=strip, keep=lambda n: k.get(n))
+    ctx = {"ranges": w["src"], "fa_av": w["fa_av"], "wk_dates": w["wk_dates"], "today": w["today"], "week": w["week"]}
+    p["v2"]["market"]["advice"] = advice_page.build(adv, ctx, order, team_of, lambda n: "", lambda n: k.get(n),
+                                                    show_title=True)
+    segs = p["v2"]["market"]["segs"]
+    if not any(x == "advice" for x, _l in segs):
+        segs.insert(2, ["advice", "Advice"])
     return p

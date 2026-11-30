@@ -80,103 +80,6 @@ def test_points_come_first_and_the_reason_leads_with_points_for_a_better_player(
 # Part D: the picker and the cards
 # =============================================================================
 
-def _goals_view(**kw):
-    from test_hub_v2_market import _payload
-    return _payload(advice=MF.advice_with_goals(**kw))["v2"]["market"]["advice"]["goals"]
-
-
-def test_the_picker_and_each_goals_cards():
-    g = _goals_view()
-    assert [x["key"] for x in g["picker"]] == ["balanced", "next", "next2"]
-    assert [x["key"] for x in g["weeks"]] == ["week:11"]
-    nxt = {c["m"]: c for c in g["panes"]["next"]["cards"]}
-    assert nxt["Marcus"]["rows"][0]["weeks"][0] == {"label": "Wk 10", "value": "+9.4%", "dir": "up"}
-    assert [c["label"] for c in nxt["Marcus"]["costs"]] == ["Week 10 win chance", "Week 11 win chance",
-                                                             "Title odds", "Adds"]
-    assert nxt["Tyler"]["line"] == al.GOALS_SAME and nxt["Dana"]["line"] == al.GOALS_NOISE
-    assert nxt["Jordan"]["line"] == al.EMPTY_V2["adds"]
-    far = {c["m"]: c for c in g["panes"]["week:11"]["cards"]}["Marcus"]
-    assert far["costs"][0]["strip"] and far["costs"][0]["label"] == "Week 10"
-    assert far["as_of"] == "As of 12:04 AM." and "Priced against Pick & Roll Call\u2019s roster today." in far["caveat"]
-    assert any(c["label"] == "Roster spot" for c in far["costs"])
-
-
-def test_far_goals_are_hidden_until_far_public():
-    g = _goals_view(far_public=False)
-    assert [x["key"] for x in g["picker"]] == ["balanced", "next", "next2"] and g["weeks"] == []
-    assert "week:11" not in g["panes"]
-
-
-def test_no_picker_when_the_goals_failed_or_are_off():
-    assert _goals_view(error="RuntimeError: x") is None
-    old = al.goals_on
-    try:
-        al.goals_on = lambda cfg=None: False
-        assert _goals_view() is None
-    finally:
-        al.goals_on = old
-
-
-@pytest.mark.slow
-def test_the_page_carries_the_picker_and_the_goal_panes():
-    import test_hub_v2 as T2
-    from test_hub_v2_market import _payload
-    h = T2.render(_payload(advice=MF.advice_with_goals()))
-    a = h[h.index('data-pane-of="advice"'):]
-    a = a[:a.index('<div class="v2-sec"', 10) if '<div class="v2-sec"' in a[10:] else len(a)]
-    assert 'data-goal="balanced" aria-pressed="true"' in a and 'data-goal="next"' in a
-    assert 'data-goalweek' in a and '<option value="week:11">Wk 11</option>' in a
-    assert 'data-goal-pane="balanced"' in a and 'data-goal-pane="next" hidden' in a
-    assert "Same move as Balanced." in a and "What it costs" in a
-    assert 'id="gnext-' in a and 'id="gweek-11-' in a                 # the panes' own ids
-
-
-@pytest.mark.slow
-def test_publish_makes_each_goal_a_part_and_keeps_the_first_load():
-    import shutil
-    import tempfile
-    from pathlib import Path
-    import test_hub_v2 as T2
-    from test_hub_v2_players import synth_cards
-    from modules.hub_v2 import publish as v2pub
-    from test_hub_v2_market import _payload
-    sizes = {}
-    for label, adv in (("without", MF.advice_latest()), ("with", MF.advice_with_goals())):
-        with tempfile.TemporaryDirectory() as tmp:
-            base, out = Path(tmp) / "base", Path(tmp) / "out"
-            base.mkdir()
-            e = T2._archive(base)
-            p = _payload(advice=adv)
-            p["v2"]["issue"]["file"] = e["enc"]
-            p["newsletter"]["current"]["file"] = e["enc"]
-            rep = v2pub.build(base, p, T2.PASS, salt=b"\x09" * 16, out_dir=out, iterations=1000, terms=T2.TERMS,
-                              now=T2.GEN, pictures=[], cards=synth_cards(p))
-            sizes[label] = (rep["served_bytes"], rep.get("advice_goal_parts") or {})
-            if label == "with":
-                html = (out / "index.html").read_text(encoding="utf-8")
-                assert "Streak Guy" not in html                    # encrypted, never plaintext
-    assert sizes["without"][1] == {} and set(sizes["with"][1]) == {"next", "next2", "week:11"}
-    assert sizes["with"][0] <= v2pub.target_bytes()       # the first load (index.html as served) against config hub.first_load_target_bytes (AG3a)
-    print("first load without / with goals:", sizes["without"][0], sizes["with"][0], sizes["with"][1])
-
-
-@pytest.mark.slow
-def test_the_4b_rules_hold_on_the_picker_and_the_goal_cards():
-    import re
-    import test_hub_v2 as T2
-    from test_hub_v2_market import _payload
-    h = T2.render(_payload(advice=MF.advice_with_goals()))
-    assert not [b for b in T2.tap_violations(h) if any(c.startswith(("adv",)) for c in b[1])]
-    i = h.index('data-pane-of="advice"')
-    a = h[i:h.find('data-pane-of="', i + 20)]
-    for b in re.findall(r'<button type="button" class="adv-(?:row|bk|crow adv-crow--btn)[^>]*>', a):
-        assert 'aria-controls="' in b and 'aria-expanded="false"' in b
-    ids = re.findall(r'id="([^"]+)"', a)
-    assert len(ids) == len(set(ids))                                     # the panes' ids never collide
-    for c in re.findall(r'<button type="button" class="v2-fchip adv-chip"[^>]*>', a):
-        assert "data-goal=" in c and "aria-pressed=" in c
-
-
 def test_moved_keeps_the_hubs_name_rules_for_an_accented_name():
     """11-25 (the reviewer, on the real state): Moved merged the player info into
     a plain dict, so a roster's "Luka Doncic" missed info's "Luka Dončić" and
@@ -199,3 +102,34 @@ def test_moved_keeps_the_hubs_name_rules_for_an_accented_name():
     assert mv.info["Luka Doncic"]["nba_team"] == "LAL"
     assert mv.info["Free Guy"]["nba_team"] == "NYK"
     assert "Free Guy" in mv.rosters["M1"] and "A Player" not in mv.rosters["M1"]
+
+
+# AR1 (11-30): the goals' picker and per-goal card panes became one team's chips over one list
+# (hub_v2/advice_page.py); their tests (chips, far_public, failed goals, the parts, the 4b rules) are
+# tests/test_ar1_advice_redesign.py's.
+
+
+@pytest.mark.slow
+def test_publish_makes_each_teams_advice_a_part_and_keeps_the_first_load(tmp_path):
+    """AR1: each team's Advice page (the grid, the chips' lists, each move's grid) is one
+    encrypted part; the first load carries none of it and stays under the target."""
+    import json
+    import re
+    from test_hub_v2 import synth_payload, PASS, TERMS, GEN, _archive
+    from test_hub_v2_players import synth_cards
+    from modules.hub_v2 import publish as v2pub
+    base, out = tmp_path / "base", tmp_path / "out"
+    base.mkdir()
+    e = _archive(base)
+    p = synth_payload()
+    p["v2"]["issue"]["file"] = e["enc"]
+    p["newsletter"]["current"]["file"] = e["enc"]
+    rep = v2pub.build(base, p, PASS, salt=b"\x09" * 16, out_dir=out, iterations=1000, terms=TERMS, now=GEN,
+                      pictures=[], cards=synth_cards(p))
+    assert set(rep["advice_team_parts"]) == set(p["v2"]["team_order"])
+    assert all(n <= 60_000 for n in rep["advice_team_parts"].values())
+    assert rep["served_bytes"] <= v2pub.target_bytes()
+    inner = v2pub.open_inner(PASS, json.loads(re.search(r'id="hub-bundle">(.*?)</script>',
+                                                        (out / "index.html").read_text(encoding="utf-8"),
+                                                        re.S).group(1)))
+    assert 'data-ar-chip="' not in inner["page"] and 'data-gday="' not in inner["page"].split("data-ar-shell")[1][:2000]

@@ -369,7 +369,7 @@ def test_a_players_name_is_never_ellipsized_and_the_chips_give_way():
     assert ".lh-name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}" in css
     for rule in re.findall(r"([^{}]*\.lh-name[^{}]*)\{([^}]*)\}", css):
         assert "ellipsis" not in rule[1], rule
-    for sel in (".adv-add b", ".adv-nms"):
+    for sel in (".ar-p .ar-ad", ".ar-p em"):                    # AR1: the move rows
         body = re.search(re.escape(sel) + r"\{([^}]*)\}", css).group(1)
         assert "ellipsis" not in body and "nowrap" not in body, sel
     # the Advice tags carry their short text; the name is marked

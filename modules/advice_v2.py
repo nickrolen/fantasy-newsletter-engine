@@ -955,13 +955,14 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
     R, IL, back = after_step(st, activation_step(inputs, manager))     # 44a: a move after the step
 
     def _tot(roster):
-        p, s, bw = _totals(ctx, roster)
         if screen_weeks is None:
+            p, s, _bw = _totals(ctx, roster)
             return p, s
-        missing = [int(w) for w in screen_weeks if int(w) not in bw]
-        if missing:
-            raise KeyError(f"the screen's weeks {missing} are not in the valuation context")
-        return sum(bw[int(w)] for w in screen_weeks), s
+        # AR1 (11-30): only the screen's weeks' days are summed (marginal_value.
+        # roster_week_totals: the same day totals, so the same points as by_week's);
+        # the starts are those weeks' too (screen_starts; nothing ranks on them)
+        bw, starts = mv.roster_week_totals(ctx, list(roster), [int(w) for w in screen_weeks])
+        return sum(float(np.mean(bw[int(w)])) for w in screen_weeks), float(starts.mean())
 
     base_p, base_s = _tot(R)
 

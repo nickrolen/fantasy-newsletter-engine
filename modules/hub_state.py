@@ -1704,6 +1704,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                           for i, c in enumerate(fcols["cols"])],
             "advice_on": advice_raw is not None, "advice": advice_raw, "show_title": al.show_title_odds(),
             "first_day": first_day, "ranges": rsrc, "proj": proj, "wk_dates": wk_dates,
+            "today": today, "week": week,                                 # AR1: the Advice grid's weeks
             "range_list": sched_ctx_ranges(fcols, week, today, {int(w): list(v) for w, v in wk_dates.items()})},
         echo=echo)
     # 5e: Home's Last night . Tonight and Moves window (modules/hub_v2/home.py), each soft

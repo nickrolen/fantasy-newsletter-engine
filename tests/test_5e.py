@@ -166,9 +166,7 @@ def test_rest_of_season_is_one_total_column_with_the_weeks_in_its_tap():
 
 
 def test_advice_names_its_weeks_and_labels_its_starts_expected():
-    assert "win weeks 6 and 7" in market.intro([6, 7])
-    assert "this week and next" not in market.intro([6, 7])
-    assert "win week 15" in market.intro([15, None])
+    # (AR1: market.intro went with the old cards; the new page names its weeks on the grid)
     from modules import advice_live as al
     t = al.v2_tiles({"dstarts": [1.0, 0.5], "dpts": [10, 5]}, show_title=False)
     assert [x["label"] for x in t] == ["Points", "Exp. starts"]          # Part B (advice goals): points first

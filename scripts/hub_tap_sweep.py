@@ -220,23 +220,18 @@ def states_for(page, route):
         // 5d2: Team > Schedule's week chips and a day's tap; the Players groups (and the Box score's
         // totals); Market's ranges
         s.querySelectorAll('[data-swk]').forEach(b=>out.push(['swk', b.getAttribute('data-swk')]));
-        if(s.querySelector('[data-sched] .v2-sday')) out.push(['sday','0']);
+        if(s.querySelector('[data-sched] .gd-c')) out.push(['sday','0']);
         s.querySelectorAll('[data-pgrp]').forEach(b=>out.push(['pgrp', b.getAttribute('data-pgrp')]));
         if(s.querySelector('[data-pgroup="box"]')) out.push(['boxv','tot']);
         const r=s.querySelector('[data-section="available"]')?s.querySelector('select[data-mkr]'):null;
         if(r){[...r.options].forEach(o=>out.push(['mkr', o.value]));}
-        // Advice goals (Part D): each goal chip, each week of "A week", a far goal's cost strip opened
-        s.querySelectorAll('[data-goal]').forEach(b=>out.push(['goal', b.getAttribute('data-goal')]));
-        const gw=s.querySelector('select[data-goalweek]');
-        if(gw){[...gw.options].filter(o=>o.value).forEach(o=>out.push(['goal', o.value]));
-          const f=[...gw.options].find(o=>o.value); if(f) out.push(['goalstrip', f.value]);}
-        // AC1: each goal's first move opened and a day of its strip tapped (the readout), Rest of
-        // season's week chip opened and a day in it; Balanced's too (with or without goals)
-        if(s.querySelector('[data-pane-of="advice"] .adv-days')||s.querySelector('[data-goal-pane]')){
-          out.push(['advday','balanced']);
-          s.querySelectorAll('[data-goal]').forEach(b=>{const g=b.getAttribute('data-goal');
-            if(g!=='balanced') out.push(['advday', g]); if(g==='ros') out.push(['advchip', g]);});
-          if(gw){const f2=[...gw.options].find(o=>o.value); if(f2) out.push(['advday', f2.value]);}}
+        // AR1: Advice -- each team's chips (one goal each), its first move opened, a day of the grid
+        // tapped; a pinned compare; another team through "Other teams"
+        const sh=s.querySelector('[data-ar-shell]');
+        if(sh){const t0=sh.querySelector('[data-ar-team]:not([hidden])');
+          (t0?[...t0.querySelectorAll('[data-ar-chip]')]:[]).forEach(b=>out.push(['archip', b.getAttribute('data-ar-chip')]));
+          out.push(['arday','base']); out.push(['arcmp','pin']);
+          const o=t0?t0.querySelector('select[data-ar-other] option[value]:not([value=""])'):null; if(o) out.push(['arteam', o.value]);}
         // BX1: the Box score's first and last banked night, and the second team's box
         if(s.querySelector('.lh-seg button[data-pane="box"]')){out.push(['bxday','first']); out.push(['bxday','last']);
           out.push(['bxteam','1']);}
@@ -251,27 +246,21 @@ def states_for(page, route):
 APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')].find(x=>!x.hidden);
   const seg=(g,pn)=>{const b=s.querySelector('.lh-seg[data-seg="'+g+'"] button[data-pane="'+pn+'"]'); if(b) b.click();};
   if(k==='swk'){seg('team','schedule'); const b=s.querySelector('[data-swk="'+p+'"]'); if(b) b.click();}
-  else if(k==='sday'){seg('team','schedule'); const b=s.querySelector('[data-swpane]:not([hidden]) .v2-sday'); if(b) b.click();}
+  else if(k==='sday'){seg('team','schedule'); const b=s.querySelector('[data-swpane]:not([hidden]) .gd-c'); if(b) b.click();}
   else if(k==='pgrp'){const b=s.querySelector('[data-pgrp="'+p+'"]'); if(b) b.click();}
   else if(k==='boxv'){const g=s.querySelector('[data-pgrp="box"]'); if(g) g.click();
     setTimeout(()=>{const b=s.querySelector('[data-pgroup="box"] [data-boxv="tot"]'); if(b) b.click();},300);}
   else if(k==='mkr'){seg('market','available'); const x=s.querySelector('select[data-mkr]'); x.value=p;
     x.dispatchEvent(new Event('change',{bubbles:true}));}
-  else if(k==='goal'||k==='goalstrip'){seg('market','advice');
-    if(p.indexOf('week:')===0&&!s.querySelector('[data-goal="'+p+'"]')){const x=s.querySelector('select[data-goalweek]'); x.value=p;
-      x.dispatchEvent(new Event('change',{bubbles:true}));}
-    else{const b=s.querySelector('[data-goal="'+p+'"]'); if(b) b.click();}
-    if(k==='goalstrip'){setTimeout(()=>{const c=s.querySelector('[data-goal-pane]:not([hidden]) .adv-crow--btn');
-      if(c) c.click(); const r=s.querySelector('[data-goal-pane]:not([hidden]) .adv-row'); if(r) r.click();},400);}}
-  else if(k==='advday'||k==='advchip'){seg('market','advice');
-    if(p.indexOf('week:')===0&&!s.querySelector('[data-goal="'+p+'"]')){const x=s.querySelector('select[data-goalweek]'); x.value=p;
-      x.dispatchEvent(new Event('change',{bubbles:true}));}
-    else{const b=s.querySelector('[data-goal="'+p+'"]'); if(b) b.click();}
-    setTimeout(()=>{const pane=s.querySelector('[data-goal-pane]:not([hidden])')||s.querySelector('[data-pane-of="advice"]');
-      if(!pane) return; const r=pane.querySelector('.adv-row'); if(r&&r.getAttribute('aria-expanded')!=='true') r.click();
-      const det=pane.querySelector('.adv-det:not([hidden])'); if(!det) return;
-      if(k==='advchip'){const c=det.querySelector('.adv-wchip'); if(c) c.click();}
-      const d=[...det.querySelectorAll('.adv-dy')].find(x=>x.offsetParent); if(d) d.click();},400);}
+  else if(k==='archip'||k==='arday'||k==='arcmp'||k==='arteam'){seg('market','advice');
+    const T=()=>s.querySelector('[data-ar-shell] [data-ar-team]:not([hidden])');
+    if(k==='arteam'){const x=T()&&T().querySelector('select[data-ar-other]'); if(x){x.value=p;
+      x.dispatchEvent(new Event('change',{bubbles:true}));}}
+    else if(k==='archip'){const b=T()&&T().querySelector('[data-ar-chip="'+p+'"]'); if(b) b.click();}
+    setTimeout(()=>{const t=T(); if(!t) return;
+      if(k==='arday'){const d=t.querySelector('[data-ar-g]:not([hidden]) .gd-c'); if(d) d.click();}
+      if(k==='arcmp'){const pin=t.querySelector('[data-ar-pin]:not([hidden])'); if(pin) pin.click();
+        const rows=[...t.querySelectorAll('[data-ar-pane]:not([hidden]) button.ar-mv')]; if(rows[1]) rows[1].click();}},400);}
   else if(k==='bxday'||k==='bxteam'){const b0=s.querySelector('.lh-seg button[data-pane="box"]'); if(b0) b0.click();
     setTimeout(()=>{const bx=s.querySelector('.v2-bx'); if(!bx) return;
       if(k==='bxteam'){const t=bx.querySelector('[data-bx-team="1"]'); if(t) t.click(); return;}
@@ -353,8 +342,8 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
                             page.evaluate("(v) => { const s=[...document.querySelectorAll('.v2-screen')].find(x=>!x.hidden);"
                                           " const x=s.querySelector('select[data-ts-season]'); x.value=v;"
                                           " x.dispatchEvent(new Event('change',{bubbles:true})); }", p)
-                        elif k in ("swk", "sday", "pgrp", "boxv", "mkr", "me", "goal", "goalstrip", "advday",
-                                   "advchip", "bxday", "bxteam"):       # 5d2, 5e, goals, AC1, BX1
+                        elif k in ("swk", "sday", "pgrp", "boxv", "mkr", "me", "archip", "arday", "arcmp",
+                                   "arteam", "bxday", "bxteam"):        # 5d2, 5e, AR1 (Advice), BX1
                             page.evaluate(APPLY_5D2, [k, p])
                             page.wait_for_timeout(500)
                         elif k == "toggle":

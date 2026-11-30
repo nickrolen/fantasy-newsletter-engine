@@ -191,88 +191,26 @@ def test_every_player_name_opens_his_card_and_every_team_chip_its_team():
 
 def test_the_4b_rules_hold_on_market():
     h = render()
-    assert not [b for b in tap_violations(h) if any(c.startswith(("adv", "v2-mk", "v2-mv")) for c in b[1])]
+    assert not [b for b in tap_violations(h) if any(c.startswith(("ar-", "gd-", "v2-mk", "v2-mv")) for c in b[1])]
     m = _market_html(h)
     assert "http://" not in m and "https://" not in m                  # offline
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", page.pm.CSS) and not re.search(r"\d+px", page.pm.CSS)
     assert not re.search(r"onmouse|:hover", m + page.pm.CSS)          # nothing hover-only
     for b in re.findall(r'<button type="button" class="v2-mkcell"[^>]*>', m):
         assert 'aria-label="' in b and 'aria-expanded="false"' in b
-    for b in re.findall(r'<button type="button" class="adv-(?:row|bk)[^>]*>', m):
-        assert 'aria-controls="' in b and 'aria-expanded="false"' in b
-    assert 'aria-label="Another team wants him too"' in m
+    for b in re.findall(r'<button type="button" class="ar-mv[^>]*>', m):      # AR1: each move opens on the grid
+        assert 'data-ar-mv="' in b and 'aria-expanded="false"' in b
+    for b in re.findall(r'<button type="button" class="gd-c[^>]*>', m):       # AR1: each day taps
+        assert 'aria-label="' in b and 'aria-pressed="false"' in b
 
 
 # =============================================================================
 # B. the advice view
 # =============================================================================
 
-def _card(h: str, m: str) -> str:
-    a = _pane(h, "advice")
-    i = a.index(f'data-manager="{m}"')
-    j = a.find("</section>", i)
-    return a[i:j]
-
-
-def test_the_order_activation_step_1_then_step_2_the_plan_line_the_backup():
-    c = _card(render(), "Marcus")
-    then = [x.start() for x in re.finditer("adv-then", c)]
-    assert len(then) == 2                                              # between the three rows
-    marks = [c.index("adv-row--il"), then[0], c.index('aria-label="Step 1"'), then[1],
-             c.index('aria-label="Step 2"'), c.index('class="adv-plan"'), c.index('class="adv-bk"')]
-    assert marks == sorted(marks)
-    assert "Activate from IL \u00b7 no add" in c and "&#8634;" in c
-    assert "Win % change" in c
-    v = visible_text(c)
-    assert "All three" in v and "title odds +2.6%" in v
-
-
-def test_every_row_starts_closed_and_opens_its_own_part():
-    a = _pane(render(), "advice")
-    rows = re.findall(r'<button type="button" class="adv-(?:row|bk)[^"]*" aria-expanded="(\w+)" aria-controls="(\w+)"', a)
-    assert rows and all(e == "false" for e, _ in rows)
-    for _e, did in rows:
-        assert re.search(rf'<div class="adv-det" id="{did}" hidden>', a)
-
-
-def test_the_flag_only_on_a_contested_add():
-    h = render()
-    mc, tc = _card(h, "Marcus"), _card(h, "Tyler")
-    s1 = mc[mc.index('aria-label="Step 1"'):mc.index('aria-label="Step 2"')]
-    s2 = mc[mc.index('aria-label="Step 2"'):]
-    assert "adv-flag" not in s1 and "adv-flag" in s2 and "adv-flag" in tc
-    assert "Also wanted by" in s2 and 'href="#/teams/Tyler"' in s2
-
-
-def test_both_moves_when_an_activation_and_one_step():
-    adv = MF.advice_latest()
-    e = adv["managers"]["Marcus"]
-    e["plan"] = e["plan"][:1]
-    e["plan_total"]["v2"] = dict(e["plan_total"]["v2"], label=al.PLAN_LABELS[2], rows=2)
-    c = _card(render(_payload(advice=adv)), "Marcus")
-    assert "Both moves" in visible_text(c) and "All three" not in visible_text(c)
-    # no plan line with one row
-    tc = _card(render(), "Tyler")
-    assert 'class="adv-plan"' not in tc
-
-
-def test_title_odds_switch_off_leaves_no_tile_and_no_plan_title():
-    h = render(_payload(advice=MF.advice_latest(show_title=False), show_title=False))
-    a = _pane(h, "advice")
-    assert "Title odds" not in visible_text(a) and "title odds" not in visible_text(a)
-    # AC1: no simulated Starts or Points tile; this fixture has no range source, so each card says its
-    # days can't be counted (advice_live.DAYS_MISSING) and keeps Win %
-    assert "Exp. starts" not in visible_text(a) and "Points" not in visible_text(a)
-    assert visible_text(a).count("can\u2019t be counted here") >= 3 and visible_text(a).count("Win %") >= 3
-    h2 = render()
-    assert "Title odds" in visible_text(_pane(h2, "advice"))
-
-
-def test_the_one_sentence_states():
-    h = render()
-    assert "Standing pat is best this week." in visible_text(_card(h, "Dana"))
-    assert "No adds left. Resets Monday." in visible_text(_card(h, "Jordan"))
-    assert "adv-row" not in _card(h, "Dana") and "adv-row" not in _card(h, "Jordan")
+# AR1 (11-30): the per-team cards of Advice.html v5 (activation row, steps, plan line, backup,
+# flags, one-sentence states, title line) were replaced by one team's page around the 3-week
+# grid; their tests moved to tests/test_ar1_advice_redesign.py (the same states, the new page).
 
 
 def test_every_number_in_the_advice_view_is_an_engine_string():
@@ -283,30 +221,11 @@ def test_every_number_in_the_advice_view_is_an_engine_string():
         assert any(num in s for s in pool), num
 
 
-def test_a_negative_activation_renders_as_it_is():
-    p = _payload(advice=MF.advice_latest(act_dwp=(-0.011, 0.048)))
-    c = _card(render(p), "Marcus")
-    il = c[c.index("adv-row--il"):c.index('aria-label="Step 1"')]
-    assert f'<span class="adv-v adv-v--down">{MINUS}1.1%</span>' in il
-    assert '<span class="adv-v">+4.8%</span>' in il
-
-
-def test_a_file_from_before_4c3_still_renders_with_no_activation_numbers():
-    p = _payload(advice=MF.advice_latest(pre_4c3=True))
-    c = _card(render(p), "Marcus")
-    il = c[c.index("adv-row--il"):c.index('aria-label="Step 1"')]
-    assert "\u2014" in visible_text(il) and "%" not in visible_text(il)
-    assert "Marcus Hurt is back for week 10" in visible_text(c)          # its reason: the step's own text
-    assert "+4.6%" in visible_text(c)                                   # the steps' strings, from their numbers
-    # the plan line without the activation (its total is the steps') still says how many rows
-    assert "Both moves" in visible_text(c)
-
-
 def test_advice_failed_or_season_over_says_so_and_shows_no_pick():
     adv = MF.advice_latest()
     adv["error"] = "boom"
     a = _pane(render(_payload(advice=adv)), "advice")
-    assert "Advice could not be updated" in a and "adv-row" not in a
+    assert "Advice could not be updated" in a and "ar-mv" not in a
 
 
 # =============================================================================
@@ -552,20 +471,3 @@ def test_real_market_in_every_segment_the_preview_and_publish(tmp_path):
     assert hub_publish.scan_dir(out, terms)["hits"] == {}
 
 
-def test_a_one_row_card_still_shows_its_title_odds_change():
-    """Nick, 11-19: "Even though its only one move, it should still show title
-    odds change". A one-row card (no plan line) gets a title line of its own,
-    the engine's string; none with the switch off; a two-row card keeps it on
-    its plan line only."""
-    p = synth_payload()
-    tyler = next(c for c in p["v2"]["market"]["advice"]["cards"] if c["m"] == "Tyler")
-    assert len(tyler["rows"]) == 1 and tyler["plan"] is None
-    assert tyler["title"] and tyler["title"].startswith("title odds ")
-    assert tyler["title"] in strings(p["v2"]["market"]["advice"])
-    tc = _card(render(p), "Tyler")
-    assert 'class="adv-plan adv-title"' in tc and tyler["title"].replace("−", "&minus;") in tc \
-        or tyler["title"] in visible_text(tc)
-    off = render(_payload(advice=MF.advice_latest(show_title=False), show_title=False))
-    assert "adv-title" not in _card(off, "Tyler") and "title odds" not in visible_text(_card(off, "Tyler"))
-    marcus = next(c for c in p["v2"]["market"]["advice"]["cards"] if c["m"] == "Marcus")
-    assert marcus["plan"] is not None and marcus["title"] is None
