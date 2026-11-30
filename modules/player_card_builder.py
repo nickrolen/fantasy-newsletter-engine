@@ -29,7 +29,7 @@ or not -- from data/player_actuals.json (Yahoo's daily lines;
 player_actuals.card_lines), the source the hub's roster table reads, so a
 rostered card equals its row. The caller passes them (nba=): the hub through
 yesterday, the newsletter through its report week's last day. What reads them:
-the stat bar (FPPG, Tot FP, GP, efficiency), its ranks ("Avg. Rank"), this
+the stat bar (FPPG, Tot FP, GP, vs projection), its ranks ("Avg. Rank"), this
 season's row in the career table (and so the career totals, the season trend,
 the milestones and the draft ROI), this season's sparkline and last 10 games,
 the boom/bust panel and the season filter's figures, the archetype. The
@@ -898,13 +898,15 @@ def _build_single_card(
         season_gp = nba["gp"]
         season_total_fp = nba["pts"]
         season_fppg = float(fppg_text(nba["pts"], nba["gp"]))      # the roster row's text, exactly
-        efficiency_pct = round(100 * season_fppg / proj_fppg, 1) if proj_fppg and proj_fppg > 0 else None
+        # TS2: "vs projection" (the one vocabulary, TEAM_STATS_BRAINSTORM s.2a): his FPPG as a share of his
+        # projection (was efficiency_pct; the ratings' Efficiency grade, a shooting skill, keeps its name)
+        vs_projection_pct = round(100 * season_fppg / proj_fppg, 1) if proj_fppg and proj_fppg > 0 else None
         card["current_season"] = {
             "fppg": season_fppg,
             "gp": season_gp,
             "total_fp": round(season_total_fp, 1),
             "proj_fppg": round(proj_fppg, 1) if proj_fppg else None,
-            "efficiency_pct": efficiency_pct,
+            "vs_projection_pct": vs_projection_pct,
             "source": "nba",
         }
     else:

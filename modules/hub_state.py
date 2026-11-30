@@ -1720,6 +1720,11 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
         payload["v2"], payload["v2_error"] = v2data.league_soft(base, payload, {
             "data": data, "now": now, "ratings": rt.get("result"), "ratings_error": rt.get("error"),
             "live": live, "awards": aw}, echo=echo)
+    # TS2: Team > Stats (modules/team_stats via hub_v2/team_stats_parts), every
+    # season; soft on its own (v2.tstats.error). After the League tab: its
+    # History gets the season records; before the side file takes the parts.
+    if payload["v2"] is not None:
+        v2data.tstats_soft(base, payload, {"data": data}, echo=echo)
     if payload["v2"] is not None:
         obj = v2data.players_file(payload)
         if players_out is not None:

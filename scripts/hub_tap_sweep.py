@@ -32,7 +32,8 @@ picked (Home, Players, Market, the light-days chip) and Home's ?seg= links; a se
 season) is a state of its own; the title-odds chart opened from a team's odds
 (?hl=) is a route of its own. AC1: each Advice goal's first move opened with a
 day of its strip tapped (the readout), and Rest of season's week chip opened
-with a day in it, are states of their own. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
+with a day in it, are states of their own. TS2: Team > Stats' six chips (one
+team), Luck with All teams on and the oldest season are states of their own. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
 [data-goal] chip like any other (tapped, never set through the "A week" select).
 
     python scripts/hub_tap_sweep.py PUBLISH_DIR PASSPHRASE [--widths 390,360,1280] [--out report.json]
@@ -184,6 +185,8 @@ def wait_ready(page):
     page.wait_for_function("""() => { const s=[...document.querySelectorAll('.v2-screen')].find(x=>!x.hidden);
         if(!s) return false; if(s.getAttribute('data-screen-part') && !s.getAttribute('data-loaded')) return false;
         if(s.querySelector('.v2-card-load')) return false;
+        // TS2: Team > Stats opening (its frame or a chip) where it is shown
+        if([...s.querySelectorAll('.v2-ts-load')].some(x=>!x.closest('[hidden]'))) return false;
         const p=[...s.querySelectorAll('[data-part]')].filter(x=>!x.closest('[hidden]') && x.getAttribute('data-loaded')!=='1');
         return p.length===0; }""", timeout=8000)
     page.wait_for_timeout(120)
@@ -206,6 +209,9 @@ def states_for(page, route):
         s.querySelectorAll('select[data-spick]').forEach(x=>{ if(x.closest('[hidden]')) return; const v=[...x.options].map(o=>o.value);
           if(v.length>1) out.push(['spick', x.getAttribute('data-spick')+'|'+v[v.length-1]]);
           if(x.getAttribute('data-spick')==='draft' && v.includes('2023-24')) out.push(['spick','draft|2023-24']); });
+        // TS2: Team > Stats' oldest season, on a Stats route
+        s.querySelectorAll('select[data-ts-season]').forEach(x=>{ if(x.closest('[hidden]')) return;
+          const v=[...x.options].map(o=>o.value); if(v.length>1) out.push(['tsseason', v[v.length-1]]); });
         // 5d2: Team > Schedule's week chips and a day's tap; the Players groups (and the Box score's
         // totals); Market's ranges
         s.querySelectorAll('[data-swk]').forEach(b=>out.push(['swk', b.getAttribute('data-swk')]));
@@ -301,6 +307,10 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
               // 5d2: Market opened from Team > Schedule's pickups link (?r=next&fit=<manager>)
               const tm=document.querySelector('.v2-screen[data-route^="teams/"]');
               if(tm&&document.querySelector('select[data-mkr] option[value="next"]')) out.push('market?r=next&fit='+tm.getAttribute('data-route').slice(6));
+              // TS2: Team > Stats, each chip of one team, and Luck with All teams on
+              if(tm){const m=tm.getAttribute('data-route').slice(6);
+                ['summary','scoring','lineups','health','roster','luck'].forEach(c=>out.push('teams/'+m+'/stats/'+c));
+                out.push('teams/'+m+'/stats/luck?all=1');}
               // 5e: Home's Moves window links open Market on its segment
               if(document.querySelector('a[href="#/market?seg=moves"]')) out.push('market?seg=moves');
               return out; }""")
@@ -321,6 +331,10 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None) -> dict:
                             page.evaluate("(kv) => { const [k,v]=kv.split('|'); const x=document.querySelector("
                                           "'select[data-spick=\"'+k+'\"]'); x.value=v; x.dispatchEvent(new Event('change',{bubbles:true})); }",
                                           p)
+                        elif k == "tsseason":                  # TS2: Stats' oldest season (the route changes)
+                            page.evaluate("(v) => { const s=[...document.querySelectorAll('.v2-screen')].find(x=>!x.hidden);"
+                                          " const x=s.querySelector('select[data-ts-season]'); x.value=v;"
+                                          " x.dispatchEvent(new Event('change',{bubbles:true})); }", p)
                         elif k in ("swk", "sday", "pgrp", "boxv", "mkr", "me", "goal", "goalstrip", "advday",
                                    "advchip"):                          # 5d2, 5e, goals, AC1
                             page.evaluate(APPLY_5D2, [k, p])

@@ -243,6 +243,12 @@ TEAM_STATS = {
         "The share of the week's priced runs with your win chance over 50%."),
     'title_odds': ('Title odds',
         'Your chance of the League Championship (first in the regular season).'),
+    # TS2: today's roster (the team page's own Players rows), this season only
+    'avg_age': ('Average age',
+        "The average age of today's roster, IL slots included. This season only."),
+    'team_ovr': ('Team OVR (average)',
+        "The average OVR of today's roster, IL slots included: how good they are per game when they play. "
+        "This season only."),
 }
 TIPS.update({f"ts_{k}": v for k, v in TEAM_STATS.items()})
 
@@ -501,6 +507,22 @@ COLUMNS = {
         "player": ("Player", "Everyone on this team, in IL slots too."),
         "keep": ("Keep", "The chance he is one of this team's keepers next season."),
         "rank": ("Rank", "His place on this team by keep chance; the top ones are the likely keepers."),
+    },
+    # TS2: Team > Stats' tables
+    "tstats": {
+        "stat": ("Stat", "The team stat in that row. Tap its name for what it means."),
+        "team": ("Team", "Each team's value for the stat; the leader is bold, by the stat's own direction (fewest "
+                         "for points lost, blunders or out rate)."),
+        "group": ("Group", "The position group: G (guards), F (forwards) or C (centers), one per player by his "
+                           "eligibility."),
+        "points": ("Points", "What your starters in that row scored, in games they played."),
+        "starts": ("Starts", "Starts by players in that group."),
+        "per_start": ("Per start", "That row's points divided by its starts."),
+        "share": ("Share", "That row's share of your starters' points."),
+        "cat": ("Category", "A scoring category (points, rebounds, assists, steals, blocks, threes, turnovers; "
+                            "makes and misses), from starts played. This season only."),
+        "day": ("Day", "The day of the week, on the league's clock."),
+        "day_avg": ("Average points", "Your average points on that day of the week, every logged week."),
     },
     "last5": {
         "day": ("Day", "The day of the game."),

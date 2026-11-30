@@ -11,8 +11,8 @@ the pages). Everything here is formatted: the page computes nothing
         (title_odds(), from output/title_odds_history.jsonl), or None.
 
     A TEAM PART (one team, one season): {"v": 1, "season", "manager",
-    "status", "chips": {chip: [row]}, "detail": {chip: {...}}, "weekly":
-    [...], "notes": [...]}; a row is {"key", "label", "value", "rank",
+    "status", "current", "chips": {chip: [row]}, "detail": {chip: {...}},
+    "bars": points by week (_weekly), "notes": [...]}; a row is {"key", "label", "value", "rank",
     "avg", "better", "tip", "why_not"} with every value a string ("" when
     the season can't support the stat; why_not says why).
     AN ALL-TEAMS PART (one season, one chip): {"v": 1, "season", "chip",
@@ -22,13 +22,27 @@ the pages). Everything here is formatted: the page computes nothing
     seal(parts, root_key, terms) -> ({rel path: bytes}, {part id: {"file",
     "key"}}, {part id: bytes}): each part gzipped and sealed by its content,
     as the team pages' lazy parts are (publish.screen_files). Nothing here
-    goes on the first load; publish.build does not call this yet (TS2 wires
-    it).
+    goes on the first load.
+
+TS2 (11-29) adds, all formatted here (the page prints them):
+    - a row's "tone" ("top" for 1st, "bot" for last, else ""): the rank
+      badge's colour; a Summary tile's "sub" (its small line) and "chip"
+      (the chip it opens);
+    - the weekly bars' geometry ("h", "avg_h": a share of the plot's top, the
+      engine's scaling as card.bars does it) and each bar's tap text;
+    - title odds ranked (team_stats.rank_values) with the sparkline's points;
+    - an all-teams part for Summary too;
+    - roster_today(): average age and team OVR, today's roster (the Players
+      rows the team page carries), this season only;
+    - history_group(): the season records as a History > Records group;
+    - to_payload() / from_payload(): the parts as JSON (string keys) for the
+      payload's side file (hub_v2/data.tstats_soft).
 """
 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Optional
 
@@ -99,41 +113,141 @@ def title_odds(root=ts.ROOT) -> Optional[dict]:
         last = r["title_odds"]
     if last is None:
         return None
-    return {m: {"pct": f"{v:.1f}%", "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)]}
+    return {m: {"pct": f"{v:.1f}%", "v": float(v),
+                "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)]}
             for m, v in last.items()}
 
 
-def _team_part(st: dict, m: str, ranks: dict, to: Optional[dict]) -> dict:
+def _tone(rank_text: Optional[str], n: int) -> str:
+    """The rank badge's colour: "top" for 1st (tied or not), "bot" for last."""
+    if not rank_text:
+        return ""
+    r = rank_text[2:] if rank_text.startswith("T-") else rank_text
+    return "top" if r == "1st" else ("bot" if r == ORD.get(n) else "")
+
+
+def _rank_of(rk: dict, k) -> Optional[str]:
+    """Rank text from team_stats.rank_values' result ("T-" when shared)."""
+    r = rk[k]["rank"]
+    if r is None:
+        return None
+    tied = sum(1 for x in rk.values() if x["rank"] == r) > 1
+    return ("T-" if tied else "") + ORD.get(r, f"{r}th")
+
+
+def _odds_rows(to: Optional[dict], managers: list) -> dict:
+    """{manager: the Title odds tile} this season, ranked by team_stats'
+    one rule, with the sparkline on the four teams' shared scale."""
+    from .view import spark
+    to = to or {}
+    rk = ts.rank_values({m: (to[m]["v"] if m in to else None) for m in managers}, "higher")
+    vmax = max([1.0] + [x for m in managers if m in to for x in to[m]["spark"]])
+    out = {}
+    for m in managers:
+        x = to.get(m)
+        rt = _rank_of(rk, m) if x else None
+        out[m] = {"key": "title_odds", "label": "Title odds", "value": x["pct"] if x else "", "rank": rt,
+                  "tone": _tone(rt, len(managers)), "avg": "", "better": "higher", "tip": "ts_title_odds",
+                  "spark": spark(x["spark"], vmax) if x and x["spark"] else None,
+                  "spark_aria": (f"Title odds by week: {', '.join(f'{v:.1f}%' for v in x['spark'])}"
+                                 if x and x["spark"] else ""),
+                  "sub": "" if x else "", "chip": "",
+                  "why_not": None if x else "no title-odds run on file"}
+    return out
+
+
+SUB_STATIC = {"all_play": "Your record if you'd played everyone, every week",
+              "ats_record": "Monday's closing line"}
+PAST_ODDS = "title odds are this season's only"
+TODAY_ONLY = "today's roster: this season only"
+
+
+def _row(s, m: str, st: dict, rr: dict, n: int) -> dict:
+    why = st["support"].get(s.key)
+    v = st["values"][m].get(s.key)
+    rank = None if why else _rank_text(rr, m)
+    return {"key": s.key, "label": s.label, "value": "" if why else fmt(s.unit, v), "rank": rank,
+            "tone": _tone(rank, n),
+            "avg": "" if (why or rr[m]["league_avg"] is None or s.unit == "record") else fmt(s.unit, rr[m]["league_avg"]),
+            "better": s.better, "tip": f"ts_{s.key}", "why_not": why}
+
+
+def _tile(k: str, by_key: dict, odds: Optional[dict], current: bool) -> dict:
+    """One Summary tile: its chip's row, its small line and the chip it opens."""
+    if k == "title_odds":
+        if not current:
+            return {"key": k, "label": "Title odds", "value": "", "rank": None, "tone": "", "avg": "",
+                    "better": "higher", "tip": "ts_title_odds", "spark": None, "spark_aria": "", "sub": "",
+                    "chip": "", "why_not": PAST_ODDS}
+        return dict(odds)
+    row = dict(by_key[k])
+    row["chip"] = ts.STAT[k].chip
+    sub = ""
+    if not row["why_not"]:
+        if k == "points_lost":
+            sub = (f"{by_key['starts_lost']['value']} starts lost"
+                   + (f" · league avg {row['avg']}" if row["avg"] else ""))
+        elif k == "blunders":
+            sub = (f"{by_key['blunder_points']['value']} points"
+                   + (f" · league avg {row['avg']}" if row["avg"] else ""))
+        elif k == "luck":
+            rec = by_key["record"]["value"]
+            sub = f"{rec} record, {by_key['all_play_wins']['value']} wins expected from all-play"
+        elif k in SUB_STATIC:
+            sub = SUB_STATIC[k]
+        elif row["avg"]:
+            sub = f"League avg {row['avg']}"
+    row["sub"] = sub
+    return row
+
+
+def _weekly(st: dict, m: str) -> dict:
+    """Points by week: each bar's height and the league average's (a share
+    of the plot's top), its tap text, the axis, and the chart's description."""
+    ms = st["managers"]
+    by = {mm: {e["week"]: e for e in st["weekly"][mm]} for mm in ms}
+    opp = {e["week"]: e for e in st["detail"][m]["opponents"]}
+    weeks = [e["week"] for e in st["weekly"][m]]
+    avg = {}
+    for w in weeks:
+        vals = [by[mm][w]["points"] for mm in ms if w in by[mm]]
+        avg[w] = sum(vals) / len(vals) if len(vals) == len(ms) else None
+    top = max([1.0] + [by[m][w]["points"] for w in weeks] + [a for a in avg.values() if a is not None])
+    top = 100.0 * math.ceil(top / 100.0)
+    bars = []
+    for w in weeks:
+        e = by[m][w]
+        pts = e["points"]
+        lab = (f"Week {w}{' (in progress)' if e['partial'] else ''}: {fmt('pts', pts)} points, "
+               f"{fmt('n', e['starts'])} starts")
+        if avg[w] is not None:
+            lab += f" · league avg {fmt('pts', avg[w])}"
+        o = opp.get(w)
+        if o is not None and not e["partial"]:
+            res = "W" if pts > o["score"] + 1e-9 else ("L" if pts < o["score"] - 1e-9 else "T")
+            lab += f" · {res} {fmt('pts', pts)}–{fmt('pts', o['score'])} vs {o['opp']}"
+        bars.append({"week": w, "points": fmt("pts", pts), "partial": e["partial"], "starts": fmt("n", e["starts"]),
+                     "h": f"{100.0 * max(pts, 0.0) / top:.1f}%",
+                     "avg_h": "" if avg[w] is None else f"{100.0 * max(avg[w], 0.0) / top:.1f}%", "label": lab})
+    full = [w for w in weeks if not by[m][w]["partial"]]
+    best = max(full, key=lambda w: (by[m][w]["points"], -w)) if full else None
+    axis = ([f"Wk {weeks[0]}"] + ([f"Best: wk {best}, {fmt('pts', by[m][best]['points'])}"] if best else [])
+            + ([f"Wk {weeks[-1]}"] if len(weeks) > 1 else [])) if weeks else []
+    aria = (f"Points in each of {len(weeks)} weeks" + (f"; best week {best}, {fmt('pts', by[m][best]['points'])}"
+                                                      if best else "") + "; a mark on each bar is the league average")
+    return {"bars": bars, "axis": axis, "aria": aria,
+            "partial_note": "A pale bar is the week in progress." if any(b["partial"] for b in bars) else ""}
+
+
+def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
+    n = len(st["managers"])
     chips = {c: [] for c in ts.CHIPS}
     for s in ts.STATS:
-        why = st["support"].get(s.key)
-        v = st["values"][m].get(s.key)
         rr = {mm: ranks[mm][s.key] for mm in st["managers"]}
-        chips[s.chip].append({
-            "key": s.key, "label": s.label, "value": "" if why else fmt(s.unit, v),
-            "rank": None if why else _rank_text(rr, m),
-            "avg": "" if (why or rr[m]["league_avg"] is None or s.unit == "record") else fmt(s.unit, rr[m]["league_avg"]),
-            "better": s.better, "tip": f"ts_{s.key}", "why_not": why})
+        chips[s.chip].append(_row(s, m, st, rr, n))
     by_key = {r["key"]: r for c in ts.CHIPS for r in chips[c]}
     for k in ts.SUMMARY:
-        if k == "title_odds":
-            if not st["current"]:
-                chips["summary"].append({"key": k, "label": "Title odds", "value": "", "rank": None, "avg": "",
-                                         "better": "higher", "tip": "ts_title_odds",
-                                         "why_not": "title odds are this season's only"})
-            else:
-                x = (to or {}).get(m)
-                chips["summary"].append({"key": k, "label": "Title odds", "value": x["pct"] if x else "",
-                                         "rank": None, "avg": "", "better": "higher", "tip": "ts_title_odds",
-                                         "spark": x["spark"] if x else [],
-                                         "why_not": None if x else "no title-odds run on file"})
-            continue
-        row = dict(by_key[k])
-        if k == "starts_lost" and not row["why_not"]:
-            row["sub"] = by_key["points_lost"]["value"] + " points lost"
-        if k == "blunders" and not row["why_not"]:
-            row["sub"] = by_key["blunder_points"]["value"] + " points"
-        chips["summary"].append(row)
+        chips["summary"].append(_tile(k, by_key, (odds or {}).get(m), st["current"]))
     d = st["detail"][m]
     detail = {
         "scoring": {
@@ -148,7 +262,9 @@ def _team_part(st: dict, m: str, ranks: dict, to: Optional[dict]) -> dict:
             "by_weekday": [{"day": k, "points": fmt("pts", v)} for k, v in d["by_weekday"].items()],
         },
         "lineups": {"lineup_cost_losses": [{"week": w, "lost_by": fmt("pts", lb), "potential": fmt("pts", pg)}
-                                           for w, lb, pg in d["lineup_cost_losses"]]},
+                                           for w, lb, pg in d["lineup_cost_losses"]],
+                    # bench games = blunders + overflow (the identity): the split's two widths
+                    "split": _split(st["values"][m])},
         "health": {
             "who_it_cost": [{"player": e["player"], "missed": fmt("n", e["missed"]),
                              "starts_lost": fmt("n", e["starts_lost"]), "points": fmt("pts", e["points"]),
@@ -173,13 +289,22 @@ def _team_part(st: dict, m: str, ranks: dict, to: Optional[dict]) -> dict:
                 k: (None if v is None else {"week": v[0], "win_pct": f"{100 * v[1]:.0f}%",
                                             ("opp" if k.startswith("upset") else "when"): v[2]})
                 for k, v in d["lines"].items()},
-            "drama_why_not": st["support"].get("drama"),
+            "lines_why_not": st["support"].get("ats_record"),
+            "drama_why_not": st["support"].get("drama") or st["support"].get("time_ahead"),
         },
     }
-    return {"v": 1, "season": st["season"], "manager": m, "status": _status(st), "chips": chips,
-            "detail": detail, "notes": list(st["notes"]),
-            "weekly": [{"week": e["week"], "points": fmt("pts", e["points"]), "partial": e["partial"],
-                        "starts": fmt("n", e["starts"])} for e in st["weekly"][m]]}
+    return {"v": 1, "season": st["season"], "manager": m, "status": _status(st), "current": st["current"],
+            "chips": chips, "detail": detail, "notes": list(st["notes"]), "bars": _weekly(st, m)}
+
+
+def _split(v: dict) -> Optional[dict]:
+    """Bench games split into blunders + overflow: each one's share of the
+    bar (the identity bench games = blunders + overflow)."""
+    b, bl, ov = v.get("bench_games"), v.get("blunders"), v.get("overflow")
+    if not b or bl is None or ov is None:
+        return None
+    return {"blunders": fmt("n", bl), "overflow": fmt("n", ov), "bench": fmt("n", b),
+            "w_blunders": f"{100.0 * bl / b:.1f}%", "w_overflow": f"{100.0 * ov / b:.1f}%"}
 
 
 def _all_part(st: dict, chip: str, ranks: dict) -> dict:
@@ -199,20 +324,151 @@ def _all_part(st: dict, chip: str, ranks: dict) -> dict:
     return {"v": 1, "season": st["season"], "chip": chip, "status": _status(st), "teams": ms, "rows": rows}
 
 
-def build(all_stats: dict, title_odds: Optional[dict] = None) -> dict:
+def _all_summary(st: dict, teams: dict) -> dict:
+    """Summary with All teams on: the eight tiles as rows, one value per
+    team, the leader bold (rank 1)."""
+    ms = list(st["managers"])
+    rows = []
+    for k in ts.SUMMARY:
+        tiles = [next(r for r in teams[(st["season"], m)]["chips"]["summary"] if r["key"] == k) for m in ms]
+        why = tiles[0]["why_not"] if all(t["why_not"] for t in tiles) else None
+        lead = [] if why else [i for i, t in enumerate(tiles) if (t["rank"] or "").lstrip("T-") == "1st"]
+        rows.append({"key": k, "label": tiles[0]["label"], "tip": f"ts_{k}",
+                     "values": ["" if why else t["value"] for t in tiles], "lead": lead, "why_not": why})
+    return {"v": 1, "season": st["season"], "chip": "summary", "status": _status(st), "teams": ms, "rows": rows}
+
+
+def build(all_stats: dict, title_odds: Optional[dict] = None, roster: Optional[dict] = None) -> dict:
+    """roster: roster_today()'s result, added to this season's Roster chip."""
     teams, alls = {}, {}
     for season, st in all_stats.items():
         ranks = ts.rank_all(st)
+        odds = _odds_rows(title_odds, st["managers"]) if st["current"] else None
         for m in st["managers"]:
-            teams[(season, m)] = _team_part(st, m, ranks, title_odds if st["current"] else None)
+            teams[(season, m)] = _team_part(st, m, ranks, odds)
+        for m in st["managers"]:
+            rows = (roster or {}).get("rows", {}).get(m) if st["current"] else None
+            teams[(season, m)]["chips"]["roster"] += rows if rows else _today_why(roster, st["current"])
         for chip in ts.CHIPS:
-            if chip != "summary":
-                alls[(season, chip)] = _all_part(st, chip, ranks)
+            alls[(season, chip)] = (_all_summary(st, teams) if chip == "summary" else _all_part(st, chip, ranks))
+        alls[(season, "roster")]["rows"] += _today_all(roster, st["managers"], st["current"])
     recs = [{"name": r["name"], "rows": [{"season": x["season"], "manager": x["manager"],
                                             "value": fmt(ts.STAT[r["key"]].unit, x["value"]), "final": x["final"]}
                                            for x in r["rows"]]}
             for r in ts.season_records(all_stats)]
     return {"teams": teams, "all": alls, "records": recs}
+
+
+# -- today's roster: average age and team OVR (this season; the team page's own data)
+
+TODAY = (("avg_age", "Average age", None), ("team_ovr", "Team OVR (average)", "higher"))
+
+
+def roster_today(rows: list, managers: list) -> dict:
+    """{"rows": {manager: [row]}, "all": [row]} from the Players rows the
+    team page already carries (v2.players.rows: each rostered player's
+    "age" and "ovr_k"): the average age and the average OVR of today's
+    roster, IL slots included, ranked by team_stats' one rule (age has no
+    direction: no rank). A player with no age or no OVR on this run is left
+    out of that average, and the line says how many it covers."""
+    per = {m: {"age": [], "ovr": [], "n": 0} for m in managers}
+    for r in rows:
+        if r.get("kind") != "rostered" or r.get("m") not in per:
+            continue
+        e = per[r["m"]]
+        e["n"] += 1
+        try:
+            e["age"].append(float(r["age"]))
+        except (TypeError, ValueError):
+            pass
+        if r.get("ovr_k") is not None:
+            e["ovr"].append(float(r["ovr_k"]))
+    vals = {"avg_age": {m: (sum(e["age"]) / len(e["age"]) if e["age"] else None) for m, e in per.items()},
+            "team_ovr": {m: (sum(e["ovr"]) / len(e["ovr"]) if e["ovr"] else None) for m, e in per.items()}}
+    cover = {"avg_age": {m: len(e["age"]) for m, e in per.items()}, "team_ovr": {m: len(e["ovr"]) for m, e in per.items()}}
+    out = {m: [] for m in managers}
+    allrows = []
+    for key, label, better in TODAY:
+        rk = ts.rank_values(vals[key], better)
+        for m in managers:
+            v = vals[key][m]
+            rt = _rank_of(rk, m) if v is not None else None
+            out[m].append({"key": key, "label": label, "value": "" if v is None else f"{v:.1f}", "rank": rt,
+                           "tone": _tone(rt, len(managers)),
+                           "avg": "" if rk[m]["league_avg"] is None else f"{rk[m]['league_avg']:.1f}",
+                           "better": better, "tip": f"ts_{key}",
+                           "sub": f"today's roster: {cover[key][m]} of {per[m]['n']} players",
+                           "why_not": None if v is not None else "no player on today's roster has one on this run"})
+        lead = [i for i, m in enumerate(managers) if better and rk[m]["rank"] == 1]
+        allrows.append({"key": key, "label": label, "tip": f"ts_{key}",
+                        "values": ["" if vals[key][m] is None else f"{vals[key][m]:.1f}" for m in managers],
+                        "lead": lead, "why_not": None})
+    return {"rows": out, "all": allrows}
+
+
+def _today_why(roster: Optional[dict], current: bool) -> list:
+    """The two rows with their reason: a past season's (today's roster only),
+    or this season's when today's roster couldn't be read on this run."""
+    why = TODAY_ONLY if not current else ((roster or {}).get("error") or "today's roster wasn't read on this run")
+    return [{"key": k, "label": lab, "value": "", "rank": None, "tone": "", "avg": "", "better": b,
+             "tip": f"ts_{k}", "why_not": why} for k, lab, b in TODAY]
+
+
+def _today_all(roster: Optional[dict], managers: list, current: bool) -> list:
+    if current and roster and roster.get("all"):
+        return [dict(r) for r in roster["all"]]
+    why = TODAY_ONLY if not current else ((roster or {}).get("error") or "today's roster wasn't read on this run")
+    return [{"key": k, "label": lab, "tip": f"ts_{k}", "values": [""] * len(managers), "lead": [], "why_not": why}
+            for k, lab, _b in TODAY]
+
+
+# -- History > Records: the season records as one more group
+
+GROUP = "Team seasons"                  # History > Records' own group for a team's season (league.RECORD_BOOK)
+LIST_KEY = "team_season_"
+
+
+def add_history_group(records: dict, season_records: list) -> dict:
+    """History > Records with the season records in its existing "Team
+    seasons" group (the record book's best and worst seasons, streaks),
+    after that group's own lists; a new group of that name when the book has
+    none. In place (idempotent: this module's lists are replaced); returns
+    records."""
+    g = history_group(season_records)
+    grp = next((x for x in records["groups"] if x.get("label") == GROUP), None)
+    if grp is None:
+        records["groups"].append(g)
+    else:
+        grp["lists"] = [x for x in grp["lists"] if not str(x.get("key", "")).startswith(LIST_KEY)] + g["lists"]
+    return records
+
+
+def history_group(records: list) -> dict:
+    """team_stats.season_records (formatted by build) as a History > Records
+    group, in league.records' row shape: rank, value, who (the manager),
+    ctx (the season; "so far" while it is in progress)."""
+    lists = []
+    for i, r in enumerate(records):
+        if not r["rows"]:
+            continue
+        lists.append({"key": f"{LIST_KEY}{i}", "label": r["name"],
+                      "rows": [{"rank": str(j), "value": x["value"], "who": x["manager"],
+                                "ctx": x["season"] + ("" if x["final"] else " (so far)"),
+                                "card": None, "player": "", "tip": None} for j, x in enumerate(r["rows"], 1)]})
+    return {"label": GROUP, "lists": lists}
+
+
+# -- the payload's side file: the parts as JSON
+
+def to_payload(parts: dict) -> dict:
+    return {"teams": {part_id(k): v for k, v in parts["teams"].items()},
+            "all": {part_id(k): v for k, v in parts["all"].items()}}
+
+
+def from_payload(obj: dict) -> dict:
+    """to_payload's inverse: tuple keys again ((season, manager), (season, chip))."""
+    return {"teams": {tuple(k.split("|", 1)): v for k, v in obj["teams"].items()},
+            "all": {tuple(k.split("|", 1)): v for k, v in obj["all"].items()}}
 
 
 def part_id(key: tuple) -> str:

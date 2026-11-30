@@ -82,7 +82,9 @@ def synth_payload() -> dict:
     import hub_v2_market_fixture as MF
     import hub_v2_league_fixture as LF
     import hub_v2_sched_fixture as SF
-    return SF.add_sched(LF.add_league(MF.add_market(add_synth_teams(add_synth_players(_synth_payload_4b())))))
+    import hub_v2_tstats_fixture as TF                  # TS2: Team > Stats, the made-up league's
+    return TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(add_synth_teams(add_synth_players(
+        _synth_payload_4b()))))))
 
 
 def _synth_payload_4b() -> dict:
@@ -362,12 +364,15 @@ def dyn_route(href: str) -> str:
         return "player"
     if parts[0] == "manager" and len(parts) > 2:          # MC2: #/manager/<name>/<tab> is his card's screen
         return "/".join(parts[:2])
+    if parts[0] == "teams" and len(parts) > 2 and parts[2] == "stats":   # TS2: the team page's Stats tab
+        return "/".join(parts[:2])
     return href
 
 
 ALL_CSS = page.LAYOUT_CSS + page.pp.CSS + page.pm.CSS + page.pl.CSS   # the renderer's own CSS (4c1: Players, the card, Compare; 4c3: Market; 4c4: League)
 ALL_CSS += page.pmg.MGR_LINK_CSS + page.pmg.CSS   # MC2: the manager card (its CSS rides in each card's lazy part)
 ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
+ALL_CSS += page.pst.CSS                           # TS2: Team > Stats
 
 
 def visible_text(h: str) -> str:
@@ -527,7 +532,8 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)     # 5d1 s.8: past seasons' parts
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
         9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
-        + len(rep["players_parts"]) + len(rep["market_range_parts"]))   # 5d2: Players groups, Market ranges
+        + len(rep["players_parts"]) + len(rep["market_range_parts"])    # 5d2: Players groups, Market ranges
+        + rep["stats_parts"]["files"])                                  # TS2: Team > Stats' frames and chips
     assert rep["files"][1] == f"issues/{e['enc']}"
     assert (out / "issues" / e["enc"]).read_bytes() == (tmp_path / "output" / "hub_archive" / e["enc"]).read_bytes()
     assert all(re.fullmatch(r"parts/[0-9a-f]{16}\.enc", f) for f in rep["files"][2:])

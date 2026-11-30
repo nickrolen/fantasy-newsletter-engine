@@ -296,6 +296,42 @@ def players_files(vm: dict, root_key: bytes, terms=()) -> tuple:
     return files, refs, sizes
 
 
+def stats_files(vm: dict, root_key: bytes, terms=()) -> tuple:
+    """TS2: ({relative path: bytes}, {manager: the Stats frame's ref}, a size
+    report) -- Team > Stats, every chip of every season as one encrypted part
+    (page_stats.parts_html: one per season, team and chip, and one per season
+    and chip for All teams), and each team's frame (page_stats.frame_html:
+    the chips, the season picker, the switch and every chip part's ref) as
+    one more. The frame's ref rides inside the team screen's own encrypted
+    part (page_stats.pane, data-ts-ref): nothing reaches the first load. A
+    run whose Team > Stats failed (v2.tstats.error) builds none; the tab says
+    why."""
+    import hashlib
+    from .. import hub_crypto, hub_cards
+    from . import page_stats
+    tsd = vm.get("tstats") or {}
+    if tsd.get("error") or not tsd.get("seasons"):
+        return {}, {}, None
+    K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
+    files, sizes = {}, {}
+
+    def put(key, html):
+        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": html}), terms)
+        rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+        files[rel] = blob
+        sizes[key] = len(blob)
+        return {"file": rel, "key": hub_crypto.b64(k)}
+    prefs = {pid: put(pid, html) for pid, html in page_stats.parts_html(vm).items()}
+    refs = {tp["m"]: put(f"frame:{tp['m']}", page_stats.frame_html(tp["m"], tp["team"], tsd, prefs.get))
+            for tp in vm.get("team_pages") or []}
+    chip_sizes = [n for k, n in sizes.items() if not k.startswith("frame:")]
+    return files, refs, {"parts": len(sizes), "files": len(files), "bytes": sum(sizes.values()),
+                         "largest": max(sizes.values()) if sizes else 0,
+                         "largest_part": max(sizes, key=sizes.get) if sizes else None,
+                         "chip_median": sorted(chip_sizes)[len(chip_sizes) // 2] if chip_sizes else 0,
+                         "frames": {k[6:]: n for k, n in sizes.items() if k.startswith("frame:")}}
+
+
 LAZY_SCREENS = ("team pages", "last week's matchup pages", "next week's matchup previews", "manager cards")
 
 
@@ -412,11 +448,13 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
         pfiles, prefs = picture_files(vm, root, terms)
         mfiles, mrefs = market_files(vm, root, terms)
         plfiles, plrefs, plsizes = players_files(vm, root, terms)          # 5d2
+        tsfiles, tsrefs, tsrep = stats_files(vm, root, terms)              # TS2
     except hub_crypto.SealExhausted as e:
         raise hub_publish.PlaintextLeak(str(e)) from None
     for tp in vm.get("team_pages") or []:          # 5b: the full picture rides on the 72 TeamMark
         if tp["m"] in prefs:
             tp["team"]["pic_ref"] = prefs[tp["m"]]
+        tp["stats_ref"] = tsrefs.get(tp["m"])      # TS2: the Stats frame, inside the team screen's part
     if vm.get("market") is not None:
         vm["market"]["parts"] = mrefs
     vm["league"]["parts"] = lrefs
@@ -436,6 +474,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     cfiles.update(pfiles)
     cfiles.update(mfiles)
     cfiles.update(plfiles)
+    cfiles.update(tsfiles)
     if cards is not None:
         try:
             files2, cref, crep = card_files(base, payload, cards, root, terms)
@@ -481,7 +520,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
             "market_parts": {k: (out / r["file"]).stat().st_size for k, r in mrefs.items() if k not in ("ranges", "goals")},
             "market_range_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("ranges") or {}).items()},
             "advice_goal_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("goals") or {}).items()},
-            "screen_parts": ssizes,
+            "screen_parts": ssizes, "stats_parts": tsrep,
             "iterations": bundle["iter"], "bundle_salt": bundle["salt"],
             "budget_bytes": budget, "over_budget": len(sh) > budget, "lazy_cap_bytes": LAZY_CAP_BYTES,
             "over_cap": over_cap,

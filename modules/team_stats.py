@@ -807,7 +807,7 @@ NO_LINES = "no closing lines before 2026-27"
 NO_WINPROB = "no win-% history before 2026-27"
 NO_PROJ = "no projections before 2026-27"
 NO_CATS = "no category lines before 2026-27"
-NO_IL_SHAPE = "the IL slot count isn't recorded before 2025-26 (LEAGUE_RULES, still open)"
+NO_IL_SHAPE = "the IL slot count isn't recorded before 2025-26"
 
 STATS = (
     # Scoring (s.4)
@@ -837,8 +837,9 @@ STATS = (
     Stat("potential_gain", "lineups", "Potential gain", "pts", "lower"),
     Stat("lineup_cost_losses", "lineups", "Lineup-cost losses", "n", "lower"),
     # Health (s.6)
-    Stat("starts_lost", "health", "Starts lost", "n", "lower"),
+    # TS2: points lost leads (TS1 found starts lost ~= missed games here: 97 of 98)
     Stat("points_lost", "health", "Points lost", "pts", "lower"),
+    Stat("starts_lost", "health", "Starts lost", "n", "lower"),
     Stat("missed_games", "health", "Missed games", "n", "lower"),
     Stat("il_games", "health", "IL games", "n", "lower"),
     Stat("games_out", "health", "Games out", "n", "lower"),
@@ -872,8 +873,8 @@ STATS = (
 )
 STAT = {s.key: s for s in STATS}
 CHIPS = ("summary", "scoring", "lineups", "health", "roster", "luck")
-SUMMARY = ("points_for", "all_play", "luck", "points_per_start", "starts_lost", "blunders", "ats_record",
-           "title_odds")
+SUMMARY = ("points_for", "all_play", "luck", "points_per_start", "points_lost", "blunders", "ats_record",
+           "title_odds")                     # TS2: points lost's tile, starts lost its small line
 
 # Each stat's InfoTip (one line, s.2a's definitions) lives in
 # hub_v2/infotips.TEAM_STATS, keyed like STATS ("change the words there and
@@ -1440,15 +1441,28 @@ def rank_all(stats: dict) -> dict:
             if isinstance(v, dict):
                 v = v.get("wins")
             vals[m] = v
-        ok = {m: v for m, v in vals.items() if v is not None}
-        avg = statistics.mean(ok.values()) if ok and len(ok) == len(vals) else None
+        rk = rank_values(vals, st.better)
         for m in stats["managers"]:
-            v = vals[m]
-            r = None
-            if st.better and v is not None and len(ok) == len(vals):
-                key = (lambda u: -u) if st.better == "higher" else (lambda u: u)
-                r = 1 + sum(1 for u in ok.values() if key(u) < key(v) - 1e-9)
-            out[m][st.key] = {"value": stats["values"][m].get(st.key), "rank": r, "league_avg": avg}
+            out[m][st.key] = {"value": stats["values"][m].get(st.key), **rk[m]}
+    return out
+
+
+def rank_values(vals: dict, better: Optional[str]) -> dict:
+    """{key: {"rank", "league_avg"}} for one stat's values {key: number or
+    None}: ties share a rank (1, 1, 3); no rank without a direction or when a
+    value is missing; the league average is the mean of all the values (None
+    when one is missing). The one ranking rule (rank_all; TS2's today's-roster
+    rows and title odds call it too)."""
+    ok = {k: v for k, v in vals.items() if v is not None}
+    full = bool(ok) and len(ok) == len(vals)
+    avg = statistics.mean(ok.values()) if full else None
+    out = {}
+    for k, v in vals.items():
+        r = None
+        if better and v is not None and full:
+            key = (lambda u: -u) if better == "higher" else (lambda u: u)
+            r = 1 + sum(1 for u in ok.values() if key(u) < key(v) - 1e-9)
+        out[k] = {"rank": r, "league_avg": avg}
     return out
 
 

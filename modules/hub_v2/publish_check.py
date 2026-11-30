@@ -16,8 +16,9 @@ does, before Nick flips hub.version to "v2" (5a; scripts/build_hub.py --v2
              are dynamic), and every tab has its screen;
           4. every lazy part opened with the key the page or the card index
              gives it, as HUB.part / HUB.photo / HUB.openIssue do: League's
-             History chips and Awards (data-part), the card index, every card,
-             every headshot, every newsletter issue;
+             History chips and Awards (data-part), Team > Stats' frames
+             (data-ts-ref) and every chip part they name (TS2), the card
+             index, every card, every headshot, every newsletter issue;
           5. every published file is reached by some key (no orphan) and
              every key's file exists;
           6. the plaintext scan of every file, and its negative control (the
@@ -105,6 +106,8 @@ def routes(page: str) -> dict:
             want = ("compare" if len(parts) > 3 and parts[3] else "compare-pick") if parts[1] == "compare" \
                 else "player"
         if parts[0] == "manager" and len(parts) > 2:       # MC2: #/manager/<name>/<tab> is his card's screen
+            want = "/".join(parts[:2])
+        if parts[0] == "teams" and len(parts) > 2 and parts[2] == "stats":   # TS2: the team page's Stats tab
             want = "/".join(parts[:2])
         if want not in screens:
             bad.append(r)
@@ -353,6 +356,36 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
             problems.append(f"{ref.get('file')}: {type(e).__name__}: {e}")
     if not opened["parts"]:
         problems.append("no lazy part found in the page (League's History and Awards)")
+    # TS2: Team > Stats -- each team's frame (data-ts-ref, inside its screen),
+    # then every chip part its refs name (data-ts-refs)
+    opened["stats"] = {"frames": 0, "chips": 0}
+    for raw in re.findall(r"data-ts-ref='([^']*)'", page):
+        ref = json.loads(_html.unescape(raw))
+        try:
+            fh = str(open_part(out, ref).get("html") or "")
+            if not fh.strip():
+                problems.append(f"{ref['file']}: an empty Stats frame")
+            shown[f"stats frame {ref['file']}"] = fh
+            reached.add(ref["file"])
+            opened["stats"]["frames"] += 1
+            for raw2 in re.findall(r"data-ts-refs='([^']*)'", fh):
+                for key, r2 in json.loads(_html.unescape(raw2)).items():
+                    if r2 is None:
+                        problems.append(f"the Stats frame {ref['file']} has no part for {key}")
+                        continue
+                    if f"stats {r2['file']}" in shown:
+                        continue
+                    h2 = str(open_part(out, r2).get("html") or "")
+                    if not h2.strip():
+                        problems.append(f"{r2['file']}: an empty Stats part ({key})")
+                    shown[f"stats {r2['file']}"] = h2
+                    reached.add(r2["file"])
+                    opened["stats"]["chips"] += 1
+        except Exception as e:                       # noqa: BLE001 -- named
+            problems.append(f"{ref.get('file')}: {type(e).__name__}: {e}")
+    ts_links = routes(page + "".join(h for k, h in shown.items() if k.startswith("stats")))["unresolved"]
+    if ts_links:
+        problems.append(f"Team > Stats links with no screen: {ts_links[:5]}")
     # 5b: the team pages' full pictures (data-pic on the 72 TeamMark): each an image
     for raw in re.findall(r"data-pic='([^']*)'", page):
         ref = json.loads(_html.unescape(raw))

@@ -261,7 +261,8 @@ OLD_FIELDS = re.compile(r"\.(total_scheduled_games|total_healthy_starter_games|g
                         r"games_left_on_bench|injury_breakdown|efficiency_pct|team_fppg)\b|"
                         r"""["'](games_lost_to_injury|games_left_on_bench|non_il_injury_games|"""
                         r"""total_injury_burden_pct|non_il_injury_burden_pct|il_injury_games|scheduled_games|"""
-                        r"""total_starter_games|season_injury_burden|team_efficiency_pct|efficiency_score)["']""")
+                        r"""total_starter_games|season_injury_burden|team_efficiency_pct|efficiency_score|"""
+                        r"""efficiency_pct)["']""")                       # TS2: the card's, renamed too
 ZERO_AS_MISSED = re.compile(r"""\[["']fantasy_points["']\]\s*==\s*0\.0""")
 BENCH_MASK = re.compile(r"""isin\(\[\s*["']BN["']\s*,\s*["']IL\+["']\s*\]\)""")
 
@@ -334,7 +335,7 @@ def test_the_parts_are_formatted_lazy_small_and_pass_the_text_audits():
     cur = ts.seasons(ROOT)[-1]
     A = {cur: ts.season_stats(ts.load_season(cur, ROOT), ROOT), "2020-21": ts.season_stats(ts.load_season("2020-21", ROOT), ROOT)}
     parts = P.build(A, P.title_odds(ROOT))
-    assert len(parts["teams"]) == 8 and len(parts["all"]) == 10
+    assert len(parts["teams"]) == 8 and len(parts["all"]) == 12          # TS2: All teams for Summary too
     team = parts["teams"][(cur, A[cur]["managers"][0])]
     for chip, rows in team["chips"].items():
         for r in rows:
@@ -353,7 +354,11 @@ def test_the_parts_are_formatted_lazy_small_and_pass_the_text_audits():
 
 
 def test_nothing_reaches_the_first_load():
+    """TS2 wires the parts: they are drawn into encrypted lazy parts only
+    (publish.stats_files; the frame's ref inside the team screen's own part).
+    tests/test_ts2_stats_pages.py measures the published first load."""
     import inspect
     from modules.hub_v2 import publish, view
-    for mod in (publish, view):
-        assert "team_stats_parts" not in inspect.getsource(mod), mod.__name__
+    assert "team_stats_parts" not in inspect.getsource(view)          # the view only passes the payload's parts on
+    src = inspect.getsource(publish.build)
+    assert "stats_files(vm, root, terms)" in src and 'tp["stats_ref"]' in src

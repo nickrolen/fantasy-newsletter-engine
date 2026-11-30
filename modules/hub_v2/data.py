@@ -548,6 +548,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (league_key("money") or {}).get("error")          # MV1
     if e:
         out.append(f"Money view couldn't update: {e}")
+    e = (v2.get("tstats") or {}).get("error")              # TS2
+    if e:
+        out.append(f"Team stats couldn't update: {e}")
     return out
 
 
@@ -643,6 +646,44 @@ def league_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
     return v2, None
 
 
+def tstats_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
+    """TS2: Team > Stats (modules/team_stats, the one definition; the parts
+    formatted by hub_v2/team_stats_parts), every season the logs allow, after
+    the League tab (its History gets the season records as one more Records
+    group, "Team seasons"). Soft on its own, like the manager cards: a
+    failure is v2["tstats"]["error"] (the Stats tab says it couldn't update;
+    data.soft_notes names it for the run row) and the rest of the hub goes on.
+    v2["tstats"]: {"seasons": newest first, "current", "parts" (side file:
+    SIDE_KEYS), "error", "seconds"}."""
+    import time as _time
+    from .. import team_stats as ts
+    from . import team_stats_parts as tp
+    v2 = payload["v2"]
+    t0 = _time.perf_counter()
+    try:
+        prows = ((v2.get("players") or {}).get("rows")) or []
+        try:
+            roster = tp.roster_today(prows, list(v2["team_order"])) if prows else \
+                {"error": "the Players rows weren't built on this run"}
+        except Exception as e:                   # noqa: BLE001 -- the two rows say why
+            roster = {"error": f"{type(e).__name__}: {e}".splitlines()[0][:200]}
+        all_stats = ts.all_seasons(base, data=ctx["data"])
+        parts = tp.build(all_stats, tp.title_odds(base), roster)
+        seasons = sorted(all_stats, reverse=True)
+        cur = next((s for s in seasons if all_stats[s]["current"]), seasons[0])
+        v2["tstats"] = {"seasons": seasons, "current": cur, "parts": tp.to_payload(parts), "error": None,
+                        "seconds": round(_time.perf_counter() - t0, 1)}
+        h = v2.get("league_history")
+        if h is not None and isinstance(h.get("records"), dict):
+            tp.add_history_group(h["records"], parts["records"])
+    except Exception as e:                       # noqa: BLE001 -- Team > Stats fails softly
+        err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
+        v2["tstats"] = {"seasons": [], "current": None, "parts": {"teams": {}, "all": {}}, "error": err,
+                        "seconds": round(_time.perf_counter() - t0, 1)}
+        echo(f"TEAM STATS FAILED (the Stats tab says so; the hub goes on): {err}")
+    return v2
+
+
 PLAYERS_SCHEMA = 1
 
 # 5a (4C5_DECISIONS 13, and the headroom under test_hub_polish3's 400 KB cap):
@@ -654,7 +695,8 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("sched", "teams"),                 # 5d2: Team > Schedule's per-team weeks (~30 KB a team)
              ("market", "ranges"),               # 5d2: Market's range tables (~50 KB)
              ("league", "managers"),             # MC2: the manager cards (~25 KB a manager)
-             ("league", "money"))                # MV1: League > Money (~10 KB)
+             ("league", "money"),                # MV1: League > Money (~10 KB)
+             ("tstats", "parts"))                # TS2: Team > Stats, every season (~0.8 MB)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"

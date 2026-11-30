@@ -43,7 +43,7 @@ def synth_cards(p: dict) -> dict:
             "keep_k5_pct": z["keep"] if z["kind"] == "rostered" else None,
             "keep_text": "70% to be kept \u2014 2nd on the roster" if z["kind"] == "rostered" else None,
             "current_season": None if fppg is None else {"fppg": fppg, "gp": int(z["gp"]), "total_fp": 404.0,
-                                                         "proj_fppg": 30.0, "efficiency_pct": 100.0, "source": "nba"},
+                                                         "proj_fppg": 30.0, "vs_projection_pct": 100.0, "source": "nba"},
             "season_comps": {"previous_fppg": 28.5},
             "league_season": {"text": "On a league roster: 27.5 FPPG in 8 games"} if z["kind"] == "fa" else None,
             "sparkline": [{"date": "2025-01-01", "fp": 77.7, "injured": False, "season": "2024-25"}] + games,

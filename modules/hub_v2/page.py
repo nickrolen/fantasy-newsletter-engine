@@ -49,6 +49,7 @@ from . import page_market as pm
 from . import page_league as pl
 from . import page_sched as ps
 from . import page_manager as pmg
+from . import page_stats as pst
 
 # tap targets: an interactive element carries one of these classes (or sits
 # in one of TAP_PARENTS); each class's CSS gives it at least tap-min (or
@@ -58,7 +59,7 @@ from . import page_manager as pmg
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
                "v2-oddslink", "v2-rank-team", "v2-tc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
-    + pmg.TAP_CLASSES
+    + pmg.TAP_CLASSES + pst.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
 DETAIL_GROUPS = ("value", "form", "schedule", "health", "keeper", "profile", "all")
@@ -816,7 +817,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
          + (f'<span class="lh-meta">{pmg.mlink(tp["m"])} &middot; {clean(tp["msub"])}</span>' if tp.get("msub") is not None
             else f'<span class="lh-meta">{clean(tp["sub"])}</span>')
          + '</div></div><div class="v2-stack">',
-         _seg("team", [("roster", "Roster"), ("schedule", "Schedule"), ("moves", "Moves"), ("keepers", "Keepers")])]
+         _seg("team", [("roster", "Roster"), ("schedule", "Schedule"), ("moves", "Moves"), ("keepers", "Keepers"),
+                       ("stats", "Stats")])]                    # TS2: Team > Stats (page_stats)
     # roster
     o.append('<div class="v2-pane" data-pane-of="roster"><div class="v2-cols"><div class="v2-col"><div class="lh-kpis">'
              + _kpi(k["odds"], t, ids, "odds", _spark(tp["spark"], tp["spark_aria"]))
@@ -852,6 +854,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
                  f'<td>{clean(kk["keep"])}</td><td>{clean(kk["rank"])}</td></tr>')
     o.append(f'</tbody></table><div class="lh-table-note">Rank is his place on the team by keep chance; the top '
              f'{clean(tp["keep_line"])} are the likely keepers.</div></section></div>')
+    # stats (TS2): the frame's ref (published) or template (preview), opened on the tab's first show
+    o.append(pst.pane(tp, vm["mode"]))
     o.append("</div></section>")
     return "".join(o)
 
@@ -984,7 +988,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     o = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="robots" content="noindex">',
          f"<title>{clean(vm['title'])}</title>",
-         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
+         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
          "</style>",
          _pictures_style(vm.get("pictures") or []) + "</head><body>",
          f'<div class="v2-app" id="hub" data-epoch="{vm["epoch"]}" data-stale-hours="{vm["stale_hours"]}">']
@@ -1112,6 +1116,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     o.append("</div>")
     if vm["mode"] == "preview":                    # 4c4: History's chips, plaintext, this machine only
         o.append(pl.templates(vm["league"], _mono))
+        o.append(pst.templates(vm))                # TS2: Team > Stats' frames and chips, the same way
     # 5d1 s.5: every column's definition, once (the header popovers read it)
     from .infotips import columns_flat
     cdefs = json.dumps(columns_flat(), separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
@@ -1141,7 +1146,7 @@ def script() -> str:
     tail = "route();check130();\n})();\n"
     if not PAGE_JS.endswith(tail):
         raise ValueError("PAGE_JS no longer ends with its first route() call")
-    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + tail
+    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + tail
 
 
 PAGE_JS = r"""
@@ -1271,6 +1276,8 @@ function route(){
   var parts=r.split('/'),want=r,dyn='';
   if(parts[0]==='league'&&parts.length>1&&parts[1]){want='league';dyn='league';}
   if(parts[0]==='manager'&&parts[1]){want='manager/'+decodeURIComponent(parts[1]);seen['mgr']=parts[2]||'overview';}
+  // TS2: #/teams/<m>/stats[/<chip>][?season=&all=1] -- the team page, its Stats tab
+  if(parts[0]==='teams'&&parts[1]&&parts[2]==='stats'){want='teams/'+decodeURIComponent(parts[1]);dyn='tstats';seen['team']='stats';}
   if(parts[0]==='players'&&parts.length>1&&parts[1]){
     if(parts[1]==='compare'){dyn=(parts.length>3&&parts[3])?'compare':'compare-pick';}else{dyn='player';}
     want=dyn;
@@ -1295,6 +1302,7 @@ function route(){
   else if(dyn==='compare-pick'){showPick(parts[2]);}
   else if(dyn==='compare'){showCompare(parts[2],parts[3]);}
   else if(dyn==='league'&&window.lgRoute){window.lgRoute(parts.slice(1));}
+  if(window.tsRoute&&want.indexOf('teams/')===0){window.tsRoute(target,dyn==='tstats'?parts:null,q);}
   if(window.lgOdds){window.lgOdds();}
   if(window.lgHl){window.lgHl(dyn==='league'&&parts[1]==='standings'?(q.hl||''):'');}
   if(r==='players'&&focusSearch){focusSearch=false;var sf=document.getElementById('pl-search');if(sf){sf.focus();}}
