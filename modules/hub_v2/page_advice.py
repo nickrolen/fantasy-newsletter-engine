@@ -277,7 +277,26 @@ def team_html(tv: dict, mark_of) -> str:
                                      for x in tv["others"]) + "</select></label></div>",
          '<div class="ar-pills">' + "".join(f'<span class="ar-pill">{clean(x)}</span>'
                                             for x in (tv["head"]["adds"], tv["head"]["window"]) if x) + "</div>"]
-    # the grid card: the base grid, each move's grid, its tiles, compare
+    # the chips and each goal's list first: the answer is the first thing a manager sees (Nick, 11-30)
+    o.append('<div class="ar-chips" role="group" aria-label="Play for">'
+             + "".join(f'<button type="button" class="v2-fchip" data-ar-chip="{clean(c["key"])}" '
+                       f'aria-pressed="false">{clean(c["chip"])}</button>' for c in tv["chips"]) + "</div>")
+    for c in tv["chips"]:
+        p = tv["panes"][c["key"]]
+        o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
+                 f'<h3 class="ar-h3">{clean(p["title"])}</h3>'
+                 + (f'<p class="ar-line">{clean(p["sub"])}</p>' if p["sub"] else "")
+                 + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
+                 + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
+                 + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))
+        if p["rows"]:
+            o.append('<div class="ar-list">' + "".join(_row(r) for r in p["rows"]) + "</div>")
+        if p["stop"]:
+            o.append(f'<p class="ar-stop">{clean(p["stop"])}</p>')
+        if p["asof"]:
+            o.append(f'<span class="lh-sub">{clean(p["asof"])}</span>')
+        o.append("</section>")
+    # then the grid card: the base grid, each move's grid, its tiles, compare
     o.append('<section class="lh-card v2-gap8"><h3 class="ar-h3" data-ar-gt data-base-t="Your next 3 weeks" '
              'data-mv-t="Your next 3 weeks, with the move" data-cmp-t="Your next 3 weeks: A on the grid, B marked where it '
              'differs">Your next 3 weeks</h3>'
@@ -297,25 +316,6 @@ def team_html(tv: dict, mark_of) -> str:
                  + (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
                     if mv.get("players") else "") + "</div>")
     o.append(f'<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
-    # the chips and each goal's list
-    o.append('<div class="ar-chips" role="group" aria-label="Play for">'
-             + "".join(f'<button type="button" class="v2-fchip" data-ar-chip="{clean(c["key"])}" '
-                       f'aria-pressed="false">{clean(c["chip"])}</button>' for c in tv["chips"]) + "</div>")
-    for c in tv["chips"]:
-        p = tv["panes"][c["key"]]
-        o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
-                 f'<h3 class="ar-h3">{clean(p["title"])}</h3>'
-                 + (f'<p class="ar-line">{clean(p["sub"])}</p>' if p["sub"] else "")
-                 + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
-                 + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
-                 + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))
-        if p["rows"]:
-            o.append('<div class="ar-list">' + "".join(_row(r) for r in p["rows"]) + "</div>")
-        if p["stop"]:
-            o.append(f'<p class="ar-stop">{clean(p["stop"])}</p>')
-        if p["asof"]:
-            o.append(f'<span class="lh-sub">{clean(p["asof"])}</span>')
-        o.append("</section>")
     return "".join(o)
 
 
@@ -335,7 +335,6 @@ def shell_html(av: dict, mark_of, parts: dict = None) -> str:
             o.append(f'<div class="ar"{attrs} data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'></div>')
         else:
             o.append(f'<div class="ar"{attrs}>{team_html(tv, mark_of)}</div>')
-    if av.get("foot"):
-        o.append(f'<span class="lh-sub">{clean(av["foot"])}</span>')
+    # no page foot: each goal's list carries its own priced-at line (the foot repeated it; Nick, 11-30)
     o.append("</div>")
     return "".join(o)

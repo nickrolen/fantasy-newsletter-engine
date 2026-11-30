@@ -240,6 +240,22 @@ def test_team_schedule_cells_equal_the_advice_grids(payload):
             assert sched[k] == grid[k], (m, k)
 
 
+def test_the_moves_come_first_and_the_grid_below_with_no_repeated_foot(payload):
+    # Nick, 11-30: "this should be the first thing we see": the chips and the
+    # lists open the page; the 3-week grid card follows; the page's foot
+    # repeated each list's priced-at line and is gone
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from modules.hub_v2 import page_advice, view
+    vm = view.build(payload, mode="preview", now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")))
+    av_ = vm["market"]["advice"]
+    tv = av_["teams"]["Marcus"]
+    h = page_advice.team_html(tv, lambda t: "")
+    assert h.index("data-ar-chip=") < h.index("data-ar-pane=") < h.index("data-ar-gt") < h.index('data-ar-g="base"')
+    shell = page_advice.shell_html(dict(av_, foot="FOOT-LINE"), lambda t: "")
+    assert "FOOT-LINE" not in shell
+
+
 def test_one_grid_for_every_chip_and_the_identities(payload):
     from modules import advice_live as al_
     tv = payload["v2"]["market"]["advice"]["teams"]["Marcus"]
