@@ -249,3 +249,9 @@ def test_the_workflow_pushes_softly_after_a_run():
                          "GM_UPLOAD_TOKEN": "${{ secrets.GM_UPLOAD_TOKEN }}"}
     names = [s.get("name") for s in steps]
     assert names.index("Push the GM chat's snapshot") > names.index("Publish the hub (only if it changed)")
+
+
+def test_the_try_script_sends_its_own_user_agent():
+    t = _script("gm_chat_try.py")              # Cloudflare refuses Python-urllib's (1010): pinned after a regression
+    assert t.USER_AGENT and "urllib" not in t.USER_AGENT.lower()
+    assert "\"User-Agent\": USER_AGENT" in (ROOT / "scripts" / "gm_chat_try.py").read_text(encoding="utf-8")
