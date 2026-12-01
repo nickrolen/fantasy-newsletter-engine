@@ -209,9 +209,9 @@ def team_chip_html(part: dict, chip: str, team: dict, idp: str) -> str:
                            f'{clean(sp["blunders"])} blunders, {clean(sp["overflow"])} overflow">'
                            f'<i class="v2-ts-s1" style="width:{clean(sp["w_blunders"])}"></i>'
                            f'<i class="v2-ts-s2" style="width:{clean(sp["w_overflow"])}"></i></div>'
-                           f'<span class="lh-sub">{clean(sp["blunders"])} blunders (a seat was open) + '
-                           f'{clean(sp["overflow"])} overflow (no seat without benching a starter who played) = '
-                           f'{clean(sp["bench"])} bench games.</span>'))
+                           f'<span class="lh-sub">{clean(sp["blunders"])} '
+                           f'{"blunder" if str(sp["blunders"]) == "1" else "blunders"} + '
+                           f'{clean(sp["overflow"])} overflow = {clean(sp["bench"])} bench games.</span>'))   # HC1 T20
         lc = d["lineups"]["lineup_cost_losses"]
         o.append(_card("Lineup-cost losses", "".join(_mini(f"Week {x['week']}", f"lost by {x['lost_by']}",
                                                            f"{x['potential']} possible") for x in lc)
@@ -229,9 +229,7 @@ def team_chip_html(part: dict, chip: str, team: dict, idp: str) -> str:
         if la:
             o.append(_card("Longest absence", _mini(la["player"], f"{la['from']} to {la['to']}",
                                                      f"{la['games']} games")))
-        o.append('<p class="lh-sub">Points lost: what the missed games would have added to the day\'s best lineup. '
-                 'Missed games count every game a player sat (hurt, resting or otherwise out): how banged up the '
-                 'roster was, not what it cost. IL games are games by players in IL slots.</p>')
+        # HC1 T21: each stat's InfoTip holds its definition
     elif chip == "roster":
         o.append(_sections(chip, rows, ids))
         r = d["roster"]
@@ -313,7 +311,7 @@ def _summary(part: dict, team: dict, ids) -> str:
                        "points, starts, the result.</div>"
                        + (f'<span class="lh-sub">{clean(b["partial_note"])}</span>' if b["partial_note"] else ""),
                        "the mark is the league average"))
-    o.append('<p class="lh-sub">Every tile opens its chip. Rank is of 4; ties share a rank (T-2nd).</p>')
+    # HC1 T18: no how-to-read line
     return "".join(o)
 
 
@@ -353,8 +351,7 @@ def all_chip_html(part: dict, teams: dict) -> str:
         cells = "".join(f"<td>{'<b>' + clean(v) + '</b>' if i in r['lead'] else clean(v)}</td>"
                         for i, v in enumerate(r["values"]))
         o.append(f'<tr data-ts-key="{clean(r["key"])}"><td>{lab}</td>{cells}</tr>')
-    o.append('</tbody></table></div><p class="lh-sub v2-pad">The leader in each row is bold, by the stat\'s own '
-             "direction (fewest for points lost, blunders, out rate). Tap a row's name for what it means.</p>"
+    o.append('</tbody></table></div><p class="lh-sub v2-pad">Bold: the leader in each row.</p>'    # HC1 T22
              f'<p class="lh-sub v2-pad">{clean(part["status"])}.</p></section></div>')
     return "".join(o)
 
@@ -385,7 +382,7 @@ def frame_html(m: str, team: dict, meta: dict, ref_of) -> str:
              '<button type="button" class="v2-ts-swb" data-tsall="1" aria-pressed="false">All teams</button></span></div>')
     o.append(f"<div class=\"v2-ts-body\" data-ts-refs='{clean(json.dumps(refs, separators=(',', ':')))}'>"
              '<p class="v2-ts-load">Opening&hellip;</p></div>'
-             '<p class="lh-sub">Seasons before 2017-18 have standings only (no logs), so they aren\'t here.</p>')
+             '<p class="lh-sub">Stats start in 2017-18.</p>')                # HC1 T19
     return "".join(o)
 
 

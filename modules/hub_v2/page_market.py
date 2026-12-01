@@ -262,7 +262,8 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
     o.append('<section class="lh-card lh-card--flush" data-section="available"><div class="lh-sechead v2-pad">'
              f'<h2 class="lh-eyebrow">{clean(a["title"])}</h2><span class="lh-meta" data-mkr-sub>'
              + "".join(f'<span data-mkrange="{clean(t["key"])}"{"" if t["key"] == rg["default"] else " hidden"}>'
-                       f'{clean(t["sub"])}</span>' for t in rg["tabs"]) + "</span></div>")
+                       f'{clean(t["sub"])}</span>' for t in rg["tabs"]) + "</span>"
+             + info(ids, "best_available") + "</div>")                    # HC1 K2: the range notes' method
     if not a["rows"] or not rg["tabs"]:
         o.append(f'<p class="v2-p v2-pad">{clean(a["empty"] or "No pickup joins a roster again this season.")}</p></section>')
         return "".join(o)
@@ -275,7 +276,7 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
         else:
             o.append(f'<div data-mkrange="{clean(t["key"])}"{"" if on else " hidden"}>{range_table(t, on)}</div>')
     o.append('<p class="v2-p v2-pad" id="mk-fa-none" hidden>No free agent on this list matches.</p>'
-             f'<div class="lh-table-note">{clean(a["note"])}</div></section>')
+             + (f'<div class="lh-table-note">{clean(a["note"])}</div>' if a.get("note") else "") + '</section>')   # HC1 K3
     o.append(f'<span class="lh-sub">{clean(a["aside"])}</span>')
     return "".join(o)
 

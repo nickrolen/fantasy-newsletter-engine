@@ -1457,8 +1457,9 @@ class Run:
         pend = aw.get("pending") or []
         weeks = sorted({int(x["week"]) for x in pend})
         rec = {"error": aw.get("error"), "seconds": aw.get("seconds"), "through": aw.get("through"),
-               "week": aw.get("week"), "on_file": aw.get("on_file"), "pending_weeks": weeks, "history": None}
-        lines = []
+               "week": aw.get("week"), "on_file": aw.get("on_file"), "pending_weeks": weeks, "history": None,
+               "not_computed": dict(aw.get("not_computed") or {})}       # HC1 L27: the hub says only "Not computed"
+        lines = [f"AWARD NOT COMPUTED ({k}): {why}" for k, why in sorted(rec["not_computed"].items())]
         if aw.get("error"):
             lines.append(f"AWARDS FAILED: {aw['error']} -- the new hub's Awards say why; the current hub went out")
             rec["history"] = "not written: the awards failed"

@@ -637,7 +637,7 @@ def test_standings_count_a_banked_week_as_home_does_on_a_monday():
     st = L.build(i)[0]["standings"]
     assert {r["m"]: r["record"] for r in st["rows"]} == {r["manager"]: r["record"] for r in home["rows"]}
     assert {r["m"]: r["pf"] for r in st["rows"]} == pf_before                    # PF: recorded weeks, as Home's
-    assert "Week 9 is counted from the logs" in st["note"]
+    assert "Week 9 is in the record; its points join PF on Monday." in st["note"]     # HC1 L6
     i["power"] = LF.inputs(_hub())["power"]            # Home a week behind: they must never disagree
     with pytest.raises(L.LeagueError, match="Standings and Home disagree"):
         L.build(i)

@@ -217,7 +217,7 @@ def players_screen(vm: dict, ids) -> str:
             o.append(f'<section class="lh-card lh-card--flush" data-pgroup="{clean(g["key"])}" hidden>'
                      + group_html(g, det) + "</section>")
     o.append('<section class="lh-card lh-card--flush" data-section="players" id="pl-simple"><div class="lh-sechead v2-pad">'
-             f'<h2 class="lh-eyebrow">Players</h2>{_info(ids, "ovr", pv["count"])}</div>'
+             f'<h2 class="lh-eyebrow">Players</h2>{_info(ids, "players", pv["count"])}</div>'
              f'<div class="v2-scroll"><table class="lh-table v2-pt" id="pl-table" data-pcol="{clean(pv["default"])}" '
              f'data-pdir="d" data-porders=\'{clean(pv["orders_json"])}\'><thead><tr>')
     for k, lab in PLAYER_COLS:
@@ -241,10 +241,10 @@ def players_screen(vm: dict, ids) -> str:
                  f'<td>{clean(r["fppg"])}</td>'
                  f'<td>{clean(r["next"])}</td></tr>')
     o.append('</tbody></table></div><p class="v2-p v2-empty" id="pl-none" hidden>No player matches.</p>'
-             f'<div class="lh-table-note">{clean(pv["who"])} Ratings as of {clean(pv["as_of"])}. '
-             f'{clean(pv["change_note"])} Next is next week\'s games he will play. '
-             'Tap a column to sort; tap again to reverse. Open any player and tap Compare to put two side by side.'
-             '</div></section>')
+             # HC1 P1/P3: the ratings' date and the change's; who is listed is the players InfoTip's
+             f'<div class="lh-table-note">Ratings as of {clean(pv["as_of"])}'
+             + (f'; {clean(pv["change_note"])}.' if pv["change_note"] else ". No weekly change yet.")
+             + '</div></section>')
     if pv["risers"] is not None:
         o.append('<section class="lh-card v2-gap8" data-section="risers"><div class="lh-sechead">'
                  '<h2 class="lh-eyebrow">Risers this week</h2><span class="lh-meta">OVR change</span></div>')
@@ -348,8 +348,7 @@ def compare_screens(vm: dict) -> str:
              f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
              '<span class="lh-meta">Compare</span></div><div class="v2-stack"><section class="lh-hero">'
              '<div class="v2-cmp-hero" id="cmp-hero"></div></section><section class="lh-card" id="cmp-rows"></section>'
-             '<div class="lh-table-note">The better value in each row is in bold. Age has no winner, and a missing '
-             'value wins nothing. Nothing here is a verdict: it is the numbers side by side.</div></div></section>')
+             '<div class="lh-table-note">Bold: the better value in each row.</div></div></section>')   # HC1 P7
     blob = pv["cmp_json"].replace("</", "<\\/")
     o.append(f'<script type="application/json" id="v2-cmp">{blob}</script>')
     return "".join(o)
@@ -500,7 +499,7 @@ def card_html(cv: dict) -> str:
         o.append('<div class="lh-grades v2-g9">' + "".join(_grade(t, gid) for t in s["grades"]) + "</div>"
                  f'<div class="lh-readout" aria-live="polite" data-readout="{gid}">Tap a grade for what it measures.</div>')
     else:
-        o.append('<p class="v2-p">No grades: he has no rating on this run (the reason is under OVR).</p>')
+        o.append('<p class="v2-p">No grades yet (see OVR).</p>')                      # HC1 P4
     o.append("</section>")
     b = s["bars"]
     o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Fantasy points by game'

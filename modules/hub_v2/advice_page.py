@@ -41,6 +41,21 @@ DOT = " · "
 MINUS = "−"
 DASH = "—"
 # AR2 s.4: an option whose goal number is within the noise of option 1's (advice_goals.near_top)
+def updated_short(text) -> str:
+    """HC1 K13: advice_live's "Updated 12:31 PM after the nightly run." as
+    "Updated 12:31 PM." (what ran it is ours); any other text as it is."""
+    t = str(text or "")
+    if t.startswith("Updated ") and " after " in t:
+        return t.split(" after ", 1)[0] + "."
+    return t
+
+
+def priced_text(as_of) -> str:
+    """HC1 K13: a far goal's "As of 1:12 AM." as "Priced 1:12 AM" (no "in the nightly")."""
+    t = str(as_of or "").strip().rstrip(".")
+    return ("Priced " + t[len("As of "):]) if t.startswith("As of ") else (f"Priced{DOT}{t}" if t else "Priced")
+
+
 NEAR_TOP = "≈ #1"
 NDASH = "–"
 
@@ -319,7 +334,7 @@ class Builder:
                 view["panes"][x["key"]] = {
                     "key": x["key"], "title": f"Best moves for {x['chip']}" if x["key"] != "balanced"
                     else "Best moves (Balanced)", "sub": "", "vs": "", "rows": [], "stop": CLOSED_TEXT,
-                    "asof": self.latest.get("updated_text") or "", "adds": "", "near": bool(x.get("near", True)),
+                    "asof": updated_short(self.latest.get("updated_text")), "adds": "", "near": bool(x.get("near", True)),
                     "pre": ""}
                 continue
             view["panes"][x["key"]] = self.pane(m, x, e, g, earlier0, held, view["moves"])
@@ -390,7 +405,7 @@ class Builder:
             plan = e.get("plan") or []
             stop_code = ("adds" if int(e["adds_left"]) <= 0 else
                          "bar" if (e.get("note") or "").startswith("nothing clears") else "pat")
-            p["asof"] = self.latest.get("updated_text") or ""
+            p["asof"] = updated_short(self.latest.get("updated_text"))            # HC1 K13
             if held:
                 h = e.get("hold") or {}
                 nums = ((h.get("texts") or {}).get("numbers") or "")
@@ -409,9 +424,9 @@ class Builder:
         ge = ((g.get("managers") or {}).get(m) or {}).get(key) or {}
         p["sub"] = self._sub(x)
         if not x.get("near") and ge.get("texts"):
-            p["asof"] = f"Priced in the nightly{DOT}{(ge['texts'].get('as_of') or '').rstrip('.')}".rstrip(DOT)
+            p["asof"] = priced_text(ge["texts"].get("as_of"))         # HC1 K13
         else:
-            p["asof"] = self.latest.get("updated_text") or ""
+            p["asof"] = updated_short(self.latest.get("updated_text"))
         if ge.get("pending"):
             p["stop"] = ge["pending"]
             return p
@@ -516,7 +531,7 @@ def build(latest: Optional[dict], ctx: dict, order: list, team_of: dict, key_of,
     if latest is None:
         view["empty"] = "Advice is being rebuilt; it returns here once it is ready."
         return view
-    view["foot"] = latest.get("updated_text") or ""
+    view["foot"] = updated_short(latest.get("updated_text"))        # HC1 K13
     if latest.get("error"):
         view["error"] = "Advice could not be updated. The last pick is not shown: it may no longer stand."
         return view

@@ -238,10 +238,12 @@ def _career(c: dict, cid: str, chart_fn) -> str:
         t.append(f'<tr{" class=" + chr(34) + "mc-pre" + chr(34) if r["pre"] else ""}><td><b>{clean(r["s"])}</b>'
                  f'<span class="lh-sub">{clean(r["team"])}</span></td><td>{clean(r["fin"])}</td><td>{clean(r["wl"])}</td>'
                  f'<td>{clean(r["ppw"])}<span class="lh-sub">{clean(r["gap"])}</span></td><td>{clean(r["po"])}</td></tr>')
-    t.append(f'</tbody></table></div><div class="lh-table-note">{clean(k["note"])}</div></section>')
+    t.append('</tbody></table></div>' + (f'<div class="lh-table-note">{clean(k["note"])}</div>' if k["note"] else "")
+             + '</section>')                                                  # HC1 G8
     sty = k["style"]
     s = ['<section class="lh-card">', _sec("His style"), '<span class="lh-label">Lineup: share of all daily slots '
-         'filled</span>', chart_fn(sty["fill"], f"{cid}-fill"), f'<span class="lh-sub">{clean(sty["fill_note"])}</span>',
+         'filled</span>', chart_fn(sty["fill"], f"{cid}-fill"),
+         f'<span class="lh-sub">{clean(sty["fill_note"])}</span>' if sty["fill_note"] else "",   # HC1 G6
          '<span class="lh-label">Pickups a season</span>', _bars(sty["picks"], f"{cid}-picks"),
          f'<span class="lh-sub">{clean(sty["picks_note"])}</span><div class="mc-tiles">']
     for x in sty["tiles"]:
@@ -294,7 +296,8 @@ def _players(c: dict) -> str:
                  f'<span class="mc-big">{clean(f["pts"])}</span><span class="lh-sub">fantasy points for him</span></div></div>')
     else:
         a.append('<p class="v2-p">Not in the record book yet.</p>')
-    a.append(f'<span class="lh-sub">{clean(p["franchise_note"])}</span></section>')
+    a.append((f'<span class="lh-sub">{clean(p["franchise_note"])}</span>' if p["franchise_note"] else "")
+             + '</section>')                                                  # HC1 G12
     b = ['<section class="lh-card">', _sec("Best pickups", "PAR for him")]
     for x in p["pickups"]:
         b.append(f'<div class="mc-li"><span><b>{_pl(x["name"], x["card"])}</b><span class="lh-sub">{clean(x["sub"])}</span></span>'
@@ -362,7 +365,8 @@ def _trophies(c: dict, tip_attrs) -> str:
                  f'<span class="mc-v">{clean(x["v"])}</span></div>')
     if not rh["rows"]:
         r.append('<p class="v2-p">No #1 in the record book.</p>')
-    r.append(f'<span class="lh-sub">{clean(rh["more"])}. {clean(rh["note"])}</span></section>')
+    r.append(f'<span class="lh-sub">{clean(rh["more"])}.' + (f' {clean(rh["note"])}' if rh["note"] else "")
+             + '</span></section>')                                           # HC1 G19
     mo = tr["money"]
     m = ['<section class="lh-card">', _sec("Money", "both pots, finished seasons"),
          f'<div class="mc-k3"><div class="mc-k"><span class="lh-label">Career net</span><b>{clean(mo["total"])}</b>'

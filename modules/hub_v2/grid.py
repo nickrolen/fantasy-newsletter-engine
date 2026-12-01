@@ -279,7 +279,7 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None) ->
     points clause when given, so the line agrees with the tiles (Nick, 11-30);
     else the fill's projected points, as before."""
     if noise:
-        return "within the noise of standing pat"
+        return "no clear gain over standing pat"                  # HC1 K12
     fills: Dict[str, int] = {}
     for x in xs:
         if int(x["delta"]) > 0 and x.get("lost"):

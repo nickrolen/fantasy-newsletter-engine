@@ -133,7 +133,7 @@ def lines_pane(i: int) -> dict:
                      {"label": "Moneyline", "value": "−178 / +178", "ctx": "At the close",
                       "close": "−178 / +178"},
                      {"label": "Win %", "value": "61.0%", "ctx": "Marcus at the close", "close": "61.0%"}],
-            "note": "The close is the official line, priced once after Monday's window (2026-11-23)."}
+            "note": "The close is the official line."}                      # HC1 M14: the engine's own
 
 
 _BUILT: dict = {}
@@ -168,8 +168,7 @@ def add_box(p: dict) -> dict:
         past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
                            "result": f"Final: {a} by 49", "line": "No closing line that week", "verdict": "",
                            "win_a": "100.0%", "win_b": "0.0%", "won": "a", "win": None,
-                           "win_note": "No Win % history that week: the engine's run history starts in week 4, so "
-                                       "there is only the final result.",
+                           "win_note": "No Win % chart that week (they start in week 4).",     # HC1 M15
                            "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."}})
     for i, c in enumerate((p["v2"].get("last") or {}).get("cards") or []):
         c["lines"] = lines_pane(i)

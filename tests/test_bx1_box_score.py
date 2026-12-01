@@ -292,7 +292,7 @@ def test_an_earlier_weeks_part_holds_its_cards_and_matchup_pages(syn):
         scr = _screen(part, f'matchups/{mid}')
         seg = re.search(r'data-seg="pastmu">(.*?)</div>', scr).group(1)
         assert re.findall(r'data-pane="(\w+)"', seg) == ["win", "flow", "lines", "box"]
-        assert "the engine&#x27;s run history starts in week 4" in scr or "run history starts in week 4" in scr
+        assert "No Win % chart that week (they start in week 4)." in scr      # HC1 M15
         assert "No closing line that week." in scr
         assert re.search(r"class=\"v2-bx\" data-part='&quot;v2-bx-t\d+&quot;'", scr)
     lw = T[re.search(r"data-mw=\"8\"[^>]*data-part='&quot;(v2-bx-t\d+)&quot;'", h).group(1)]

@@ -579,17 +579,14 @@ def _card(m, inp, results, extra, tab, tcm, atm, games, rec_all, past, stm, powe
             "sub": _list("cup") or ("none yet" if cup_played else "the first Cup is this season")}]
     a = atm[m]
     pre_s = [s for s in seasons if mine[s]["kind"] == "pre"]
-    yahoo_s = [s for s in seasons if mine[s]["kind"] == "yahoo"]
     hero = {"name": m, "team": team["team"],
             "bio": f"{team['team']}{DOT}{_ord(n_seasons)} season{DOT}in the league since {seasons[0]}",
             "names": names, "hon": hon,
             "kpis": [{"label": "Career record", "v": a["record"], "sub": "regular season"},
                      {"label": "Win %", "v": a["pct"], "sub": "a T counts half"},
                      {"label": "All-time rank", "v": _ord(int(a["rank"])), "sub": f"of {len(ms)}, by win %"}],
-            "foot": (f"{n_seasons} seasons: " + (" and ".join(pre_s) + " are standings and brackets only (no "
-                     "weekly scores or stats), " if pre_s else "")
-                     + (f"{yahoo_s[0]} to {yahoo_s[-1]} from Yahoo, " if yahoo_s else "")
-                     + f"this season live through week {tab['through']}. 2015-16 was not played."),
+            "foot": (f"{n_seasons} seasons" + (f"; {' and '.join(pre_s)} are standings and brackets only."   # HC1 G2
+                                               if pre_s else ".")),
             "team_href": f"#/teams/{m}"}
 
     # ---------------------------------------------------------------- overview: this season
@@ -726,9 +723,7 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
                      "gap": "" if r["ppw"] is None or r["lg_ppw"] is None else _signed0(r["ppw"] - r["lg_ppw"]),
                      "po": PO_SHORT[r["po"]], "pre": r["kind"] == "pre", "live": r["kind"] == "live"})
     pre = [s for s in seasons if mine[s]["kind"] == "pre"]
-    note = ((" and ".join(pre) + ": standings and brackets only (Yahoo's final standings and brackets); no weekly "
-             "scores, so no points a week. ") if pre else "") + "2015-16 was not played. " + \
-        "Points a week are the regular season's, because seasons ran 16 to 21 weeks."
+    note = (" and ".join(pre) + ": standings and brackets only, so no points a week.") if pre else ""   # HC1 G8
     # his style: lineup fill and pickups (the awards' own counts, finished seasons), keepers' age, trades
     fill, adds, lg_adds = [], [], []
     seas_p = sorted((past or {}).get("seasons") or {})
@@ -790,15 +785,12 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
     most = max(sorted(with_), key=lambda o: with_[o]) if with_ else None
     fill_last = fill[-1] if fill else None
     style = {"fill": fill_chart(fill, m, f"lh-t-{inp['teams'][m]['slot']}"),
-             "fill_note": ("Lineup: his started games over every daily slot (10 a day with NBA games), against the "
-                           "league's, each finished season since " + fill[0][0] + "." if fill else
-                           "No finished season with lineup data yet."),
+             "fill_note": ("" if fill else "No finished season with lineup data yet."),      # HC1 G6
              "picks": pick_ch,
-             "picks_note": ("Pickups a season: players added, from the daily rosters (the awards' own count) for "
-                            "finished seasons" + (f"; this season from the move log, {n_now} so far (3 a week "
-                                                  "allowed)" if n_now is not None else "")
-                            + (f". Dashed: the league's average, {lg_avg:.0f} a season." if lg_avg else ".")
-                            + " ⇄ = his trades that season."),
+             "picks_note": " ".join(x for x in (                                             # HC1 G7
+                 f"This season: {n_now} so far (3 a week allowed)." if n_now is not None else "",
+                 f"Dashed: the league's average, {lg_avg:.0f} a season." if lg_avg else "",
+                 "⇄ = his trades.") if x),
              "tiles": [{"k": "Keepers' average age", "b": DASH if k_avg is None else f"{k_avg:.1f}",
                         "e": ("no keepers on record" if k_avg is None else
                               f"league {lg_k:.1f}{DOT}{lean}" + (f"{DOT}{missing} without an age" if missing else ""))},
@@ -807,8 +799,7 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
              "glance_b": (f"Lineup: {fill_last[1]:.1f}%" if fill_last else f"{n_tr} trades"),
              "glance_e": ((f"league {fill_last[2]:.1f}%" if fill_last else "")
                           + (f"{DOT}keepers {lean}" if lean else ""))}
-    return {"ppw": ppw, "ppw_note": "Per regular-season week, against that season's league average. "
-            + ("Hatched: standings and brackets only. " if pre else "") + "This season's bar is faint: live.",
+    return {"ppw": ppw, "ppw_note": ("Hatched: standings and brackets only. " if pre else "") + "Faint: this season.",  # HC1 G5
             "rows": rows, "note": note, "style": style}
 
 
@@ -886,9 +877,7 @@ def _rivals(m, inp, games, cls) -> dict:
     cupw = inp.get("cup_weeks") or {}
     first_cup = min((s for s, v in cupw.items() if v), default=None)
     pre_any = any(r["pre"] for r in phases[1]["rows"])
-    intro = {"reg": (f"Against all three: {_rec3(w, l, t)}. The regular season's head to head starts in 2017-18 "
-                     "(the Yahoo data): the two seasons before it have standings only, so this won't sum to his "
-                     "career record."),
+    intro = {"reg": f"Against all three: {_rec3(w, l, t)} (2017-18 on).",               # HC1 G9
              "post": ("The bracket and the third-place games"
                       + (", the 2014-15 and 2016-17 brackets included (standings and brackets only)" if pre_any else "")
                       + "."),
@@ -898,8 +887,7 @@ def _rivals(m, inp, games, cls) -> dict:
         ph["intro"] = intro[ph["k"]]
         ph["empty"] = ph["k"] == "cup" and not any(r["g"] for r in ph["rows"])
     return {"phases": phases, "nemesis": nemesis,
-            "note": "Runs count every meeting in a row, across seasons: regular season, playoffs and Cup; a T ends "
-                    "a run. Biggest win and worst loss are over every meeting."}
+            "note": "Runs count every meeting; a T ends one."}                         # HC1 G10
 
 
 def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
@@ -963,8 +951,6 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
                        "name": x.get("best") or "", "card": L._slug(x["best"]) if x.get("best") else None,
                        "won": m in (v["managers"]["draft"].get("winners") or [])})
     dr.sort(key=lambda x: -x["_v"])
-    no_list = [s for s, v in sorted(((past or {}).get("seasons") or {}).items())
-               if not v["managers"]["draft"]["top"]]
     # keepers by season
     ks = []
     prev = set()
@@ -981,24 +967,17 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
         prev = set(names)
     ks.reverse()
     return {"franchise": fp,
-            "franchise_note": ("Most fantasy points for him in his started games, every season in the league "
-                               "log (the record book's franchise player)."),
+            "franchise_note": "",                                                    # HC1 G12
             "pickups": pk[:3],
-            "pickups_note": ("PAR for him in his starts after the add. From each finished season's five best "
-                             "pickups in the league (the awards keep five a season)." if pk else
-                             "No pickup of his is among a finished season's five best (the awards keep five a "
-                             "season)."),
+            "pickups_note": ("Points above replacement in his starts after the add." if pk else   # HC1 G13, G14
+                             "No pickup of his is among a season's five best."),      # (not "None ...": the audit's object-text rule)
             "trades": best_tr, "worst_trade": worst,
-            "trades_note": (f"Each side's PAR in its own starts after the trade, picks estimated; his side's minus "
-                            f"the other's. {len(tr)} of his {n_tr_all} past trades are measured (the awards keep each "
-                            "season's top five)." if n_tr_all else "No past trade on record."),
+            "trades_note": ("Each side's PAR after the trade: his minus the other's." if n_tr_all   # HC1 G16
+                            else "No past trade on record."),
             "drafts": dr[:3],
-            "drafts_note": ("Draft of the year's measure: his draft class's PAR, keepers apart, with its best pick. "
-                            "No pick numbers before 2024-25 (their order isn't trusted)."
-                            + (f" No {', '.join(no_list)}: that draft list isn't on record." if no_list else "")),
+            "drafts_note": "His draft class's PAR, keepers apart.",                     # HC1 G15
             "keepers": ks,
-            "keepers_note": ("Six a season from 2021-22 (full-pool snake drafts before). Outlined: kept for the first "
-                             "time. Ages on February 1 of the season (basketball-reference).")}
+            "keepers_note": "Outlined: kept for the first time."}                       # HC1 G17
 
 
 def _how_he_came(inp: dict, m: str, player: str) -> str:
@@ -1082,7 +1061,7 @@ def _trophies(m, inp, tc, mine, srows, rec_all, money) -> dict:
         r = mine[s]
         reg_t = f"Regular season: {_dollars(v['regular'])} ({_ord(r['finish'])})"
         if v["playoffs"] is None:
-            po_t = f"Playoffs: no playoff pot ({money['no_bracket'].get(s, 'no bracket')})"
+            po_t = f"Playoffs: no playoff pot ({money['no_bracket'].get(s, 'no bracket').split(';')[0]})"   # HC1 G21
         else:
             po_t = f"Playoffs: {_dollars(v['playoffs'])} ({ {'won': 'Playoff Champion', 'final': 'runner-up', 'semi': 'semifinal'}[r['po']] })"
         net = v["regular"] + (v["playoffs"] or 0)
@@ -1091,18 +1070,13 @@ def _trophies(m, inp, tc, mine, srows, rec_all, money) -> dict:
         tot_p += v["playoffs"] or 0
         mrows.append({"s": s, "reg": reg_t, "po": po_t, "net": _dollars(net)})
     money_v = {"total": _dollars(total), "reg": _dollars(tot_r), "po": _dollars(tot_p), "rows": mrows,
-               "note": ("Every finished season, both pots: $150 and $75 through 2025-26 (everyone but the winner "
-                        "paid in full), $180 and $90 from 2026-27 (2nd and the playoff runner-up break even). "
-                        "This season shows once a pot is decided. The Cup carries no money.")}
+               "note": "Every finished season, both pots. This season shows once a pot is decided."}   # HC1 G20
     return {"case": case, "by_season": by_season,
             "records": {"rows": rows, "more": (f"and {more} other top-10 place" + ("" if more == 1 else "s"))
                         if more else "no other top-10 place",
-                        "note": ("His #1s in the record book (team records first, then his players' for him); "
-                                 "low marks and the closest game are not counted.")},
+                        "note": ""},                                                  # HC1 G19
             "money": money_v,
-            "note": ("Finished seasons. League Championships: first in the regular season; Playoff titles: the "
-                     "bracket; the Cup from 2026-27. Bust and Unluckiest are kept apart, not honours. Tap a count "
-                     "for its seasons.")}
+            "note": "Finished seasons. Tap a count for its seasons."}                  # HC1 G18
 
 
 def _dollars(v: int) -> str:

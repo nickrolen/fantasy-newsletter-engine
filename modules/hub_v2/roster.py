@@ -518,12 +518,9 @@ def build(base, payload: dict, ctx: dict) -> tuple:
            "mind": ("the cell says why: too few games in the last 14 days, \"no earlier games\" (all his games "
                     "are in them), or \"loading\"")}
     wk = tv.get("weeks") or []
-    notes = [f"Team value and Title \u0394: weeks {' and '.join(str(w) for w in wk)}, each roster as it "
-             f"stands, against the best free agent in his place ({tv.get('sims')} simulations)."
-             if wk else "Team value: no window is left this season.",
-             ("Title \u0394 prices a point at this week's stakes: the regular-season title through week 15, "
-              "the playoff title after." if prices else f"Title \u0394: no stakes on this run ({price_note})."),
-             f"Floor, Ceil, Boom % and Bust % show from {MIN_GAMES_SPREAD} games."]
+    # HC1 T4-T6: the method lines are in the columns' definitions; a status line stays
+    notes = ([] if wk else ["Team value: no window is left this season."]) \
+        + ([] if prices else [f"Title \u0394: no stakes on this run ({price_note})."])
     shared = {"keys": allc, "groups": groups,
               "cols": {c: {"label": COLS[c][0], "num": COLS[c][1], "tip": COLS[c][2]} for c in allc},
               "why": {k: w for k, w in why.items() if k in allc}, "notes": notes}

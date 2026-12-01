@@ -705,10 +705,9 @@ def build(base, payload: dict, ctx: dict) -> tuple:
              + [{"key": g, "label": labels[g]} for g in order],
              "grade_labels": [labels[g] for g in order]}
     if prev_line is None:
-        change_note = ("No weekly change yet: it appears once a published rating is at least 7 days old "
-                       "(the ratings history starts with the first published run).")
+        change_note = ""                                   # HC1 P3: the page says "No weekly change yet."
     else:
-        change_note = f"Changes are since the ratings of {_md(prev_line['as_of'])}."
+        change_note = f"changes since {_md(prev_line['as_of'])}"     # HC1 P1
     ratings_block = {"as_of": _md(res["as_of"]) if res else DASH,
                      "error": rerr, "change_note": change_note,
                      "archetype": bool(cfg["archetype"]["enabled"]), "preview": False}

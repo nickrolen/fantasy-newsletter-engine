@@ -226,7 +226,7 @@ def test_the_pre_yahoo_seasons_on_the_card():
     # the postseason counts the pre-Yahoo brackets, marked; the regular season starts in 2017-18
     post = {r["o"]: r for r in c["rivals"]["phases"][1]["rows"]}
     assert post["Dana"]["pre"] and "2014-15 and 2016-17 brackets" in c["rivals"]["phases"][1]["intro"]
-    assert "starts in 2017-18" in c["rivals"]["phases"][0]["intro"]
+    assert c["rivals"]["phases"][0]["intro"].endswith("(2017-18 on).")                 # HC1 G9
 
 
 def test_a_rivalry_run_crosses_seasons_and_a_t_ends_it():

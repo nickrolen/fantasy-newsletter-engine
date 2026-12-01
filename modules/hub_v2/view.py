@@ -409,8 +409,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         for w, blk in (bxd.get("past") or {}).items():
             cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[]) for c in blk["cards"]]
             mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
-                                    "note": "How the week ended, and how its closing line did. Tap a matchup "
-                                            "for its box score and charts."},
+                                    "note": "How the week ended, and how its closing line did."},   # HC1 M3
                            "pages": cards}
         cur = next(x for x in bxd["weeks"] if x["state"] == "this week")
         lab = cur["label"].split(" \u00b7 ", 1)
@@ -444,7 +443,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         "line_text": v2["line_text"], "last": last,
         "tabs": [{"key": k, "label": lab, "href": f"#/{k}"} for k, lab in TABS],
         "matchups": mus, "clock": payload["matchups"]["clock"], "ranking": ranking,
-        "rank_meta": f"{payload['power']['label']} \u00b7 by week", "spark_note": scale["note"],
+        "rank_meta": f"{payload['power']['label']} \u00b7 by week",
         "teams": [teams[m] for m in order], "team_pages": team_pages, "grid3": grid3,
         "sched_cols": v2["sched_cols"], "sched_note": v2["sched_note"],
         "next_week": v2["next_week"],

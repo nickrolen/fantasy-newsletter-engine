@@ -50,7 +50,7 @@ def test_week_7_says_14_days_and_compares_with_the_league():
         assert row["starts"] == R.rng(*t.starts) and row["games"] == R.rng(*t.games)
         avg_lo = sum(w["src"].team(x, w["wk_dates"][7]).starts[0] for x in W.MGRS) / 4
         assert row["avg"].startswith(f"{avg_lo:.1f}")
-    assert "14-day week" in sched["note"]
+    assert sched["note"] == ""                                     # HC1 T7: the startable InfoTip says what counts
 
 
 def test_the_numbers_are_the_range_sources(built):
@@ -141,7 +141,8 @@ def test_the_words_light_and_overflow_and_no_short_day(built):
     _ctx, sched, nw = built
     blob = json.dumps(sched) + json.dumps(nw)
     assert "short day" not in blob.lower() and "light day" in blob.lower() and "overflow day" in blob.lower()
-    assert "Light day: 4 or fewer" in sched["note"]
+    from modules.hub_v2.infotips import tip                       # HC1 T7/T13: the definitions are InfoTips
+    assert "Light day: 4 or fewer" in tip("players_by_day")[1] and "Light day: 4 or fewer" in tip("next_week")[1]
 
 
 def test_the_pane_renders_with_a_definition_on_every_header(built):
@@ -167,7 +168,7 @@ def test_next_week_is_the_same_startable_and_an_early_look(built):
         for s in (c["a"], c["b"]):
             assert s["starts"] == sched["teams"][s["m"]]["ov"][pane]["starts"]        # one number
         row = ctx["stakes"]["teams"][c["a"]["m"]]["regular_season"]["8"]
-        assert c["look"]["win_a"] == f"{100.0 * row['n_win'] / 50000:.0f}%" and "title-odds simulation" in c["look"]["src"]
+        assert c["look"]["win_a"] == f"{100.0 * row['n_win'] / 50000:.0f}%" and "src" not in c["look"]   # HC1 M6
     h = PS.next_week(nw, {m: {"cls": "lh-t-blue", "href": f"#/teams/{m}"} for m in W.MGRS}, lambda t: "")
     assert "Early look" in h and 'href="#/matchups/next/0"' in h
 

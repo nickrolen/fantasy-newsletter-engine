@@ -357,12 +357,10 @@ def build(ctx: dict) -> tuple:
             when = ctx["window_text"]
             teams[m]["pickups"] = {
                 "w": J, "head": f"Week {J} only",
-                "lead": (f"A pickup now plays from today (this week's window is open), so week {J}'s empty slots "
-                         "are the ones a pickup can still fill." if J == week else
-                         f"A pickup claimed now joins {dmd(wk[J][0])}, so week {J}'s empty slots are "
-                         "the ones a pickup can still fill."),
+                "lead": (f"A pickup now plays from today: these are week {J}'s empty slots." if J == week else
+                         f"A pickup claimed now joins {dmd(wk[J][0])}: these are week {J}'s empty slots."),   # HC1 T9
                 "total": rng(*tot), "ndays": str(len(ed)), "chips": chips,
-                "adds": f"{left} of {ctx['budget']} adds left {DOT} {ctx['budget_note']}",
+                "adds": f"{left} of {ctx['budget']} adds left this week",          # HC1 T10
                 "window": when,
                 "fas": [{"name": n, "card": card_of(n), "meta": f"{r['pos']} {DOT} {r['nba']} {DOT} {r['proj']} proj",
                          "n": str(g_e), "g": str(src.player_games(n, days, fa_av)),
@@ -385,16 +383,11 @@ def build(ctx: dict) -> tuple:
             teams[m]["playoffs"] = {
                 "cols": [{"key": r.key, "label": r.label, "sub": r.sub} for r in rl],
                 "rows": rows, "team": [rng(*t.starts) for t in tm],
-                "note": ("Games each player will play in those weeks (his injury entry and tags applied), and the "
-                         "team's startable games, on rosters and IL slots as they will stand next week: a lot can "
-                         "change before then. Weeks 16\u201321 count only for the two teams in each series.")}
+                "note": ("Rosters as they stand now; a lot can change. Weeks 16\u201321 count only for the two "
+                         "teams in each series.")}                                   # HC1 T14
     sched = {"weeks": [{k: v for k, v in x.items() if not k.startswith("_")} for x in weeks],
              "open": open_i,
-             "note": ("Startable: games the team can actually start: the daily 10, with players in IL slots and "
-                      "players who are out left out. A 14-day week is one fantasy week: every team has "
-                      "the same 14 days, so the average and the rank compare fairly. Light day: 4 or fewer of your "
-                      "players have a game. Overflow day: more than 10 do, so someone sits. Weeks after this one "
-                      "count rosters as they will stand with the pending moves."),
+             "note": "",                              # HC1 T7: the startable InfoTip says it
              "teams": teams}
     return sched, next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched)
 
@@ -480,20 +473,39 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                         "margin": f"{team_of.get(fav, fav)} by {abs(mm):.0f}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
                         "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {(pa if fav == m else pb_):.0f}%",
-                        "run": _clock(stakes["as_of"]),
-                        "src": f"From the title-odds simulation ({int(stakes['num_simulations']):,} seasons, run "
-                               f"{_clock(stakes['as_of'])}), with rosters as they stand."}
+                        "run": _clock(stakes["as_of"])}                 # HC1 M6: no method line
         cards.append({"id": f"n{w}-{len(cards)}", "route": f"matchups/next/{len(cards)}",
                       "a": sides[0], "b": sides[1], "look": look, "pane": pane_i})
-    run = next((c["look"]["run"] for c in cards if c["look"]), None)
     return {"week": w, "label": label, "sub": sub, "cards": cards, "unknown": None,
             "early": "Early look \u2014 the line is set at Monday's close.",
             # 5e: the section's one note: the early look, the simulation's run, the rosters
-            "head_note": ("Early look \u2014 the line is set at Monday's close. "
-                          + (f"Simulation run {run}. " if run else "No simulation has priced this week yet. ")
-                          + (ctx.get("pending_note") or "").strip()).strip(),
-            "note": (ctx.get("pending_note") or "") + " Startable games: the same numbers as Team \u203a Schedule. "
-                    "Light day: 4 or fewer players with a game; overflow day: more than 10."}
+            # HC1 M4: the head note, short; M5: the rest is the next_week InfoTip's
+            "head_note": " ".join(x for x in ("Early look: the line is set at Monday's close.",
+                                              pending_short(ctx.get("pending_note"))) if x),
+            "note": pending_short(ctx.get("pending_note"))}
+
+
+def pending_short(note) -> str:
+    """HC1 M4: the short form of hub_state.next_week_availability's note:
+    "Counts pending moves: N." (its opening and the checklist's lines go),
+    nothing when none is pending; a part that cannot apply stays (a warning)."""
+    note = str(note or "").strip()
+    cant = ""
+    if " Pending parts that cannot apply: " in note:
+        note, cant = note.split(" Pending parts that cannot apply: ", 1)
+        cant = "Pending parts that cannot apply: " + cant
+    main = note
+    if note.startswith("As rosters stand today"):
+        main = ""
+    elif note.startswith("As rosters stand with pending moves"):
+        if "(" in note and note.endswith(").") :
+            n = len([x for x in note[note.index("(") + 1:-2].split("; ") if x.strip()])
+            main = f"Counts pending moves: {n} move" + ("" if n == 1 else "s") + "."
+        else:
+            what = note.split(":", 1)[1].strip().rstrip(".") if ":" in note else ""
+            what = what[:-len(" applied")] if what.endswith(" applied") else what
+            main = "Counts pending moves" + (f": {what}." if what else ".")
+    return " ".join(x for x in (main, cant) if x)
 
 
 CHIPS_SHOWN = 3

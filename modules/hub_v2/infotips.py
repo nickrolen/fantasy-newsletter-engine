@@ -10,13 +10,16 @@ how to read it, not how it is computed.
 TIPS = {
     "title_odds": ("Title odds",
                    "The chance this team finishes first in the regular season (weeks 1\u201315), from the "
-                   "engine's simulation of every game left. The change is since the run before."),
+                   "engine's simulation of every game left. The change is since the run before. Order: winning "
+                   "percentage (a T counts half), then head-to-head, then points. A T ends a streak. Markers: a "
+                   "week's results, a closing line, a trade."),                    # HC1 L1, L3
     "win": ("Win %",
             "The chance this team wins this week's matchup, from the engine's simulation of the games left. "
             "It moves with each day's results, injury tags and lineup changes."),
     "keep": ("Keep %",
              "The chance he is one of this team's keepers next season (the team's keeper line, 5 or 6), "
-             "from the keeper model the newsletter's Keeper Watch uses."),
+             "from the keeper model the newsletter's Keeper Watch uses. Rank: his place on the team by keep "
+             "chance."),                                                             # HC1 T16
     "proj": ("Proj",
              "Yahoo's projected fantasy points per game for him for the rest of the season."),
     "lines": ("The lines",
@@ -86,6 +89,39 @@ TIPS = {
                   "The chips: who is in an IL slot or out, with his return date when there is one. The early "
                   "look is the title-odds simulation's for that week, with rosters as they will stand; the "
                   "line itself is set at Monday's close."),
+    # HC1 (12-01, Nick's approval of the inventory, row M1): the Games grid's standing note, moved
+    "games_grid": ("Games grid",
+                   "Starts: games that fit a starting lineup, for players who will play. Shaded within each week, "
+                   "so a short week compares fairly. Later weeks count pending moves. Idle: games by players who "
+                   "sit. \u2020 out tonight on the NBA's injury report."),
+    # HC1 T7 and T13: Team > Schedule's Startable games and Players by day
+    "startable": ("Startable games",
+                  "Games the team can actually start: the daily 10, without players in IL slots or out. Later "
+                  "weeks count pending moves."),
+    "players_by_day": ("Players by day",
+                       "A bar between two days: a back-to-back. A boxed cell or ~: a game the NBA hasn't "
+                       "scheduled yet. REST: the commissioner's call, a back-to-back's second night. \u2020 out "
+                       "tonight on the NBA's injury report. Light day: 4 or fewer players with a game; overflow "
+                       "day: more than 10."),
+    # HC1 K2: Market > Available's range notes, moved (12-01's Proj FPPG clause included)
+    "best_available": ("Best available",
+                       "Games he will play in each week of the range, or over the whole range for Rest of season "
+                       "(a week under way counts from today). Proj FPPG: Yahoo's projected points per game; Proj "
+                       "pts: Proj FPPG times those games. Each range lists its own best free agents. Healthy: no "
+                       "status tag."),
+    # HC1 L15, L16, L19, L31: League's History and Awards headings
+    "alltime": ("All-time standings",
+                "Titles = League Championships (first in the regular season); Playoff = playoff titles. "
+                "2014-15 and 2016-17 are standings and brackets only; 2015-16 was not played."),
+    "trophy_case": ("Trophy case",
+                    "The awards (MVP, Best pickup, Rookie of the Year, Trade of the Year and Most improved) count "
+                    "for the manager the player won them for; Lineup manager, Draft of the year and Waiver king "
+                    "are his own. Bust and Unluckiest are kept apart, not honours."),
+    "draft": ("Draft",
+              "OVR then: his OVR on opening day. Later: at the trade deadline (past seasons) or today."),
+    "potw": ("Player of the Week",
+             "The week's best player by fantasy points in his starts, among rostered players (the newsletter's "
+             "pick)."),
     # 5e: Home's two cards (every line defined here)
     "nightly": ("Last night \u00b7 Tonight",
                 "Last night: each team's best started game of the night before (the games that counted), "
@@ -125,6 +161,10 @@ TIPS = {
                   "every NBA player's seasons since 2014-15. POT uses it."),
 }
 
+
+
+# HC1 P1 (12-01): the Players list's heading kept OVR's InfoTip; it now says who is listed first
+TIPS["players"] = ("Players", "Every rostered player, and the free agents the hub names. " + TIPS["ovr"][1])
 
 
 # =============================================================================
@@ -302,10 +342,11 @@ COLUMNS = {
         "pot": ("POT", "His keeper value: next season's projected fantasy points per game, on the same 40-99 "
                        "scale."),
         "tv": ("Team value", "The points he adds to this team's best daily lineups over the next two weeks, "
-                             "against the best free agent in his place. A few points either way is within the "
-                             "noise."),
+                             "each roster as it stands, against the best free agent in his place. A few points "
+                             "either way is within the noise."),                          # HC1 T4
         "tdelta": ("Title \u0394", "His Team value turned into title odds: how many points of title odds he is "
-                                   "worth to this team right now."),
+                                   "worth to this team right now. It prices a point at this week's stakes: the "
+                                   "regular-season title through week 15, the playoff title after."),   # HC1 T5
         "start": ("Start %", "Of his games while on this team this season, the share he was in a starting slot."),
         "l14": ("L14", "Fantasy points per game over the last 14 days."),
         "vsproj": ("vs Proj", "His FPPG this season minus Yahoo's projection for him: above zero, he is beating "
@@ -313,8 +354,8 @@ COLUMNS = {
         "trend": ("Trend", "His last 10 games as a small line, on one scale for the whole team."),
         "floor": ("Floor", "A bad game for him: 1 game in 10 is lower than this. Shows from 10 games."),
         "ceil": ("Ceil", "A big game for him: 1 game in 10 is higher than this. Shows from 10 games."),
-        "boom": ("Boom %", "The share of his games at 1.25 times his FPPG or more."),
-        "bust": ("Bust %", "The share of his games at 0.75 times his FPPG or less."),
+        "boom": ("Boom %", "The share of his games at 1.25 times his FPPG or more. Shows from 10 games."),   # HC1 T6
+        "bust": ("Bust %", "The share of his games at 0.75 times his FPPG or less. Shows from 10 games."),
         "min": ("MIN", "Minutes per game in his NBA games this season."),
         "mind": ("MIN \u0394", "His minutes per game over the last 14 days minus his season's: a bigger or "
                                "smaller role lately."),

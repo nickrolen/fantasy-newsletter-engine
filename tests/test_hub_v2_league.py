@@ -307,7 +307,7 @@ def test_every_seasons_headline_is_the_league_champion_never_the_bracket():
     for s, v in inp["pre_data_era"]["seasons"].items():
         assert rows[s]["who"] == v["league_champion"], s
     note = h["champions"]["note"]
-    assert note.startswith("The champion is the League Champion: first in the regular season")
+    assert note == "2014-15 and 2016-17: standings and brackets only. 2015-16 was not played."   # HC1 L13
     assert "bracket's winner" not in note
 
 
@@ -342,8 +342,9 @@ def test_alltime_is_leaguehistory_plus_the_live_season():
         live = sum(e["score"] for e in inp["weekly_scores"][r["m"]])
         assert r["pf"] == f"{done + live:,.0f}"
         assert r["titles"] == str(lh["titles_won"]) and r["playoff_titles"] == str(lh["playoff_championships"])
-    assert "every season with records" in h["alltime"]["note"] and "2015-16 was not played" in h["alltime"]["note"]
-    assert "Titles = League Championships" in h["alltime"]["note"]
+    assert h["alltime"]["note"].startswith("Every season with records, this one through week")   # HC1 L15
+    from modules.hub_v2.infotips import tip
+    assert "2015-16 was not played" in tip("alltime")[1] and "Titles = League Championships" in tip("alltime")[1]
 
 
 def test_head_to_head_is_symmetric_and_splits_the_postseason():

@@ -219,12 +219,12 @@ def test_cards_by_expected_net_with_eight_bars_every_outcome_and_the_caveat():
         assert [b["v"] for b in c["bars"]] == [money.dollars(n) for n in NETS]
         assert sum(b["top"] for b in c["bars"]) == 1
         assert [r["v"] for r in c["rows"]] == [money.dollars(n) for n in NETS]
-        assert c["rows_note"].endswith("an average over the 2,000 simulated seasons, not a forecast of any one.")
+        assert c["rows_note"] == "Expected, both pots: an average, not a forecast."     # HC1 L11
         assert c["net_sub"] == "expected, both pots, this season"
         assert [t["h"] for t in c["tiles"]] == ["Regular-season pot", "Playoff pot", "Cup"]
     f = mv["finish"]
     assert f["head"] == ["1st", "2nd", "3rd", "4th"] and len(f["rows"]) == 4
-    assert "1 v 4 and 2 v 3" in f["note"] and "draft order" in f["note"] and "2,000 simulated seasons" in f["note"]
+    assert "1 v 4, 2 v 3" in f["note"] and "draft order" in f["note"] and "simulated" not in f["note"]   # HC1 L10
     assert abs(sum(exp.values())) < 1e-6
 
 

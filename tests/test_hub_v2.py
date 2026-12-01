@@ -170,7 +170,7 @@ def _synth_payload_4b() -> dict:
                     "starts": {"days": [{"dow": "Thu", "day": "3"}, {"dow": "Fri", "day": "4"}],
                                "rows": [{"m": a, "total": "17", "cells": [{"n": "8", "b": 4}, {"n": "9", "b": 4}]},
                                         {"m": b, "total": "11", "cells": [{"n": "5", "b": 2}, {"n": "6", "b": 3}]}],
-                               "note": "Darker = more starts that day, of 10 lineup spots."},
+                               "note": "Darker = more starts. Tap a day for who starts."},     # HC1 M12
                     "missing": [{"m": a, "i": 4, "chip": {"text": "IL \u00b7 back 12-14", "kind": "il"},
                                  "sub": f"{TEAMS[a]} \u00b7 IL slot"},
                                 {"m": a, "i": 1, "chip": {"text": "Q", "kind": "q"},

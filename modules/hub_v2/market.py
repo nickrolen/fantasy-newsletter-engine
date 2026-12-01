@@ -108,9 +108,7 @@ def available(free: dict, fa_av, col_specs: list, prow: dict) -> dict:
     weeks = [c["label"] for c in col_specs]
     return {"title": "Best available", "meta": "games: " + DOT.join(weeks), "aside": free["aside"],
             "cols": weeks, "rows": rows, "orders": orders, "default": "l14", "pos": list(POSITIONS),
-            "note": ("Tap a game count for the days. FPPG and L14 are actual points per game (L14: the last "
-                     "14 days); the games count only games he will play. Each range lists its own best free "
-                     "agents (the range's note says how). Healthy: no status tag."),
+            "note": "",                                   # HC1 K3: column definitions and the best_available InfoTip
             "empty": free["empty"] if not rows else ""}
 
 
@@ -223,13 +221,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
         ros = r_.key == "ros"
         out_av[r_.key] = {"weeks": ([{"label": f"Games {DOT.strip()} {len(weeks)} wks"}] if ros else
                                     [{"label": x["label"]} for x in weeks]), "rows": rows, "orders": orders,
-                          "note": (f"{r_.label}: {r_.sub}. "
-                                   + ("Games he will play over the whole range (tap a count for each week's); "
-                                      if ros else "Games he will play in each fantasy week of the range ")
-                                   + "(a week under way counts its days from today); Proj FPPG: Yahoo's projected "
-                                   "points per game; Proj pts: Proj FPPG times those games. Each range lists its own best free agents by "
-                                   "projected points over its own days, so a late range can surface players "
-                                   "the next weeks don't.")}
+                          "note": f"{r_.label}: {r_.sub}."}         # HC1 K2: the rest is the best_available InfoTip
         st = []
         for r in payload["stash"]["rows"]:
             n = r["name"]
@@ -325,8 +317,7 @@ def moves(mv: dict, managers: list, first: date) -> dict:
     weeks.reverse()                                              # newest first, as the items
     return {"items": items, "teams": list(managers), "weeks": weeks,
             "empty": "No moves yet this season." if not items else "",
-            "note": "Every add, drop, claim and trade this season, newest first. Yahoo logs no IL "
-                    "slot changes; the chat's IL steps show while they are pending."}
+            "note": "Every move this season, newest first."}           # HC1 K20
 
 
 # =============================================================================

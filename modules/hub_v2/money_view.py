@@ -96,9 +96,7 @@ def _as_of(latest: dict) -> str:
     from ..league_clock import league_tz
     from ..hub_state import _clock_text
     at = datetime.fromisoformat(str(latest["as_of"])).astimezone(league_tz())
-    n = int(latest["num_simulations"])
-    return (f"Priced {_clock_text(at)} by the {latest['kind']} run, from {n:,} simulated seasons. "
-            "Nothing is re-priced while games are on.")
+    return f"Priced {_clock_text(at)}."                       # HC1 L8
 
 
 def prizes(blk: dict) -> list:
@@ -221,8 +219,7 @@ def _card(name: str, m: dict, blk: dict, n_sims: int) -> dict:
         "likely": likely_line,
         "rows_head": "Every way his season can end, both pots: the regular season and the playoffs",
         "rows": rows,
-        "rows_note": (f"Expected {exp} across both pots (regular season and playoffs): an average over the "
-                      f"{n_sims:,} simulated seasons, not a forecast of any one."),
+        "rows_note": "Expected, both pots: an average, not a forecast.",     # HC1 L11
         "tiles": _tiles(m, blk),
     }
 
@@ -248,12 +245,9 @@ def finish(latest: dict, blk: dict, managers: list) -> dict:
                  for k in (1, 2, 3, 4)]
         w, l, t = (float(x) for x in er[m])
         rows.append({"m": m, "cells": cells, "wins": f"{w:.1f}"})
-    win = blk["windows"]["regular_season"] if blk else None
     seeds = _seed_text()
-    n = int(latest["num_simulations"])
-    note = ("The regular-season finish" + (f" ({_weeks(win)})" if win else "")
-            + f" decides the regular-season pot, the bracket ({seeds}) and next year's draft order (4th picks "
-            f"first). Exp. W: expected wins. From {n:,} simulated seasons.")
+    note = (f"Decides the regular-season pot, the bracket ({seeds.replace(' and ', ', ')}) and next year's draft "
+            "order (4th picks first). Exp. W: expected wins.")                    # HC1 L10
     return {"head": ["1st", "2nd", "3rd", "4th"], "wins_head": "Exp. W", "rows": rows, "note": note}
 
 

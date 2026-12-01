@@ -175,17 +175,14 @@ def nightly(ctx: dict) -> dict:
         for x in raw["last"]:
             s = final_swing(x["a"], x["b"], _pts_of(x["pts"]), cutoff, x["fa"], x["fb"])
             lines.append(dict(s, href=f"#/matchups/{x['id']}"))
-        out["swing_note"] = (f"Each matchup from the run before {dmd(y)}'s first game to its final, on its "
-                             "Win % chart.")
+        out["swing_note"] = ""                        # HC1 H1: the nightly InfoTip says it
     elif not first_day and n_games:
         swing_head = "Win chance, last night"
         for x in raw.get("this") or []:
             s = swing(x["a"], x["b"], _pts_of(x["pts"]), cutoff)
             if s is not None:
                 lines.append(dict(s, href="#/matchups"))
-        out["swing_note"] = (f"This week's win chance from the run before {dmd(y)}'s first game"
-                             + (f" ({clock(tip)})" if tip else "") + " to the latest run, on each matchup's "
-                             "Win % chart.")
+        out["swing_note"] = ""                        # HC1 H1: the nightly InfoTip says it
     else:
         out["swing_note"] = ""
     lines.sort(key=lambda s: (-s["delta"], s["text"]))
@@ -259,12 +256,13 @@ def window(ctx: dict) -> dict:
     def week_of(d: date) -> Optional[int]:
         return next((w for w, ds in wk.items() if ds[0] <= d <= ds[-1]), None)
 
-    def length_note(w: int) -> str:
+    def length_note(w: int, here: bool = False) -> str:
         ds = wk[w]
         if len(ds) <= 7:
             return ""
-        return (f"Week {w} is one {len(ds)}-day week: one window, and its {budget} adds cover all {len(ds)} "
-                f"days. {dmd(ds[0] + timedelta(days=7))} is not a window.")
+        # HC1 H7: the five-minute rule is the window InfoTip's
+        return (f"Week {w} is {len(ds)} days: " + ("this is its only window" if here else "one window")
+                + f", and its {budget} adds cover all {len(ds)}.")
     out = {"open": False, "head": "", "sub": ""}
     close = None
     if week in wk and today == wk[week][0]:
@@ -274,8 +272,7 @@ def window(ctx: dict) -> dict:
             close = None
     if close is not None and now < close:
         out.update(open=True, head=f"Window open: closes today at {clock(close)}",
-                   sub=" ".join(x for x in ("Five minutes before tonight's last game starts.",
-                                            length_note(week)) if x))
+                   sub=length_note(week, here=True))
     elif (week + 1) not in wk:
         out.update(head="No window is left this season.")
     else:

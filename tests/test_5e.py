@@ -201,7 +201,7 @@ def test_next_week_card_is_last_weeks_pattern_one_link_no_underline(syn):
     assert ".v2-nxcard,.v2-nxcard *{text-decoration:none}" in css
     assert ".v2-lcard{text-decoration:none" in css
     assert sec.count('class="v2-nxnote"') == 1                                  # one note, the section's
-    assert "Early look — the line is set at Monday" in sec
+    assert "Early look: the line is set at Monday" in sec               # HC1 M4
     assert all(c.count("Startable games") == 1 for c in cards)                  # labelled once
     nw = p["v2"]["next_week"]
     for c, html_ in zip(nw["cards"], cards):
@@ -245,7 +245,7 @@ def test_one_swing_line_per_matchup(syn):
     assert [s["text"] for s in n["swings"]] == ["Jordan v Dana: Jordan 48% → 59%",
                                                 "Marcus v Tyler: Marcus 55% → 64%"]
     assert all(s["href"] == "#/matchups" for s in n["swings"])
-    assert "Win % chart" in n["swing_note"]
+    assert n["swing_note"] == ""                                       # HC1 H1: the nightly InfoTip says it
 
 
 def test_on_a_weeks_first_day_last_weeks_finals():
@@ -352,7 +352,7 @@ def test_moves_window_on_its_monday_before_and_after_the_close():
     ctx["now"] = datetime(2026, 11, 23, 19, 30, tzinfo=tz)
     w = H.window(ctx)
     assert not w["open"] and w["head"] == "Next window: Mon 11-30 · in 7 days"
-    assert "Mon 12-07 is not a window" in w["sub"]                              # week 7: 14 days, one window
+    assert w["sub"] == "Week 7 is 14 days: one window, and its 3 adds cover all 14."   # HC1 H7
 
 
 def test_week_7_has_one_window_and_12_07_is_not_one():

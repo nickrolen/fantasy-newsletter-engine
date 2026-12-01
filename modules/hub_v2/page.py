@@ -629,7 +629,7 @@ def _ranking(vm: dict, ids: _Ids) -> str:
                  f'{_spark(r["spark"], r["aria"])}<span class="lh-rank__right lh-num">'
                  f'<span class="lh-dsp v2-dsp-sm">{clean(r["odds"])}</span>'
                  f'<span class="lh-delta lh-delta--{d}">{clean(r["delta"])}</span></span></a></div>')
-    o.append(f'<span class="lh-sub">{clean(vm["spark_note"])}</span></section>')
+    o.append('</section>')                         # HC1 H2: no scale note
     return "".join(o)
 
 
@@ -801,14 +801,8 @@ def _roster(tp: dict, ids: _Ids) -> str:
         o.append(f'<tbody class="v2-il"><tr class="lh-group"><td colspan="{len(SIMPLE_COLS) + len(r["keys"])}">IL slots'
                  '</td></tr>' + "".join(row(p, True) for p in r["il"]) + "</tbody>")
     o.append("</table></div>"
-             f'<div class="lh-table-note">{clean(tp["size"])}. {clean(tp["note"])} GP is games played; Next is next '
-             "week's games he will play. Tap a column for what it means and to sort; Detailed picks a group of "
-             "columns.</div>")
-    for g in groups:
-        o.append(f'<div class="lh-table-note v2-gnote" data-gnote="{clean(g["key"])}">'
-                 + " ".join(f'<b>{clean(r["cols"][k]["label"])}</b>: {clean(r["cols"][k]["tip"])}'
-                            + (f' &mdash; when there is none: {clean(r["why"][k])}.' if k in r["why"] else "")
-                            for k in g["cols"]) + "</div>")
+             f'<div class="lh-table-note">{clean(tp["size"])}.</div>')          # HC1 T2
+    # HC1 T3: no group definition lines (each column header opens its definition)
     o.append("".join(f'<div class="lh-table-note v2-gnote" data-gnote="{clean(g["key"])}">{clean(n)}</div>'
                      for g in groups for n in r["notes"]))
     o.append("".join(f'<div class="lh-table-note">{clean(x)}</div>' for x in tp["pending"]) + "</section>")
@@ -847,7 +841,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
              + "</div>" + _keepers(tp, ids) + '</div><div class="v2-col">' + _roster(tp, ids) + "</div></div></div>")
     # schedule (5d2 s.1: the redesign, modules/hub_v2/page_sched.py)
     o.append('<div class="v2-pane" data-pane-of="schedule" hidden>'
-             + ps.schedule_pane(tp["sched2"], t, lambda n, c: _pl(n, c, "lh-name v2-tap")) + "</div>")
+             + ps.schedule_pane(tp["sched2"], t, lambda n, c: _pl(n, c, "lh-name v2-tap"),
+                                info=lambda key, meta="": _info(ids, key, meta)) + "</div>")
     # moves
     o.append('<div class="v2-pane" data-pane-of="moves" hidden><section class="lh-card v2-gap8">'
              '<div class="lh-sechead"><h2 class="lh-eyebrow">Moves</h2><span class="lh-meta">newest first</span></div>')
@@ -873,8 +868,7 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
         o.append(f'<tr{" class=" + chr(34) + "lh-inactive" + chr(34) if kk["in_il"] else ""}><td>'
                  f'{_pl(kk["name"], kk["card"], "lh-name v2-tap")}<span class="lh-sub">{clean(kk["meta"])}</span></td>'
                  f'<td>{clean(kk["keep"])}</td><td>{clean(kk["rank"])}</td></tr>')
-    o.append(f'</tbody></table><div class="lh-table-note">Rank is his place on the team by keep chance; the top '
-             f'{clean(tp["keep_line"])} are the likely keepers.</div></section></div>')
+    o.append('</tbody></table></section></div>')                        # HC1 T16: in the keep InfoTip
     # stats (TS2): the frame's ref (published) or template (preview), opened on the tab's first show
     o.append(pst.pane(tp, vm["mode"]))
     o.append("</div></section>")
@@ -1136,7 +1130,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
              f'<h2 class="lh-eyebrow">This week\'s matchups</h2><span class="lh-meta lh-meta--canvas">{clean(vm["clock"])}</span></div>'
              + "".join(_matchup_card(mu) for mu in vm["matchups"]) + "</section>"
              + '<section class="lh-card v2-gap8" data-section="grid"><div class="lh-sechead"><h2 class="lh-eyebrow">Games grid</h2>'
-             '<span class="lh-meta">starts per week</span></div>'
+             + _info(ids, "games_grid", "starts per week") + '</div>'
              + _heat(g["rows"], g["cols"], total=bool(g.get("idle_label")), total_head=g.get("idle_label"),
                      label_of=lambda r: f'<a class="v2-heat-a v2-tap {r["team"]["cls"]}" href="{r["team"]["href"]}">'
                                         f'<span class="lh-swatch"></span>{clean(r["team"]["team"])}</a>')

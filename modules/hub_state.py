@@ -174,8 +174,7 @@ def lock_note(status: dict, base: Path, week: int) -> dict:
     tip_text = f"{tip.strftime('%I').lstrip('0')}:{tip.strftime('%M')} {tip.strftime('%p')} Pacific"
     if not status["locked"]:
         return {"locked": False,
-                "text": f"Lines are live until today's first tip, {tip_text}. "
-                        "Then they lock until the 12:01 AM update."}
+                "text": f"Lines lock at today's first tip, {tip_text}."}          # HC1 X3
     # Step 3a: each refresh that found the lock on (an entry made while games
     # are on) is one change waiting for the 12:01 AM run (nightly_runs.jsonl)
     from .jsonl_log import read_rows
@@ -1269,8 +1268,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     engine_note = None
     if not check["ok"] and previous_engine_ok and check["payload"] \
             and not str(check["payload"]).endswith(("-dirty", "-unknown")):
-        engine_note = (f"Lines priced by the previous engine version ({check['payload']}); they re-price "
-                       "at the next update that can price them.")
+        engine_note = "These lines are from before today's update; they re-price at the next one."   # HC1 X5
         check = dict(check, ok=True)
     if not check["ok"] and not allow_engine_mismatch:
         raise llp.EngineMismatch(f"week {week} live line: {check['why']}")
@@ -1585,12 +1583,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
              "aside": "OFS, or O with an injury entry, by projection",
              "open_il": open_il_text(managers, il_slots, il_cap),
              "empty": "No free agent is OFS, or tagged O with an injury entry.",
-             "note": ("Long absences only: a player tagged O is listed when he has an injury entry "
-                      "keeping him out (an O tag alone is at most 3 games); OFS players are listed as "
-                      "before. Only a player tagged O or OFS can go straight into an IL slot; a "
-                      "Q or healthy player cannot, whatever his injury entry says. OFS is out for the "
-                      "season: an IL slot all year, for his keeper value only. A display, not advice: "
-                      "IL slots change only in a Monday window.")}
+             # HC1 K7 (Nick, 11-30): the wrong IL sentence goes (Q and D are IL-eligible, rule 2)
+             "note": "Long absences only. IL slots change only in a Monday window."}
 
     # --- moves: every move of the season, by budget week (task 43)
     from . import hub_moves
@@ -1819,6 +1813,12 @@ def awards_step(base, live, actuals: dict, echo=print, mvp_odds_blob: dict = Non
         out.update(races=awards.races(res, lines + pend, inp["cfg"], mvp_odds=blob, mvp_odds_error=odds_err),
                    pending=pend, through=through, week=res["week"], on_file=len(lines),
                    mvp_odds=None if blob is None else blob["through"])
+        # HC1 L27 (12-01): an award the run could not compute shows "Not computed on this run." on the
+        # hub; its reason and the command to fix it go to the run's record (nightly: the awards block)
+        out["not_computed"] = {a["key"]: a["error"] for a in out["races"]["awards"]
+                               if str(a.get("error") or "").startswith("Not computed:")}
+        for k, why in out["not_computed"].items():
+            echo(f"AWARD NOT COMPUTED ({k}): {why}")
         try:                                         # 4c7 C: the manager awards, soft on their own
             from . import manager_awards as _ma
             from .data_loader import MANAGERS as _MS
@@ -1938,7 +1938,7 @@ def sched_ctx(base, *, now, data, week, today, wk_dates, managers, rsrc, fcols, 
     """5d2: the ctx of hub_v2.schedule.build (Team > Schedule, Matchups > Next
     week): the range list, the window's words, adds left, the stakes."""
     from .data_loader import MANAGER_TO_TEAM
-    from . import price_lock, title_odds_run as tor
+    from . import title_odds_run as tor
     from .hub_v2 import ranges as v2ranges
     wk = {int(w): list(v) for w, v in wk_dates.items()}
     J = week if fcols["mode"] == "this" else week + 1
@@ -1946,12 +1946,7 @@ def sched_ctx(base, *, now, data, week, today, wk_dates, managers, rsrc, fcols, 
     if fcols["mode"] == "this":
         wtext = f"This week's window closes {_clock_text(fcols['closes'])}."
     elif J in wk:
-        try:
-            wtext = (f"Claims made now are applied in {_ml_mon(wk[J][0].isoformat())}'s window, which closes "
-                     f"{_clock_text(price_lock.window_close(wk[J][0], data.nba_schedule))}.")
-        except price_lock.NoGames:
-            wtext = (f"Claims made now are applied in {_ml_mon(wk[J][0].isoformat())}'s window, which closes "
-                     "five minutes before that day's last game starts.")
+        wtext = f"Claims join in {_ml_mon(wk[J][0].isoformat())}'s window."           # HC1 T10
     else:
         wtext = "No window is left this season."
     # the early look: the stakes through their one reader (drop_inputs.read_stakes;
@@ -1966,7 +1961,6 @@ def sched_ctx(base, *, now, data, week, today, wk_dates, managers, rsrc, fcols, 
             "team_of": dict(MANAGER_TO_TEAM), "data": data, "fcols": fcols, "fa_av": fa_av, "fa_rows": top,
             "adds_left": {m: max(0, int(budget) - len((adds or {}).get(m, []))) for m in managers},
             "budget": int(budget),
-            "budget_note": "a claim now uses this week's adds",
             "window_text": wtext, "range_list": rl, "stakes": stakes, "title_latest": latest,
             "records": {r["manager"]: r["record"] for r in power["rows"]}, "pending_note": pending_note}
 

@@ -194,7 +194,7 @@ setTimeout(arRoute,0);
 """
 
 DIFF_LINE = "Priced from a different roster: a claim week’s moves compare only with each other."
-GRID_SUB = "Starts each day (who plays and fits a seat). Tap a day for who plays."
+GRID_SUB = "Starts each day. Tap a day for who plays."                  # HC1 K10
 
 
 def _name(p: dict, cls: str = "") -> str:

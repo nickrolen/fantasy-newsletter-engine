@@ -296,8 +296,7 @@ def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> t
                   "aria": f"{label} at the end of each week: "
                           + ", ".join(f"week {w} {t}" for (w, _), t in zip(by_week, texts))}
     mx = 25.0 * max(1, math.ceil(top / 25.0))
-    scale = {"max": mx, "top": f"{mx:.0f}%",
-             "note": f"{label} at the end of each week, and now; every line on one scale, 0\u2013{mx:.0f}%."}
+    scale = {"max": mx, "top": f"{mx:.0f}%"}         # HC1 H2: no standing scale note
     return out, scale
 
 
@@ -920,13 +919,8 @@ def build(base, ctx: dict) -> dict:
              "rows": [{"m": m, "cells": grid_cells[m], "idle": grid_rows[first_k][m]["idle"] if first_k else DASH}
                       for m in order],
              "idle_label": {"label": "Idle", "sub": sched_cols[0]["sub"] if sched_cols else ""},
-             "note": ("Starts: games that fit a starting lineup, for players who will play. Shaded by rank "
-                      "within each week: darker = more starts than the other teams that week, so a short "
-                      "week compares fairly. Weeks after this one count rosters as they will stand with the "
-                      "pending moves. Idle: games by players who sit, this week (each week's is in its cell's "
-                      f"tap). {DAGGER} a player out tonight on the NBA's injury report. A light day: 4 or fewer of "
-                      "a team's players have a game; an overflow day: more than 10 (Team \u203a Schedule counts "
-                      "both). Tap a cell for its starts by day.")}
+             # HC1 M1: the rest is the Games grid's InfoTip ("grid3")
+             "note": "Starts per week; darker = more than the other teams that week. Tap a cell for its days."}
 
     # --- teams
     teams = {}
@@ -1114,15 +1108,14 @@ def build(base, ctx: dict) -> dict:
             ca = cl["a"]["win"] if cl["a"]["manager"] == a else cl["b"]["win"]
             lines["rows"].append({"label": "Win %", "value": c["a"]["win"],
                                   "ctx": f"{team_of[a]} \u00b7 was {ca} at the close", "close": ca})
-            lines["note"] = ("The close is the official line, priced once after Monday's window "
-                             f"({closing['closing']['window_close'][:10]}).")
+            lines["note"] = "The close is the official line."           # HC1 M14
         else:
-            lines["note"] = "The closing line is priced once after Monday's window closes."
+            lines["note"] = "The close is the official line."           # HC1 M14
         mus.append({"id": f"w{week}-{i}", "a": a, "b": b, "fav": fav, "note": note, "note_src": src,
                     "views": dict(c["views"]), "win": win, "flow": flow,
                     "starts": {"days": days_hdr, "rows": srows,
-                               "note": "Darker = more starts that day, of 10 lineup spots (0\u20133, 4\u20135, "
-                                       "6\u20137, 8\u201310). +2: two more with a game, on the bench. "
+                               # HC1 M12 (the "+2" sentence is 12-01's, not in the approval: kept)
+                               "note": "Darker = more starts. +2: two more with a game, on the bench. "
                                        "Tap a day for who starts."},
                     "missing": missing})
         mus[-1]["lines"] = lines
@@ -1190,8 +1183,7 @@ def week_title(entry: dict) -> str:
 
 
 NO_CLOSE = "No closing line that week."
-NO_WIN_HISTORY = ("No Win % history that week: the engine's run history starts in week 4, so there is only the "
-                  "final result.")
+NO_WIN_HISTORY = "No Win % chart that week (they start in week 4)."     # HC1 M15
 
 
 def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str, fa: float, fb: float) -> dict:
@@ -1215,8 +1207,7 @@ def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str
             {"label": "Total", "value": cl["total"], "ctx": f"Final total {pts(fa + fb)}", "close": cl["total"]},
             {"label": "Moneyline", "value": ml, "ctx": "At the close", "close": ml},
             {"label": "Win %", "value": ca, "ctx": f"{a} at the close", "close": ca}]
-    return {"rows": rows, "note": ("The close is the official line, priced once after Monday's window "
-                                   f"({close2['closing']['window_close'][:10]}).")}
+    return {"rows": rows, "note": "The close is the official line."}     # HC1 M14
 
 
 def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
@@ -1292,8 +1283,7 @@ def last_week(base, data, week: int, cur_last: Optional[dict], team_of: dict, mo
                           f"{lc['a']['score']}–{lc['b']['score']} ({lc['result']}) in the payload's results")
         c["views"] = dict(lc["views"])
     return {"week": lw, "title": cur_last["title"], "cards": cards, "_raw": raw,
-            "note": ("How last week ended, and how Monday's closing line did: the favourite by the spread, "
-                     "against the final scores. Tap a matchup for its charts at the end.")}
+            "note": "How last week ended, and how Monday's closing line did."}     # HC1 M2
 
 
 # =============================================================================

@@ -190,13 +190,11 @@ def _grid(p: dict, pl_link) -> str:
                  f'<td class="v2-sticky">{pl_link(r["name"], r["card"])}<span class="lh-sub">{clean(r["sub"])}</span></td>'
                  + "".join(cells) + f'<td class="v2-stot">{clean(r["g"])}</td><td class="v2-stot">{clean(r["s"])}</td></tr>')
     o.append("</tbody></table></div>")
+    # HC1 T13: the symbols, short; the rest is the players_by_day InfoTip's
     o.append('<div class="lh-table-note"><span class="v2-sdot v2-sd-s"></span> starts &middot; '
              '<span class="v2-sdot v2-sd-q"></span> starts if the Q plays &middot; <span class="v2-sdot v2-sd-i"></span> '
-             'idle: has a game and sits &middot; OUT: out (tag, injury entry; &dagger; the NBA report tonight) &middot; '
-             'REST: rests (the commissioner\'s call: a back-to-back\'s second night) &middot; '
-             'IL: in an IL slot &middot; a bar between two days: a back-to-back &middot; a boxed cell or ~: an '
-             'estimated game the NBA hasn\'t scheduled yet. A gold day: a light day (4 or fewer players with a game); a '
-             'dark day: an overflow day (more than 10). Tap a header for its definition.</div>')
+             'idle: has a game and sits &middot; OUT out &middot; REST rests &middot; IL in an IL slot &middot; '
+             '~ estimated game. Gold: light day; dark: overflow day.</div>')
     return "".join(o)
 
 
@@ -217,8 +215,8 @@ def _pickups(pk: dict, pl_link) -> str:
     if pk["none"]:
         o.append(f'<p class="v2-p">{clean(pk["none"])}</p>')
     o.append(f'<a class="v2-btn lh-link" href="{clean(pk["href"])}">Market: free agents who play those days &rsaquo;</a>'
-             '<span class="lh-sub">Games on days you have an empty slot. Not advice: what a pickup is worth to you, '
-             'with the drop it needs, is Market &rsaquo; Advice.</span></section>')
+             '<span class="lh-sub">Games on your empty-slot days. For what a pickup is worth, see '
+             'Market &rsaquo; Advice.</span></section>')                     # HC1 T12
     return "".join(o)
 
 
@@ -238,11 +236,16 @@ def _playoffs(po: dict, pl_link) -> str:
     return "".join(o)
 
 
-def schedule_pane(sp: dict, t: dict, pl_link) -> str:
-    """The Schedule pane of a team page (vm team page "sched2")."""
+def schedule_pane(sp: dict, t: dict, pl_link, info=None) -> str:
+    """The Schedule pane of a team page (vm team page "sched2"). info(key,
+    meta): the page's InfoTip (HC1: Startable games, Players by day); None
+    draws the meta alone."""
     tm = sp["team"]
+
+    def _i(key: str, meta: str) -> str:
+        return info(key, meta) if info else f'<span class="lh-meta">{clean(meta)}</span>'
     o = [f'<div class="{t["cls"]}" data-sched="1"><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         '<h2 class="lh-eyebrow">Startable games</h2><span class="lh-meta">games that fit your daily 10</span></div>'
+         '<h2 class="lh-eyebrow">Startable games</h2>' + _i("startable", "games that fit your daily 10") + '</div>'
          f'<div class="v2-scroll"><table class="v2-sov"><thead><tr><th>{colh_btn("sched", "week", "Week")}</th>'
          f'<th>{colh_btn("sched", "starts", "You")}</th><th>{colh_btn("sched", "avg", "League avg")}</th>'
          f'<th>{colh_btn("sched", "rank", "Rank")}</th><th>{colh_btn("sched", "opp", "Opponent")}</th></tr></thead><tbody>']
@@ -255,7 +258,7 @@ def schedule_pane(sp: dict, t: dict, pl_link) -> str:
                  f'<td><span class="v2-sbig lh-team-text">{clean(r["starts"])}</span>'
                  f'<span class="lh-sub">of {clean(r["games"])} games</span></td>'
                  f'<td class="v2-savg">{clean(r["avg"])}</td><td>{clean(r["rank"])}</td><td>{oc}</td></tr>')
-    o.append(f'</tbody></table></div><span class="lh-sub">{clean(sp["note"])}</span></section>')
+    o.append('</tbody></table></div></section>')                           # HC1 T7: in the startable InfoTip
     o.append('<div class="v2-fchips" role="tablist" aria-label="Week">')
     for i, w in enumerate(sp["weeks"]):
         o.append(f'<button type="button" class="v2-fchip" data-swk="{w["w"]}" '
@@ -271,11 +274,11 @@ def schedule_pane(sp: dict, t: dict, pl_link) -> str:
                            f'<em>{clean(x["ctx"])}</em></div>' for x in p["tiles"])
                  + '</div><h3 class="lh-eyebrow">Day by day</h3>'
                  + grid_html(p["grid"], f'{t["slot"]}-{w["w"]}')
-                 + '<span class="lh-sub">Tap a day for who starts, who sits and who is out.</span></section>')
+                 + '<span class="lh-sub">Tap a day for its lineup.</span></section>')     # HC1 T8
         if tm["pickups"] is not None and tm["pickups"]["w"] == w["w"]:
             o.append(_pickups(tm["pickups"], pl_link))
         o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Players by day</h2>'
-                 f'<span class="lh-meta">{clean(p["label"])}</span></div>{_grid(p, pl_link)}</section></div>')
+                 + _i("players_by_day", p["label"]) + f'</div>{_grid(p, pl_link)}</section></div>')    # HC1 T13
     if tm["playoffs"] is not None:
         o.append(_playoffs(tm["playoffs"], pl_link))
     o.append("</div>")
@@ -341,7 +344,7 @@ def next_page(c: dict, nw: dict, strips: dict, teams: dict, mono, topbar) -> str
     lk = c["look"]
     if lk:
         o.append(f'<p class="v2-p"><b>{clean(lk["margin"])}</b> &middot; {clean(c["a"]["team"])} {clean(lk["win_a"])}, '
-                 f'{clean(c["b"]["team"])} {clean(lk["win_b"])}</p><span class="lh-sub">{clean(lk["src"])}</span>')
+                 f'{clean(c["b"]["team"])} {clean(lk["win_b"])}</p>')          # HC1 M6
     o.append('</section><div class="v2-nwboth">')
     for s in (c["a"], c["b"]):
         t = teams[s["m"]]

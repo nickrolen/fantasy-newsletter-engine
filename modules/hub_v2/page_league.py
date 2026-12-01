@@ -376,6 +376,20 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
 # Awards and Archive
 # =============================================================================
 
+def part_info(key: str, icon: str = "", uid: str = "") -> str:
+    """HC1 (12-01): an InfoTip from infotips.TIPS inside a History or Awards
+    part, the page's own pattern (_aw_info's); its id is unique in the part
+    (key, and uid where a part repeats the heading, e.g. a draft per season)."""
+    from .infotips import tip
+    if not icon:
+        from .page import INFO as icon
+    title, body = tip(key)
+    pid = "hctip-" + "-".join(clean(x) for x in (key, uid) if x)
+    return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
+            f'aria-label="What {clean(title)} means">{icon}</button><span class="lh-info__pop" id="{pid}" '
+            f'role="note" hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
+
+
 def _aw_info(a: dict, icon: str) -> str:
     """The award's InfoTip (its one-line definition), ids unique in the part."""
     pid = f"awtip-{clean(a['key'])}"
@@ -406,7 +420,8 @@ def _odds_block(a: dict, icon: str) -> str:
                      + DOT.join(f'{_name(x["label"], x["href"])} <b>{clean(x["odds"])}</b>' for x in od["others"])
                      + "</span>")
         o.append(f'<span class="lh-sub">{clean(od["field"])}</span>')
-    o.append(f'<span class="lh-sub">{clean(od["history"])}</span>')
+    if od.get("history"):                            # HC1 L23: only the "none yet" line
+        o.append(f'<span class="lh-sub">{clean(od["history"])}</span>')
     return "".join(o)
 
 
@@ -573,7 +588,7 @@ def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> s
                  f'<p class="v2-aw-err">{clean(aw["races_error"])}</p></section>')
     for a in aw.get("races") or []:
         o.append(_race(a, mono, chart, icon))
-    if aw.get("races"):
+    if aw.get("races") and (aw.get("par_note") or aw.get("races_note")):     # HC1 L24: none on the hub
         o.append(f'<span class="lh-sub">{clean(aw["par_note"])} {clean(aw["races_note"])}</span>')
     past = aw.get("past") or {}
     if past.get("note") or past.get("error"):
@@ -586,7 +601,7 @@ def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> s
             o.append(_mgr_award(a, icon))
         o.append(f'<span class="lh-sub">{clean(aw.get("managers_note") or "")}</span>')
     o.append('<section class="lh-card v2-gap8" data-section="potw"><div class="lh-sechead">'
-             '<h2 class="lh-eyebrow">Player of the Week</h2></div>')
+             '<h2 class="lh-eyebrow">Player of the Week</h2>' + part_info("potw", icon) + '</div>')   # HC1 L31
     with_rows = [x for x in aw["potw"] if x["rows"]]
     seasons = [x["season"] for x in with_rows]
     default, note = spick_default(seasons, aw.get("potw_current") or "", "Player of the week")
@@ -596,7 +611,8 @@ def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> s
         o.append(_spane("potw", x["season"], default, (season_refs or {}).get(x["season"]),
                         lambda x=x: potw_season_html(x)))
     o.append(_potw_past(aw.get("potw_past") or []))
-    o.append(f'<span class="lh-sub">{clean(aw["potw_note"])}</span></section>')
+    o.append((f'<span class="lh-sub">{clean(aw["potw_note"])}</span>' if aw.get("potw_note") else "")
+             + '</section>')
     return "".join(o)
 
 
@@ -668,7 +684,8 @@ def _champions(c: dict, mono) -> str:
 
 def _alltime(a: dict, mono) -> str:
     o = ['<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">All-time standings'
-         f'</h2><span class="lh-meta">{clean(a["meta"])}</span></div><div class="v2-scroll"><table class="lh-table v2-lg-st">'
+         f'</h2><span class="lh-meta">{clean(a["meta"])}</span>{part_info("alltime")}</div>'      # HC1 L15
+         '<div class="v2-scroll"><table class="lh-table v2-lg-st">'
          "<thead><tr>" + "".join(f'<th>{colh_btn("alltime", k, lab)}</th>' for k, lab in (
              ("team", "Team"), ("wl", "W-L"), ("pf", "PF"), ("titles", "Titles"), ("playoff", "Playoff")))
          + "</tr></thead><tbody>"]
@@ -689,7 +706,7 @@ def _trophy(tc) -> str:
     if not tc:
         return ""
     o = ['<section class="lh-card lh-card--flush" data-section="trophy"><div class="lh-sechead v2-pad">'
-         '<h2 class="lh-eyebrow">Trophy case</h2></div>']
+         '<h2 class="lh-eyebrow">Trophy case</h2>' + part_info("trophy_case") + '</div>']        # HC1 L16
     if tc.get("error") and not tc.get("rows"):
         o.append(f'<p class="v2-p v2-pad">{clean(tc["error"])}</p></section>')
         return "".join(o)
@@ -815,7 +832,7 @@ def draft_season_html(s: dict) -> str:
     o = []
     o.append(f'<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad">'
              f'<h2 class="lh-eyebrow">{clean(s["season"])} draft</h2><span class="lh-meta">{clean(s["meta"])}</span>'
-             '</div>')
+             + part_info("draft", uid=s["season"]) + '</div>')                                   # HC1 L19
     if mode == "dropped":                         # H56: 2018-19's list doesn't match the rosters
         o.append(f'<p class="v2-p v2-pad">{clean(s["order_note"])}</p></section>')
         return "".join(o)
