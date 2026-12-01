@@ -561,6 +561,20 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/publish.log"
           exit "${PIPESTATUS[0]}"
 
+      # -- the hub's GM chat (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md s.4): the
+      #    league snapshot to the GM Worker after each run that ran. Optional and
+      #    soft: with the two secrets unset it says so and skips; a failure never
+      #    fails the run (continue-on-error)
+      - name: Push the GM chat's snapshot
+        id: gm-snapshot
+        if: steps.run.outputs.ran == 'true'
+        continue-on-error: true
+        working-directory: engine
+        env:
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+        run: python scripts/gm_snapshot.py --push
+
       # -- the failure issue: one open at a time; the next good run closes it
       # -- step 3a: the entry's effect, once the refresh has priced (or not)
       - name: Comment the entry's effect

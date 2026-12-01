@@ -1,0 +1,248 @@
+"""The GM chat's league snapshot (modules/gm_snapshot.py;
+claude/HUB_GM_CHAT_DESIGN_2026-12-01.md s.4). Made-up data, except the one
+real-state test (-m real)."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+from datetime import date, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace as NS
+from zoneinfo import ZoneInfo
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from modules import gm_snapshot as gs                    # noqa: E402
+
+PT = ZoneInfo("America/Los_Angeles")
+
+LATEST = {"run_id": "r1", "as_of": "2026-12-01T00:10:00-08:00",
+          "goals": {"goals": [{"key": "next", "chip": "Wk 8"}, {"key": "ros", "chip": "Rest of season"}],
+                    "managers": {"Marcus": {
+                        "next": {"options": [{"rank": i, "kind": "add_drop", "add": f"FA {i}", "drop": "Bench",
+                                              "title_odds": 0.01 * i, "dwp": [0.02, 0.01], "extra": "x"}
+                                             for i in range(1, 6)]},
+                        "ros": {"options": [{"rank": 1, "kind": "il_stash", "add": "Hurt Star", "title_odds": 0.026,
+                                             "back_week": 13}]},
+                        "week:12": {"error": "not priced"}}}}}
+
+
+def test_options_keep_the_top_three_of_each_goal_and_only_their_fields():
+    out = gs._options(LATEST, "Marcus")
+    by = {g["key"]: g for g in out}
+    assert by["next"]["goal"] == "Wk 8" and [o["add"] for o in by["next"]["options"]] == ["FA 1", "FA 2", "FA 3"]
+    assert "extra" not in by["next"]["options"][0]
+    assert by["ros"]["options"] == [{"rank": 1, "kind": "il_stash", "add": "Hurt Star", "title_odds": 0.026,
+                                     "back_week": 13}]
+    assert by["week:12"] == {"goal": "week:12", "key": "week:12", "options": [], "error": "not priced"}
+    assert gs._options(None, "Marcus") == [] and gs._options(LATEST, "Tyler") == []
+
+
+def test_stakes_from_this_week_on(tmp_path):
+    (tmp_path / "output").mkdir()
+    (tmp_path / "output" / "stakes.json").write_text(json.dumps({
+        "run_id": "r1", "as_of": "x", "teams": {"Marcus": {"rs_title": 0.19276, "regular_season": {
+            "6": {"n_win": 1, "n_loss": 1, "n_tie": 0},
+            "7": {"n_win": 3, "n_loss": 1, "n_tie": 0, "p_if_win": 0.2265, "p_if_loss": 0.0986,
+                  "rs_leverage_causal": 0.0792}}}}}), encoding="utf-8")
+    s = gs._stakes(tmp_path, 7)
+    assert s["teams"]["Marcus"] == {"title": 0.193, "weeks": {"7": {"win": 0.75, "title_if_win": 0.227,
+                                                                   "title_if_loss": 0.099, "leverage": 0.079}}}
+
+
+def _ctx(tmp_path, scout_fails=False):
+    (tmp_path / "docs" / "gm_agent").mkdir(parents=True)
+    (tmp_path / "docs" / "gm_agent" / "RULES_DIGEST.md").write_text("# rules", encoding="utf-8")
+    wk = {7: [date(2026, 11, 30), date(2026, 12, 13)], 8: [date(2026, 12, 14), date(2026, 12, 20)]}
+    g = NS(week=7, today=date(2026, 12, 1), wk_dates=wk)
+    hz = NS(label=lambda: "Chat move (effective Mon 12-14)", kind="chat", effective=date(2026, 12, 14),
+            closes=datetime(2026, 11, 30, 18, 55, tzinfo=PT), budget_week=7, weeks=(8, 9))
+    return NS(base=tmp_path, now=datetime(2026, 12, 1, 12, tzinfo=PT), meta={"tags_run": "t1"},
+              managers=["Marcus", "Tyler"], hz=hz, grid=lambda: g, advice_latest=lambda: LATEST)
+
+
+def test_a_failing_part_is_named_and_left_out(tmp_path, monkeypatch):
+    from modules import gm_scout
+    monkeypatch.setattr(gm_scout, "scout", lambda ctx, m: {"manager": m, "as_of": "x", "seconds": 1, "roster": {}})
+    monkeypatch.setattr(gs, "_free_agents", lambda ctx, latest: (_ for _ in ()).throw(KeyError("pool")))
+    snap = gs.build(_ctx(tmp_path))
+    assert set(snap["teams"]) == {"Marcus", "Tyler"}
+    assert "seconds" not in snap["teams"]["Marcus"] and snap["teams"]["Marcus"]["advice_options"]
+    assert "free_agents" not in snap and snap["missing"]["free_agents"].startswith("KeyError")
+    assert "stakes" in snap["missing"]                  # no output/stakes.json in this folder
+    assert snap["rules"] == "# rules" and snap["league"]["move"]["weeks"] == [8, 9]
+    assert snap["units"] and snap["chars"] == len(gs.dumps({k: v for k, v in snap.items() if k != "chars"}))
+
+
+def test_no_snapshot_without_every_team(tmp_path, monkeypatch):
+    from modules import gm_scout
+
+    def scout(ctx, m):
+        if m == "Tyler":
+            raise RuntimeError("no roster")
+        return {}
+    monkeypatch.setattr(gm_scout, "scout", scout)
+    with pytest.raises(gs.SnapshotError, match="Tyler: the scout failed"):
+        gs.build(_ctx(tmp_path))
+
+
+def test_too_big_raises(tmp_path, monkeypatch):
+    from modules import gm_scout
+    monkeypatch.setattr(gm_scout, "scout", lambda ctx, m: {"roster": "x" * 120_000})
+    with pytest.raises(gs.SnapshotError, match="over 200,000"):
+        gs.build(_ctx(tmp_path))
+
+
+def _push_plain(gs, snap, url, token):
+    """push() over the test server's plain http: the https check is tested on its own."""
+    real = url
+    fake = "https://" + url[len("http://"):]
+    import urllib.request as ur
+    orig_open = ur.OpenerDirector.open
+
+    def open_http(self, req, *a, **k):
+        req.full_url = req.full_url.replace(fake.rstrip("/"), real.rstrip("/"))
+        return orig_open(self, req, *a, **k)
+    ur.OpenerDirector.open = open_http
+    try:
+        return gs.push(snap, fake, token)
+    finally:
+        ur.OpenerDirector.open = orig_open
+
+
+class _Worker(BaseHTTPRequestHandler):
+    seen = []
+
+    def do_POST(self):                                   # noqa: N802
+        n = int(self.headers.get("Content-Length") or 0)
+        _Worker.seen.append((self.path, self.headers.get("Authorization"), self.rfile.read(n)))
+        ok = self.headers.get("Authorization") == "Bearer good"
+        self.send_response(200 if ok else 401)
+        self.end_headers()
+        self.wfile.write(json.dumps({"stored": "ok"} if ok else {"error": "bad token"}).encode())
+
+    def log_message(self, *a):
+        pass
+
+
+def test_push_posts_with_the_bearer_token_and_names_a_refusal():
+    srv = HTTPServer(("127.0.0.1", 0), _Worker)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    try:
+        with pytest.raises(gs.SnapshotError, match="https://"):
+            gs.push({"schema": 1}, url, "good")         # never the token over plain http
+        assert _push_plain(gs, {"schema": 1}, url, "good") == {"stored": "ok"}
+        path, auth, body = _Worker.seen[-1]
+        assert path == "/snapshot" and auth == "Bearer good" and json.loads(body) == {"schema": 1}
+        with pytest.raises(gs.SnapshotError, match="answered 401"):
+            _push_plain(gs, {"schema": 1}, url, "bad")
+        with pytest.raises(gs.SnapshotError, match="no Worker URL"):
+            gs.push({}, "", "good")
+    finally:
+        srv.shutdown()
+
+
+class _Redirect(BaseHTTPRequestHandler):
+    hits = []
+
+    def do_POST(self):                                   # noqa: N802
+        _Redirect.hits.append((self.path, self.headers.get("Authorization")))
+        self.send_response(307)
+        self.send_header("Location", "/elsewhere")
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+def test_push_never_follows_a_redirect_with_the_token():
+    srv = HTTPServer(("127.0.0.1", 0), _Redirect)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(gs.SnapshotError, match="answered 307"):
+            _push_plain(gs, {"schema": 1}, f"http://127.0.0.1:{srv.server_address[1]}/", "good")
+        assert [p for p, _a in _Redirect.hits] == ["/snapshot"]
+    finally:
+        srv.shutdown()
+
+
+def test_the_cli_skips_quietly_when_the_chat_is_not_set_up(monkeypatch, capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gmsnap_cli", ROOT / "scripts" / "gm_snapshot.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    monkeypatch.delenv("GM_WORKER_URL", raising=False)
+    monkeypatch.delenv("GM_UPLOAD_TOKEN", raising=False)
+    assert cli.main(["--push"]) == 0
+    assert "not pushed" in capsys.readouterr().out
+
+
+def test_the_rules_digest_names_the_champion_and_rule_16():
+    t = (ROOT / gs.RULES_FILE).read_text(encoding="utf-8")
+    assert "League Champion" in t and "carries to the next window" in t and "pick is traded only for a pick" in t
+
+
+@pytest.mark.real
+def test_the_real_snapshot_has_every_team_and_fits():
+    snap = gs.build_live(ROOT)
+    from modules.data_loader import MANAGERS
+    assert set(snap["teams"]) == set(MANAGERS) and not snap["missing"], snap["missing"]
+    assert snap["chars"] < gs.MAX_CHARS and len(snap["free_agents"]) == gs.FA_N
+
+
+# =============================================================================
+# the invite script, the command-line try, the workflow step
+# =============================================================================
+
+def _script(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name.replace(".", "_"), ROOT / "scripts" / name)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_invite_codes_are_readable_and_hashed_as_the_worker_does():
+    inv = _script("gm_invite.py")
+    import hashlib
+    import re
+    codes = {inv.new_code() for _ in range(200)}
+    assert len(codes) == 200 and all(re.fullmatch(r"[A-HJKMNP-Z2-9]{4}(-[A-HJKMNP-Z2-9]{4}){2}", c) for c in codes)
+    assert inv.code_hash("k7q2-m9xa 3pd8") == hashlib.sha256(b"K7Q2M9XA3PD8").hexdigest()
+    sql = inv.sql_for("Hayden", "ab" * 32, 1_800_000_000)
+    assert "DELETE FROM invites WHERE manager = 'Hayden' AND used_at IS NULL" in sql
+    assert f"{1_800_000_000 + 7 * 86400})" in sql
+
+
+def test_invite_refuses_a_stranger_and_dry_runs(capsys):
+    inv = _script("gm_invite.py")
+    assert inv.main(["Somebody"]) == 1 and "not a manager" in capsys.readouterr().out
+    from modules.data_loader import MANAGERS
+    assert inv.main([MANAGERS[0], "--dry-run"]) == 0 and "Would run" in capsys.readouterr().out
+
+
+def test_the_try_script_derives_the_panels_token():
+    t = _script("gm_chat_try.py")
+    # the same vector as deploy/gm-worker/test/worker.test.js (client_crypto.js)
+    assert t.token_for("correct horse battery", "AAAAAAAAAAAAAAAAAAAAAA", 1000) == \
+        "etnQ0OT2OIRr4mwXg16Kq_ooC-jQ-Pvr2xqzgyUPoJs"
+
+
+def test_the_workflow_pushes_softly_after_a_run():
+    import yaml
+    wf = yaml.safe_load((ROOT / "deploy" / "state-repo" / ".github" / "workflows" / "run.yml").read_text(encoding="utf-8"))
+    steps = [s for job in wf["jobs"].values() for s in job.get("steps") or []]
+    st = next(s for s in steps if s.get("id") == "gm-snapshot")
+    assert st["continue-on-error"] is True and st["if"] == "steps.run.outputs.ran == 'true'"
+    assert st["run"].strip() == "python scripts/gm_snapshot.py --push"
+    assert st["env"] == {"GM_WORKER_URL": "${{ secrets.GM_WORKER_URL }}",
+                         "GM_UPLOAD_TOKEN": "${{ secrets.GM_UPLOAD_TOKEN }}"}
+    names = [s.get("name") for s in steps]
+    assert names.index("Push the GM chat's snapshot") > names.index("Publish the hub (only if it changed)")

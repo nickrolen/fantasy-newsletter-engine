@@ -1,0 +1,26 @@
+# The hub's GM chat (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md). No secret here:
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put UPLOAD_TOKEN
+name = "gm-chat"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://nickrolen.github.io"
+MANAGERS = "Nick,Hayden,Benton,Garrett"
+MODEL = "claude-sonnet-5-5"
+DAILY_MESSAGES = "40"
+MONTHLY_USD_PER_MANAGER = "7"   # each manager's share of the $30 Console limit
+
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_KV_ID"          # from: npx wrangler kv namespace create gm-chat
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gm-chat"
+database_id = "REPLACE_WITH_D1_ID" # from: npx wrangler d1 create gm-chat
+
+# Off: invocation logs could keep request headers (the upload token). `npx wrangler tail` still works.
+[observability]
+enabled = false

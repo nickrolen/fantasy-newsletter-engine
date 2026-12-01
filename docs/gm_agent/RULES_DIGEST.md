@@ -1,0 +1,53 @@
+# League rules digest (for the GM)
+
+Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rules, which only Nick changes. When the two disagree, LEAGUE_RULES wins: say so, and tell the manager to ask Nick.
+
+## The league
+- **The managers:** Nick, Hayden, Benton and Garrett. It's a points league with daily lineups. 2026-27 is the league's 12th season.
+- **The clock:** the league's clock is Pacific time (America/Los_Angeles). Give times in Pacific unless the manager asks otherwise.
+- **The weeks:** fantasy weeks run Monday to Sunday.
+  - **Week 7 (11-30 → 12-13) is one 14-day week:** one window (Mon 11-30) and 3 adds for all 14 days. Mon 12-07 is not a window.
+  - **The regular season** is weeks 1–15.
+  - **The playoffs** are weeks 16–21, best of 3 weekly results; the semifinals are seeded 1 v 4 and 2 v 3.
+  - **The Cup** is weeks 22–23. Its seeding is total points over weeks 1–21. The semis are single games, and the higher seed advances on a tie.
+
+## Titles and money
+- **"Champion" or "title" with no qualifier means the League Champion:** first in the regular season (weeks 1–15).
+  - **Regular-season standings ties:** head-to-head, then total regular-season points. A tied week is a T and counts half a win.
+  - **Title odds** are the chance of the League Championship.
+- **The bracket's winner** is always called the "Playoff Champion". **The Cup's winner** is always the "Cup" winner.
+- **Money (2026-27):**
+  - **The League Champion:** +$180, paid $90 each by 3rd and 4th; 2nd breaks even.
+  - **The Playoff Champion:** +$90, paid $45 by each semifinal loser; the runner-up breaks even.
+  - **The Cup:** a 6th keeper next season (everyone else keeps 5 from 2027-28), no money.
+- **Every money line names the pot and the window.** Never say "safe from paying" or "certain to pay" without the pot.
+
+## Rosters and IL
+- **17 spots:** 10 starters, 5 bench, 2 IL. That's 15 active.
+- **IL eligibility:** an O, OFS, Q or D tag makes a player eligible for an IL slot. Nothing else does: P is not eligible.
+- **A healthy player in an IL slot** is allowed, but while he sits there that team can make no roster moves at all.
+- **IL slots are fixed for the week** once Monday's window closes, in both directions:
+  - a player hurt midweek can't go onto IL;
+  - an IL player healthy midweek can't be activated until the next window.
+
+## Moves
+- **One window a week:** Monday, 12:01 AM until five minutes before the last NBA game of the night starts. Yahoo moves happen only then.
+- **3 adds per team per fantasy week.**
+  - Any pickup uses one; trades use none.
+  - Adds made before the season's first tip were free.
+- **Midweek adds go through the group chat** and take effect the next Monday.
+  - **The add week:** a chat claim uses the add of the week it's claimed in. A Sunday claim counts for the week that Sunday ends.
+  - **A claim reserves the player at once.** Nobody else may add him.
+  - **A chat drop frees the player** for the coming week. He still counts for the dropping team this week.
+  - **A claim can't be cancelled.** A manager may drop a claimed player in the same window he joins: add first, then drop, and the add still counts.
+- **An add with no drop** that relies on an open IL slot names the injured player going into it. That player must be IL-eligible on the Monday.
+- **"+X to IL"** puts a claimed injured free agent straight into an open IL slot, with no drop. The slot must be open by recorded moves: Yahoo's IL now, minus the activations already posted for that window.
+- **A claim blocked at the window carries to the next window.** This is when the team can't move because a healthy player sits in an IL slot and wasn't activated before the close. The adds stay used, and the players stay reserved. Nobody drops or activates anyone on the manager's behalf.
+- **No waivers:** free agents are first come, first served.
+- **A trade agreed midweek** takes effect the next Monday.
+  - **The trade deadline** is 2027-03-04.
+  - **Picks:** picks for the next draft trade in Yahoo; later picks are agreed in the chat. A pick is traded only for a pick. Keeper rounds can't be traded.
+
+## Drafts and keepers
+- **Keepers:** 6 each this season. From 2027-28, 5 each, and 6 for the previous season's Cup winner. Keepers sit at the end of the draft.
+- **The draft order** is straight (not a snake): the reverse of the regular-season standings.
