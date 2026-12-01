@@ -6,7 +6,7 @@
      "times": ["00:05", "00:35", "01:05", "01:35"], "body": {"ref": "main", "inputs": {"force": "false"}}},
     {"name": "Pre-tip", "workflow": "pretip.yml", "days": ["Mon"],
      "every_minutes": 15, "from": "07:00", "to": "19:45", "body": {"ref": "main"}},
-    {"name": "Afternoon tags", "workflow": "afternoon.yml", "days": ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+    {"name": "Afternoon tags", "workflow": "afternoon.yml", "days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
      "times": ["08:30", "11:30", "15:30"], "body": {"ref": "main"}, "new_in": "step 3b"}
   ]
 }

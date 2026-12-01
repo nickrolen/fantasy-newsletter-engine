@@ -260,7 +260,7 @@ def test_the_firings_are_the_cron_job_org_jobs_times():
     cfg = json.loads((ROOT / "config/league_config.json").read_text())["live_refresh"]
     job = am.job(ROOT, "Afternoon tags")
     assert job["times"] == cfg["afternoon_firings"] and len(job["times"]) <= 3
-    assert job["days"] == cfg["afternoon_days"] and "Mon" not in job["days"] and len(job["days"]) == 6
+    assert job["days"] == cfg["afternoon_days"] and len(job["days"]) == 7     # every day (Nick, 12-01)
     assert job["workflow"] == "afternoon.yml"
 
 
@@ -314,16 +314,18 @@ def test_the_skipped_day_is_named_in_that_nights_summary():
     assert "row[\"afternoon\"] = afternoon_plan_today(self.base, self.today)" in Path(nightly.__file__).read_text()
 
 
-def test_a_monday_that_is_not_a_window_day_is_skipped_not_claimed(monkeypatch):
-    """Mon 12-07 sits inside week 7's 14 days: no pre-tip runs, and cron-job.org's
-    afternoon job does not fire on Mondays. The night's summary must say SKIPPED."""
+def test_a_monday_that_is_not_a_window_day_gets_its_afternoon_run(monkeypatch):
+    """Mon 12-07 sits inside week 7's 14 days: no pre-tip runs, so the afternoon
+    job runs it like any midweek day (Nick, 12-01: "the monday in the middle of
+    the matchup runs like the other midweek days")."""
     d = date(2026, 12, 7)
     assert d not in rg.window_days(ROOT)
     monkeypatch.setattr(rg, "first_tip", lambda base, day, tz=None, state_dir=None:
                         datetime.combine(day, datetime.min.time(), tzinfo=LA).replace(hour=16))
     plan = rg.afternoon_plan(ROOT, d, LA, ROOT)
-    assert plan["firing"] is None and "does not fire on Mondays" in plan["why"]
-    assert not rg.admits_afternoon(utc(la(d, 15, 30)), ROOT, ROOT)[0]
+    assert plan["firing"] == "15:30", plan
+    assert rg.admits_afternoon(utc(la(d, 15, 30)), ROOT, ROOT)[0]
+    assert not rg.admits_afternoon(utc(la(d, 11, 30)), ROOT, ROOT)[0]       # the latest that fits only
 
 
 @pytest.mark.slow
@@ -838,7 +840,7 @@ def test_the_nba_note_is_payload_strings(tmp_path):
 
 def test_the_firing_counts_are_recomputed_from_the_files():
     assert am.github_crons(ROOT) == {}            # task 6f (11-11): GitHub's own crons are gone
-    assert am.cron_job_org(ROOT) == {"Nightly": 28, "Pre-tip": 52, "Afternoon tags": 18}
+    assert am.cron_job_org(ROOT) == {"Nightly": 28, "Pre-tip": 52, "Afternoon tags": 21}
     assert am.cron_per_week("*/15 15-23 * * 1") == 36 and am.cron_per_week("*/15 0-3 * * 2") == 16
 
 

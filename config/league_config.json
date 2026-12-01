@@ -647,6 +647,7 @@
         ],
         "_afternoon_firings": "The afternoon tag check's fixed daily firings (cron-job.org cannot follow a varying tip time). They MUST equal the cron-job.org 'Afternoon tags' job's times (deploy/state-repo/cron-job-org.json; tests/test_tag_freshness.py pins it). Chosen 11-10 from the season's real first tips (data/nba_schedule_2026-27.refetched.json): the only 3-firing set that covers 103 of the 116 non-window game days left (88.8%). The guard admits the firing in [first tip - afternoon_lead_minutes[1], first tip - afternoon_lead_minutes[0]], the latest if several; a day no firing covers is skipped and named in that night's run summary, never forced.",
         "afternoon_days": [
+            "Mon",
             "Tue",
             "Wed",
             "Thu",
@@ -654,7 +655,7 @@
             "Sat",
             "Sun"
         ],
-        "_afternoon_days": "The days the cron-job.org 'Afternoon tags' job fires (it must equal that job's days; tests pin it). Not Monday: a window Monday has the pre-tip runs, and a Monday that is not a window day (Mon 12-07, inside week 7's 14 days) is named SKIPPED in that night's summary.",
+        "_afternoon_days": "The days the cron-job.org 'Afternoon tags' job fires (it must equal that job's days; tests pin it). Every day (Nick, 12-01): a window Monday's afternoon firings are refused by the guard (the pre-tip runs instead), and a Monday that is not a window day (Mon 12-07, inside week 7's 14 days) gets its afternoon run like any midweek day. Until 12-01 Monday was left out, so 12-07 would have had none.",
         "afternoon_lead_minutes": [
             30,
             90
