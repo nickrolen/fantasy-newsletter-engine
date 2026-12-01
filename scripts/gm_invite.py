@@ -76,13 +76,14 @@ def main(argv=None) -> int:
     if not npx:
         print("REFUSED: npx isn't on this machine's PATH: install Node.js first (deploy\\gm-worker\\README.md)")
         return 1
-    r = subprocess.run(cmd, cwd=WORKER, capture_output=True, text=True)
+    # wrangler prints emoji: read its output as UTF-8 (Windows' default code page can't)
+    r = subprocess.run(cmd, cwd=WORKER, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         print("REFUSED: wrangler couldn't store the invite:\n" + (r.stderr or r.stdout)[-1500:])
         return 1
     print(f"Invite for {m}: {code}  (valid {DAYS} days; one use)")
     print("Text him the code and the hub link. He opens Teams > his team > Front office > GM, "
-          "enters the code, and chooses his own GM passphrase (8 characters or more).")
+          "enters the code, and chooses his own GM passphrase (12 characters or more).")
     return 0
 
 
