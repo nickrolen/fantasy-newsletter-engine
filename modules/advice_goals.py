@@ -506,7 +506,10 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
         own = title_finalists(inputs, manager, settings, title or TitleScreen.from_config())
     else:
         own = av.finalists(av.candidate_moves(inputs, manager, settings, screen_weeks=goal.weeks), settings)
+    # AR3 follow-up: a stash-able add is priced as "+X to IL" in every goal and in the union
+    own = av.honest_stash(inputs, manager, own)
     moves, _n = _with_extra(inputs, manager, own, extra)
+    moves = av.honest_stash(inputs, manager, moves)
     own_ids = {move_id(mo) for mo in own}
     priced = av.price(inputs, manager, moves, settings)
     w1, w2 = inputs.horizon

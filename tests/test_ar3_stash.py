@@ -271,3 +271,37 @@ def test_the_hub_rows_say_what_each_stash_is():
     assert f"drops {drop}; his spot is filled by a replacement-level pickup (week 8, uses an add)" in rows[1]["why"]
     plain = AR1._view()["teams"]["Marcus"]["panes"]["ros"]["rows"]
     assert all("replacement-level" not in r["why"] and "no drop" not in r["why"] for r in plain)
+
+
+# =============================================================================
+# 7. AR3 follow-up (12-01): every goal and the union price the honest stash
+# =============================================================================
+
+PAIRED = av.Move("Nick", "add_drop", "Hurt Star", drop="Filler 0")
+
+
+def test_honest_stash_turns_a_drop_paired_stash_into_the_one_il_stash():
+    _fx, inp = _league()
+    other = av.Move("Nick", "add_drop", "Wire 0", drop="Filler 1")
+    out = av.honest_stash(inp, "Nick", [PAIRED, other, av.Move("Nick", "add_drop", "Hurt Star", drop="Filler 2"),
+                                        STASH])
+    assert [(m.kind, m.add, m.drop) for m in out] == [("il_stash", "Hurt Star", None), ("add_drop", "Wire 0", "Filler 1")]
+    # no slot open: unchanged
+    _fx, full = _league(il_full=True)
+    assert av.honest_stash(full, "Nick", [PAIRED, other]) == [PAIRED, other]
+    # not IL-eligible at the window (a Monday move, healthy tag): unchanged
+    _fx, healthy = _league(stash_status="HEALTHY")
+    assert av.honest_stash(healthy, "Nick", [PAIRED]) == [PAIRED]
+
+
+@pytest.mark.slow
+def test_a_goal_prices_a_union_drop_paired_stash_as_the_il_stash():
+    """The 12-01 nightly: Wk 13-15's drop-paired "+Chet -X" reached Rest of
+    season through AR2's union and outranked "+Chet to IL" on its free stand-in."""
+    fx, inp = _league()
+    gw = ag.Goal("next", "Wk 1", "", (1,), ag.NEAR, "wins")
+    opp, ties = GF.opponents()
+    for goal in (gw, {g.key: g for g in ag.goals_for(1, fx.week_dates(), GF.CFG)}["ros"]):
+        gps = ag.price_goal(inp, "Nick", goal, ST, opp, ties, extra=[PAIRED], title=TITLE)
+        hurt = [(g.priced.move.kind, g.priced.move.drop) for g in gps if g.priced.move.add == "Hurt Star"]
+        assert hurt == [("il_stash", None)], (goal.key, hurt)

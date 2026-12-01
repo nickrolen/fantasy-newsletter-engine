@@ -1161,6 +1161,40 @@ def stash_eligible(inputs: MondayInputs, name: str) -> bool:
     return roster_plan.out_all_week(inputs.projection(name), int(inputs.horizon[0]))
 
 
+def honest_stash(inputs: MondayInputs, manager: str, moves: Sequence["Move"]) -> list:
+    """AR3 follow-up (12-01, the first nightly on AR3): the honest stash for
+    EVERY goal's list, not only Rest of season's screen. AR2's union brought
+    the Wk 13-15 goals' drop-paired moves of a stash-able free agent ("+Chet
+    -Okongwu": the plan's free stand-in fills the hole) back into Rest of
+    season, where they outranked "+Chet to IL". When an IL slot is open at the
+    window (il_open_at_window), every move adding a free agent who is out for
+    the WHOLE window week (roster_plan.out_all_week: the plan would put him in
+    IL there anyway; a short O tag is not enough) and IL-eligible there
+    (stash_eligible) becomes that free agent's one il_stash, at the first such
+    move's place; the rest are kept as they are. No slot open: the moves
+    unchanged."""
+    moves = list(moves)
+    if not moves or not il_open_at_window(inputs, manager):
+        return moves
+    ok: dict = {}
+    seen: set = set()
+    out = []
+    for mo in moves:
+        x = mo.add
+        if mo.kind != "il_stash":
+            if x not in ok:
+                ok[x] = (roster_plan.out_all_week(inputs.projection(x), int(inputs.horizon[0]))
+                         and stash_eligible(inputs, x))
+            if not ok[x]:
+                out.append(mo)
+                continue
+        if x in seen:
+            continue
+        seen.add(x)
+        out.append(mo if mo.kind == "il_stash" else Move(manager, "il_stash", x))
+    return out
+
+
 def il_open_at_window(inputs: MondayInputs, manager: str) -> bool:
     """AR3: an IL slot open at the advised window, after the plan's activation
     step (the step's returners out of IL) and the manager's earlier plan steps."""

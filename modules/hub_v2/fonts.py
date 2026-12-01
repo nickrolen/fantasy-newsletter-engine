@@ -77,6 +77,7 @@ FEATURES = ("kern", "liga", "clig", "calt", "rlig", "locl", "ccmp", "mark", "mkm
 SYSTEM_FONT = {
     0x0394: "Greek capital delta: Title delta, the change columns",
     0x2192: "rightwards arrow: before -> after",
+    0x2248: "almost equal to: Advice's \"within the noise of #1\" mark (AR2)",
     0x21BA: "anticlockwise open circle arrow: Market's reset",
     0x21C4: "right arrow over left arrow: a trade",
     0x24D8: "circled small i: the InfoTip mark",
