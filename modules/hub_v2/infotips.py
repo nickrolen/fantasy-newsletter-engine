@@ -150,7 +150,8 @@ TIPS = {
                      "that costs title odds. Each other goal looks for the move that does most for that goal "
                      "alone, and shows what it costs against Balanced's advice. A different move shows only when "
                      "it beats Balanced's on the goal by more than the noise. The near goals are re-priced after "
-                     "every Monday move; the far ones each night at 12:01 AM."),
+                     "every Monday move; the far ones each night at 12:01 AM. \u2248 #1: as good as the top move, "
+                     "within the noise."),                                      # HC1 s.7 (Nick 12-01)
     # 5e: the "I'm..." team picker (5D2 decision 1)
     "me": ("I'm\u2026",
            "Pick your team and the hub shows what's yours: Value to you on Players and Market, and Market's "

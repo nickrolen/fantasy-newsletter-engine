@@ -127,7 +127,7 @@ def test_the_drop_paired_stashs_row_names_the_later_pickup():
     d = al._move_dict(p, 0.0, inp, NS(weeks=inp.horizon), inp.drop_config)
     assert d["standin_week"] == 1
     note = ap.stash_note(d)
-    assert note.startswith("drops Filler 0; his spot is filled by a replacement-level pickup")
+    assert note.startswith("drops Filler 0; a free agent fills his spot")
     assert "uses an add" in note
     s = av.price(inp, "Nick", [STASH], ST)[0]
     ds = al._move_dict(s, 0.0, inp, NS(weeks=inp.horizon), inp.drop_config)
@@ -268,7 +268,7 @@ def test_the_hub_rows_say_what_each_stash_is():
     assert not any(x["sign"] == ap.MINUS for x in rows[0]["lines"])           # no drop line
     assert tv["moves"][rows[0]["id"]]["head"].split(" · ")[0].endswith("(to IL)")
     drop = rows[1]["lines"][-1]["name"]
-    assert f"drops {drop}; his spot is filled by a replacement-level pickup (week 8, uses an add)" in rows[1]["why"]
+    assert f"drops {drop}; a free agent fills his spot (week 8, uses an add)" in rows[1]["why"]
     plain = AR1._view()["teams"]["Marcus"]["panes"]["ros"]["rows"]
     assert all("replacement-level" not in r["why"] and "no drop" not in r["why"] for r in plain)
 

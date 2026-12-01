@@ -105,8 +105,7 @@ def stash_note(d: dict) -> str:
         return "to IL" + DOT + "no drop" + (f"{DOT}back week {bw}" if bw else "")
     sw = d.get("standin_week")
     if sw and d.get("drop"):
-        return (f"drops {d['drop']}; his spot is filled by a replacement-level pickup "
-                f"(week {sw}, uses an add)")
+        return f"drops {d['drop']}; a free agent fills his spot (week {sw}, uses an add)"   # HC1 s.7 (Nick 12-01)
     return ""
 
 
