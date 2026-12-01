@@ -107,8 +107,10 @@ def routes(page: str) -> dict:
                 else "player"
         if parts[0] == "manager" and len(parts) > 2:       # MC2: #/manager/<name>/<tab> is his card's screen
             want = "/".join(parts[:2])
-        if parts[0] == "teams" and len(parts) > 2 and parts[2] == "stats":   # TS2: the team page's Stats tab
+        if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front"):   # TS2, FO1: a team page's tab
             want = "/".join(parts[:2])
+        if parts[0] == "market" and len(parts) > 1 and parts[1] == "advice":   # AR1: Market > Advice, a team, a goal
+            want = "market"
         if parts[0] == "matchups" and len(parts) > 1 and parts[1] == "week":   # BX1: the week picker
             want = "matchups"
         if parts[0] == "matchups" and len(parts) > 2 and re.fullmatch(r"w\d+-\d+", parts[1]):   # BX1: a segment
@@ -399,6 +401,12 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     opened["box"] = {"frames": sum(1 for h in shown.values() if 'data-bx-day="week"' in h),
                      "weeks": sum(1 for k, h in shown.items() if k.startswith("part ")
                                   and 'class="v2-sec" data-section="last"' in h)}
+    # FO1: Teams > Front office -- each team's part rides in its screen as a
+    # data-part, so the queue above opened it (and its links were checked there)
+    opened["front"] = sum(1 for k, h in shown.items() if k.startswith("part ") and 'data-section="front"' in h)
+    want_fo = (((payload.get("v2") or {}).get("front") or {}).get("teams") or {})
+    if want_fo and opened["front"] != len(want_fo):
+        problems.append(f"the Front office: {opened['front']} team part(s) opened, the payload has {len(want_fo)}")
     # 5b: the team pages' full pictures (data-pic on the 72 TeamMark): each an image
     for raw in re.findall(r"data-pic='([^']*)'", page):
         ref = json.loads(_html.unescape(raw))
@@ -536,7 +544,8 @@ def summary(rep: dict) -> list:
              f"  opened: {len(rep['opened']['parts'])} History/Awards parts (largest {g['parts']['largest']:,} B), "
              f"{rep['opened']['screens']} lazy screens, {rep['opened']['pictures']} team pictures, {rep['opened']['cards']} cards (largest {g['cards']['largest']:,} B), {rep['opened']['photos']} "
              f"headshots (largest {g['photos']['largest']:,} B), {rep['opened']['issues']} issues "
-             f"(largest {g['issues']['largest']:,} B, whole newsletters: exempt from the 60 KB cap)",
+             f"(largest {g['issues']['largest']:,} B, whole newsletters: exempt from the 60 KB cap), "
+             f"{rep['opened'].get('front', 0)} Front office parts",
              f"  plaintext scan: {rep['scan']['terms']} terms over {rep['scan']['files']} files, "
              f"{len(rep['scan']['hits'])} hit(s); negative control {'tripped' if rep['scan']['control'] else 'DID NOT TRIP'}",
              f"  text audit: {rep['text_audit']['pieces']} pieces, {rep['text_audit']['chars']:,} characters "

@@ -553,6 +553,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("box") or {}).get("error")                 # BX1
     if e:
         out.append(f"Box score couldn't update: {e}")
+    e = (v2.get("front") or {}).get("error")               # FO1
+    if e:
+        out.append(f"Front office couldn't update: {e}")
     return out
 
 
@@ -686,6 +689,30 @@ def tstats_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
     return v2
 
 
+def front_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
+    """FO1: Teams > Front office (hub_v2/front_office: gather, then compose),
+    after Team > Stats and the box score, whose payload keys it reads; before
+    the side file takes them. Soft on its own, like Team > Stats: a failure
+    is v2["front"]["error"] (the segment says it couldn't update;
+    soft_notes names it for the run row) and the rest of the hub goes on.
+    v2["front"]: {"order", "season", "week", "teams" (side file: SIDE_KEYS),
+    "error", "seconds"}."""
+    import time as _time
+    from . import front_office as fo
+    v2 = payload["v2"]
+    t0 = _time.perf_counter()
+    try:
+        out = fo.compose(fo.gather(base, payload, ctx))
+        out["error"] = None
+    except Exception as e:                       # noqa: BLE001 -- the Front office fails softly
+        err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
+        out = {"order": [], "teams": {}, "error": err}
+        echo(f"FRONT OFFICE FAILED (the segment says so; the hub goes on): {err}")
+    out["seconds"] = round(_time.perf_counter() - t0, 1)
+    v2["front"] = out
+    return v2
+
+
 PLAYERS_SCHEMA = 1
 
 # 5a (4C5_DECISIONS 13, and the headroom under test_hub_polish3's 400 KB cap):
@@ -708,7 +735,8 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              # views by kind, so last week's cards may ride here
              ("last", "cards"),                  # last week's matchup pages (~16 KB; a 14-day week ~2x)
              ("next_week", "cards"),             # next week's matchup previews (~2.5 KB)
-             ("roster_cols", "cols"))            # the team pages' roster columns (~4 KB)
+             ("roster_cols", "cols"),            # the team pages' roster columns (~4 KB)
+             ("front", "teams"))                 # FO1: Teams > Front office, every team (~10 KB)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"

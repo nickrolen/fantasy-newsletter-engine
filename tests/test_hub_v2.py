@@ -414,6 +414,7 @@ ALL_CSS += page.pmg.MGR_LINK_CSS + page.pmg.CSS   # MC2: the manager card (its C
 ALL_CSS += page.pbx.CSS                           # BX1: the box score and the week picker
 ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
 ALL_CSS += page.pst.CSS                           # TS2: Team > Stats
+ALL_CSS += page.pfo.CSS + page.pfo.PAGE_CSS       # FO1: Teams > Front office (its CSS rides in each team's part)
 
 
 def visible_text(h: str) -> str:

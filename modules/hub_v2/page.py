@@ -52,6 +52,7 @@ from . import page_sched as ps
 from . import page_manager as pmg
 from . import page_stats as pst
 from . import page_box as pbx
+from . import front_office as pfo
 
 # tap targets: an interactive element carries one of these classes (or sits
 # in one of TAP_PARENTS); each class's CSS gives it at least tap-min (or
@@ -61,7 +62,7 @@ from . import page_box as pbx
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
                "v2-oddslink", "v2-rank-team", "v2-tc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
-    + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES
+    + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES + pfo.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
 DETAIL_GROUPS = ("value", "form", "schedule", "health", "keeper", "profile", "all")
@@ -833,7 +834,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
             else f'<span class="lh-meta">{clean(tp["sub"])}</span>')
          + '</div></div><div class="v2-stack">',
          _seg("team", [("roster", "Roster"), ("schedule", "Schedule"), ("moves", "Moves"), ("keepers", "Keepers"),
-                       ("stats", "Stats")])]                    # TS2: Team > Stats (page_stats)
+                       ("stats", "Stats"),                      # TS2: Team > Stats (page_stats)
+                       ("front", "Front office")])]             # FO1: Teams > Front office (front_office)
     # roster
     o.append('<div class="v2-pane" data-pane-of="roster"><div class="v2-cols"><div class="v2-col"><div class="lh-kpis">'
              + _kpi(k["odds"], t, ids, "odds", _spark(tp["spark"], tp["spark_aria"]))
@@ -871,6 +873,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
     o.append('</tbody></table></section></div>')                        # HC1 T16: in the keep InfoTip
     # stats (TS2): the frame's ref (published) or template (preview), opened on the tab's first show
     o.append(pst.pane(tp, vm["mode"]))
+    # front office (FO1): the part's ref (published) or template (preview), opened on the segment's first show
+    o.append(pfo.pane(tp, vm["mode"]))
     o.append("</div></section>")
     return "".join(o)
 
@@ -1065,7 +1069,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     o = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="robots" content="noindex">',
          f"<title>{clean(vm['title'])}</title>",
-         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + pbx.CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
+         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + pbx.CSS + pfo.PAGE_CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
          "</style>",
          _pictures_style(vm.get("pictures") or []) + "</head><body>",
          f'<div class="v2-app" id="hub" data-epoch="{vm["epoch"]}" data-stale-hours="{vm["stale_hours"]}">']
@@ -1152,7 +1156,10 @@ def render(vm: dict, *, cards: dict = None) -> str:
 
     # ---------------------------------------------------------------- teams
     o.append('<section class="v2-screen" data-route="teams" hidden><div class="v2-stack"><section class="v2-sec">'
-             '<div class="lh-sechead"><h2 class="lh-eyebrow">Teams</h2></div><div class="v2-teamgrid">'
+             '<div class="lh-sechead"><h2 class="lh-eyebrow">Teams</h2>'
+             # FO1 (decision 3): the "I'm..." team's Front office, shown once a team is picked
+             '<a class="lh-link v2-tap" id="fo-mine" href="#/teams" hidden>Your front office &rsaquo;</a>'
+             '</div><div class="v2-teamgrid">'
              + "".join(_team_card(tp, vm["odds_label"]) for tp in vm["team_pages"]) + "</div></section></div></section>")
     for tp in vm["team_pages"]:
         o.append(_lazy(_team_page(tp, vm, ids), vm))
@@ -1195,6 +1202,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     if vm["mode"] == "preview":                    # 4c4: History's chips, plaintext, this machine only
         o.append(pl.templates(vm["league"], _mono))
         o.append(pst.templates(vm))                # TS2: Team > Stats' frames and chips, the same way
+        o.append(pfo.templates(vm))                # FO1: each team's Front office, the same way
         o.append(bx_tpl)                           # BX1: the box score and the week picker's weeks
     # 5d1 s.5: every column's definition, once (the header popovers read it)
     from .infotips import columns_flat
@@ -1225,7 +1233,7 @@ def script() -> str:
     tail = "route();check130();\n})();\n"
     if not PAGE_JS.endswith(tail):
         raise ValueError("PAGE_JS no longer ends with its first route() call")
-    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + tail
+    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + pfo.JS + tail
 
 
 PAGE_JS = r"""
@@ -1360,6 +1368,8 @@ function route(){
   if(parts[0]==='manager'&&parts[1]){want='manager/'+decodeURIComponent(parts[1]);seen['mgr']=parts[2]||'overview';}
   // TS2: #/teams/<m>/stats[/<chip>][?season=&all=1] -- the team page, its Stats tab
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='stats'){want='teams/'+decodeURIComponent(parts[1]);dyn='tstats';seen['team']='stats';}
+  // FO1: #/teams/<m>/front -- the team page, its Front office
+  if(parts[0]==='teams'&&parts[1]&&parts[2]==='front'){want='teams/'+decodeURIComponent(parts[1]);seen['team']='front';}
   // BX1: #/matchups/week/<n> (the week picker) and #/matchups/w<n>-<i>/<segment>
   if(parts[0]==='matchups'&&parts[1]==='week'){want='matchups';dyn='mweek';}
   if(parts[0]==='matchups'&&/^w\d+-\d+$/.test(parts[1]||'')&&parts[2]){want='matchups/'+parts[1];
@@ -1390,6 +1400,7 @@ function route(){
   else if(dyn==='compare'){showCompare(parts[2],parts[3]);}
   else if(dyn==='league'&&window.lgRoute){window.lgRoute(parts.slice(1));}
   if(window.tsRoute&&want.indexOf('teams/')===0){window.tsRoute(target,dyn==='tstats'?parts:null,q);}
+  if(window.foRoute&&want.indexOf('teams/')===0){window.foRoute(target);}
   if(window.mwRoute&&want==='matchups'){window.mwRoute(dyn==='mweek'?(parts[2]||''):'');}
   if(window.bxRoute){window.bxRoute(target);}
   nameFit(target);

@@ -356,7 +356,8 @@ def test_the_deploy_mirror_takes_the_parts_folder(tmp_path):
 # =============================================================================
 
 def test_the_growing_keys_ride_in_the_side_file_and_come_back(tmp_path):
-    p = T2.synth_payload()
+    import hub_v2_front_fixture as FF                     # FO1: v2.front.teams rides too
+    p = FF.add_front(T2.synth_payload())
     want = {f"{a}.{b}": copy.deepcopy(p["v2"][a][b]) for a, b in v2data.SIDE_KEYS}
     p["engine"] = {"key": "abc"}
     obj = v2data.players_file(p)
@@ -526,7 +527,8 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
                                            + ("money" in rep["build"]["league_parts"]["bytes"])    # MV1: once a build carries it
                                            + len(rep["build"]["players_parts"]) + len(rep["build"]["market_range_parts"])
                                            + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team
-                                           + rep["build"]["box_parts"]["files"])                # BX1: box, weeks (TS2's
+                                           + rep["build"]["box_parts"]["files"]                 # BX1: box, weeks
+                                           + rep["opened"].get("front", 0))                     # FO1: a part per team (TS2's
                                            # Stats parts open inside the team screens; not in this count)
     assert rep["opened"]["screens"] >= 4 and rep["opened"]["pictures"] == len(pics)
     assert rep["opened"]["cards"] == len(cards["cards"])

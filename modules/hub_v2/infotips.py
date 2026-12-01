@@ -312,6 +312,11 @@ TIPS.update({
                "only when Yahoo's tag or the NBA's injury report gave one that day."),
 })
 
+# FO1 (12-01): Teams > Front office's title chart (hub_v2/front_office)
+TIPS["fo_leverage"] = ("Where your title odds are decided",
+                       "Each bar: how many percentage points a win that week moves your League Championship "
+                       "odds. Under it: your chance to win that week, from the same run.")
+
 
 def tip(key: str) -> tuple:
     if key not in TIPS:

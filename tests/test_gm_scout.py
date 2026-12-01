@@ -92,7 +92,11 @@ def test_trades_by_partner(tmp_path):
     t = gs._trades(tmp_path, "Marcus")
     assert t["count"] == 2
     assert t["partners"]["Tyler"] == {"trades": 1, "seasons": ["2024-25"], "players_in": 1, "players_out": 1,
-                                      "picks_in": 1, "picks_out": 0}
+                                      "picks_in": 1, "picks_out": 0, "last": "2025-01-05"}   # FO1: the last trade's day
+    assert t["partners"]["Dana"]["last"] == "2026-02-02"
+    assert gs.trade_day({"date": "2018-02-27", "season": "2017-18"}) == "2018-02-27"
+    assert gs.trade_day({"date": "Feb 2 - Feb 8", "season": "2025-26"}) == "2026-02-02"
+    assert gs.trade_day({"date": "Dec 1", "season": "2025-26"}) == "2025-12-01" and gs.trade_day({"date": "x"}) is None
     assert t["recent"][-1] == {"season": "2025-26", "date": "Feb 2", "with": "Dana", "got": [], "gave": ["C Three"],
                                "picks_in": 0, "picks_out": 0}
 

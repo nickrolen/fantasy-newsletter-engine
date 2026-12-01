@@ -312,6 +312,10 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
     ts_meta = {"seasons": list(tsd.get("seasons") or []), "current": tsd.get("current"),
                "error": tsd.get("error") if tsd else "the payload predates Team > Stats: rebuild it "
                                                      "(python scripts/build_hub_state.py)"}
+    # FO1: Teams > Front office -- each team page says whether its part exists
+    # (or the run's error); the models ride in vm["front"] (publish.front_files)
+    fod = v2.get("front") or {}
+    fo_meta = {"error": fod.get("error") if fod else None, "teams": set((fod.get("teams") or {}).keys())}
     team_pages = []
     for m in order:
         t, tv = teams[m], teams_v2[m]
@@ -373,6 +377,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                        "why": rc["why"], "notes": rc["notes"]},
             "keepers": keepers, "keep_line": tv["roster"]["keep_line"], "keep_all": keep_all,
             "moves": moves, "note": rb["note"], "size": rb["size"], "stats": dict(ts_meta),
+            "front": {"error": fo_meta["error"], "on": m in fo_meta["teams"]},        # FO1
             "sched2": {"weeks": v2["sched"]["weeks"], "open": v2["sched"]["open"], "note": v2["sched"]["note"],
                        "team": v2["sched"]["teams"][m]},
             "pending": [j["text"] for j in rb["pending"]]})
@@ -458,6 +463,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                       "cards": {m: _with_pic(_known_cards(c, (payload.get("cards") or {}).get("players") or {}), teams)
                                 for m, c in mcards.items()}} if mcards else None),
         "tstats": tsd or None,                      # TS2: the parts (side file), drawn by page_stats
+        "front": fod or None,                       # FO1: the Front office models (side file), drawn by front_office
         "box": box, "mweeks": mweeks,               # BX1: the box score's parts and the week picker
         "league": dict(league(payload, teams, mode, archive_href),
                        history=league_history(payload, teams) if "league_history" in v2 else None),

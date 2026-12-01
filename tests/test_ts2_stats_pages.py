@@ -39,7 +39,7 @@ def test_the_team_page_has_a_stats_tab_last_and_its_pane_is_a_ref(syn):
     for m in H.MGRS:
         scr = re.search(rf'<section class="v2-screen" data-route="teams/{m}".*?</section>\n', h, re.S).group(0)
         seg = re.search(r'data-seg="team">(.*?)</div>', scr).group(1)
-        assert re.findall(r'data-pane="(\w+)"', seg) == ["roster", "schedule", "moves", "keepers", "stats"]
+        assert re.findall(r'data-pane="(\w+)"', seg) == ["roster", "schedule", "moves", "keepers", "stats", "front"]   # FO1: Front office last
         pane = re.search(r'data-pane-of="stats".*', scr, re.S).group(0)
         assert f"data-ts-ref='&quot;v2-ts-f-{m}&quot;'" in pane      # the preview: the frame's template
         assert "v2-ts-chip" not in pane                               # no chip inline: each is a part

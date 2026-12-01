@@ -336,6 +336,31 @@ def stats_files(vm: dict, root_key: bytes, terms=()) -> tuple:
                          "frames": {k[6:]: n for k, n in sizes.items() if k.startswith("frame:")}}
 
 
+def front_files(vm: dict, root_key: bytes, terms=()) -> tuple:
+    """FO1: ({relative path: bytes}, {manager: his part's ref}, a size
+    report) -- Teams > Front office, one encrypted part per team
+    (front_office.part_html, its CSS inside). Each ref rides inside the team
+    screen's own encrypted part (front_office.pane, data-part): nothing
+    reaches the first load. A run whose Front office failed (v2.front.error)
+    builds none; the segment says why."""
+    import hashlib
+    from .. import hub_crypto, hub_cards
+    from . import front_office
+    fo = vm.get("front") or {}
+    if fo.get("error") or not fo.get("teams"):
+        return {}, {}, None
+    K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
+    files, refs, sizes = {}, {}, {}
+    for m, html in front_office.parts_html(vm).items():
+        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": html}), terms)
+        rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+        files[rel] = blob
+        refs[m] = {"file": rel, "key": hub_crypto.b64(k)}
+        sizes[m] = len(blob)
+    return files, refs, {"parts": len(sizes), "bytes": sum(sizes.values()), "largest": max(sizes.values()),
+                         "teams": sizes}
+
+
 def box_files(vm: dict, root_key: bytes, terms=()) -> tuple:
     """BX1: ({relative path: bytes}, a size report) -- the matchup Box score
     (page_box.build_parts: each matchup's frame and each night, one
@@ -491,12 +516,14 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
         plfiles, plrefs, plsizes = players_files(vm, root, terms)          # 5d2
         tsfiles, tsrefs, tsrep = stats_files(vm, root, terms)              # TS2
         bxfiles, bxrep = box_files(vm, root, terms)                         # BX1
+        fofiles, forefs, forep = front_files(vm, root, terms)               # FO1
     except hub_crypto.SealExhausted as e:
         raise hub_publish.PlaintextLeak(str(e)) from None
     for tp in vm.get("team_pages") or []:          # 5b: the full picture rides on the 72 TeamMark
         if tp["m"] in prefs:
             tp["team"]["pic_ref"] = prefs[tp["m"]]
         tp["stats_ref"] = tsrefs.get(tp["m"])      # TS2: the Stats frame, inside the team screen's part
+        tp["front_ref"] = forefs.get(tp["m"])      # FO1: the Front office, the same way
     if vm.get("market") is not None:
         vm["market"]["parts"] = mrefs
     vm["league"]["parts"] = lrefs
@@ -518,6 +545,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     cfiles.update(plfiles)
     cfiles.update(tsfiles)
     cfiles.update(bxfiles)
+    cfiles.update(fofiles)
     if cards is not None:
         try:
             files2, cref, crep = card_files(base, payload, cards, root, terms)
@@ -564,6 +592,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
             "market_range_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("ranges") or {}).items()},
             "advice_team_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("advice") or {}).items()},
             "screen_parts": ssizes, "stats_parts": tsrep, "box_parts": bxrep,
+            "front_parts": forep,
             "iterations": bundle["iter"], "bundle_salt": bundle["salt"],
             "budget_bytes": budget, "over_budget": len(sh) > budget, "lazy_cap_bytes": LAZY_CAP_BYTES,
             "over_cap": over_cap,

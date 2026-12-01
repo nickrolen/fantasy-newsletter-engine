@@ -53,7 +53,11 @@ def _r(x, k=4):
     return None if x is None else round(float(x), k)
 
 
-def _odds(base: Path, manager: str) -> dict:
+def _odds(base: Path, manager: str, week_start: datetime = None) -> dict:
+    """The record, the three odds and their trend. week_start (FO1): the
+    fantasy week's first moment on the league clock; with it, "change" is
+    each odds' move this week: the latest run's against the last history
+    row written before week_start (None with no such row)."""
     from . import title_odds_run as tor
     t = tor.load_latest(base)
     rec = (t.get("records_after_banked") or t.get("records") or {}).get(manager)
@@ -81,6 +85,11 @@ def _odds(base: Path, manager: str) -> dict:
     for h in hist:
         by_week[h["week"]] = h                       # each week's last row
     out["by_week"] = [by_week[w] for w in sorted(by_week)][-6:]
+    if week_start is not None:                   # FO1: the change this week
+        before = [h for h in hist if h["as_of"] and datetime.fromisoformat(h["as_of"]) < week_start]
+        b = before[-1] if before else None
+        out["change"] = {k: (None if b is None or out[k] is None or b[k] is None else round(out[k] - b[k], 3))
+                         for k in ("title", "playoff", "cup")}
     return out
 
 
@@ -212,6 +221,27 @@ def _advice(ctx, manager: str) -> dict:
             "balanced": plan, "empty": e.get("note") or None, "goals": goals}
 
 
+def trade_day(t: dict) -> Optional[str]:
+    """A trade's day as YYYY-MM-DD (FO1): all_trades.json's ISO date as it
+    is; a chat trade's "Feb 2 - Feb 8" (its first day) in its season's year
+    (August on: the season's first year, else its second). None when the
+    record has neither."""
+    import re
+    d = str(t.get("date") or "").strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", d[:10]):
+        return d[:10]
+    m = re.match(r"([A-Z][a-z]{2}) (\d{1,2})\b", d)
+    sm = re.fullmatch(r"(\d{4})-\d{2}", str(t.get("season") or ""))
+    if not m or not sm:
+        return None
+    try:
+        mon = datetime.strptime(m.group(1), "%b").month
+    except ValueError:
+        return None
+    y = int(sm.group(1)) + (0 if mon >= 8 else 1)
+    return f"{y}-{mon:02d}-{int(m.group(2)):02d}"
+
+
 def _trades(base: Path, manager: str) -> dict:
     rows = []
     p = base / "data" / "historical" / "all_trades.json"
@@ -232,8 +262,11 @@ def _trades(base: Path, manager: str) -> dict:
         pg = sum(1 for x in picks if x.get("to_manager") == manager)
         pv = sum(1 for x in picks if x.get("from_manager") == manager)
         pp = partners.setdefault(o, {"trades": 0, "seasons": set(), "players_in": 0, "players_out": 0,
-                                     "picks_in": 0, "picks_out": 0})
+                                     "picks_in": 0, "picks_out": 0, "last": None})
         pp["trades"] += 1
+        day = trade_day(t)                       # FO1: the last trade's day with him
+        if day and (pp["last"] is None or day > pp["last"]):
+            pp["last"] = day
         pp["seasons"].add(t.get("season"))
         pp["players_in"] += len(got)
         pp["players_out"] += len(gave)
