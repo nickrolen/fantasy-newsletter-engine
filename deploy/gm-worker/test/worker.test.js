@@ -456,3 +456,9 @@ test("all thinking and no answer (max_tokens) is an error, not a blank", async (
   assert.equal(ev.at(-1).event, "error");
   assert.match(ev.at(-1).data.error, /ran out of room/);
 });
+
+test("the commissioner's own GM knows the rules' \"ask Nick\" means him", async () => {
+  const { managerBlock } = await import("../src/prompt.js");
+  assert.match(managerBlock("Nick", "2026-12-01"), /commissioner/);
+  assert.doesNotMatch(managerBlock("Hayden", "2026-12-01"), /commissioner/);
+});

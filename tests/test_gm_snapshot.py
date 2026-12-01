@@ -22,7 +22,7 @@ from modules import gm_snapshot as gs                    # noqa: E402
 
 PT = ZoneInfo("America/Los_Angeles")
 
-LATEST = {"run_id": "r1", "as_of": "2026-12-01T00:10:00-08:00",
+LATEST = {"run_id": "r1", "as_of": "2026-12-01T00:10:00-08:00", "horizon": {"weeks": [8, 9]},
           "goals": {"goals": [{"key": "next", "chip": "Wk 8"}, {"key": "ros", "chip": "Rest of season"}],
                     "managers": {"Marcus": {
                         "next": {"options": [{"rank": i, "kind": "add_drop", "add": f"FA {i}", "drop": "Bench",
@@ -30,6 +30,11 @@ LATEST = {"run_id": "r1", "as_of": "2026-12-01T00:10:00-08:00",
                                              for i in range(1, 6)]},
                         "ros": {"options": [{"rank": 1, "kind": "il_stash", "add": "Hurt Star", "title_odds": 0.026,
                                              "back_week": 13}]},
+                        "week:9": {"claim": {"head": "Claim in the chat during week 8 · joins Mon 12-21",
+                                             "joins": "2026-12-21", "budget_week": 8,
+                                             "horizon": {"weeks": [9, 10]}},
+                                   "options": [{"rank": 1, "kind": "add_drop", "add": "LeBron", "drop": "Big",
+                                                "dwp": [0.074, -0.006]}]},
                         "week:12": {"error": "not priced"}}}}}
 
 
@@ -37,7 +42,11 @@ def test_options_keep_the_top_three_of_each_goal_and_only_their_fields():
     out = gs._options(LATEST, "Marcus")
     by = {g["key"]: g for g in out}
     assert by["next"]["goal"] == "Wk 8" and [o["add"] for o in by["next"]["options"]] == ["FA 1", "FA 2", "FA 3"]
-    assert "extra" not in by["next"]["options"][0]
+    assert "extra" not in by["next"]["options"][0] and "dwp" not in by["next"]["options"][0]
+    assert by["next"]["options"][0]["win_change"] == {"8": 0.02, "9": 0.01}           # the move's weeks
+    assert by["week:9"]["options"][0]["win_change"] == {"9": 0.074, "10": -0.006}    # the claim's own weeks
+    assert by["week:9"]["claim"] == {"how": "Claim in the chat during week 8 · joins Mon 12-21",
+                                     "joins": "2026-12-21", "uses_adds_of_week": 8}
     assert by["ros"]["options"] == [{"rank": 1, "kind": "il_stash", "add": "Hurt Star", "title_odds": 0.026,
                                      "back_week": 13}]
     assert by["week:12"] == {"goal": "week:12", "key": "week:12", "options": [], "error": "not priced"}
@@ -77,6 +86,9 @@ def test_a_failing_part_is_named_and_left_out(tmp_path, monkeypatch):
     assert "free_agents" not in snap and snap["missing"]["free_agents"].startswith("KeyError")
     assert "stakes" in snap["missing"]                  # no output/stakes.json in this folder
     assert snap["rules"] == "# rules" and snap["league"]["move"]["weeks"] == [8, 9]
+    assert snap["league"]["move"]["now"] == ("The Monday window is closed. A claim posted in the group chat now "
+                                             "joins Mon 12-14 and uses a week-7 add.")
+    assert snap["run"]["label"] == "the 12:00 PM Pacific run on Tue 12-01"
     assert snap["units"] and snap["chars"] == len(gs.dumps({k: v for k, v in snap.items() if k != "chars"}))
 
 

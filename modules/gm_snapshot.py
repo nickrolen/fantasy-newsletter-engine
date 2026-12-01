@@ -52,8 +52,8 @@ USER_AGENT = "newsletter-gm/1.0"
 # Said once in the snapshot, so the model never mixes them up
 UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Champion, cup = Cup)",
          "teams.*.advice_options[].options[].title_odds": "change in title odds as a fraction (0.026 = +2.6 points)",
-         "teams.*.advice_options[].options[].dwp": "change in win chance as a fraction, one per week of league.move.weeks",
-         "stakes": "probabilities 0-1",
+         "teams.*.advice_options[].options[].win_change": "change in win chance by week number, as a fraction (0.074 = +7.4 points)",
+         "stakes": "probabilities 0-1. leverage is measured among near-tie outcomes (what that week itself causes), so it is smaller than title_if_win minus title_if_loss: quote the two odds, and use leverage only to rank weeks",
          "fppg": "fantasy points per game; projected_fppg is Yahoo's projection",
          "games": "games he will play in that fantasy week, from today (injuries and tags applied)"}
 
@@ -67,20 +67,32 @@ def _r(x, k=1):
 
 
 def _options(latest: Optional[dict], manager: str, n: int = OPTIONS_N) -> list:
-    """Each Advice goal's top n options for the manager, as the hub lists them."""
+    """Each Advice goal's top n options for the manager, as the hub lists them.
+    An option's win-chance change is keyed by WEEK (win_change): a claim goal's
+    dwp is its claim's own weeks (week 9's claim: weeks 9 and 10), any other
+    goal's the move's horizon weeks. 12-01: the first answer read a claim
+    goal's [wk 9, wk 10] as weeks 8 and 9."""
     if not latest:
         return []
+    move_weeks = [w for w in ((latest.get("horizon") or {}).get("weeks") or []) if w is not None]
     g = latest.get("goals") or {}
     chip = {x.get("key"): x.get("chip") for x in g.get("goals") or []}
     out = []
     for key, ge in ((g.get("managers") or {}).get(manager) or {}).items():
+        cl = ge.get("claim") or None
+        weeks = [w for w in (((cl or {}).get("horizon") or {}).get("weeks") or move_weeks) if w is not None]
         opts = []
         for o in (ge.get("options") or [])[:n]:
-            opts.append({k: o.get(k) for k in ("rank", "kind", "add", "drop", "to_il", "title_odds", "dwp",
-                                                "near_top", "noise", "back_week", "standin_week")
-                         if o.get(k) is not None})
+            row = {k: o.get(k) for k in ("rank", "kind", "add", "drop", "to_il", "title_odds",
+                                         "near_top", "noise", "back_week", "standin_week")
+                   if o.get(k) is not None}
+            if o.get("dwp") is not None:
+                row["win_change"] = {str(w): x for w, x in zip(weeks, o["dwp"])}
+            opts.append(row)
         if opts or ge.get("error"):
             out.append({"goal": chip.get(key, key), "key": key, "options": opts,
+                        **({"claim": {"how": cl.get("head"), "joins": cl.get("joins"),
+                                      "uses_adds_of_week": cl.get("budget_week")}} if cl else {}),
                         **({"error": ge["error"]} if ge.get("error") else {})})
     return out
 
@@ -130,6 +142,16 @@ def _free_agents(ctx, latest: Optional[dict], n: int = FA_N) -> list:
     return out
 
 
+def _move_text(hz) -> str:
+    """What a manager can do right now, in words (12-01: the first answer read
+    the past window close as a closed claim)."""
+    if getattr(hz, "kind", None) == "chat":
+        return (f"The Monday window is closed. A claim posted in the group chat now joins Mon "
+                f"{hz.effective:%m-%d} and uses a week-{int(hz.budget_week)} add.")
+    return (f"The Monday window is open until {hz.closes:%a %m-%d %I:%M %p} Pacific: moves are made in Yahoo now "
+            f"and use week-{int(hz.budget_week)} adds.")
+
+
 def _team(ctx, manager: str, latest: Optional[dict]) -> dict:
     from . import gm_scout
     s = gm_scout.scout(ctx, manager)
@@ -149,10 +171,12 @@ def build(ctx) -> dict:
     g = ctx.grid()
     hz = ctx.hz
     snap = {"schema": SCHEMA, "built_at": ctx.now.isoformat(timespec="seconds"),
-            "run": {"tags_run": ctx.meta.get("tags_run"), "advice_run": (latest or {}).get("run_id"),
+            "run": {"label": f"the {ctx.now:%I:%M %p} Pacific run on {ctx.now:%a %m-%d}".replace(" 0", " "),
+                    "tags_run": ctx.meta.get("tags_run"), "advice_run": (latest or {}).get("run_id"),
                     "advice_as_of": (latest or {}).get("as_of")},
             "league": {"week": int(g.week), "today": g.today.isoformat(), "managers": list(ctx.managers),
                        "move": {"label": hz.label(), "kind": getattr(hz, "kind", None),
+                                "now": _move_text(hz),
                                 "effective": str(getattr(hz, "effective", "") or ""),
                                 "closes": getattr(hz, "closes", None) and hz.closes.isoformat(timespec="minutes"),
                                 "budget_week": int(hz.budget_week),
