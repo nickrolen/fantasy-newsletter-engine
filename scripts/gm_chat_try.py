@@ -29,6 +29,8 @@ import urllib.error
 import urllib.request
 
 ITERATIONS = 600_000
+# Cloudflare refuses urllib's default "Python-urllib" agent (error 1010, 12-01)
+USER_AGENT = "newsletter-gm/1.0"
 MIN_PASSPHRASE = 12                                  # client_crypto.MIN_PASSPHRASE
 
 
@@ -47,7 +49,7 @@ def token_for(passphrase: str, salt: str, iterations: int = ITERATIONS) -> str:
 
 def post(url: str, path: str, body: dict):
     req = urllib.request.Request(url.rstrip("/") + path, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
     return urllib.request.urlopen(req, timeout=120)
 
 

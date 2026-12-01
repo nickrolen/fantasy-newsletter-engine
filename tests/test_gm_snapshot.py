@@ -118,10 +118,12 @@ def _push_plain(gs, snap, url, token):
 
 class _Worker(BaseHTTPRequestHandler):
     seen = []
+    agents = []
 
     def do_POST(self):                                   # noqa: N802
         n = int(self.headers.get("Content-Length") or 0)
         _Worker.seen.append((self.path, self.headers.get("Authorization"), self.rfile.read(n)))
+        _Worker.agents.append(self.headers.get("User-Agent"))
         ok = self.headers.get("Authorization") == "Bearer good"
         self.send_response(200 if ok else 401)
         self.end_headers()
@@ -141,6 +143,7 @@ def test_push_posts_with_the_bearer_token_and_names_a_refusal():
         assert _push_plain(gs, {"schema": 1}, url, "good") == {"stored": "ok"}
         path, auth, body = _Worker.seen[-1]
         assert path == "/snapshot" and auth == "Bearer good" and json.loads(body) == {"schema": 1}
+        assert _Worker.agents[-1] == gs.USER_AGENT            # never urllib's default: Cloudflare refuses it (1010)
         with pytest.raises(gs.SnapshotError, match="answered 401"):
             _push_plain(gs, {"schema": 1}, url, "bad")
         with pytest.raises(gs.SnapshotError, match="no Worker URL"):

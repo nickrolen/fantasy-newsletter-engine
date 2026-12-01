@@ -47,6 +47,8 @@ WEEKS_N = 3
 # 40k tokens (~ 4 characters a token) so it caches cheaply.
 MAX_CHARS = 200_000
 RULES_FILE = Path("docs") / "gm_agent" / "RULES_DIGEST.md"
+# Cloudflare refuses urllib's default "Python-urllib" agent (error 1010, 12-01)
+USER_AGENT = "newsletter-gm/1.0"
 # Said once in the snapshot, so the model never mixes them up
 UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Champion, cup = Cup)",
          "teams.*.advice_options[].options[].title_odds": "change in title odds as a fraction (0.026 = +2.6 points)",
@@ -204,7 +206,7 @@ def push(snap: dict, url: str, token: str, timeout: float = 30.0) -> dict:
         raise SnapshotError("the Worker URL must start with https:// (the token would go out unencrypted)")
     body = dumps(snap).encode("utf-8")
     req = urllib.request.Request(url.rstrip("/") + "/snapshot", data=body, method="POST",
-                                 headers={"Content-Type": "application/json",
+                                 headers={"Content-Type": "application/json", "User-Agent": USER_AGENT,
                                           "Authorization": f"Bearer {token}"})
     opener = urllib.request.build_opener(_NoRedirect)    # never follow a redirect with the token
     try:
