@@ -64,7 +64,7 @@ def real():
 
 def test_the_window_config_is_the_nba_key_dates():
     assert (WINDOW["from"], WINDOW["to"], WINDOW["cup_final"], WINDOW["games_per_team"]) == \
-        (date(2026, 12, 4), date(2026, 12, 11), date(2026, 12, 11), 82)
+        (date(2026, 12, 7), date(2026, 12, 10), date(2026, 12, 11), 82)      # narrowed 12-01
     assert "NBA key dates" in WINDOW["source"]
 
 
@@ -95,7 +95,7 @@ def test_no_stand_in_falls_outside_the_window_and_none_is_timed(real):
     _, sched = real
     for g in sched["games"]:
         if g.get("tbd"):
-            assert "2026-12-04" <= g["date"][:10] <= "2026-12-11"
+            assert "2026-12-07" <= g["date"][:10] <= "2026-12-10"
             assert not g.get("tip_utc")
 
 
@@ -138,9 +138,9 @@ def test_a_filled_window_gives_no_stand_ins_and_no_notes(real):
     days = ns.window_days(WINDOW)
     assert hs.unscheduled_note(out, days) == ""
     assert hs.unscheduled_note(sched, days) == \
-        "2 games per team in Dec 4\u201311 not yet scheduled by the NBA; counted on estimated days."
-    assert hs.unscheduled_note(sched, [date(2026, 11, 30), date(2026, 12, 3)]) == ""    # doesn't touch it
-    assert hs.unscheduled_note(sched, [date(2026, 12, 13), date(2026, 12, 11)]) != ""
+        "2 games per team in Dec 7\u201310 not yet scheduled by the NBA; counted on estimated days."
+    assert hs.unscheduled_note(sched, [date(2026, 11, 30), date(2026, 12, 6)]) == ""    # doesn't touch it
+    assert hs.unscheduled_note(sched, [date(2026, 12, 13), date(2026, 12, 10)]) != ""
 
 
 # =============================================================================
@@ -197,12 +197,19 @@ def test_a_team_over_the_season_count_raises():
         ns.make_standins(raw, win(g=top - 1), date(2026, 11, 5), teams=T4)
 
 
-def test_stand_ins_still_needed_once_the_window_has_begun_raise():
+def test_stand_ins_go_only_on_window_days_from_today_and_raise_once_none_is_left():
+    # 12-01: the quarterfinal teams' last game is posted only after the quarterfinals,
+    # inside the window; a stand-in may sit on today or later, never on a day played
     raw = fixture()
     top = max(ns.team_counts(raw["games"], T4).values())
-    ns.make_standins(raw, win(g=top + 1), date(2026, 12, 3), teams=T4)       # the day before: fine
+    st = ns.make_standins(raw, win(g=top + 1), date(2026, 12, 3), teams=T4)  # the day before: every day
+    assert {g["date"][:10] for g in st} <= {f"2026-12-0{d}" for d in range(4, 9)}
+    st = ns.make_standins(raw, win(g=top + 1), date(2026, 12, 6), teams=T4)  # inside: 12-06 on only
+    assert st and all(g["date"][:10] >= "2026-12-06" for g in st)
     with pytest.raises(ns.StandInError, match="the NBA posted these. Refetch"):
-        ns.make_standins(raw, win(g=top + 1), date(2026, 12, 4), teams=T4)
+        ns.make_standins(raw, win(g=top + 1), date(2026, 12, 9), teams=T4)   # after the window
+    with pytest.raises(ns.StandInError, match="more games owed than free days"):
+        ns.make_standins(raw, win(g=top + 2), date(2026, 12, 8), teams=T4)   # 2 owed, 1 day left
     # nothing owed: no raise, whatever the date
     assert ns.make_standins(raw, win(g=top), date(2027, 1, 1), teams=T4) == [] or True
 
@@ -249,8 +256,14 @@ def test_no_lock_or_window_close_reaches_a_stand_in_day_before_the_window(real):
     for w, (a, _b) in weeks().items():
         if price_lock.tips(a, sched):
             price_lock.window_close(a, sched)                                    # every Monday window
-    with pytest.raises(price_lock.TipTimeMissing):                                # a stand-in has no tip
-        price_lock.tips(date(2026, 12, 4), sched)
+    # 12-01: a stand-in has no tip by design; the lock reads the day's real tips only
+    d = next(_day for _day in ns.window_days(WINDOW) if any(g.get("tbd") and g["date"][:10] == _day.isoformat()
+                                                           for g in sched["games"]))
+    real_tips = [g for g in sched["games"] if g["date"][:10] == d.isoformat() and not g.get("tbd")]
+    assert len(price_lock.tips(d, sched)) == len(real_tips)
+    broken = {"games": [{"date": "2026-12-08T00:00:00Z", "home": "BOS", "away": "NYK"}]}
+    with pytest.raises(price_lock.TipTimeMissing):                                # a real game with no tip
+        price_lock.tips(date(2026, 12, 8), broken)
 
 
 # =============================================================================
@@ -280,7 +293,7 @@ def test_grid_cells_on_stand_in_days_are_estimated_only_while_stand_ins_exist():
 def test_the_page_prints_the_notes_and_marks_cells_from_the_payload_only():
     from modules import hub_page
     from test_hub import sample_payload, GEN, visible_text
-    note = "2 games per team in Dec 4\u201311 not yet scheduled by the NBA; counted on estimated days."
+    note = "2 games per team in Dec 7\u201310 not yet scheduled by the NBA; counted on estimated days."
     p = sample_payload()
     page0 = hub_page.render(p, now=GEN)
     assert "not yet scheduled" not in visible_text(page0) and ' est"' not in page0
@@ -304,7 +317,7 @@ def test_the_real_hub_payload_has_no_schedule_note_before_week_7_columns(tmp_pat
                  [date(2026, 11, 9) + timedelta(days=i) for i in range(14)]):
         assert hs.unscheduled_note(sched, days) == ""
     wk7 = [weeks()[7][0] + timedelta(days=i) for i in range(14)]
-    assert hs.unscheduled_note(sched, wk7).startswith("2 games per team in Dec 4")
+    assert hs.unscheduled_note(sched, wk7).startswith("2 games per team in Dec 7")
 
 
 # =============================================================================
@@ -529,7 +542,7 @@ def test_a_failed_fetch_does_not_fail_the_night_and_the_count_is_in_the_summary(
     assert row["exit"] == 0
     step = next(s for s in row["steps"] if s["step"] == "schedule")
     assert step["outcome"] == "ok" and "refetch failed" in step["detail"] and "HTTP 429" in step["detail"]
-    assert "30 stand-in games (2 games per team in Dec 4" in step["detail"]
+    assert "30 stand-in games (2 games per team in Dec 7" in step["detail"]
     assert row["schedule"]["standins"] == 30 and row["schedule"]["flags"] == []
     assert not ns.refetched_path(base).exists()
 
@@ -559,12 +572,16 @@ def test_stand_ins_at_week_7s_window_are_a_flag_not_a_failure(tmp_path, monkeypa
     assert row["exit"] == 0 and len(row["schedule"]["flags"]) == 1
     f = row["schedule"]["flags"][0]
     assert f.startswith("STANDINS 30 stand-in games") and "Mon 11-30" in f and "last refetch: failed, " in f
-    # from the window's first day, stand-ins still needed fail the night
-    row = run_step(base, datetime(2026, 12, 4, 0, 5, tzinfo=LA), monkeypatch, fail)
+    # 12-01: inside the window the stand-ins move to the days left (the quarterfinal
+    # teams' last game is posted only after the quarterfinals): still a flag
+    row = run_step(base, datetime(2026, 12, 7, 0, 5, tzinfo=LA), monkeypatch, fail)
+    assert row["exit"] == 0 and row["schedule"]["flags"]
+    # once no window day is left, stand-ins still needed fail the night
+    row = run_step(base, datetime(2026, 12, 11, 0, 5, tzinfo=LA), monkeypatch, fail)
     assert row["exit"] == 1 and "the NBA posted these" in row["error"]
     assert row["schedule"]["refetch"]["outcome"] == "failed"          # recorded: the retry won't refetch
     from modules import nightly
-    assert nightly.schedule_attempt_today(base, date(2026, 12, 4)) == row["run_id"]
+    assert nightly.schedule_attempt_today(base, date(2026, 12, 11)) == row["run_id"]
 
 
 def test_the_schedule_flag_reaches_the_workflow_output(tmp_path, monkeypatch):

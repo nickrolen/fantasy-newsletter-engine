@@ -72,6 +72,8 @@ def tips(league_day: date, schedule=None) -> list:
     games = _on(league_day, schedule)
     out, missing = [], []
     for g in games:
+        if g.get("tbd"):
+            continue        # a stand-in (nba_schedule): no tip by design; the day's real tips place the lock
         raw = g.get("tip_utc")
         if not raw:
             missing.append(f"{g.get('away')} @ {g.get('home')}")

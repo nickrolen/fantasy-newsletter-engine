@@ -52,9 +52,12 @@ RAISE, NEVER DEFAULT (StandInError):
   - a team has more than games_per_team games;
   - the window is not inside this schedule's season (a stale config after the
     season reset);
-  - stand-ins are still needed on or after the window's first day: the NBA
-    posted those games a week before; refetch. (A stand-in on a day already
-    played would be counted as a game nobody logged.)
+  - stand-ins still needed and no free window day left from today on: the
+    NBA has posted them; refetch. Stand-ins go only on window days from the
+    league's today on (12-01): the Cup quarterfinal teams' last game (a
+    semifinal, or the quarterfinal losers' game) is posted only after the
+    quarterfinals, inside the window. A stand-in never lands on a day
+    already played, which would count a game nobody logged.
 
 The stand-ins are never written to any file: they are made at load.
 """
@@ -244,7 +247,8 @@ def make_standins(raw: dict, window: dict, today: date, teams: list = None) -> l
         raise StandInError(f"the unscheduled-games window {window['from']}..{window['to']} is not "
                            f"inside this schedule's season ({first}..{last}): season.{WINDOW_KEY} "
                            "is for another season")
-    if today >= window["from"]:
+    days = [d for d in days if d >= today]          # never a day already played (12-01)
+    if not days:
         raise StandInError(f"{total // 2} game(s) in {_range_text(window['from'], window['to'])} are "
                            f"still unscheduled on {today}: the NBA posted these. Refetch the schedule "
                            "(python scripts\\fetch_nba_schedule.py, then python scripts\\state.py "
@@ -257,7 +261,8 @@ def make_standins(raw: dict, window: dict, today: date, teams: list = None) -> l
     short = sorted((t, n, sum(1 for d in days if t not in busy[d])) for t, n in need.items()
                    if n > sum(1 for d in days if t not in busy[d]))
     if short:
-        raise StandInError("more games owed than free days in the window: " + ", ".join(
+        raise StandInError(f"more games owed than free days in the window from {today} on (refetch: "
+                           "the NBA has likely posted them): " + ", ".join(
             f"{t} owes {n}, free on {k} of {len(days)} days" for t, n, k in short))
     if total % 2:
         raise StandInError(f"{total} team-games owed: an odd number cannot be paired into games")
