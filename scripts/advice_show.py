@@ -189,7 +189,8 @@ def show_runs(rows: list, n: int, out=print) -> None:
 def _short(t: dict) -> str:
     """'+LeBron James -Anthony Black' (IL+ for an IL placement)."""
     return (f"+{t['add']}" + (f" -{t['drop']}" if t.get("drop") else "")
-            + (f" IL+{t['to_il']}" if t.get("to_il") else ""))
+            + (f" IL+{t['to_il']}" if t.get("to_il") else "")
+            + (" to IL" if t.get("kind") == "il_stash" else ""))         # AR3: straight into an open IL slot
 
 
 def _opt_line(d: dict) -> str:

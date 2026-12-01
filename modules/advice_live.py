@@ -600,7 +600,10 @@ def _move_dict(p, score, inputs, hz, cfg) -> dict:
             "dpts_later": round(p.dpts_later, 3),
             "title_odds": None if t is None else round(t, 6),
             "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
-            "reason": p.reason()}
+            "reason": p.reason(),
+            # AR3: a stash's return week (the plan activates him), and the week a drop-paired
+            # stash's plan stand-in joins (it uses that week's add); None otherwise
+            "back_week": getattr(p, "back_week", None), "standin_week": getattr(p, "standin_week", None)}
 
 
 def _pct(x: float) -> str:
@@ -622,6 +625,8 @@ def move_text(m: dict) -> str:
         return f"Move {m['to_il']} to an open IL slot, add {m['add']}"
     if k == "il_swap":
         return f"Drop {m['drop']} from the IL slot, move {m['to_il']} into it, add {m['add']}"
+    if k == "il_stash":                                  # AR3
+        return f"Add {m['add']} straight into an open IL slot (no drop)"
     raise AdviceInputError(f"unknown move kind {k!r}")
 
 
@@ -691,10 +696,11 @@ def followup_text(m: dict, horizon: dict) -> str:
     if not m.get("followup_drop"):
         return ""
     w2 = horizon["weeks"][1]
+    who = m.get("to_il") or m["add"]                     # AR3: a stash's IL player is his add
     if m.get("followup_standin"):
-        return (f"Then, in week {w2}'s window: when {m['to_il']} returns, drop the replacement-level "
+        return (f"Then, in week {w2}'s window: when {who} returns, drop the replacement-level "
                 f"pickup the plan assumes by then ({m['followup_drop']}).")
-    return f"Then, in week {w2}'s window: drop {m['followup_drop']} when {m['to_il']} returns."
+    return f"Then, in week {w2}'s window: drop {m['followup_drop']} when {who} returns."
 
 
 def _and(names) -> str:
@@ -1420,7 +1426,7 @@ def _hist_options(goals: Optional[dict]) -> Optional[dict]:
     if not goals or goals.get("error"):
         return None
     keep = ("rank", "kind", "add", "drop", "to_il", "followup_drop", "target", "target_pts", "noise", "dwp",
-            "title_odds", "dwp_grid")
+            "title_odds", "dwp_grid", "back_week", "standin_week")
     out = {}
     for m, by in (goals.get("managers") or {}).items():
         row = {}

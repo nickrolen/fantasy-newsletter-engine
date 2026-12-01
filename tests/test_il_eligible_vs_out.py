@@ -38,10 +38,13 @@ def test_a_q_free_agent_stays_in_the_pool_and_an_o_one_does_not():
 
 
 def test_advice_v2_has_no_hard_coded_il_set():
-    """OUT_TAGS is "out" and only the pool filter reads it; IL eligibility is
-    move_ledger's."""
+    """OUT_TAGS is "out" and only the pool filter and the title screen's
+    out-at-window test (AR2's _out_at_window: who is valued through the plan)
+    read it; IL eligibility is move_ledger's (AR3's stash_eligible reads
+    tag_il_eligible, never OUT_TAGS)."""
     src = inspect.getsource(av)
     assert "IL_TAGS" not in src
-    users = [n.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)
-             and "OUT_TAGS" in ast.unparse(n)]
-    assert users == ["_healthy_pool"], users
+    users = sorted(n.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)
+                   and "OUT_TAGS" in ast.unparse(n))
+    assert users == ["_healthy_pool", "_out_at_window"], users
+    assert "tag_il_eligible" in inspect.getsource(av.stash_eligible)

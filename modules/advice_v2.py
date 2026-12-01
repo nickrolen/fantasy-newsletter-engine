@@ -33,6 +33,12 @@ THE MOVES (decision 2):
     il_add     an IL-eligible active player into an open IL slot, then add
     il_swap    drop an unprotected IL occupant, an IL-eligible active player
                into his slot, then add
+    il_stash   AR3: add an injured free agent STRAIGHT INTO an IL slot open at
+               the window (after the activation step), no drop: the active
+               15 are untouched (rule 2; rule 15's open-slot claim). Only the
+               title screen generates it (docstring 1b), for a free agent out
+               at the window and IL-eligible there (stash_eligible); a
+               drop-paired stash is kept only when no slot is open.
 IL eligibility (rule 2) is the caller's: MondayInputs.il_eligible. For a
 Monday move it is the tag now (O or OFS); for a chat move the IL change
 happens in next Monday's window, so the live path admits only a player who
@@ -110,6 +116,16 @@ HOW A MOVE IS PRICED (decision 7: screen, then price the finalists):
      the one such star, and neither screen kept him). One plan build each,
      against the cheapest drop; his move with another drop differs by the two
      drops' screen costs.
+     THE HONEST STASH (AR3, claude/HANDOFF_AR3_STASH_PRICING_2026-12-01.md;
+     Nick 12-01, "price a stash as what it really is"): when an IL slot is
+     open at the window after the activation step and the free agent is
+     IL-eligible there (stash_eligible: his tag now for a Monday move, the
+     plan's entry-as-O rule for a chat move), the screen makes "+X to IL"
+     (il_stash, no drop) INSTEAD of the drop-paired moves: no active player
+     leaves, so no stand-in fills a hole the move made. With no slot open (or
+     not eligible) the drop-paired moves stay, and their price still counts
+     the plan's stand-in for him (Nick 10-28: everyone keeps 15 filled);
+     Priced.standin_week says when, so the row can say so.
   3. RANK by a Weighting; RECOMMENDED (decision 1, amended 11-05) is wins
      this week + next + 0.5 x the title term only when it is NEGATIVE: a veto.
      THE POINTS TIE-BREAK (V2 s.6.2, V1 s.7.6): a move whose |dwp| summed
@@ -233,7 +249,7 @@ from .projections import DEFAULT_WEEKLY_STD_DEV, PlayerProjection, TeamProjectio
 # roster_moves.il_eligible_tags), read in MondayInputs.il_ok and
 # monday_il_eligible (H51).
 OUT_TAGS = frozenset({"O", "OFS"})
-KINDS = ("add_drop", "add_open", "il_add", "il_swap")
+KINDS = ("add_drop", "add_open", "il_add", "il_swap", "il_stash")
 MONDAY, CHAT = "monday", "chat"
 # The points tie-break (V2 s.6.2): |dwp| summed over the two weeks under this
 # is a decided (or unmatched) horizon, ranked by expected startable points.
@@ -670,12 +686,22 @@ class Move:
     screen_starts: float = 0.0
 
     def describe(self) -> str:
+        if self.kind == "il_stash":
+            return f"add {self.add} to IL (no drop)"
         parts = [f"add {self.add}"]
         if self.drop:
             parts.append(f"drop {self.drop}")
         if self.to_il:
             parts.append(f"{self.to_il} to IL")
         return ", ".join(parts)
+
+
+def il_player(move: "Move") -> Optional[str]:
+    """Who the move puts in an IL slot at its window: an IL move's active
+    player (to_il), or a stash's add himself (AR3); None for any other move."""
+    if move.kind == "il_stash":
+        return move.add
+    return move.to_il
 
 
 def known_for(move: "Move", window: int, followup: Optional[str] = None,
@@ -689,7 +715,11 @@ def known_for(move: "Move", window: int, followup: Optional[str] = None,
     of an IL move happens at next_window (the horizon's second week).
     step: the plan's activation at the window (activation_step), applied
     with the move so the move is priced on the roster after it (44a)."""
-    e = {"il_place": [], "drop": [], "add": [move.add], "il_activate": []}
+    e = {"il_place": [], "drop": [], "add": [] if move.kind == "il_stash" else [move.add], "il_activate": []}
+    if move.kind == "il_stash":
+        if move.drop or move.to_il:
+            raise ValueError(f"{move.describe()}: a stash names no drop and no other IL placement")
+        e["add_il"] = [move.add]               # AR3: straight into the open slot (roster_plan._apply_known)
     if step:
         if int(step["week"]) != int(window):
             raise ValueError(f"the activation step is week {step['week']}'s, the move's window {window}")
@@ -722,6 +752,8 @@ def merge_known(*parts) -> dict:
                     t["il_hold"] = list(t.get("il_hold") or []) + list(e["il_hold"])
                 if e.get("il_keep"):                       # 11-25: a mid-week decision held fixed
                     t["il_keep"] = list(dict.fromkeys(list(t.get("il_keep") or []) + list(e["il_keep"])))
+                if e.get("add_il"):                        # AR3: a stash, straight into an open IL slot
+                    t["add_il"] = list(t.get("add_il") or []) + list(e["add_il"])
     return out
 
 
@@ -759,6 +791,11 @@ class Priced:
     # between two moves priced on the same inputs and sims is paired (common random numbers).
     # None without stakes. Never compared or printed.
     rs_draws: Optional[tuple] = field(default=None, compare=False, repr=False)
+    # AR3: the week the plan activates the player this move puts in IL (a stash's add: "back
+    # week N"), or None; and, for a move whose add the plan itself places in IL (a drop-paired
+    # stash), the week the plan's replacement-level stand-in for him joins (it uses an add), or None
+    back_week: Optional[int] = None
+    standin_week: Optional[int] = None
 
     def flat(self) -> bool:
         """The points tie-break applies: the win chances cannot tell it apart."""
@@ -782,7 +819,7 @@ class Priced:
         if self.flat():
             s += f"; matchups decided: ranked on points ({self.dpts[0] + self.dpts[1]:+.1f})"
         if self.followup_drop:
-            s += f"; next week drop {self.followup_drop} when {self.move.to_il} returns"
+            s += f"; next week drop {self.followup_drop} when {il_player(self.move)} returns"
         return s
 
 
@@ -1062,6 +1099,14 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
         outs = [f for f in pool if _out_at_window(inputs, f)]
         stash = sorted(outs, key=lambda f: (-float(inputs.projection(f).projected_fppg), f))[:int(stash_n)]
         pool = [f for f in pool if f not in set(outs)]       # a static roster cannot value them
+    # AR3, THE HONEST STASH: an IL slot open at the window (after the activation step) and the
+    # add IL-eligible there -> "+X to IL", no drop, and no drop-paired version of him
+    il_open = len(IL) < st.il_capacity
+    into = [f for f in stash if il_open and stash_eligible(inputs, f)]
+    stash = [f for f in stash if f not in set(into)]
+    for f in into:
+        mo = Move(manager, "il_stash", f)
+        moves.append(replace(mo, screen_points=_plan_title_value(inputs, manager, mo, ctx, pp)))
     sv: dict = {}                       # a stash add's plan value against the cheapest drop
     if drops:
         d0 = drops[0]
@@ -1103,6 +1148,27 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
     return moves
 
 
+def stash_eligible(inputs: MondayInputs, name: str) -> bool:
+    """AR3: may this free agent go straight into an IL slot at the move's
+    window (rule 2; a claim must be eligible on the joining Monday)? A Monday
+    move: his Yahoo tag now (move_ledger.tag_il_eligible, the one definition:
+    Yahoo enforces only its own tag). A chat move: the plan's rule for that
+    Monday (roster_plan.out_all_week: an injury entry out for that whole week,
+    entry-as-O), the rule chat_il_eligible gives rostered players."""
+    if inputs.kind == MONDAY:
+        from .move_ledger import tag_il_eligible
+        return tag_il_eligible(inputs.statuses.get(name, "HEALTHY"))
+    return roster_plan.out_all_week(inputs.projection(name), int(inputs.horizon[0]))
+
+
+def il_open_at_window(inputs: MondayInputs, manager: str) -> bool:
+    """AR3: an IL slot open at the advised window, after the plan's activation
+    step (the step's returners out of IL) and the manager's earlier plan steps."""
+    st = inputs.managers[manager]
+    _R, IL, _back = after_step(st, activation_step(inputs, manager))
+    return len(IL) < st.il_capacity
+
+
 def _out_at_window(inputs: MondayInputs, name: str) -> bool:
     """A free agent the title screen values through the plan: out at the move's
     window -- an O or OFS tag now, or the window's week among his projection's
@@ -1121,7 +1187,7 @@ def _plan_title_value(inputs: MondayInputs, manager: str, mo: Move, ctx, per_poi
     (the plans' stand-ins added, as _later_ctx does) at per_point -- the
     price's later-weeks term on every screened week, at screen_sims."""
     w1, w2 = inputs.horizon
-    fu = _followup(inputs, manager, mo)[0] if mo.to_il else None
+    fu = _followup(inputs, manager, mo)[0] if il_player(mo) else None
     P = _plan(inputs, known_for(mo, w1, fu, w2, step=activation_step(inputs, manager)))
     P0 = _plan(inputs)
     for Q in (P0, P):
@@ -1168,10 +1234,11 @@ def week_roster(inputs: MondayInputs, st: ManagerState, move: Optional[Move], k:
         if move.drop:
             players.discard(move.drop)
             il.discard(move.drop)
-        if move.to_il and move.to_il in players:
-            il.add(move.to_il)
-        if k == 1 and move.to_il and followup is not None:
-            il.discard(move.to_il)
+        ip = il_player(move)
+        if ip and ip in players:
+            il.add(ip)
+        if k == 1 and ip and followup is not None:
+            il.discard(ip)
             players.discard(followup)
     return frozenset(players), frozenset(il)
 
@@ -1409,14 +1476,15 @@ def followup_drop(inputs: MondayInputs, manager: str, move: Move, settings: Sett
 
 def _followup(inputs: MondayInputs, manager: str, move: Move) -> tuple:
     """(the follow-up drop or None, whether he is a plan stand-in)."""
-    if not move.to_il or inputs.horizon[1] is None:
+    ip = il_player(move)
+    if not ip or inputs.horizon[1] is None:
         return None, False
     w1, w2 = inputs.horizon
     P = _plan(inputs, known_for(move, w1, step=activation_step(inputs, manager)))
-    if move.to_il not in plan_roster(P, manager, w1)[1]:
+    if ip not in plan_roster(P, manager, w1)[1]:
         return None, False                       # the plan never held him in IL: activated at once
     v = P[int(w2)][manager]
-    if move.to_il not in (v.get("activated") or []):
+    if ip not in (v.get("activated") or []):
         return None, False                       # the plan keeps him in IL: not back
     drops = list(v.get("activation_drops") or [])
     if not drops:
@@ -1532,13 +1600,39 @@ def price(inputs: MondayInputs, manager: str, moves: Sequence[Move], settings: S
         if followups is not None and mo in followups:
             fu = followups[mo]
         else:
-            fu, fs = _followup(inputs, manager, mo) if mo.to_il else (None, False)
+            fu, fs = _followup(inputs, manager, mo) if il_player(mo) else (None, False)
         P = _plan(inputs, known_for(mo, w1, fu, w2, step=step))
         r = _measure(inputs, manager, settings, b, P)
+        bw, sw = stash_weeks(P, manager, mo, int(w1))
         out.append(Priced(mo, r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
                           r["dpts_later"], b["lbar"], fu, r["by_week"], r["dT_rs"], r["dT_po"], fs,
-                          rs_draws=r["rs_draws"]))
+                          rs_draws=r["rs_draws"], back_week=bw, standin_week=sw))
     return out
+
+
+def stash_weeks(P: dict, manager: str, mo: Move, w1: int) -> tuple:
+    """AR3: (back_week, standin_week) of a move, read off plan P (the plan WITH
+    the move). back_week: the first week after the window in which the player
+    the move puts in IL (il_player; for any other move, the add when the plan
+    places him in IL at the window) is active again; None if never in the
+    plan's weeks or not in IL. standin_week: for a move whose add the PLAN
+    places in IL (the drop-paired stash: the move does not name the IL
+    placement), the first week the plan's replacement-level stand-in for him
+    joins ("Replacement for <add> (level)": it uses that week's add)."""
+    weeks = sorted(int(w) for w in P if int(w) >= int(w1) and manager in P[w])
+    ip = il_player(mo)
+    placed_by_plan = False
+    if not ip and weeks and mo.add in P[weeks[0]][manager]["il"]:
+        ip, placed_by_plan = mo.add, True
+    back = None
+    if ip and weeks and ip in P[weeks[0]][manager]["il"]:
+        back = next((w for w in weeks[1:] if ip in P[w][manager]["active"]), None)
+    sw = None
+    if placed_by_plan:
+        tag = f"Replacement for {mo.add} ("
+        sw = next((w for w in weeks if any(str(n).startswith(tag) for n in P[w][manager].get("added") or [])),
+                  None)
+    return back, sw
 
 
 # =============================================================================
@@ -1645,11 +1739,12 @@ def apply_step(inputs: MondayInputs, manager: str, p: Priced, *, first: bool) ->
             ilst.append(mo.to_il)
         if mo.drop:
             (ilst if mo.drop in ilst else act).remove(mo.drop)
-        act.append(mo.add)
+        (ilst if mo.kind == "il_stash" else act).append(mo.add)     # AR3: a stash joins in IL
+        ip = il_player(mo)
         if later and p.followup_drop:
-            if mo.to_il in ilst:
-                ilst.remove(mo.to_il)
-                act.append(mo.to_il)
+            if ip in ilst:
+                ilst.remove(ip)
+                act.append(ip)
             if p.followup_drop in act:
                 act.remove(p.followup_drop)
         return tuple(act), tuple(ilst)

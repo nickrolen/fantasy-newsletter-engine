@@ -20,6 +20,10 @@ THE GRAMMAR (one line; steps separated by ";", priced in order):
                                                          uses this week's add (rule 7)
     Nick: +Bane IL+Edwards                               Edwards into an open IL slot, add Bane
     Nick: +Bane -Edwards IL+Haliburton                   drop the IL occupant, Haliburton into his slot
+    Nick: +Chet Holmgren to IL                           AR3: an injured free agent straight into an
+                                                         IL slot open at the window, no drop
+    Nick: +Chet Holmgren to IL claim                     the same as a chat claim (eligible on the
+                                                         joining Monday: rule 2)
     Nick: hold Banchero                                  keep a returner in IL at this window
     Nick: +Quickley -Siakam; weeks 7-9                   the weeks to report (default: the next 3)
 
@@ -30,7 +34,10 @@ resolver (move_ledger.resolve_name: PlayerIndex, then a unique last name),
 never plain string equality.
 
 THE CHECKS (refused with the reason, nothing priced): an unknown or
-ambiguous name; an add who is not a free agent for the window (on a roster,
+ambiguous name; a stash ("+X to IL") with no IL slot open at the window
+after the plan's activation step, or whose add is not IL-eligible there
+(rule 2: his Yahoo tag now for a Monday move; for a claim the plan's rule
+on the joining Monday, an injury entry out that whole week); an add who is not a free agent for the window (on a roster,
 reserved by anyone's chat claim -- rule 10 --, added or dropped by an earlier
 step, or not priceable: not in PLAYERLIST); a drop not on his roster as of
 the window; no adds left in the budget week the move uses (rules 6-7: the
@@ -88,14 +95,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-GRAMMAR = ("<Manager>: +<add> [-<drop>] [IL+<player>] [claim]; <next step>; ... [; hold <player>] "
-           "[; weeks N-M]")
+GRAMMAR = ("<Manager>: +<add> [-<drop>] [IL+<player>] [claim] | +<add> to IL [claim]; <next step>; ... "
+           "[; hold <player>] [; weeks N-M]")
 FORMS = (
     "Nick: +<add> -<drop>",
     "Nick: +<add> -<drop>; +<add> -<drop>   (steps, in order)",
     "Nick: +<add> -<drop> claim   (a chat claim: joins next Monday, uses this week's add)",
     "Nick: +<add> IL+<player>   (into an open IL slot)",
     "Nick: +<add> -<IL occupant> IL+<player>",
+    "Nick: +<add> to IL   (an injured free agent straight into an open IL slot, no drop; add `claim` for a chat claim)",
     "Nick: hold <player>   (keep a returner in IL at this window; first)",
     "Nick: <steps>; weeks 7-9   (the weeks to report; default the next 3)",
 )
@@ -103,6 +111,8 @@ HEAD_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s*:\s*(?P<rest>.*)$")
 WEEKS_RE = re.compile(r"^weeks?\s+(?P<a>\d{1,2})(?:\s*[-\u2013]\s*(?P<b>\d{1,2}))?$", re.I)
 HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*)$", re.I)
 CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim$", re.I)
+TO_IL_RE = re.compile(r"^\+\s*(?P<add>\S.*?)\s+to\s+IL$", re.I)          # AR3: "+X to IL"
+SELF_IL_RE = re.compile(r"^\+\s*(?P<a>\S.*?)\s+IL\+\s*(?P<b>\S.*?)$", re.I)
 REPORT_WEEKS = 3                  # the default: the next 3 weeks, AR1's grid
 
 
@@ -132,6 +142,7 @@ class StepSpec:
     claim: bool = False
     hold: tuple = ()
     text: str = ""
+    stash: bool = False           # AR3: "+X to IL" (add X straight into an open IL slot, no drop)
 
 
 @dataclass(frozen=True)
@@ -183,9 +194,17 @@ def parse(text: str, managers) -> Request:
             continue
         c = CLAIM_RE.match(seg)
         body, claim = (c["body"], True) if c else (seg, False)
+        t = TO_IL_RE.match(body.strip())
+        if t:                                           # AR3: the honest stash
+            steps.append(StepSpec("move", add=t["add"].strip(), claim=claim, text=seg, stash=True))
+            continue
         try:
             p = ml.parse(f"{mgr} move: {body}", managers)
         except ml.EntryRefused as e:
+            s2 = SELF_IL_RE.match(body.strip())
+            if s2 and s2["a"].strip().casefold() == s2["b"].strip().casefold():
+                raise _refuse(f"{seg!r}: {e}. To put an added free agent straight into an open IL slot (no "
+                              f"drop), write `+{s2['a'].strip()} to IL`.", forms=True) from None
             raise _refuse(f"{seg!r}: {e}", forms=True) from None
         if p["il_activate"]:
             raise _refuse(f"{seg!r}: IL- is not a step here. The plan activates a returner itself; to keep "
@@ -220,6 +239,9 @@ def format_request(req: Request) -> str:
     for s in req.steps:
         if s.kind == "hold":
             parts.append("hold " + ", ".join(s.hold))
+            continue
+        if s.stash:
+            parts.append(f"+{s.add} to IL" + (" claim" if s.claim else ""))
             continue
         x = [f"+{s.add}"] + ([f"-{s.drop}"] if s.drop else []) + ([f"IL+{s.to_il}"] if s.to_il else [])
         parts.append(" ".join(x) + (" claim" if s.claim else ""))
@@ -311,6 +333,8 @@ def resolve_move(cur, manager: str, spec: StepSpec, done: Sequence[dict], checks
                       "the week a move is made (rules 6-7).")
     step = av.activation_step(cur, manager)
     R, IL, back = av.after_step(st, step)
+    if spec.stash:
+        return _resolve_stash(cur, manager, add, R, IL, step, window=window, chat=chat), notes
     # -- the drop: on his roster as of the window
     drop = None
     if spec.drop:
@@ -370,6 +394,34 @@ def resolve_move(cur, manager: str, spec: StepSpec, done: Sequence[dict], checks
     if drop is not None and drop in av.protected_for(cur, manager, settings):
         notes.append(f"{drop} is one of {manager}'s protected keepers by keep chance: Advice never drops him.")
     return av.Move(manager, kind, add, drop=drop, to_il=to_il), notes
+
+
+def _resolve_stash(cur, manager: str, add: str, R, IL, step, *, window: str, chat: bool):
+    """AR3: "+X to IL" -- the add straight into an IL slot open at the window
+    (after the plan's activation step), no drop. Refused when no slot is open,
+    when he is not IL-eligible there (rule 2: av.stash_eligible, his tag now
+    for a Monday move, the plan's rule on the joining Monday for a claim), and
+    for a Monday move while a healthy player sits in an IL slot (rule 3)."""
+    from . import advice_v2 as av
+    st = cur.managers[manager]
+    if len(IL) >= st.il_capacity:
+        back = list((step or {}).get("back") or [])
+        raise _refuse(f"{manager} has no IL slot open at the {window} window (IL: {', '.join(IL) or 'none'}"
+                      + (f"; after {', '.join(back)} come back" if back else "") + f"; {st.il_capacity} slots): "
+                      f"a stash with no drop needs an open slot. Write `+{add} -<drop>` instead.")
+    if not av.stash_eligible(cur, add):
+        rule = ("his Yahoo tag now decides (O, OFS, Q or D)" if not chat else
+                "a claim must be eligible on the joining Monday: an injury entry out for that whole week")
+        raise _refuse(f"{add} is not IL-eligible at the {window} window (tag {cur.status(add)}; rule 2: {rule}), "
+                      "so he cannot go straight into an IL slot.")
+    if not chat:
+        from .move_ledger import tag_il_eligible
+        healthy = [n for n in IL if not tag_il_eligible(cur.statuses.get(n, "HEALTHY"))]
+        if healthy:
+            raise _refuse(f"{', '.join(healthy)} sits in an IL slot and is not IL-eligible in Yahoo now "
+                          f"(tag {', '.join(cur.status(n) for n in healthy)}): while he does, no roster move "
+                          "can be made at all (rule 3).")
+    return av.Move(manager, "il_stash", add)
 
 
 # =============================================================================
@@ -510,6 +562,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
             "odds": _odds(cur, r, regular_season),
             "drop_keep": None if mo.drop is None else _r(st.keep.get(mo.drop), 4),
             "also_wanted_by": (checks.also_wanted(m, mo.add) if checks.also_wanted else []),
+            "back_week": p.back_week, "standin_week": p.standin_week,
             "notes": n, "seconds": None})
         done.append({"step": out_steps[-1]["step"], "add": mo.add, "drop": mo.drop, "to_il": mo.to_il})
         monday_priced.append(p)
@@ -569,6 +622,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                 "odds": _odds(ccur, {"dT_rs": p.dT_rs, "dT_po": p.dT_po}, regular_season),
                 "drop_keep": None if mo.drop is None else _r(st.keep.get(mo.drop), 4),
                 "also_wanted_by": (checks.also_wanted(m, mo.add) if checks.also_wanted else []),
+                "back_week": p.back_week, "standin_week": p.standin_week,
                 "notes": n, "seconds": None})
             done.append({"step": out_steps[-1]["step"], "add": mo.add, "drop": mo.drop, "to_il": mo.to_il})
             ccur = av.apply_step(ccur, m, p, first=not ccur.prior.get(m))
@@ -713,7 +767,8 @@ def grid(g, manager: str, result: dict) -> dict:
     first_day = max(g.today, g.wk_dates[result["horizon"]["first_week"]][0])
 
     def mv(s):
-        return {"add": s["move"]["add"], "drop": s["move"]["drop"], "to_il": s["move"]["to_il"]}
+        to_il = s["move"]["add"] if s["move"]["kind"] == "il_stash" else s["move"]["to_il"]   # AR3: in, to IL
+        return {"add": s["move"]["add"], "drop": s["move"]["drop"], "to_il": to_il}
     weeks = []
     for w in result["report_weeks"]:
         days = [d for d in g.wk_dates[int(w)] if d >= first_day]
@@ -937,8 +992,14 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             k = s.get("drop_keep")
             kt = "\u2014" if k is None else ("under 1%" if 0 < k < 0.005 else f"{100 * k:.0f}%")
             L.append(f"  {mo['drop']}'s keep chance: {kt}")
+        if mo.get("kind") == "il_stash":
+            L.append("  To IL \u00b7 no drop" + (f" \u00b7 back week {s['back_week']}" if s.get("back_week") else
+                                                " \u00b7 not back in the plan's weeks"))
+        elif s.get("standin_week") and mo.get("drop"):
+            L.append(f"  Drops {mo['drop']}; his spot is filled by a replacement-level pickup (week "
+                     f"{s['standin_week']}, uses an add): the plan's stand-in, priced at that level.")
         if s.get("followup_drop"):
-            L.append(f"  Next window the plan drops {s['followup_drop']} when {mo['to_il']} returns.")
+            L.append(f"  Next window the plan drops {s['followup_drop']} when {mo['to_il'] or mo['add']} returns.")
         if s.get("also_wanted_by"):
             L.append("  Also in " + "; ".join(f"{o}'s advice ({', '.join(w)})" for o, w in s["also_wanted_by"])
                      + ": another team may take him first.")

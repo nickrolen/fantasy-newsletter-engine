@@ -956,6 +956,7 @@ def claim_inputs(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Pl
             for n in e.get("il_activate") or []:
                 il.remove(n)
                 active.append(n)
+            il += [n for n in e.get("add_il") or []]          # AR3: a stash joins in an IL slot
         names = active + il
         for n in names:
             if n in stand:

@@ -32,6 +32,7 @@ Nick: +Okongwu -Garland; +Quickley -Siakam
 Nick: +Jalen Smith -Miles Bridges claim        (a chat claim: joins next Monday, uses this week's add)
 Nick: +Bane IL+Edwards                          (Edwards into an open IL slot)
 Nick: +Bane -Edwards IL+Haliburton              (drop the IL occupant, Haliburton into his slot)
+Nick: +Chet Holmgren to IL                      (an injured free agent straight into an open IL slot, no drop)
 Nick: hold Banchero                             (keep a returner in IL at this window; first)
 Nick: +Quickley -Siakam; weeks 7-9              (the weeks to report)
 ```

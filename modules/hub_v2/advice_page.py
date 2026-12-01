@@ -74,7 +74,25 @@ def _who(name: str, key_of) -> dict:
 
 
 def _mv(d: dict) -> dict:
-    return {"add": d.get("add"), "drop": d.get("drop"), "to_il": d.get("to_il")}
+    # AR3: a stash's add goes straight into an IL slot (ranges.Moved: in, then IL; scores nothing)
+    to_il = d.get("add") if d.get("kind") == "il_stash" else d.get("to_il")
+    return {"add": d.get("add"), "drop": d.get("drop"), "to_il": to_il}
+
+
+def stash_note(d: dict) -> str:
+    """AR3 (Nick 12-01): what a stash really is, on its row. "+X to IL" (no
+    drop): "to IL · no drop · back week N". A drop-paired stash, whose add the
+    plan itself puts in IL: the plan fills the dropped player's spot with a
+    replacement-level pickup, which uses an add -- said, since the move names
+    no such player. "" for any other move."""
+    if d.get("kind") == "il_stash":
+        bw = d.get("back_week")
+        return "to IL" + DOT + "no drop" + (f"{DOT}back week {bw}" if bw else "")
+    sw = d.get("standin_week")
+    if sw and d.get("drop"):
+        return (f"drops {d['drop']}; his spot is filled by a replacement-level pickup "
+                f"(week {sw}, uses an add)")
+    return ""
 
 
 def _sig(earlier: list, mv) -> tuple:
@@ -217,7 +235,8 @@ class Builder:
                "head": "", "cmp": None}
         base = self.base(m)
         mv_head = f"+ {d['add']}" + (f" {MINUS} {d['drop']}" if d.get("drop") else "") \
-            + (f" (IL: {d['to_il']})" if d.get("to_il") else "")
+            + (f" (IL: {d['to_il']})" if d.get("to_il") else "") \
+            + (" (to IL)" if d.get("kind") == "il_stash" else "")
         out["head"] = mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
         title = ({"label": "Title odds", "value": _pct(d.get("title_odds")),
@@ -469,8 +488,10 @@ class Builder:
             val, lab = _value(goal, d, self.show_title)
             if d.get("near_top") and not d.get("noise"):
                 lab += DOT + NEAR_TOP          # AR2 s.4: within the noise of option 1's number
+            sn = stash_note(d)                 # AR3: a stash says what it is
             row = {"id": mvd["id"], "rank": str(d.get("rank", i)), "add": _who(d["add"], self.key_of),
-                   "lines": _lines(d, self.key_of), "why": lead + (DOT + why if why else ""),
+                   "lines": _lines(d, self.key_of),
+                   "why": lead + (DOT + sn if sn else "") + (DOT + why if why else ""),
                    "value": val, "label": lab, "then": None,
                    "risk": ((d.get("claim_risk") or {}).get("text") or "") if claim else ""}
             if i == 1 and step2 and left > 1:
@@ -479,10 +500,11 @@ class Builder:
                                goal_weeks=gw)
                 moves[m2["id"]] = m2
                 v2, l2 = _value(goal, step2, self.show_title)
+                sn2 = stash_note(step2)
+                w2 = gd.why_line(self._xs(m2, gw), noise=bool(step2.get("noise")), pts=_engine_pts(step2, goal, gw))
                 row["then"] = {"id": m2["id"], "add": _who(step2["add"], self.key_of),
                                "lines": _lines(step2, self.key_of), "value": v2, "label": l2,
-                               "why": gd.why_line(self._xs(m2, gw), noise=bool(step2.get("noise")),
-                                                  pts=_engine_pts(step2, goal, gw))}
+                               "why": (sn2 + (DOT + w2 if w2 else "")) if sn2 else w2}
             p["rows"].append(row)
 
 

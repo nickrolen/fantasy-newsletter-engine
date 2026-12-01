@@ -23,6 +23,14 @@ screen, advice_goals.title_finalists, config advice.title_screen):
   - where the true top 3 sit in that screen's own order (1 = its best).
 The union with other goals' options is not part of this test: it can only add.
 
+AR3 (claude/HANDOFF_AR3_STASH_PRICING_2026-12-01.md s.2.4): the big set holds THE
+HONEST STASH -- "+X to IL", no drop (advice_v2's il_stash) -- for every free agent
+in it who is out at the window and IL-eligible there when an IL slot is open at the
+window; such a free agent's drop-paired moves are left out (advice offers them only
+when no slot is open). A resumed run adds the moves the big set gains and reports
+only on the current big set and the screens' finalists ("universe"), so a progress
+file from AR2's run is reused (--rescreen LABEL runs both screens again).
+
 Progress is kept per manager in the scratch folder, so a run stopped by
 --max-seconds (or Ctrl+C between moves) resumes where it stopped. The report goes
 to <out>/recall_report.json and the console: counts and ranks only (no player
@@ -76,9 +84,14 @@ def big_set(inp, m, settings, n_adds: int) -> list:
     lock = inp.locked.get(m, frozenset())
     droppable = [n for n in R if n not in prot and n not in back and n not in lock]
     pool = sorted(inp.pool, key=lambda n: (-float(inp.projection(n).projected_fppg), n))[:n_adds]
-    out = [av.Move(m, "add_drop", f, drop=d) for f in pool for d in droppable]
+    # AR3: an out-at-window, IL-eligible free agent with an IL slot open goes straight into it
+    il_open = av.il_open_at_window(inp, m)
+    into = {f for f in pool if il_open and av._out_at_window(inp, f) and av.stash_eligible(inp, f)}
+    rest = [f for f in pool if f not in into]
+    out = [av.Move(m, "il_stash", f) for f in pool if f in into]
+    out += [av.Move(m, "add_drop", f, drop=d) for f in rest for d in droppable]
     if len(R) < st.active_capacity:
-        out += [av.Move(m, "add_open", f) for f in pool]
+        out += [av.Move(m, "add_open", f) for f in rest]
     return out
 
 
@@ -95,8 +108,10 @@ def run_manager(inp, m, settings, title, n_adds, out_dir: Path, deadline: float,
                                      drops_n=title.drops, adds_n=title.adds,
                                      stash_n=title.stash)
         new = av.finalists(new_all, settings, n=title.finalists)
+        oldscreen = av.candidate_moves(inp, m, settings)
         prog.update(old=[_mid(x) for x in old], new=[_mid(x) for x in new],
-                    new_order=[_mid(x) for x in new_all], rescreened=rescreen)
+                    old_order=[_mid(x) for x in oldscreen], new_order=[_mid(x) for x in new_all],
+                    rescreened=rescreen)
         for x in old + new:
             prog["moves"].setdefault(_mid(x), x)
         path.write_bytes(pickle.dumps(prog))
@@ -111,7 +126,13 @@ def run_manager(inp, m, settings, title, n_adds, out_dir: Path, deadline: float,
                     old_order=[_mid(x) for x in oldscreen], new_order=[_mid(x) for x in new_all],
                     moves={_mid(x): x for x in big_set(inp, m, settings, n_adds) + old + new}, priced={})
         path.write_bytes(pickle.dumps(prog))
-    todo = [k for k in prog["moves"] if k not in prog["priced"]]
+    # AR3: the universe reported on is the CURRENT big set and the screens' finalists; moves it
+    # gains (the honest stashes) are added to a resumed progress file and priced
+    universe = [_mid(x) for x in big_set(inp, m, settings, n_adds)]
+    for x in big_set(inp, m, settings, n_adds):
+        prog["moves"].setdefault(_mid(x), x)
+    prog["universe"] = list(dict.fromkeys(universe + prog["old"] + prog["new"]))
+    todo = [k for k in prog["universe"] if k not in prog["priced"]]
     rsw = inp.drop_config.rs_weight
     batch = []
     for i, k in enumerate(todo):
@@ -128,7 +149,7 @@ def run_manager(inp, m, settings, title, n_adds, out_dir: Path, deadline: float,
             path.write_bytes(pickle.dumps(prog))
             batch = []
     path.write_bytes(pickle.dumps(prog))
-    echo(f"{m}: {len(prog['priced'])} of {len(prog['moves'])} moves priced")
+    echo(f"{m}: {sum(1 for k in prog['universe'] if k in prog['priced'])} of {len(prog['universe'])} moves priced")
     return prog
 
 
@@ -143,7 +164,8 @@ class _GP:
 def report(prog: dict, z: float) -> dict:
     from modules import advice_goals as ag
     goal = ag.Goal("ros", "Rest of season", "", (), ag.NIGHTLY, "rs_title")
-    ok = {k: v for k, v in prog["priced"].items() if v[0] is not None}
+    uni = set(prog.get("universe") or prog["priced"])
+    ok = {k: v for k, v in prog["priced"].items() if v[0] is not None and k in uni}
     ranked = sorted(ok, key=lambda k: (-ok[k][0], k))
     true3 = ranked[:3]
 
@@ -164,8 +186,12 @@ def report(prog: dict, z: float) -> dict:
                 "best_finalist_true_rank": (ranked.index(fin_ranked[0]) + 1) if fin_ranked else None,
                 "gap_pct_points": [round(100 * (ok[t][0] - ok[fin_ranked[i]][0]), 2) if i < len(fin_ranked) else None
                                    for i, t in enumerate(true3)]}
-    errs = sum(1 for v in prog["priced"].values() if v[0] is None)
-    return {"moves_priced": len(ok), "errors": errs,
+    errs = sum(1 for k, v in prog["priced"].items() if v[0] is None and k in uni)
+    kinds = {}
+    for k in ok:
+        kinds[k[1]] = kinds.get(k[1], 0) + 1
+    return {"moves_priced": len(ok), "errors": errs, "kinds": kinds,
+            "true_top3_kinds": [k[1] for k in true3],
             "true_top3_pct": [round(100 * ok[k][0], 2) for k in true3],
             "se_top_pairs_pct": [round(100 * (ag.pair_se(_GP(*ok[true3[0]]), _GP(*ok[k]), goal) or 0), 2)
                                  for k in true3[1:]],
@@ -207,7 +233,7 @@ def main(argv=None) -> int:
     done = True
     for m in mans:
         prog = run_manager(inp, m, settings, title, a.adds, out_dir, deadline, print, rescreen=a.rescreen)
-        if len(prog["priced"]) < len(prog["moves"]):
+        if any(k not in prog["priced"] for k in prog["universe"]):
             done = False
             break
     if not done:
@@ -221,7 +247,8 @@ def main(argv=None) -> int:
     (out_dir / "recall_report.json").write_text(json.dumps(rep, indent=1), encoding="utf-8")
     for m, r in rep["managers"].items():
         o, n = r["old"], r["new"]
-        print(f"{m}: {r['moves_priced']} moves; true top 3 {r['true_top3_pct']}% (SE vs #1 {r['se_top_pairs_pct']})")
+        print(f"{m}: {r['moves_priced']} moves; true top 3 {r['true_top3_pct']}% (SE vs #1 {r['se_top_pairs_pct']}); "
+              f"kinds {r['true_top3_kinds']}")
         print(f"   old screen: {o['finalists']} finalists, contains {o['contains_true_top3']} of 3, "
               f"within noise {'PASS' if o['pass_within_noise'] else 'MISS'}; true top 3 at screen ranks "
               f"{o['true_top3_screen_rank']}")

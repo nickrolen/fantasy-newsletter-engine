@@ -905,7 +905,8 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 "drop", "add", "il_activate"}}}. Each is a KNOWN pickup: applied at
                 its window before the plan's own moves (IL placements, drops,
                 adds, then drops of a player who joins in that window -- rule 12 --
-                then activations), the added player by name, never a stand-in,
+                then activations, then "add_il": a free agent added straight into
+                an open IL slot, no drop -- AR3), the added player by name, never a stand-in,
                 and using none of that window's stand-in budget (the claim used
                 its claim week's, rule 7). A window at or before start_week (the
                 Monday's own window, still open) is applied to the start. A part
@@ -1416,6 +1417,19 @@ def _apply_known(state: dict, m: str, mv: dict, week: int, players, rules: dict)
         if lst != "il":
             raise ValueError(f"week {week}: ledger IL-{n} for {m}, who is not in an IL slot")
         s["il"].remove(hit); s["active"].append(hit); done.append(f"IL-{hit}")
+    # AR3 (12-01): an injured free agent added STRAIGHT INTO an open IL slot, no drop (rule 2;
+    # rule 15's open-slot claim with the add himself going in). After the activations, so a slot
+    # a returner frees is open to him. Recorded as "+X" then "IL+X": build's just_placed keeps him
+    # in IL at this window (rule 5) whatever his availability there.
+    for n in mv.get("add_il") or []:
+        p = players.get(n)
+        if p is None:
+            raise ValueError(f"week {week}: ledger +{n} (to IL) for {m} has no projection (not in PLAYERLIST)")
+        key = PlayerIndex({k: k for k in dict.keys(players)}).canonical(n) or n
+        if where(key)[0] is not None:
+            raise ValueError(f"week {week}: ledger +{n} (to IL) for {m}, who already has him")
+        s["il"].append(key); s.setdefault("joined", set()).add(key)
+        done.append(f"+{key}"); done.append(f"IL+{key}")
     if len(s["il"]) > rules["il_slots"]:
         raise ValueError(f"week {week}: the ledger leaves {m} with {len(s['il'])} in IL slots")
     return done

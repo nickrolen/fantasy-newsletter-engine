@@ -99,7 +99,9 @@ def test_the_durant_shape_reaches_the_title_screens_finalists_and_not_balanceds(
 
 
 def test_a_free_agent_out_at_the_window_is_valued_through_the_plan():
-    fx = GF.durant_fixture(stash=True)
+    # AR3: with an IL slot open the screen makes "+Hurt Star to IL" instead (tests/test_ar3_stash.py);
+    # the drop-paired stash, valued through the plan, is the no-open-slot case
+    fx = GF.durant_fixture(stash=True, il_full=True)
     inp = GF.durant_inputs(fx)
     pv = av.title_point_values(inp, "Nick")
     moves = av.candidate_moves(inp, "Nick", ST, per_point=pv, drops_n=10, adds_n=25, stash_n=3)

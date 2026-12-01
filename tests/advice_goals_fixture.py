@@ -152,7 +152,7 @@ def injured_stash_inputs(fx, nick_adds: int = 2):
 # AR2: the Durant shape (claude/HANDOFF_AR2_TITLE_ODDS_SCREEN_2026-11-30.md)
 # =============================================================================
 
-def durant_fixture(stash: bool = False):
+def durant_fixture(stash: bool = False, il_full: bool = False, stash_status: str = "O"):
     """AR2's Durant shape (Nick, 11-30: +Quickley -Durant cost points in week 7
     and won week 9 against the title rival). A Monday move in week 1 (horizon
     1-2, week 3 later); weeks 1 and 2 barely matter for the League
@@ -167,7 +167,12 @@ def durant_fixture(stash: bool = False):
     (no Old Star) and its top 12 moves by them (no Late Star), while the
     title screen ranks it first. stash: also Hurt Star, a free agent out (O)
     for weeks 1-2 and back for six 45-FPPG games in week 3, with one of
-    Nick's two IL slots open -- the plan stashes him in it."""
+    Nick's two IL slots open -- the plan stashes him in it.
+    AR3: with both slots open the screen makes "+Hurt Star to IL" (no drop).
+    il_full: Nick's two IL slots hold Long A and Long B (O, out all three
+    weeks), so no slot is open and the drop-paired stash stays. stash_status:
+    Hurt Star's Yahoo tag (a Monday move's IL eligibility; "HEALTHY": not
+    IL-eligible, though his entry has him out)."""
     fx = S.Fixture(weeks=(1, 2, 3))
     for i in range(4):
         fx.player(f"Keeper {i}", [(w, d) for w in (1, 2, 3) for d in (0, 3)], 45.0, manager="Nick",
@@ -183,7 +188,11 @@ def durant_fixture(stash: bool = False):
         fx.player(f"Wire {i}", [(1, 4), (1, 6), (2, 4), (2, 6)], 20.0, fa=True)
     if stash:
         fx.player("Hurt Star", [(w, d) for w in (1, 2, 3) for d in (0, 1, 2, 4, 5, 6)], 45.0, fa=True,
-                  status="O", out_weeks=[1, 2])
+                  status=None if stash_status == "HEALTHY" else stash_status, out_weeks=[1, 2])
+    if il_full:
+        for nm, k in (("Long A", 0.5), ("Long B", 0.4)):
+            fx.player(nm, [(w, d) for w in (1, 2, 3) for d in (5, 6)], 35.0, manager="Nick", il=True, keep=k,
+                      status="O", out_weeks=[1, 2, 3])
     return fx
 
 
