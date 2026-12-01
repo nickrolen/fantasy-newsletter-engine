@@ -21,6 +21,8 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Rest remove: <player>                      remove his rest entry        (remove-rest)
 
   <Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]
+  <Manager> move: +<add> to IL               a stash: the add straight into an open
+                                             IL slot, no drop, one part only (S5)
   Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]
                                              the move ledger (move_ledger's grammar)
 
@@ -72,6 +74,7 @@ FORMS = (
     "Rest: <player> 1 in N  (N 2 or more; optional: review MM/DD)",
     "Rest remove: <player>",
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
+    "<Manager> move: +<add> to IL  (a stash: no drop, into an open IL slot; nothing else in the entry)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
     "Block: <Manager> untouchable <player>[, ...]",
     "Block: <Manager> on the block <player>[, ...]",
@@ -245,6 +248,8 @@ def format_title(p: dict) -> str:
         q = p["parsed"]
         if q["kind"] == "trade":
             return "Trade: " + "; ".join(f"{s['manager']} gets {', '.join(s['gets'])}" for s in q["sides"])
+        if q.get("add_il"):                                  # S5: a stash, one part only
+            return f"{q['manager']} move: +{q['add_il'][0]} to IL"
         parts = [f"{lbl}{n}" for kind, lbl in (("add", "+"), ("drop", "-"), ("il_place", "IL+"),
                                                 ("il_activate", "IL-")) for n in q[kind]]
         return f"{q['manager']} move: " + " ".join(parts)

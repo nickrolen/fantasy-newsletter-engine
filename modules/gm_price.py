@@ -111,7 +111,7 @@ HEAD_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s*:\s*(?P<rest>.*)$")
 WEEKS_RE = re.compile(r"^weeks?\s+(?P<a>\d{1,2})(?:\s*[-\u2013]\s*(?P<b>\d{1,2}))?$", re.I)
 HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*)$", re.I)
 CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim$", re.I)
-TO_IL_RE = re.compile(r"^\+\s*(?P<add>\S.*?)\s+to\s+IL$", re.I)          # AR3: "+X to IL"
+from .move_ledger import TO_IL_RE                     # AR3: "+X to IL" (S5: the ledger's one pattern)
 SELF_IL_RE = re.compile(r"^\+\s*(?P<a>\S.*?)\s+IL\+\s*(?P<b>\S.*?)$", re.I)
 REPORT_WEEKS = 3                  # the default: the next 3 weeks, AR1's grid
 
@@ -202,7 +202,7 @@ def parse(text: str, managers) -> Request:
             p = ml.parse(f"{mgr} move: {body}", managers)
         except ml.EntryRefused as e:
             s2 = SELF_IL_RE.match(body.strip())
-            if s2 and s2["a"].strip().casefold() == s2["b"].strip().casefold():
+            if s2 and s2["a"].strip().casefold() == s2["b"].strip().casefold() and "to IL`" not in str(e):
                 raise _refuse(f"{seg!r}: {e}. To put an added free agent straight into an open IL slot (no "
                               f"drop), write `+{s2['a'].strip()} to IL`.", forms=True) from None
             raise _refuse(f"{seg!r}: {e}", forms=True) from None

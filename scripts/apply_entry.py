@@ -245,14 +245,15 @@ def ledger_comment(base: Path, row: dict, now: datetime) -> str:
     if row["kind"] == "move":
         q = row["parsed"]
         parts = ([f"+{n}" for n in q["add"]] + [f"-{n}" for n in q["drop"]]
-                 + [f"IL+{n}" for n in q["il_place"]] + [f"IL-{n}" for n in q["il_activate"]])
+                 + [f"IL+{n}" for n in q["il_place"]] + [f"IL-{n}" for n in q["il_activate"]]
+                 + [f"+{n} to IL" for n in q.get("add_il") or []])        # S5: a stash
         lines.append(f"{q['manager']}: {' '.join(parts)}.")
     else:
         lines.append("; ".join(f"{s['manager']} gets {', '.join(s['gets'])}" for s in row["parsed"]["sides"]) + ".")
     lines.append(f"Claimed {claimed:%a %m-%d %I:%M %p} Pacific: it counts in week {row['claim_week']}'s "
                  f"budget and takes effect in the Mon {date.fromisoformat(row['window']):%m-%d} window "
                  f"(week {row['window_week']}).")
-    if row["kind"] == "move" and row["parsed"]["add"]:
+    if row["kind"] == "move" and ml.entry_adds(row["parsed"]):
         world = ml.World.from_base(base, now=now)
         rows, states = ml.read_rows(base), ml.read_states(base)
         used = ml.adds_used(world, ml.entries(rows), states, row["claim_week"])

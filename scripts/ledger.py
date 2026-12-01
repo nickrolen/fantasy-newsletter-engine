@@ -3,6 +3,8 @@ ledger.py -- the move ledger from Nick's desktop (step 2; phone entries are step
 
     python scripts\\ledger.py add "Benton move: +Bane -Alexander-Walker"
     python scripts\\ledger.py add "Nick move: +Bane IL+Edwards" --at "2026-11-06 22:15"
+    python scripts\\ledger.py add "Nick move: +Chet Holmgren to IL"   a stash: no drop, into an IL slot
+                                                    open after the window's recorded IL- parts
     python scripts\\ledger.py add "Trade: Benton gets Tatum; Hayden gets Barnes"
     python scripts\\ledger.py add "..." --dry-run      check only; writes nothing
     python scripts\\ledger.py list                      pending and recent entries, with states

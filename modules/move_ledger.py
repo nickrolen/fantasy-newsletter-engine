@@ -8,6 +8,7 @@ Nick types one line per group-chat move, as it happens:
 
     python scripts\\ledger.py add "Benton move: +Bane -Alexander-Walker"
     python scripts\\ledger.py add "Nick move: +Bane IL+Edwards"
+    python scripts\\ledger.py add "Nick move: +Chet Holmgren to IL"     (S5: a stash, no drop)
     python scripts\\ledger.py add "Trade: Benton gets Tatum; Hayden gets Barnes"
 
 TWO FILES, both private league state (config/STATE_MANIFEST.json):
@@ -19,6 +20,7 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
       {"row": "entry", "id": 1, "text": <as typed>, "kind": "move" | "trade",
        "parsed": {"manager", "add": [..], "drop": [..], "il_place": [..],
                   "il_activate": [..]}                         (a move; full names)
+               + "add_il": [X] for a stash ("+X to IL", S5); rows without it read as []
                | {"sides": [{"manager", "gets": [..]}, {...}]} (a trade),
        "claimed_at": <league clock, ISO>, "claim_week": N,     the budget week (rule 7)
        "window_week": N + 1, "window": "YYYY-MM-DD",           the Monday it takes effect
@@ -58,6 +60,17 @@ THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
     fails"); that warning is the only place an injury entry counts here;
   - an add that would put a team over 15 active must name its IL placement or
     a drop (15); an activation needs room the same way;
+  - a STASH ("+X to IL", S5; AR3's honest stash): an injured free agent added
+    straight into an IL slot, no drop, one part only. Applied after the
+    window's IL activations. The slot must be open by the ledger's own facts:
+    Yahoo's IL now minus the IL- parts recorded for that window (Nick, 12-01:
+    "recorded slots only"); a returner the plan would activate does NOT count
+    until his activation is entered (the refusal names him and the entry to
+    post first). Rule 2 at entry: a claim's stash must be out for the whole
+    joining week under an injury entry (roster_plan.out_all_week, the plan's
+    rule, the one advice_v2.stash_eligible uses for a claim); at the window
+    (checklist, re-check) his Yahoo tag alone (tag_il_eligible). It uses one
+    add like any claim and reserves him like any claim;
   - a claim cannot be cancelled (12); a claimed player may be dropped before
     he joins: the add, then the drop, in the same window, and the add counts;
   - a chat trade takes effect the following Monday, uses no adds (13), and is
@@ -201,9 +214,34 @@ SIDE_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+gets\s+(?P<players>
 # a part starts at the beginning or after whitespace: IL+ / IL- / + / -, then the name
 PART_RE = re.compile(r"(?:(?<=\s)|^)(IL\+|IL-|\+|-)(?=\S)", re.IGNORECASE)
 PART_KIND = {"+": "add", "-": "drop", "IL+": "il_place", "IL-": "il_activate"}
-PART_LABEL = {"add": "+", "drop": "-", "il_place": "IL+", "il_activate": "IL-"}
+PART_LABEL = {"add": "+", "drop": "-", "il_place": "IL+", "il_activate": "IL-", "add_il": "+"}
+# S5 (AR3's honest stash): "+X to IL" -- the add straight into an open IL slot, no drop, one part
+# only. THE ONE PATTERN: gm_price's Price: grammar imports it.
+TO_IL_RE = re.compile(r"^\+\s*(?P<add>\S.*?)\s+to\s+IL$", re.I)
+TO_IL_TAIL_RE = re.compile(r"\s+to\s+IL\s*$", re.I)
 GRAMMAR = ('"<Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]" (at least one part, '
-           'each at most once) or "Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]"')
+           'each at most once), "<Manager> move: +<add> to IL" (a stash: no drop, no other part) '
+           'or "Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]"')
+
+
+def stash_alone_text(manager: str, name: str) -> str:
+    """The refusal of a stash written with other parts (S5)."""
+    return (f"+{name} to IL is a stash, one part only: it names no drop and no other IL part. "
+            f"Enter the other parts as their own move first (an activation that frees the slot: "
+            f"`{manager} move: IL-<player> -<drop>`), then `{manager} move: +{name} to IL`")
+
+
+def twice_text(name: str, stash_pointer: bool) -> str:
+    """'named twice'; when an add is also an IL+ (+X IL+X), the pointer to the stash form."""
+    return (f"{name} is named twice in one entry"
+            + (f". To put an added free agent straight into an open IL slot (no drop), write "
+               f"`+{name} to IL`" if stash_pointer else ""))
+
+
+def entry_adds(parsed: dict) -> list:
+    """Every player a move entry adds: its +adds, then its stash (S5, add_il).
+    Rows written before S5 have no add_il: read as []."""
+    return list(parsed.get("add") or []) + list(parsed.get("add_il") or [])
 
 
 def _manager(typed: str, managers) -> str:
@@ -247,6 +285,14 @@ def parse(text: str, managers) -> dict:
         raise EntryRefused(f"not an entry: write {GRAMMAR}")
     manager = _manager(m.group("mgr"), managers)
     rest = m.group("rest")
+    st = TO_IL_RE.match(rest.strip())
+    if st:                                              # S5: "+X to IL", a stash
+        name = st.group("add").strip()
+        inner = PART_RE.search(name)
+        if inner:
+            raise EntryRefused(stash_alone_text(manager, name[:inner.start()].strip() or name))
+        return {"kind": "move", "manager": manager, "add": [], "drop": [], "il_place": [], "il_activate": [],
+                "add_il": [name]}
     pieces = PART_RE.split(rest)
     if pieces[0].strip():
         raise EntryRefused(f"{pieces[0].strip()!r} before the first part: every part starts with "
@@ -258,12 +304,20 @@ def parse(text: str, managers) -> dict:
         name = pieces[i + 1].strip()
         if not name:
             raise EntryRefused(f"a {PART_LABEL[kind]} with no player")
+        tail = TO_IL_TAIL_RE.search(name)
+        if tail:                                        # S5: "to IL" beside other parts
+            bare = name[:tail.start()].strip()
+            if kind != "add":
+                raise EntryRefused(f"\"{PART_LABEL[kind]}{name}\": only an add goes straight into an IL "
+                                   f"slot (`{manager} move: +<add> to IL`)")
+            raise EntryRefused(stash_alone_text(manager, bare))
         if out[kind]:
             raise EntryRefused(f"two {PART_LABEL[kind]} parts in one entry: one of each per entry; "
                                "enter a second move for the other")
-        if any(_same(name, x) for x in seen):
-            raise EntryRefused(f"{name} is named twice in one entry")
-        seen.append(name)
+        hit = next((k for k, x in seen if _same(name, x)), None)
+        if hit is not None:
+            raise EntryRefused(twice_text(name, {hit, kind} == {"add", "il_place"}))
+        seen.append((kind, name))
         out[kind].append(name)
     if not seen:
         raise EntryRefused(f"a move with no parts: write {GRAMMAR}")
@@ -358,6 +412,14 @@ def _validate_entry_rows(rows: list, where: str) -> None:
                                   "(ids run 1, 2, 3 ... with no gaps)")
             if r["kind"] not in ("move", "trade"):
                 raise LedgerError(f"{where} row {i}: kind {r['kind']!r}")
+            if r["kind"] == "move" and "add_il" in (r["parsed"] or {}):
+                q = r["parsed"]                        # S5: a stash, one part only
+                if not (isinstance(q["add_il"], list) and len(q["add_il"]) == 1
+                        and isinstance(q["add_il"][0], str) and q["add_il"][0]):
+                    raise LedgerError(f"{where} row {i}: add_il must be one player, not {q['add_il']!r}")
+                other = [k for k in ("add", "drop", "il_place", "il_activate") if q.get(k)]
+                if other:
+                    raise LedgerError(f"{where} row {i}: a stash (add_il) with other parts {other}")
             ids.append(r["id"])
         elif kind == "void":
             for k in ("entry", "by", "on", "reason"):
@@ -537,6 +599,56 @@ class World:
                 f"Monday's window ({day:%a %m-%d}) or the move fails")
         return False, why[:-1] + f"; no injury entry covers {day:%a %m-%d} either)", None
 
+    def entry_projection(self, name: str):
+        """His INJURY_OVERRIDES entry as the roster plan reads it (a
+        PlayerProjection's out_weeks and return_date, projections.py: the
+        return date only with a return week), for roster_plan's rules; None
+        without an entry."""
+        from types import SimpleNamespace
+        from .data_loader import PlayerIndex
+        e = PlayerIndex({o["player_name"]: o for o in self.overrides or []}).get(name)
+        if e is None:
+            return None
+        return SimpleNamespace(player_name=e["player_name"], out_weeks=list(e.get("out_weeks") or []),
+                               return_date=e.get("return_date") if e.get("return_week") else None)
+
+    def stash_entry_check(self, name: str, week: int) -> tuple:
+        """(eligible, why) for a stash CLAIM when it is made (S5, rule 2 on the
+        joining Monday): the plan's rule, roster_plan.out_all_week -- an
+        injury entry out for the whole of `week` (entry-as-O) -- the rule
+        advice_v2.stash_eligible applies to a chat move and chat_il_eligible to
+        rostered players. A tag today is not enough: Monday's tag is unknown
+        (AR3 decision 4). At the window the tag alone decides (il_eligible)."""
+        from . import absence
+        from .roster_plan import out_all_week
+        if out_all_week(self.entry_projection(name), int(week)):
+            return True, f"out all of week {int(week)} under his injury entry"
+        tag = self.tag(name)
+        now = (f"; his {absence.normalised_tag(tag)} tag now counts only at the window itself"
+               if tag_il_eligible(tag, self.eligible_tags) else "")
+        return False, (f"{name} can't go straight into an IL slot as a claim: on the joining Monday "
+                       f"(week {int(week)}) a claim's stash must be out for that whole week under an "
+                       f"injury entry (rule 2, the plan's rule){now}. Enter his injury first, or write "
+                       f"`+{name} -<drop>`")
+
+    def stash_full_text(self, manager: str, name: str, team, week: int, day: date) -> str:
+        """The refusal when a stash finds the IL full at its window (S5, Nick
+        12-01: the ledger counts only RECORDED activations). Names the occupant
+        the plan would bring back there (roster_plan's own availability rule)
+        and the entry to post first."""
+        from .roster_plan import _available_from
+        base = (f"{manager}'s IL slots are full at the {day:%m-%d} window ({', '.join(team.il)}): "
+                f"+{name} to IL needs an open slot, counted after that window's recorded activations "
+                "(IL- parts)")
+        back = [x for x in team.il if _available_from(self.entry_projection(x), int(week), day)]
+        if back:
+            r = back[0]
+            drop = " -<drop>" if len(team.active) >= self.active_spots else ""
+            return (base + f". {r} is back by then and the plan would activate him there, but the ledger "
+                           f"counts only recorded moves: post his activation first, `{manager} move: "
+                           f"IL-{r}{drop}`, then this entry")
+        return base + f", and nobody in them is back by then. Write `+{name} -<drop>` instead"
+
     @classmethod
     def from_base(cls, base_path=".", now: datetime = None, data=None) -> "World":
         """The world from a league folder: ROSTERS.json and IL_SLOTS.json (which
@@ -593,10 +705,11 @@ class World:
 # the window: an entry's effect, in the checklist's order
 # =============================================================================
 
-PHASES = ("il_place", "drop", "trade", "add", "drop_after_join", "il_activate")
+PHASES = ("il_place", "drop", "trade", "add", "drop_after_join", "il_activate", "add_il")
 PHASE_TEXT = {"il_place": "IL placements", "drop": "drops", "trade": "trades", "add": "adds",
               "drop_after_join": "drops of players who join in this window (rule 12)",
-              "il_activate": "IL activations"}
+              "il_activate": "IL activations",
+              "add_il": "adds straight into an open IL slot (stashes; after the activations)"}
 
 
 def is_open(world: World, entry: dict) -> bool:
@@ -619,7 +732,19 @@ def _parts(e: dict) -> list:
                 + [("trade", b["manager"], n, a["manager"]) for n in b["gets"]])
     m = p["manager"]
     return ([("il_place", m, n, None) for n in p["il_place"]] + [("drop", m, n, None) for n in p["drop"]]
-            + [("add", m, n, None) for n in p["add"]] + [("il_activate", m, n, None) for n in p["il_activate"]])
+            + [("add", m, n, None) for n in p["add"]] + [("il_activate", m, n, None) for n in p["il_activate"]]
+            + [("add_il", m, n, None) for n in p.get("add_il") or []])
+
+
+def _stash_dropped(parts: list) -> None:
+    """Rule 12 for a stash: a stash claim whose player the same manager drops
+    in the window he joins in never takes the IL slot -- he joins and leaves
+    as an ordinary claimed add. Re-labels such "add_il" parts "add", in place
+    ([{"phase", "manager", "player"}])."""
+    for x in parts:
+        if x["phase"] == "add_il" and any(y["phase"] == "drop" and y["manager"] == x["manager"]
+                                          and _same(y["player"], x["player"]) for y in parts):
+            x["phase"] = "add"
 
 
 class _Team:
@@ -667,14 +792,16 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
     """Apply `ents` (live entries, in entry order) window by window up to
     `upto_week`, each window in the checklist's order: IL placements, drops,
     trades, adds, drops of players joining in that window (rule 12), IL
-    activations. Parts of entries in `strict` get every check (IL eligibility
+    activations, then stashes (S5: "+X to IL" straight into a slot open after
+    the activations). Parts of entries in `strict` get every check (IL eligibility
     on the window day, room, presence); a part of any other entry that is
     already reflected in Yahoo's roster (applied before the sync caught up) is
     skipped, and one that can no longer apply is noted, never raised.
 
     at_entry: an entry being made (make_entry): IL eligibility by
-    World.il_entry_check (an injury entry is accepted with a warning);
-    otherwise by the tag alone, World.il_eligible (task 47).
+    World.il_entry_check (an injury entry is accepted with a warning), a
+    stash's by World.stash_entry_check (out the whole joining week under an
+    injury entry); otherwise by the tag alone, World.il_eligible (task 47).
 
     Returns {"teams": {m: _Team}, "lines": {week: [line]}, "problems":
     [(entry id, manager, reason)], "notes": [...], "warnings": [(entry id,
@@ -690,6 +817,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
             for ph, m, n, other in _parts(e):
                 parts.append({"phase": ph, "manager": m, "player": n, "other": other, "entry": e["id"],
                               "strict": e["id"] in strict})
+        _stash_dropped(parts)
         claimed_here = [(x["manager"], x["player"]) for x in parts if x["phase"] == "add"]
         for x in parts:
             if x["phase"] == "drop" and not teams[x["manager"]].has(x["player"]) \
@@ -805,6 +933,29 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         problem(x, f"{m}'s active roster is full at the {day:%m-%d} window: IL-{n} "
                                    "needs a drop (-Player)")
                         continue
+                elif ph == "add_il":
+                    # S5: a stash -- straight into an IL slot open AFTER this window's activations
+                    # (the IL- parts recorded for it; Nick 12-01: recorded slots only), no drop
+                    if t.has(n):
+                        if x["strict"]:
+                            problem(x, f"{n} is already on {m}'s roster")
+                        continue
+                    if x["strict"]:
+                        if at_entry:
+                            ok, why = world.stash_entry_check(n, w)
+                        else:
+                            ok, why = world.il_eligible(n, check_day or day)
+                        if not ok:
+                            problem(x, why)
+                            continue
+                    if len(t.il) >= world.il_slots:
+                        if x["strict"]:
+                            problem(x, world.stash_full_text(m, n, t, w, day))
+                        else:
+                            notes.append(f"entry {x['entry']}: +{n} to IL skipped, {m}'s IL slots are full "
+                                         f"({', '.join(t.il)})")
+                        continue
+                    t.il.append(n)
                 out_lines.append(label)
         for m, t in teams.items():
             if len(t.active) > world.active_spots:
@@ -826,7 +977,7 @@ def pool(world: World, ents: list) -> dict:
     out = {n: None for n in world.playerlist if n not in rostered}
     for e in ents:
         for ph, m, n, _ in _parts(e):
-            if ph == "add":
+            if ph in ("add", "add_il"):
                 out.pop(_in(n, out) or n, None)
             elif ph == "drop":
                 out.pop(_in(n, out) or n, None)
@@ -838,7 +989,7 @@ def reserved_by(ents: list, name: str) -> Optional[dict]:
     hit = None
     for e in ents:
         for ph, m, n, _ in _parts(e):
-            if ph == "add" and _same(n, name):
+            if ph in ("add", "add_il") and _same(n, name):
                 hit = e
             elif ph == "drop" and _same(n, name):
                 hit = None
@@ -854,7 +1005,7 @@ def budget_claims(ents: list) -> list:
     for e in ents:
         if e.get("voided") or e["kind"] != "move":
             continue
-        for n in e["parsed"]["add"]:
+        for n in entry_adds(e["parsed"]):                 # S5: a stash is an add like any claim
             out.append({"manager": e["parsed"]["manager"], "player": n, "window": e["window"],
                         "claim_week": int(e["claim_week"]), "entry": e["id"]})
     return out
@@ -933,6 +1084,8 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
     out = {"kind": "move", "manager": m,
            "add": [resolve_name(n, world.universe, "(+add)") for n in parsed["add"]],
            "drop": [], "il_place": [], "il_activate": []}
+    if parsed.get("add_il"):                            # S5: a stash
+        out["add_il"] = [resolve_name(n, world.universe, "(+add to IL)") for n in parsed["add_il"]]
     for kind in ("drop", "il_place", "il_activate"):
         for n in parsed[kind]:
             # rule 12: a claimed player may be dropped before he joins
@@ -944,7 +1097,7 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
                     out[kind].append(resolve_name(n, pend, f"(-drop, {m}'s pending claims)"))
                 else:
                     raise
-    names = [x for k in ("add", "drop", "il_place", "il_activate") for x in out[k]]
+    names = [x for k in ("add", "drop", "il_place", "il_activate", "add_il") for x in out.get(k) or []]
     if any(_same(a, b) for i, a in enumerate(names) for b in names[i + 1:]):
         raise EntryRefused("the same player is named twice in one entry")
     return out
@@ -990,7 +1143,7 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
     claims = {}
     for e in lv:
         if e["kind"] == "move" and int(e["window_week"]) == ww:
-            claims.setdefault(e["parsed"]["manager"], []).extend(e["parsed"]["add"])
+            claims.setdefault(e["parsed"]["manager"], []).extend(entry_adds(e["parsed"]))
     coming["_claims"] = claims
     full = resolve(world, parsed, coming)
     new = {"row": "entry", "id": len(ents) + 1, "text": text.strip(), "kind": parsed["kind"],
@@ -1005,10 +1158,11 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
         new["issue"] = int(issue)
     checks = []
     # adds: in the coming week's pool (rules 10-11), and the claim week's budget (rule 7)
-    if full["kind"] == "move" and full["add"]:
+    adds = entry_adds(full) if full["kind"] == "move" else []
+    if adds:
         fa = pool(world, lv)
         rostered = roster_index(world.rosters)
-        for n in full["add"]:
+        for n in adds:
             hit = _in(n, fa)
             if hit is not None:
                 dropped_by = fa[hit]
@@ -1027,12 +1181,12 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
                                    "engine cannot place or price him; refetch PLAYERLIST or ask")
             raise EntryRefused(f"{n} is not a free agent for the coming week")
         used = adds_used(world, ents, states, cw).get(full["manager"], [])
-        if len(used) + len(full["add"]) > world.budget:
+        if len(used) + len(adds) > world.budget:
             raise EntryRefused(f"{full['manager']} has used {len(used)} of {world.budget} adds in week "
                                f"{cw} ({', '.join(used)}): a claim posted now counts in week {cw} "
                                f"(rule 7), and the league's limit is {world.budget} (Yahoo's 6 "
                                "notwithstanding)")
-        checks.append(f"week {cw} adds: {len(used)} used before, {len(used) + len(full['add'])} of "
+        checks.append(f"week {cw} adds: {len(used)} used before, {len(used) + len(adds)} of "
                       f"{world.budget} with this one")
     # the roster after the window: rules 1-3, 15
     after = simulate(world, lv + [new], ww, strict={new["id"]}, at_entry=True)
@@ -1055,6 +1209,11 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
         for n in full["il_place"]:
             checks.append(f"IL+{n}: {world.il_entry_check(n, wday)[1]} now; only his Yahoo tag counts "
                           "at the window")
+    if full["kind"] == "move" and full.get("add_il"):
+        for n in full["add_il"]:
+            checks.append(f"+{n} to IL: {world.stash_entry_check(n, ww)[1]} (rule 2 for a claim); an IL "
+                          f"slot is open after the {wday:%m-%d} window's recorded activations; only his "
+                          "Yahoo tag counts at the window")
     new["checks"] = checks + [f"WARNING: {w_}" for w_ in warns]
     if warns:
         new["warnings"] = warns
@@ -1125,7 +1284,8 @@ def _line_text(x: dict) -> str:
             "trade": f"{m} gets {n} from {x.get('other')} (trade)",
             "add": f"{m}: add {n}",
             "drop_after_join": f"{m}: drop {n} (just added; rule 12)",
-            "il_activate": f"{m}: activate {n} from the IL slot"}[x["phase"]]
+            "il_activate": f"{m}: activate {n} from the IL slot",
+            "add_il": f"{m}: add {n} straight into an open IL slot (no drop)"}[x["phase"]]
 
 
 line_text = _line_text          # one checklist line in words (the hub's grid note uses it too)
@@ -1181,7 +1341,7 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
                                         "orders this team"}
                 break
     order = {ph: i for i, ph in enumerate(("il_place", "il_swap", "drop", "trade", "add",
-                                           "drop_after_join", "il_activate"))}
+                                           "drop_after_join", "il_activate", "add_il"))}
     lines = [x for x in block["lines"] if x["team"] not in stopped]
     lines.sort(key=lambda x: (order[x["phase"]], world.managers.index(x["team"])
                               if x["team"] in world.managers else 99, x["entry"]))
@@ -1194,7 +1354,8 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
                       for i, x in enumerate(lines)],
             "stopped": sorted(stopped.values(), key=lambda s: s["team"]),
             "order": ("IL placements, then drops, trades, adds, then drops of players who join in "
-                      "this window (rule 12), then IL activations; every drop before every add."),
+                      "this window (rule 12), then IL activations, then adds straight into an IL slot; "
+                      "every drop before every add."),
             "notes": sim["notes"]}
 
 
@@ -1254,7 +1415,14 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                 was applied twice.
     Plus every Yahoo transaction since ledger_verify_from outside a Monday
     window that no entry matches (rule 4), once each. The ledger never edits
-    Yahoo or the logs."""
+    Yahoo or the logs.
+
+    A stash ("+X to IL", S5): Yahoo logs only "add X" -- putting him in the IL
+    slot is not a transaction. Its add is matched like any add; once the
+    window has closed, Yahoo's IL slots should show him. If they show him
+    active instead, the entry is still applied (the claim was honoured: the
+    add, its budget week, the reservation) and the report carries a FLAG,
+    not a failure; nothing is guessed about why."""
     ents = entries(rows)
     stamp = world.now.isoformat(timespec="seconds")
     new, report = [], {"applied": [], "missing": [], "conflict": [], "pending": [], "unmatched": [],
@@ -1269,8 +1437,8 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
         win = [t for t in world.transactions if opened <= _tx_time(t) < close]
         keys, unmatched, conflicts = [], [], []
         for ph, m, n, other in _parts(e):
-            if ph in ("add", "drop", "trade"):
-                action = "trade" if ph == "trade" else ph
+            if ph in ("add", "drop", "trade", "add_il"):
+                action = {"trade": "trade", "add_il": "add"}.get(ph, ph)
                 side = "from" if ph == "drop" else "to"
                 hits = _player_hits(win, action, m, n, side)
                 if len(hits) > 1 and ph != "drop":
@@ -1280,7 +1448,7 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                     keys += [t["key"] for t in hits]
                 else:
                     unmatched.append(f"{PART_LABEL.get(ph, m + ' gets ')}{n}")
-            if ph in ("add", "trade"):
+            if ph in ("add", "trade", "add_il"):
                 claimed = datetime.fromisoformat(e["claimed_at"])
                 for t in world.transactions:
                     if _tx_time(t) <= claimed:
@@ -1291,8 +1459,8 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                                 and _same(p["name"], n):
                             conflicts.append(f"{n}, reserved by {m} (entry {e['id']}), was added by "
                                              f"{to} at {t['time'][:16].replace('T', ' ')} ({t['key']})")
-        il_bad = []
-        il_parts = [(ph, n) for ph, m, n, _ in _parts(e) if ph in ("il_place", "il_activate")]
+        il_bad, il_flags = [], []
+        il_parts = [(ph, n) for ph, m, n, _ in _parts(e) if ph in ("il_place", "il_activate", "add_il")]
         if il_parts and world.now >= close:
             if world.il_week != ww:
                 il_bad.append(f"IL parts not checked: Yahoo's IL file is week {world.il_week}, "
@@ -1305,6 +1473,10 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                         unmatched.append(f"IL+{n} (not in {m}'s IL slot after the window)")
                     if ph == "il_activate" and _in(n, il_now) is not None:
                         unmatched.append(f"IL-{n} (still in {m}'s IL slot after the window)")
+                    if ph == "add_il" and _in(n, il_now) is None:
+                        il_flags.append(f"+{n} to IL: Yahoo shows him in {m}'s active roster, not an IL "
+                                        "slot, after the window (Yahoo logs only the add: the entry is "
+                                        "applied; check his slot)")
         label = f"entry {e['id']} ({e['text']})"
         if conflicts:
             row = {"row": "state", "entry": e["id"], "state": "conflict", "at": stamp, "by": run_id,
@@ -1316,9 +1488,10 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
             report["flags"].append(f"{label}: {il_bad[0]}")
         elif not unmatched and (world.now >= close or not il_parts):
             row = {"row": "state", "entry": e["id"], "state": "applied", "at": stamp, "by": run_id,
-                   "why": "matched in Yahoo", "transactions": sorted(set(keys))}
+                   "why": "; ".join(["matched in Yahoo"] + il_flags), "transactions": sorted(set(keys))}
             new.append(row)
             report["applied"].append(label)
+            report["flags"] += [f"{label}: {f}" for f in il_flags]
         elif world.now >= close:
             row = {"row": "state", "entry": e["id"], "state": "missing", "at": stamp, "by": run_id,
                    "why": f"the {wday:%m-%d} window closed {close:%H:%M} without "
@@ -1387,7 +1560,9 @@ def shadow_compare(base_path, schedule: dict, ents: list) -> dict:
 
 def known_moves(base_path=".", now: datetime = None) -> dict:
     """{window week: {manager: {"il_place", "drop", "add", "il_activate"}}}
-    from every pending, unvoided entry whose window is still open: the roster
+    (plus "add_il" for a stash, S5: roster_plan._apply_known puts him straight
+    into IL after the window's activations, as advice_v2.known_for writes an
+    il_stash move) from every pending, unvoided entry whose window is still open: the roster
     plan's KNOWN pickups (roster_plan.build(known=...)). Read only in "on"
     mode (roster_plan.for_run asks mode() first). A trade is a drop for the
     giver and an add for the getter."""
@@ -1407,7 +1582,19 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
             if ph == "trade":
                 w.setdefault(other, {"il_place": [], "drop": [], "add": [], "il_activate": []})["drop"].append(n)
                 ph = "add"
+            if ph == "add_il":                         # S5: roster_plan._apply_known's stash key
+                w.setdefault(m, {"il_place": [], "drop": [], "add": [], "il_activate": []}) \
+                    .setdefault("add_il", []).append(n)
+                continue
             w.setdefault(m, {"il_place": [], "drop": [], "add": [], "il_activate": []})[ph].append(n)
+    for w in out.values():                             # rule 12: a stash dropped as he joins is a plain add
+        for mv in w.values():
+            for n in list(mv.get("add_il") or []):
+                if any(_same(n, d) for d in mv["drop"]):
+                    mv["add_il"].remove(n)
+                    mv["add"].append(n)
+            if "add_il" in mv and not mv["add_il"]:
+                del mv["add_il"]
     return out
 
 
@@ -1455,12 +1642,13 @@ def hub_view(base_path, now: datetime, nba_schedule, *, feed_days: int = 7) -> d
             for ph, m, n, other in _parts(e):
                 info = {"manager": m, "window": e["window"], "entry": e["id"]}
                 chips = out["chips"].setdefault(m, {})
-                if ph == "add":
+                if ph in ("add", "add_il"):
                     out["dropped"].pop(n, None)
                     out["claimed"][n] = info
                     out["joins"].setdefault(m, []).append(
                         {"player": n, "window": e["window"], "entry": e["id"],
-                         "text": f"+ {n} joins {_mon(wday)} (claimed {_mon(claimed.date())})"})
+                         "text": f"+ {n} joins {_mon(wday)}{' to IL' if ph == 'add_il' else ''} "
+                                 f"(claimed {_mon(claimed.date())})"})
                     out["pending_adds"].setdefault(int(e["claim_week"]), {}).setdefault(m, []).append(n)
                     out["live_claims"].append({"manager": m, "player": n, "window": e["window"],
                                                "claim_week": int(e["claim_week"]), "entry": e["id"]})
@@ -1528,9 +1716,11 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
         parts = ([{"kind": "add", "marker": PART_MARKER["add"], "text": f"claimed {n}"} for n in p["add"]]
                  + [{"kind": "drop", "marker": PART_MARKER["drop"], "text": f"dropped {n}"} for n in p["drop"]]
                  + [{"kind": "il", "marker": "IL", "text": f"{n} to IL"} for n in p["il_place"]]
-                 + [{"kind": "il", "marker": "IL", "text": f"{n} off IL"} for n in p["il_activate"]])
+                 + [{"kind": "il", "marker": "IL", "text": f"{n} off IL"} for n in p["il_activate"]]
+                 + [{"kind": "add", "marker": PART_MARKER["add"], "text": f"claimed {n} to IL"}
+                    for n in p.get("add_il") or []])
         who = p["manager"]
-        note = (f"group chat; week {e['claim_week']} budget; applied {_mon(wday)}" if p["add"]
+        note = (f"group chat; week {e['claim_week']} budget; applied {_mon(wday)}" if entry_adds(p)
                 else f"group chat; applied {_mon(wday)}")
     if e.get("voided"):
         note += f"; voided: {e['voided']['reason']}"
@@ -1596,7 +1786,7 @@ def checklist_for_nick(cl: dict, rows: list, states: list, *, ids=None,
         out.append(t)
         for x in [x for x in cl["lines"] if x["team"] == t]:
             out.append(f"  {x['n']:2d}. {x['text']}  [{sts.get(x['entry'], 'pending')}; entry {x['entry']}]")
-            if x["phase"] == "add":
+            if x["phase"] in ("add", "add_il"):
                 pid = ids.get(x["player"]) if ids is not None else None
                 out.append("      " + (yahoo_add_url(league_key, pid) if pid is not None and league_key
                                        else f"no Yahoo add link: {x['player']} has no Yahoo id on file"))
