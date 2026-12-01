@@ -268,7 +268,7 @@ def by_week(transactions: list, rulings, schedule: dict, ledger, counts: dict, *
         if st not in ("pending", "missing", "conflict"):
             continue
         claims = [{"manager": e["parsed"]["manager"], "player": n, "window": e["window"]}
-                  for n in (e["parsed"].get("add") or [])] if e["kind"] == "move" else []
+                  for n in ml.entry_adds(e["parsed"])] if e["kind"] == "move" else []   # S5: a stash's add too
         if st == "pending" and claims and all(ml.claim_in_log(transactions, c) for c in claims):
             continue                                   # Yahoo's move shows it
         claimed = datetime.fromisoformat(e["claimed_at"])
