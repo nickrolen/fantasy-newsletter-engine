@@ -191,6 +191,15 @@ def _row(s, m: str, st: dict, rr: dict, n: int) -> dict:
             "better": s.better, "tip": f"ts_{s.key}", "why_not": why}
 
 
+def stat_row(st: dict, ranks: dict, key: str, m: str) -> dict:
+    """One stat's row for one manager exactly as Team > Stats shows it (its
+    value string, its rank text, a neutral stat's "most"/"2nd most" badge):
+    st is team_stats.season_stats' result, ranks team_stats.rank_all's. The
+    GM scout reads it (S4, 12-01): one formatter, never a second copy."""
+    rr = {mm: ranks[mm][key] for mm in st["managers"]}
+    return _row(ts.STAT[key], m, st, rr, len(st["managers"]))
+
+
 def _tile(k: str, by_key: dict, odds: Optional[dict], current: bool) -> dict:
     """One Summary tile: its chip's row, its small line and the chip it opens."""
     if k == "title_odds":

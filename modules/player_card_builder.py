@@ -578,6 +578,12 @@ def build_player_cards(
 
     all_time = records.get("all_time", {})
     pick_values = draft_round_values            # the round table (or None): _build_draft_history reads it
+    # S4 job 1: who has each player on his roster now (ROSTERS.json), so the
+    # ownership timeline shows a new owner before his first logged game.
+    # The rosters spell a name without accents; a card may carry Yahoo's:
+    # matched by the PlayerIndex rules.
+    roster_owner = PlayerIndex({p: m for m, ps in ((rosters or {}).get("rosters") or {}).items()
+                                for p in (ps or [])})
 
     # --- Pre-index historical data ---
     print("  Indexing historical game logs...")
@@ -632,6 +638,7 @@ def build_player_cards(
             current_season_key=current_season_key,
             sp_data=sp_lookup.get(name),
             nba_lines=lines, nba_note=note,
+            roster_manager=roster_owner.get(name),
         )
         cards.append(card)
 
@@ -693,7 +700,8 @@ def build_player_cards(
                 current_games=_rows("cur", current_by_player, name),
                 playerlist=playerlist, all_time=all_time,
                 drafts=_rows("draft", drafts_by_player, name), trades=_rows("trade", trades_by_player, name),
-                pick_values=pick_values, current_season_key=current_season_key, sp_data=None)
+                pick_values=pick_values, current_season_key=current_season_key, sp_data=None,
+                roster_manager=roster_owner.get(name))
             card["composite_rank_fppg"] = card["composite_rank_total"] = card["composite_rank"] = None
             card["overall_rank"] = None
             cards.append(card)
@@ -845,10 +853,12 @@ def _build_single_card(
     *,
     nba_lines: list | None,
     nba_note: str | None,
+    roster_manager: str | None = None,
 ) -> dict:
     """Build a complete player card for one player. nba_lines: his NBA
     season, every day [[iso, points, games], ...] (player_actuals.card_lines),
-    or None with nba_note saying why."""
+    or None with nba_note saying why. roster_manager: whose roster he is on
+    now (ROSTERS.json), or None (the ownership timeline's last owner)."""
 
     plist = playerlist.get(name) or {}
     extra = bool(kw_data.get("_extra"))
@@ -1017,7 +1027,8 @@ def _build_single_card(
     # 6. OWNERSHIP TIMELINE
     # =========================================================================
     card["ownership_timeline"] = _build_ownership_timeline(
-        name, hist_games, current_games, drafts, trades, current_season_key
+        name, hist_games, current_games, drafts, trades, current_season_key,
+        roster_manager=roster_manager,
     )
 
     # =========================================================================
@@ -1261,9 +1272,18 @@ def _build_ownership_timeline(
     drafts: list[dict],
     trades: list[dict],
     current_season_key: str,
+    roster_manager: str | None = None,
 ) -> list[dict]:
     """
     Build a season-by-season ownership timeline showing ALL ownership events.
+
+    roster_manager (S4 job 1, 12-01): the manager whose roster he is on now.
+    The stints come from game logs, so a new owner (a pickup, a claim, a
+    trade) was missing until his first logged game. When roster_manager is
+    not the last stint of the current season (or the season has no stint
+    yet), he is appended with how he got the player, by the same rules as a
+    logged stint; once his first game is logged, the stint comes from the
+    log and nothing is appended (no duplicate).
 
     Returns a list of dicts per season:
         {
@@ -1302,6 +1322,12 @@ def _build_ownership_timeline(
                 stints[-1] = (mgr, stints[-1][1], date_str)
             else:
                 stints.append((mgr, date_str, date_str))
+
+    # The current owner before his first logged game: a stint with no dates
+    if roster_manager:
+        stints = season_stints[current_season_key]
+        if not stints or stints[-1][0] != roster_manager:
+            stints.append((roster_manager, None, None))
 
     # --- Step 2: Build lookup tables ---
     draft_lookup = {}
@@ -1364,8 +1390,10 @@ def _build_ownership_timeline(
                         acquired_via = "keeper" if draft_info["is_keeper"] else "draft"
                     else:
                         # No draft record for this season -- was player dropped then re-picked?
-                        # Check if first game is well after season start (mid-season pickup)
-                        if _is_mid_season_pickup(first_date, sk):
+                        # Check if first game is well after season start (mid-season pickup).
+                        # No game yet (the current owner, S4): a keeper has a draft
+                        # record (keepers sit at the end of the draft), so a pickup.
+                        if first_date is None or _is_mid_season_pickup(first_date, sk):
                             acquired_via = "waiver"
                         else:
                             acquired_via = "keeper"

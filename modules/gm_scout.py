@@ -171,10 +171,12 @@ def grid_summary(g, manager: str, weeks) -> list:
 def _stats(ctx, manager: str) -> dict:
     from . import team_stats as ts
     from .data_loader import CURRENT_SEASON
+    from .hub_v2 import team_stats_parts as tsp
     root = Path(ctx.base).resolve()
     S = ts.load_season(CURRENT_SEASON, root, ctx.data)
     st = ts.season_stats(S, root)
-    rk = ts.rank_all(st).get(manager) or {}
+    ranks = ts.rank_all(st)
+    rk = ranks.get(manager) or {}
     label = {s.key: s.label for s in ts.STATS}
     better = {s.key: s.better for s in ts.STATS}
     out = []
@@ -182,9 +184,11 @@ def _stats(ctx, manager: str) -> dict:
         x = rk.get(k)
         if x is None:
             continue
+        row = tsp.stat_row(st, ranks, k, manager)         # S4: Team > Stats' own strings
         out.append({"key": k, "label": label.get(k, k), "value": x.get("value"), "rank": x.get("rank"),
                     "of": len(st.get("managers") or []), "league_avg": x.get("league_avg"),
-                    "better": better.get(k), "unsupported": (st.get("support") or {}).get(k)})
+                    "better": better.get(k), "unsupported": (st.get("support") or {}).get(k),
+                    "text": row["value"], "rank_text": row["rank"]})
     return {"season": CURRENT_SEASON, "through": st.get("last_day") and str(st.get("last_day")),
             "lines": out}
 
@@ -349,12 +353,10 @@ def summary_text(res: dict) -> str:
     if st.get("lines"):
         L.append("")
         L.append("Team \u203a Stats (rank of 4):")
-        for x in st["lines"]:
+        for x in st["lines"]:                         # S4: Team > Stats' strings, value and rank
             if x.get("unsupported") or x.get("value") is None:
                 continue
-            v = x["value"]
-            vt = f"{v:.1f}" if isinstance(v, float) else str(v)
-            L.append(f"  {x['label']}: {vt}" + (f" (rank {x['rank']})" if x.get("rank") else ""))
+            L.append(f"  {x['label']}: {x['text']}" + (f" ({x['rank_text']})" if x.get("rank_text") else ""))
     ad = res.get("advice") or {}
     L.append("")
     if ad.get("balanced"):

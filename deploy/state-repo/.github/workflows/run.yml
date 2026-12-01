@@ -578,7 +578,11 @@ jobs:
 
       # -- step 3a, decision 13b: a passed return date still tagged O/OFS (or with
       #    no Yahoo tag known): one issue per player while it is open (deduped by
-      #    title); an open one no longer listed tonight is closed
+      #    title); an open one no longer listed tonight is closed. The rest
+      #    entries' issues ride the same flow (IA2); S4: the back-to-back flags
+      #    carry their own label, rest-flag (returns_issue.label, LABELS). The
+      #    dedupe looks across both labels, so an open flag still labelled
+      #    return-passed is relabelled, never opened a second time
       - name: Open or close the passed-return issues
         if: always() && steps.run.outputs.returns == 'true'
         env:
@@ -587,21 +591,42 @@ jobs:
         run: |
           s=engine/scripts/returns_issue.py
           args=(--runs-file engine/output/nightly_runs.jsonl --skip "${ROWS:-0}")
-          python3 "$s" titles "${args[@]}" > "$RUNNER_TEMP/returns.txt"
+          labels="return-passed rest-flag"
+          python3 "$s" labelled "${args[@]}" > "$RUNNER_TEMP/returns.tsv"
+          cut -f2- "$RUNNER_TEMP/returns.tsv" > "$RUNNER_TEMP/returns.txt"
           gh label create return-passed --repo "$GITHUB_REPOSITORY" --color 5319E7 \
             --description "An injury entry's return date passed and he is still out: push or remove" --force
-          gh issue list --repo "$GITHUB_REPOSITORY" --label return-passed --state open --limit 100 \
-            --json number,title --jq '.[] | "\(.number)\t\(.title)"' > "$RUNNER_TEMP/returns_open.tsv"
-          while IFS= read -r t; do
+          gh label create rest-flag --repo "$GITHUB_REPOSITORY" --color 1D76DB \
+            --description "A player keeps sitting back-to-back second nights: a rest entry?" --force
+          # the flow's open issues under either label: number, labels, title
+          for l in $labels; do
+            gh issue list --repo "$GITHUB_REPOSITORY" --label "$l" --state open --limit 100 \
+              --json number,title,labels --jq '.[] | "\(.number)\t\([.labels[].name] | join(","))\t\(.title)"'
+          done | sort -u > "$RUNNER_TEMP/returns_open.tsv"
+          while IFS=$'\t' read -r l t; do
             [ -z "$t" ] && continue
-            if cut -f2- "$RUNNER_TEMP/returns_open.tsv" | grep -qxF -- "$t"; then echo "open already: $t"; continue; fi
+            ln="$(cut -f3- "$RUNNER_TEMP/returns_open.tsv" | grep -nxF -- "$t" | head -n1 | cut -d: -f1 || true)"
+            if [ -n "$ln" ]; then
+              echo "open already: $t"
+              IFS=$'\t' read -r n have _ < <(sed -n "${ln}p" "$RUNNER_TEMP/returns_open.tsv")
+              case ",$have," in *",$l,"*) ;; *) gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --add-label "$l" ;; esac
+              for o in $labels; do
+                [ "$o" = "$l" ] && continue
+                case ",$have," in *",$o,"*) gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label "$o" ;; esac
+              done
+              continue
+            fi
             python3 "$s" body "${args[@]}" --title "$t" --run-url "$RUN_URL" > "$RUNNER_TEMP/returns_body.md"
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$t" --label return-passed --body-file "$RUNNER_TEMP/returns_body.md"
-          done < "$RUNNER_TEMP/returns.txt"
-          while IFS=$'\t' read -r n t; do
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$t" --label "$l" --body-file "$RUNNER_TEMP/returns_body.md"
+          done < "$RUNNER_TEMP/returns.tsv"
+          while IFS=$'\t' read -r n have t; do
             [ -z "$n" ] && continue
             if ! grep -qxF -- "$t" "$RUNNER_TEMP/returns.txt"; then
-              gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "Answered: no longer a passed return date ($RUN_URL)"
+              case ",$have," in
+                *",rest-flag,"*) why="Closed: no longer flagged (a rest entry was set or the pattern faded)" ;;
+                *) why="Answered: no longer a passed return date" ;;
+              esac
+              gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "$why ($RUN_URL)"
             fi
           done < "$RUNNER_TEMP/returns_open.tsv"
 

@@ -2,7 +2,8 @@
 """
 returns_issue.py -- the passed-return issues (decision 13b, Step 3a). Standard library only.
 
-    python3 scripts/returns_issue.py titles --runs-file output/nightly_runs.jsonl --skip N
+    python3 scripts/returns_issue.py titles   --runs-file output/nightly_runs.jsonl --skip N
+    python3 scripts/returns_issue.py labelled --runs-file output/nightly_runs.jsonl --skip N
     python3 scripts/returns_issue.py body   --runs-file output/nightly_runs.jsonl --skip N --title T --run-url URL
 
 The nightly run's returns step (modules/nightly.step_returns) checks every
@@ -17,6 +18,15 @@ IA2: the rest entries' issues ride the same flow (the block's "rest_issues",
 modules/nightly._rest_issues): a rest entry due for review, one Yahoo now tags
 OFS, and the data's back-to-back flags (modules/rest_patterns). Each title is
 stable while it stands, so the dedupe and the closing work unchanged.
+
+S4 (12-01): each issue carries the label of its kind (label()): the data's
+back-to-back flags ("... keeps sitting back-to-back second nights: a rest
+entry?", kind "rest-flag") are labelled rest-flag; every other issue of the
+flow (a passed return date, a rest entry's review or OFS question) keeps
+return-passed. `labelled` prints "label<TAB>title" per issue; the workflow
+lists the open issues under every label in LABELS, dedupes by title across
+them (an open one under the old label is relabelled, never opened twice) and
+closes an open one whose title tonight's run no longer lists, as before.
 """
 
 from __future__ import annotations
@@ -25,6 +35,20 @@ import argparse
 import json
 import sys
 from pathlib import Path
+
+
+# every label the flow uses: {label: (colour, description)}; the workflow
+# creates each the way it creates its other labels (gh label create --force)
+LABELS = {
+    "return-passed": ("5319E7", "An injury entry's return date passed and he is still out: push or remove"),
+    "rest-flag": ("1D76DB", "A player keeps sitting back-to-back second nights: a rest entry?"),
+}
+
+
+def label(issue: dict) -> str:
+    """The issue's label, by its kind: rest-flag for the data's back-to-back
+    flags, return-passed for everything else in the flow."""
+    return "rest-flag" if issue.get("kind") == "rest-flag" else "return-passed"
 
 
 def returns_block(runs_file: str, skip: int):
@@ -46,6 +70,11 @@ def titles(block) -> list:
     return [i["title"] for i in _all(block)]
 
 
+def labelled(block) -> list:
+    """[(label, title)] for every issue tonight's run lists."""
+    return [(label(i), i["title"]) for i in _all(block)]
+
+
 def body(block, title: str, run_url: str = "") -> str:
     hit = next((i for i in _all(block) if i["title"] == title), None)
     if hit is None:
@@ -63,7 +92,7 @@ def body(block, title: str, run_url: str = "") -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=("titles", "body"))
+    ap.add_argument("what", choices=("titles", "labelled", "body"))
     ap.add_argument("--runs-file", required=True)
     ap.add_argument("--skip", type=int, default=0)
     ap.add_argument("--title")
@@ -72,6 +101,8 @@ def main(argv=None) -> int:
     block = returns_block(a.runs_file, a.skip)
     if a.what == "titles":
         sys.stdout.write("".join(t + "\n" for t in titles(block)))
+    elif a.what == "labelled":
+        sys.stdout.write("".join(f"{lb}\t{t}\n" for lb, t in labelled(block)))
     else:
         sys.stdout.write(body(block, a.title or "", a.run_url))
     return 0

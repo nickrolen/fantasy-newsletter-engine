@@ -79,7 +79,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 NICK = "nickrolen"
 REFUSED_LABEL = "entry-refused"
 UNAUTHORIZED = "Only Nick's entries are applied."
-BOT_LABELS = ("run-failed", "move-ledger", "nba-schedule", "return-passed")
+BOT_LABELS = ("run-failed", "move-ledger", "nba-schedule", "return-passed", "rest-flag")
 
 
 def authorized(author: str, sender: str) -> bool:

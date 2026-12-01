@@ -110,7 +110,8 @@ def test_the_text_carries_every_part():
            "grid": [{"week": 7, "starts": [40, 41], "games": [45, 46], "empty": [9, 10], "light_days": 1,
                      "over_days": 2, "empty_seats": {"C": 4, "Util": 3}, "empty_days": ["2026-12-03"]}],
            "weak_spots": {"empty_seats_3wk": {"C": 4}, "empty_days_3wk": 1, "light_days_3wk": 1},
-           "stats": {"lines": [{"label": "Points lost", "value": 120.5, "rank": 2}]},
+           "stats": {"lines": [{"label": "Points lost", "value": 120.5, "rank": 2, "text": "120.5",
+                                "rank_text": "2nd"}]},
            "advice": {"balanced": [{"describe": "add C Three, drop A One"}],
                       "goals": [{"goal": "Wk 8", "vs_balanced": "claim", "plan": ["add D Four, drop B Two"]}]},
            "trades": {"count": 1, "partners": {"Tyler": {"trades": 1, "seasons": ["2024-25"]}}, "recent": []},
@@ -120,7 +121,7 @@ def test_the_text_carries_every_part():
               "A One (PG): 30.1, keep 50%, Q", "IL B Two (C): 25.0, keep —, O, back 12-10",
               "week 7 2 of 3", "Pending claims: Marcus move: +C Three -A One",
               "Wk 7 vs Tyler: starts 40–41 of 45–46 games", "empty seat-days C×4, Util×3",
-              "Points lost: 120.5 (rank 2)", "His Advice (Balanced): add C Three, drop A One",
+              "Points lost: 120.5 (2nd)", "His Advice (Balanced): add C Three, drop A One",
               "Wk 8 (claim): add D Four, drop B Two", "Trades in this league: 1; Tyler 1 (2024-25)"):
         assert s in txt, s
 

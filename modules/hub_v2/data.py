@@ -702,7 +702,14 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("tstats", "parts"),                # TS2: Team > Stats, every season (~0.8 MB)
              ("box", "views"),                   # BX1: every matchup's box score, every view
              ("box", "past"),                    # BX1: the week picker's earlier weeks (charts, lines)
-             ("market", "advice"))               # AR1: each team's Advice page (the grid, every move's grid)
+             ("market", "advice"),               # AR1: each team's Advice page (the grid, every move's grid)
+             # S4 (12-01, the payload back under its headroom guard): three keys
+             # whose screens are lazy (publish.LAZY_SCREENS), no reader but the
+             # page's builder (after attach_players); store_v2 keeps the Summary
+             # views by kind, so last week's cards may ride here
+             ("last", "cards"),                  # last week's matchup pages (~16 KB; a 14-day week ~2x)
+             ("next_week", "cards"),             # next week's matchup previews (~2.5 KB)
+             ("roster_cols", "cols"))            # the team pages' roster columns (~4 KB)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"
@@ -723,7 +730,9 @@ def store_v2(payload: dict) -> dict:
     week's and last week's: v2.matchups[].views.sum, v2.last.cards[].views.sum). Marked payload["v2_store"] (what was dropped),
     so the current page's builder refuses it (a rollback rebuilds the
     payload first: python scripts/build_hub_state.py). In place; returns
-    {name: bytes dropped}."""
+    {name: bytes dropped}. S4: last week's cards ride in the side file
+    (SIDE_KEYS), so the Summary views are kept by their kind too (kind
+    "summary": exactly the views those ids name, the only ones v2 reads)."""
     if payload.get("v2") is None:
         return {}
     dropped = {}
@@ -737,6 +746,7 @@ def store_v2(payload: dict) -> dict:
     keep |= {c["views"]["sum"] for c in ((payload["v2"].get("last") or {}).get("cards") or [])}
     views = payload.get("matchup_views")
     if isinstance(views, list):
+        keep |= {v.get("id") for v in views if v.get("kind") == "summary"}    # S4: last week's cards: side file
         out = [v for v in views if v.get("id") in keep]
         if len(out) != len(views):
             dropped["matchup_views (all but the Summary views v2 reads)"] = \

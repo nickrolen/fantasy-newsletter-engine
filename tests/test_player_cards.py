@@ -297,7 +297,8 @@ def test_potw_reads_the_library_and_still_refuses_a_mismatch(tmp_path):
         g.resolve_potw_image("Luka Doncic", str(lib["tyrese-maxey"]), lib["tyrese-maxey"].parent)
     for f in ("modules", "scripts"):
         for p in (ROOT / f).glob("*.py"):
-            assert '"potw"' not in p.read_text(encoding="utf-8"), p      # nothing reads assets/potw
+            src = p.read_text(encoding="utf-8")       # nothing reads assets/potw (a stat named "potw" is fine)
+            assert '/ "potw"' not in src, p
 
 
 def test_the_season_reset_keeps_the_library(tmp_path, monkeypatch):
