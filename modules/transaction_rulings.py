@@ -826,7 +826,9 @@ def ledger_by_mode(base_path):
     with the same argument, so the two can never count by different rules."""
     from . import move_ledger
     if move_ledger.mode() == "on":
-        return move_ledger.budget_claims(move_ledger.entries(move_ledger.read_rows(Path(base_path))))
+        base = Path(base_path)                       # S6: a carried claim matches at its new window
+        return move_ledger.budget_claims(move_ledger.entries(move_ledger.read_rows(base),
+                                                             move_ledger.read_states(base)))
     return None
 
 

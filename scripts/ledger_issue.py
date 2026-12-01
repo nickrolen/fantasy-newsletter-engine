@@ -56,7 +56,10 @@ def body(rows: list, run_url: str = "") -> str:
     out.append("MISSING / CONFLICT: decide with the managers; a mistaken entry is voided "
                "(`python scripts\\ledger.py void N --reason ...`), a late Yahoo move is ruled in "
                "TRANSACTION_RULINGS. SHADOW: until the switch to \"on\", write the claim_week rulings "
-               "after the window and the difference goes away. Close this issue when settled.")
+               "after the window and the difference goes away. CLAIM CARRIED (rule 16): the team was "
+               "blocked at the window; the claim applies in the next window, nothing to do unless it "
+               "is wrong. YAHOO ADDS: raise that manager's allowance in Yahoo before the window. "
+               "Close this issue when settled.")
     if run_url:
         out.append("")
         out.append(f"Run: {run_url}")

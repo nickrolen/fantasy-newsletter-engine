@@ -38,10 +38,26 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                                    `state.py pull` merges them.
       {"row": "state", "entry": id, "state": "applied" | "missing" | "conflict",
        "at", "by", "why", "transactions": [Yahoo keys]}
+      {"row": "state", "entry": id, "state": "carried", "at", "by", "why",
+       "transactions": [], "from_window": "YYYY-MM-DD", "window": "YYYY-MM-DD",
+       "window_week": N, "blocked_by": [{"player", "tag"}], "tags_run": <run id>}
+          S6, LEAGUE_RULES rule 16: a claim's window closed with none of it in
+          Yahoo while its team was BLOCKED there (rule 3: a player in an IL
+          slot without an IL-eligible tag, per the latest tag record a run
+          took in that window, against the IL slots kept at the close). The
+          entry applies in the next window instead; its claim_week (so its
+          add's budget week), and its reservation, are unchanged. It can
+          carry again; each carry is its own row.
       {"row": "unmatched", "key": <Yahoo key>, "at", "by", "why"}
           a Yahoo transaction outside a Monday window matching no entry (rule 4)
 
   An entry's state is its latest state row, else "pending" ("void" if voided).
+  A "carried" row leaves it PENDING AT ITS NEW WINDOW: state_of says
+  "pending" (every reader asking "still to apply?" gets yes), shown_state
+  says "carried" (the printout, the feed), and carried() -- through which
+  every reader of an entry's window goes (entries(rows, states), live,
+  adds_used, verify, known_moves, hub_view, the checklist; transaction_
+  rulings.ledger_by_mode) -- moves its window and window_week to the carry's.
 
 THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
   - a claim reserves the player at once (10): he leaves the coming week's pool;
@@ -73,6 +89,11 @@ THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
     add like any claim and reserves him like any claim;
   - a claim cannot be cancelled (12); a claimed player may be dropped before
     he joins: the add, then the drop, in the same window, and the add counts;
+  - a claim blocked at its window carries to the next window (16, S6): see
+    the "carried" state row above. Nobody drops or activates anyone for him.
+    Only an entry with an add carries (a claim, with or without drops or IL
+    parts, or a stash); a trade, or a drop / IL-only entry, goes missing as
+    before (a blocked trade side is named in the missing row's reason).
   - a chat trade takes effect the following Monday, uses no adds (13), and is
     refused after the trade deadline (yahoo_settings.trade_deadline).
 
@@ -105,7 +126,8 @@ STATES_FILE = Path("data") / "move_ledger_states.jsonl"
 CHECKLIST_DIR = Path("output")
 SCHEMA = 1
 MODES = ("shadow", "on")
-STATES = ("applied", "missing", "conflict")
+STATES = ("applied", "missing", "conflict", "carried")
+CARRIED = "carried"
 WINDOW_OPENS = time(0, 1)              # rule 4: 12:01 AM (league clock)
 LEDGER_COMMENT = ("The move ledger (modules/move_ledger.py): every group-chat claim, drop and "
                   "trade Nick entered with scripts/ledger.py, append-only. Never edit by hand; "
@@ -470,6 +492,15 @@ def read_states(base_path=".") -> list:
         if r.get("row") == "state":
             if r.get("state") not in STATES or not isinstance(r.get("entry"), int):
                 raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: bad state row")
+            if r["state"] == CARRIED:
+                try:
+                    ok = (date.fromisoformat(str(r["from_window"])) < date.fromisoformat(str(r["window"]))
+                          and isinstance(r["window_week"], int) and not isinstance(r["window_week"], bool))
+                except (KeyError, ValueError):
+                    ok = False
+                if not ok:
+                    raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: a carried row needs from_window, "
+                                      "a later window and an integer window_week")
         elif r.get("row") == "unmatched":
             if not r.get("key"):
                 raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: unmatched row with no key")
@@ -485,8 +516,9 @@ def append_states(base_path, rows: list) -> int:
     return append_rows(Path(base_path) / STATES_FILE, rows)
 
 
-def entries(rows: list) -> list:
-    """The entry rows, each with "voided" (the void row or None)."""
+def entries(rows: list, states: list = None) -> list:
+    """The entry rows, each with "voided" (the void row or None). With
+    `states` (S6), each at its current window: carried() below."""
     voids = {r["entry"]: r for r in rows if r["row"] == "void"}
     out = []
     for r in rows:
@@ -494,14 +526,55 @@ def entries(rows: list) -> list:
             e = dict(r)
             e["voided"] = voids.get(r["id"])
             out.append(e)
+    return carried(out, states) if states is not None else out
+
+
+def carries_of(entry: dict, states: list) -> list:
+    """The entry's carry rows (rule 16), oldest first."""
+    return [r for r in states if r.get("row") == "state" and r["entry"] == entry["id"]
+            and r["state"] == CARRIED]
+
+
+def carried(ents: list, states: list) -> list:
+    """S6, rule 16: each entry at its CURRENT window -- "window" and
+    "window_week" are its latest carry's (else the entry row's own) -- with
+    "first_window" / "first_window_week" (the window it was claimed for) and
+    "carries" (its carry rows, oldest first; [] for most). The one place a
+    carry moves a window: every reader of an entry's window goes through it.
+    Copies; idempotent (it always starts from the first window)."""
+    out = []
+    for e in ents:
+        e = dict(e)
+        e.setdefault("first_window", e["window"])
+        e.setdefault("first_window_week", int(e["window_week"]))
+        cs = carries_of(e, states or [])
+        e["carries"] = cs
+        if cs:
+            e["window"], e["window_week"] = cs[-1]["window"], int(cs[-1]["window_week"])
+        else:
+            e["window"], e["window_week"] = e["first_window"], int(e["first_window_week"])
+        out.append(e)
     return out
 
 
 def state_of(entry: dict, states: list) -> str:
+    """"void", "pending", "applied", "missing" or "conflict". A carried entry
+    (rule 16) is "pending": it is still to apply, at its new window (carried();
+    shown_state says "carried")."""
     if entry.get("voided"):
         return "void"
     st = [r for r in states if r.get("row") == "state" and r["entry"] == entry["id"]]
-    return st[-1]["state"] if st else "pending"
+    if not st:
+        return "pending"
+    return "pending" if st[-1]["state"] == CARRIED else st[-1]["state"]
+
+
+def shown_state(entry: dict, states: list) -> str:
+    """The state as people read it: state_of, but "carried" for an entry whose
+    latest row is a carry (the printout, the checklist, the feed)."""
+    st = state_of(entry, states)
+    r = state_row(entry, states)
+    return CARRIED if st == "pending" and r is not None and r["state"] == CARRIED else st
 
 
 def state_row(entry: dict, states: list) -> Optional[dict]:
@@ -538,6 +611,13 @@ class World:
     budget: int = 3
     deadline: date = date(2027, 3, 4)
     verify_from: date = None
+    # S6, rule 16 (verify): the latest tag record a run took in week N's window
+    # (tag_records.window_record's row, or None), and the IL slots kept at week
+    # N's close ({manager: [names]}, or None when no copy was kept). None (a
+    # world built without them) reads as no record: nothing is carried.
+    window_tags: Optional[Callable[[int], Optional[dict]]] = None
+    close_il: Optional[Callable[[int], Optional[dict]]] = None
+    yahoo_max_adds: Optional[int] = None      # roster_moves.yahoo_max_adds_setting (the S6 flag)
     _tag_idx: object = field(default=None, repr=False)
 
     # -- the calendar
@@ -691,6 +771,23 @@ class World:
             return tr.adds_by_budget_week(base, sched, ledger=claims)
 
         nba = data.nba_schedule
+
+        def window_tags(week, base=base, weeks=weeks, nba=nba):
+            from .league_clock import league_tz
+            day = weeks[int(week)][0]
+            return tag_records.window_record(base, day, datetime.combine(day, WINDOW_OPENS, tzinfo=league_tz()),
+                                             price_lock.window_close(day, nba))
+
+        def close_il(week, base=base, weeks=weeks, nba=nba):
+            from . import closing_line
+            if not closing_line.il_close_path(base, week).is_file():
+                return None
+            got = closing_line.il_at_close(base, int(week), price_lock.window_close(weeks[int(week)][0], nba))
+            return {m: list(v) for m, v in (got["blob"].get("slots") or {}).items()}
+
+        rm = _roster_moves()
+        if "yahoo_max_adds_setting" not in rm:
+            raise LedgerError("league_config.json roster_moves.yahoo_max_adds_setting is missing")
         return cls(now=now, weeks=weeks, window_close=lambda d, nba=nba: price_lock.window_close(d, nba),
                    managers=list(MANAGERS), rosters=rosters,
                    il={m: list(v) for m, v in (il_state.get("slots") or {}).items()},
@@ -698,7 +795,8 @@ class World:
                    tags=tags, overrides=list((data.injury_overrides or {}).get("players", [])),
                    yahoo_adds=yahoo_adds, transactions=txs, active_spots=active, il_slots=il_n,
                    budget=budget, deadline=trade_deadline(), eligible_tags=il_eligible_tags(),
-                   verify_from=verify_from())
+                   verify_from=verify_from(), window_tags=window_tags, close_il=close_il,
+                   yahoo_max_adds=int(rm["yahoo_max_adds_setting"]))
 
 
 # =============================================================================
@@ -718,8 +816,9 @@ def is_open(world: World, entry: dict) -> bool:
 
 
 def live(world: World, ents: list, states: list) -> list:
-    """Pending, unvoided entries whose window is still open, in entry order."""
-    return [e for e in ents if state_of(e, states) == "pending" and is_open(world, e)]
+    """Pending, unvoided entries whose window is still open, in entry order;
+    a carried entry (rule 16) at its new window (carried)."""
+    return [e for e in carried(ents, states) if state_of(e, states) == "pending" and is_open(world, e)]
 
 
 def _parts(e: dict) -> list:
@@ -1035,7 +1134,9 @@ def claim_in_log(transactions, claim: dict) -> bool:
 def adds_used(world: World, ents: list, states: list, week: int) -> dict:
     """{manager: [players]} counted against budget week `week` by the ledger's
     rule: Yahoo's adds (claims matched to their claim week) plus every claim of
-    that week not yet in Yahoo (pending; a claim is used once posted, rule 12)."""
+    that week not yet in Yahoo (pending; a claim is used once posted, rule 12).
+    A carried claim (rule 16) is matched at its new window: once, in its claim week."""
+    ents = carried(ents, states)
     claims = budget_claims(ents)
     counted = world.yahoo_adds(claims).get(week, {})
     out = {m: list(v) for m, v in counted.items()}
@@ -1262,7 +1363,7 @@ def void(base_path, entry_id: int, reason: str, *, by: str = "Nick", now: dateti
 def recheck(world: World, rows: list, states: list) -> list:
     """[(entry id, "ok" | reason)] for every live entry, checked again now
     (IL eligibility with today's tags, presence, room): `ledger.py check`."""
-    ents = entries(rows)
+    ents = entries(rows, states)
     lv = live(world, ents, states)
     out = []
     for e in lv:
@@ -1312,8 +1413,9 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
     entry for it, IL eligibility checked again on the window day. Per team:
     IL placements, drops, adds, IL activations; across teams every drop before
     every add (one global order by phase). A team whose lines cannot be
-    ordered stops with the reason; Nick decides, the engine never substitutes."""
-    ents = entries(rows)
+    ordered stops with the reason; Nick decides, the engine never substitutes.
+    A claim carried here (rule 16) is one of this window's entries."""
+    ents = entries(rows, states)
     lv = live(world, ents, states)
     mine = [e for e in lv if int(e["window_week"]) == int(week)]
     sim = simulate(world, lv, int(week), strict={e["id"] for e in mine},
@@ -1422,11 +1524,23 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
     window has closed, Yahoo's IL slots should show him. If they show him
     active instead, the entry is still applied (the claim was honoured: the
     add, its budget week, the reservation) and the report carries a FLAG,
-    not a failure; nothing is guessed about why."""
-    ents = entries(rows)
+    not a failure; nothing is guessed about why.
+
+    Rule 16 (S6): an entry with an add whose window closed with NOTHING of it
+    in Yahoo is CARRIED to the next window, not missing, when its team was
+    blocked at that window (block_at_window: a player in an IL slot without an
+    IL-eligible tag, per the latest tag record a run took in the window, on
+    the IL slots kept at the close). No tag record in the window: missing, and
+    its reason says "not carried". The IL slots at the close not on file yet:
+    it stays pending, flagged, until they are. A carried entry is pending at
+    its new window, its claim week, add and reservation unchanged; it is
+    verified there like any entry, and can carry again. Every carry is a
+    "CLAIM CARRIED (rule 16)" flag; yahoo_week_flags adds a flag when the
+    claims landing in one Yahoo week could pass Yahoo's own allowance."""
+    ents = entries(rows, states)                       # S6: a carried entry at its new window
     stamp = world.now.isoformat(timespec="seconds")
     new, report = [], {"applied": [], "missing": [], "conflict": [], "pending": [], "unmatched": [],
-                       "flags": []}
+                       "carried": [], "flags": []}
     for e in ents:
         if state_of(e, states) != "pending":
             continue
@@ -1493,9 +1607,24 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
             report["applied"].append(label)
             report["flags"] += [f"{label}: {f}" for f in il_flags]
         elif world.now >= close:
+            r16 = _rule16(world, e, ww, wday, in_yahoo=bool(keys))
+            if r16["do"] == "carry":
+                row = {"row": "state", "entry": e["id"], "state": CARRIED, "at": stamp, "by": run_id,
+                       "why": r16["why"], "transactions": [], "from_window": wday.isoformat(),
+                       "window": r16["window"].isoformat(), "window_week": r16["window_week"],
+                       "blocked_by": r16["blocked_by"], "tags_run": r16["tags_run"]}
+                new.append(row)
+                report["carried"].append(f"{label}: {row['why']}")
+                report["flags"].append(f"CLAIM CARRIED (rule 16): {label}: {row['why']}")
+                continue
+            if r16["do"] == "wait":
+                report["pending"].append(f"{label}: {r16['why']}")
+                report["flags"].append(f"{label}: {r16['why']}")
+                continue
             row = {"row": "state", "entry": e["id"], "state": "missing", "at": stamp, "by": run_id,
                    "why": f"the {wday:%m-%d} window closed {close:%H:%M} without "
-                          + ", ".join(unmatched), "transactions": sorted(set(keys))}
+                          + ", ".join(unmatched) + (f"; {r16['why']}" if r16["why"] else ""),
+                   "transactions": sorted(set(keys))}
             new.append(row)
             report["missing"].append(f"{label}: {row['why']}")
         else:
@@ -1521,8 +1650,134 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
         report["unmatched"].append(why)
     report["flags"] += ([f"MISSING {x}" for x in report["missing"]]
                         + [f"CONFLICT {x}" for x in report["conflict"]]
-                        + [f"UNMATCHED {x}" for x in report["unmatched"]])
+                        + [f"UNMATCHED {x}" for x in report["unmatched"]]
+                        + yahoo_week_flags(world, ents, list(states) + new))
     return new, report
+
+
+# =============================================================================
+# rule 16 (S6): a claim blocked at its window carries to the next one
+# =============================================================================
+
+def block_at_window(world: World, manager: str, week: int) -> dict:
+    """Was `manager`'s team BLOCKED at week `week`'s window close (rule 3: a
+    player in an IL slot without an IL-eligible tag, tag_il_eligible)? Read
+    from facts only, never guessed:
+      the tags: the latest tag record a run took in the window (12:01 AM to
+        the close; World.window_tags -> tag_records.window_record). A player
+        the record does not tag is untagged (the record lists tagged players);
+      the IL slots: as kept at the close (World.close_il ->
+        closing_line.il_at_close), else Yahoo's IL file when it is that week's
+        (IL slots are fixed from the close to the next window, rule 5).
+    {"state": "blocked" | "clear" | "no_tags" | "no_il_yet" | "no_il",
+     "blocked_by": [{"player", "tag"}], "tags_run", "text"}."""
+    from .data_loader import PlayerIndex
+    day = world.window_day(week)
+    rec = world.window_tags(int(week)) if world.window_tags is not None else None
+    if rec is None:
+        return {"state": "no_tags", "blocked_by": [], "tags_run": None,
+                "text": f"no tag record was taken in the {day:%m-%d} window, so a block can't be shown"}
+    il = world.close_il(int(week)) if world.close_il is not None else None
+    if il is None:
+        if int(world.il_week) == int(week):
+            il = world.il
+        elif int(world.il_week) < int(week):
+            return {"state": "no_il_yet", "blocked_by": [], "tags_run": rec["run_id"],
+                    "text": f"rule 16 not checked yet: Yahoo's IL file is week {world.il_week}, not week "
+                            f"{week} (the sync after the close has not run)"}
+        else:
+            return {"state": "no_il", "blocked_by": [], "tags_run": rec["run_id"],
+                    "text": f"the IL slots at the {day:%m-%d} window are not on file (no copy kept at the "
+                            f"close; Yahoo's IL file is week {world.il_week}), so a block can't be shown"}
+    tags = PlayerIndex(dict(((rec.get("tags") or {}).get("rostered")) or {}))
+    when = f"tags of run {rec['run_id']}, {str(rec.get('taken_at', ''))[11:16]}"
+    bad = []
+    for n in il.get(manager, []):
+        t = tags.get(n)
+        if not tag_il_eligible(t, world.eligible_tags):
+            bad.append({"player": n, "tag": (str(t).strip() or None) if t else None})   # Yahoo's own tag
+    if not bad:
+        return {"state": "clear", "blocked_by": [], "tags_run": rec["run_id"],
+                "text": f"{manager}'s IL slots were valid at the window ({when})"}
+    what = "; ".join(f"{b['player']} in an IL slot, " + (f"tagged {b['tag']}" if b["tag"] else "untagged")
+                     for b in bad)
+    return {"state": "blocked", "blocked_by": bad, "tags_run": rec["run_id"],
+            "text": f"{manager}: blocked at the {day:%m-%d} window: {what} ({when})"}
+
+
+def _rule16(world: World, e: dict, ww: int, wday: date, *, in_yahoo: bool) -> dict:
+    """What rule 16 makes of an entry whose window `ww` closed without all of
+    it in Yahoo: {"do": "carry" | "wait" | "missing", "why", and for a carry
+    "window", "window_week", "blocked_by", "tags_run"}. "missing" carries the
+    not-carried reason in "why" ("" when rule 16 has nothing to say)."""
+    if e["kind"] == "trade":
+        if in_yahoo:
+            return {"do": "missing", "why": ""}
+        hit = [b for b in (block_at_window(world, s_["manager"], ww) for s_ in e["parsed"]["sides"])
+               if b["state"] == "blocked"]
+        return {"do": "missing", "why": (f"not carried: rule 16 covers claims, not trades ({hit[0]['text']})"
+                                         if hit else "")}
+    if not entry_adds(e["parsed"]):
+        return {"do": "missing", "why": ""}           # no claim: rule 16 carries claims only
+    if in_yahoo:
+        return {"do": "missing", "why": "not carried (rule 16): part of it is in Yahoo, so the team "
+                                        "was not blocked"}
+    b = block_at_window(world, e["parsed"]["manager"], ww)
+    if b["state"] == "no_il_yet":
+        return {"do": "wait", "why": b["text"]}
+    if b["state"] != "blocked":
+        return {"do": "missing", "why": f"not carried (rule 16): {b['text']}"}
+    nxt = int(ww) + 1
+    if nxt not in world.weeks:
+        return {"do": "missing", "why": f"not carried (rule 16): {b['text']}, but week {nxt} has no "
+                                        "window in the schedule"}
+    nday = world.window_day(nxt)
+    return {"do": "carry", "window": nday, "window_week": nxt, "blocked_by": b["blocked_by"],
+            "tags_run": b["tags_run"],
+            "why": f"{b['text']}; carried to the {_mon(nday)} window (rule 16): the week "
+                   f"{e['claim_week']} add stays used and the player(s) stay reserved"}
+
+
+def yahoo_week_flags(world: World, ents: list, states: list) -> list:
+    """S6: a "YAHOO ADDS" flag for each team and window where a CARRIED claim
+    lands (rule 16) and Yahoo's own count of that fantasy week's adds could
+    pass roster_moves.yahoo_max_adds_setting (6; LEAGUE_RULES "Yahoo's own add
+    limit": Nick raises the allowance by hand). Yahoo's week W counts every add
+    made in W's window: the adds already made there, the claims still to land
+    there (carried or not), and his own week-W adds still in his budget (the
+    worst case: he may make them). Without a carry this is at most 3 + 3."""
+    lv = live(world, ents, states)
+    keys = sorted({(e["parsed"]["manager"], int(e["window_week"])) for e in lv
+                   if e["kind"] == "move" and e["carries"] and entry_adds(e["parsed"])},
+                  key=lambda k: (k[1], k[0]))
+    if not keys:
+        return []
+    if world.yahoo_max_adds is None:
+        raise LedgerError("the world has no yahoo_max_adds (roster_moves.yahoo_max_adds_setting): a "
+                          "carried claim's Yahoo week can't be checked")
+    out = []
+    for m, w in keys:
+        day = world.window_day(w)
+        landing, n_carried = [], 0
+        for e in lv:
+            if e["kind"] != "move" or e["parsed"]["manager"] != m or int(e["window_week"]) != w:
+                continue
+            for n in entry_adds(e["parsed"]):
+                if not claim_in_log(world.transactions, {"manager": m, "player": n, "window": e["window"]}):
+                    landing.append(n)
+                    n_carried += bool(e["carries"])
+        opened, close = world.window_open(w), world.window_close(day)
+        made = [p["name"] for t in world.transactions if opened <= _tx_time(t) < close
+                for p in t["players"] if p["action"] == "add" and (p["to"] or {}).get("manager") == m]
+        own = max(0, world.budget - len(adds_used(world, ents, states, w).get(m, [])))
+        total = len(made) + len(landing) + own
+        if total > world.yahoo_max_adds:
+            out.append(f"YAHOO ADDS {m}, week {w}: up to {total} adds in Yahoo's week {w} ({len(landing)} "
+                       f"claim(s) to apply in the {_mon(day)} window, {n_carried} of them carried (rule 16); "
+                       f"{len(made)} already made there; up to {own} of his own week-{w} adds), over "
+                       f"Yahoo's allowance of {world.yahoo_max_adds}: raise his allowance in Yahoo before "
+                       "the window")
+    return out
 
 
 # =============================================================================
@@ -1572,7 +1827,7 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
     rows = read_rows(base_path)
     states = read_states(base_path)
     out = {}
-    for e in entries(rows):
+    for e in entries(rows, states):                    # S6: a carried claim at its new window
         if state_of(e, states) != "pending":
             continue
         if now >= price_lock.window_close(date.fromisoformat(e["window"])):
@@ -1607,7 +1862,7 @@ def _mon(d: date) -> str:
 
 
 FEED_STATE = {"pending": "Pending", "applied": "Applied", "missing": "Missing", "conflict": "Conflict",
-              "void": "Voided"}
+              "void": "Voided", "carried": "Carried"}
 
 
 def hub_view(base_path, now: datetime, nba_schedule, *, feed_days: int = 7) -> dict:
@@ -1628,7 +1883,7 @@ def hub_view(base_path, now: datetime, nba_schedule, *, feed_days: int = 7) -> d
     from . import price_lock
     base = Path(base_path)
     rows, states = read_rows(base), read_states(base)
-    ents = entries(rows)
+    ents = entries(rows, states)                       # S6: a carried claim at its new window
     out = {"claimed": {}, "dropped": {}, "joins": {}, "chips": {}, "pending_adds": {}, "live_claims": [],
            "feed": []}
     since = now.date() - timedelta(days=feed_days - 1)
@@ -1704,7 +1959,8 @@ def coming_pool(view: dict) -> tuple:
 
 def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
     """One ledger entry as the hub's moves feed shows it, beside Yahoo's
-    transactions (transaction_log.feed_item's shape)."""
+    transactions (transaction_log.feed_item's shape). `e` at its current
+    window (carried); a pending entry with a carry reads "Carried" (S6)."""
     from .transaction_log import PART_MARKER
     p = e["parsed"]
     if e["kind"] == "trade":
@@ -1722,6 +1978,12 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
         who = p["manager"]
         note = (f"group chat; week {e['claim_week']} budget; applied {_mon(wday)}" if entry_adds(p)
                 else f"group chat; applied {_mon(wday)}")
+    cs = e.get("carries") or []
+    if st == "pending" and cs:                         # S6, rule 16: short, per the brief s.3
+        st = CARRIED
+        bl = ", ".join(b["player"] for b in cs[-1].get("blocked_by") or []) or "a player"
+        note = (f"group chat; week {e['claim_week']} budget; carried to {_mon(wday)}: blocked at the "
+                f"window ({bl} in an IL slot)")
     if e.get("voided"):
         note += f"; voided: {e['voided']['reason']}"
     return {"_ts": int(claimed.timestamp()), "day": claimed.strftime("%a"),
@@ -1771,7 +2033,7 @@ def checklist_for_nick(cl: dict, rows: list, states: list, *, ids=None,
     number in the one order across teams; a stopped team with the reason and
     the entries it holds; each add with its Yahoo add link when the player's
     id is known (F8). Lines of text."""
-    sts = {e["id"]: state_of(e, states) for e in entries(rows)}
+    sts = {e["id"]: shown_state(e, states) for e in entries(rows)}     # S6: "carried" shows
     by_id = {e["id"]: e for e in entries(rows)}
     close = datetime.fromisoformat(cl["closes"])
     wday = date.fromisoformat(cl["window"])

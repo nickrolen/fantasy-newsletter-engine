@@ -44,7 +44,8 @@ s.2.4 and s.4 the design. The nightly run:
                    locked night still refreshes them, and the hub reads them
  5b ledger        the move ledger (step 2, modules/move_ledger): verify every
                    pending entry against tonight's transaction log and IL slots
-                   (applied / missing / conflict) and flag every Yahoo move
+                   (applied / missing / conflict / carried, rule 16: a claim
+                   blocked at its window moves to the next; S6) and flag every Yahoo move
                    outside a Monday window that matches no entry, into
                    data/move_ledger_states.jsonl; on a window day the first run
                    publishes that Monday's checklist (output/move_checklist_
@@ -1013,8 +1014,8 @@ class Run:
         states = states + new
         flags = list(rep["flags"])
         bits = [f"{mode}: {len(rep['applied'])} applied, {len(rep['missing'])} missing, "
-                f"{len(rep['conflict'])} conflict, {len(rep['pending'])} pending, "
-                f"{len(rep['unmatched'])} outside a window"]
+                f"{len(rep['conflict'])} conflict, {len(rep['carried'])} carried (rule 16), "
+                f"{len(rep['pending'])} pending, {len(rep['unmatched'])} outside a window"]
         wk = world.current_week()
         cl_block = None
         if self.mode == "nightly" and self.today == world.window_day(wk):
@@ -1040,6 +1041,7 @@ class Run:
                         + (" (error)" if cmp_["error"] else ""))
         self.ctx["ledger"] = {"mode": mode, "flags": flags, "applied": rep["applied"],
                               "missing": rep["missing"], "conflict": rep["conflict"],
+                              "carried": rep["carried"],
                               "unmatched": rep["unmatched"], "pending": rep["pending"],
                               "checklist": cl_block, "shadow": shadow}
         if flags:

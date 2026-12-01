@@ -16,6 +16,9 @@ Two readers, and why the record exists apart from the line:
   - THE CLOSING LINE (s.5): the tags as at Monday's first tip are the latest
     record taken ON the Monday BEFORE its first tip -- the pre-tip run's,
     else the 12:01 AM nightly run's. No such record refuses (NoPretipTags).
+  - THE MOVE LEDGER'S RULE 16 (S6): was a team blocked at the window's close?
+    The latest record taken in the window (12:01 AM to the close: the
+    nightly's, the polls', the pre-tip runs'), window_record.
 """
 
 from __future__ import annotations
@@ -92,6 +95,19 @@ def for_close(base_path, monday: date, first_tip: datetime) -> dict:
                            "are the Monday pre-tip run's (else the 12:01 AM run's), and neither "
                            f"exists in {RECORD_FILE.as_posix()}. Nothing is priced.")
     return max(rows, key=lambda r: datetime.fromisoformat(r["taken_at"]))
+
+
+def window_record(base_path, day: date, opened: datetime, close: datetime):
+    """S6 (LEAGUE_RULES rule 16): the latest record taken on `day` (a window
+    Monday, league day) at or after `opened` (12:01 AM) and before `close`
+    (the window's close) -- the tags as the window closed, as near as any run
+    recorded them. A record of a run priced WITHOUT tags
+    (free_agents_assumed_healthy) records none and is skipped. None when no
+    run recorded tags in the window: the ledger then carries nothing."""
+    rows = [r for r in read(base_path) if r["league_day"] == day.isoformat()
+            and opened <= datetime.fromisoformat(r["taken_at"]) < close
+            and not (r["tags"] or {}).get("free_agents_assumed_healthy")]
+    return max(rows, key=lambda r: datetime.fromisoformat(r["taken_at"])) if rows else None
 
 
 def hub_tags(row: dict, rostered) -> dict:

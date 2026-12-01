@@ -7,7 +7,8 @@ ledger.py -- the move ledger from Nick's desktop (step 2; phone entries are step
                                                     open after the window's recorded IL- parts
     python scripts\\ledger.py add "Trade: Benton gets Tatum; Hayden gets Barnes"
     python scripts\\ledger.py add "..." --dry-run      check only; writes nothing
-    python scripts\\ledger.py list                      pending and recent entries, with states
+    python scripts\\ledger.py list                      pending and recent entries, with states (a
+                                                    claim carried by rule 16: its reason, new window)
     python scripts\\ledger.py check                     every pending entry, checked again now
     python scripts\\ledger.py checklist [--week N]      the coming Monday's checklist, per team, with
                                                     Yahoo add links (Nick's alone: not on the hub)
@@ -70,14 +71,15 @@ def cmd_list(a) -> int:
     rows, states = ml.read_rows(base), ml.read_states(base)
     today = league_now().date()
     shown = 0
-    for e in ml.entries(rows):
-        st = ml.state_of(e, states)
+    for e in ml.entries(rows, states):              # S6: a carried entry at its new window
+        st = ml.shown_state(e, states)
         recent = date.fromisoformat(e["window"]) >= today - timedelta(days=a.days)
-        if st != "pending" and not recent:
+        if st not in ("pending", "carried") and not recent:
             continue
         sr = ml.state_row(e, states)
         print(f"{e['id']:3d} [{st}] {e['text']}  -- claimed {e['claimed_at'][:16].replace('T', ' ')} "
               f"(week {e['claim_week']}), window {e['window']}"
+              + (f" (claimed for {e['first_window']}; carried {len(e['carries'])}x)" if e["carries"] else "")
               + (f"; {sr['why']}" if sr and st != "applied" else "")
               + (f"; VOIDED: {e['voided']['reason']}" if e["voided"] else ""))
         shown += 1
@@ -96,9 +98,11 @@ def cmd_check(a) -> int:
     if not res:
         print("no pending entries")
     bad = 0
-    by_id = {e["id"]: e for e in ml.entries(rows)}
+    by_id = {e["id"]: e for e in ml.entries(rows, states)}
     for eid, why in res:
-        print(f"{eid:3d} {'ok' if why == 'ok' else 'PROBLEM'}: {by_id[eid]['text']}"
+        e = by_id[eid]
+        print(f"{eid:3d} {'ok' if why == 'ok' else 'PROBLEM'}: {e['text']}  (window {e['window']})"
+              + ("".join(f"\n      carried: {c['why']}" for c in e["carries"]))
               + ("" if why == "ok" else f"\n      {why}"))
         bad += why != "ok"
     return 1 if bad else 0

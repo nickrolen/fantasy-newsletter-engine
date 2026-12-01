@@ -262,8 +262,9 @@ def by_week(transactions: list, rulings, schedule: dict, ledger, counts: dict, *
                          "adds_by_budget_week's (the synced waivers files): " + "; ".join(diff)
                          + ". Run python scripts\\nightly.py (or python scripts\\state.py pull)")
 
-    # the ledger: entries not yet applied (or flagged), under their claim week
-    for e in ledger_entries:
+    # the ledger: entries not yet applied (or flagged), under their claim week;
+    # a carried claim (S6, rule 16) at its new window, shown "Carried"
+    for e in ml.carried(ledger_entries, ledger_states):
         st = ml.state_of(e, ledger_states)
         if st not in ("pending", "missing", "conflict"):
             continue
