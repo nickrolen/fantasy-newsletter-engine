@@ -248,7 +248,11 @@ def test_real_state_price_is_read_only_and_matches_the_engine():
     if st.adds_left <= 0 or not ctx.inputs.pool:
         pytest.skip("no add left to price")
     prot = av.protected_for(ctx.inputs, m, av.Settings())
-    drop = next(n for n in sorted(st.active, key=lambda n: st.keep.get(n, 0.0)) if n not in prot)
+    # (AR2, 12-01: not a player the plan's activation step already drops at this window --
+    # price_live refuses that drop, e.g. Siakam when Banchero is back)
+    step = av.activation_step(ctx.inputs, m) or {}
+    drop = next(n for n in sorted(st.active, key=lambda n: st.keep.get(n, 0.0))
+                if n not in prot and n not in (step.get("drops") or []))
     res = gp.price_live(ROOT, f"{m}: +{ctx.inputs.pool[0]} -{drop}", ctx=ctx)
     p = av.price(ctx.inputs, m, [av.Move(m, res["steps"][0]["move"]["kind"], res["steps"][0]["move"]["add"],
                                          drop=drop)], av.Settings())[0]

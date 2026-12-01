@@ -40,6 +40,8 @@ from . import grid as gd
 DOT = " · "
 MINUS = "−"
 DASH = "—"
+# AR2 s.4: an option whose goal number is within the noise of option 1's (advice_goals.near_top)
+NEAR_TOP = "≈ #1"
 NDASH = "–"
 
 PICK_LINE = "Pick your team with I’m… at the top."
@@ -465,6 +467,8 @@ class Builder:
             moves[mvd["id"]] = mvd
             why = gd.why_line(self._xs(mvd, gw), noise=bool(d.get("noise")), pts=_engine_pts(d, goal, gw))
             val, lab = _value(goal, d, self.show_title)
+            if d.get("near_top") and not d.get("noise"):
+                lab += DOT + NEAR_TOP          # AR2 s.4: within the noise of option 1's number
             row = {"id": mvd["id"], "rank": str(d.get("rank", i)), "add": _who(d["add"], self.key_of),
                    "lines": _lines(d, self.key_of), "why": lead + (DOT + why if why else ""),
                    "value": val, "label": lab, "then": None,

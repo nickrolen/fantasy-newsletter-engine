@@ -85,6 +85,31 @@ HOW A MOVE IS PRICED (decision 7: screen, then price the finalists):
    runs the pass with.
      - dT_rs / dT_po: the same title change split by race, so the display
        can show the phase's top prize (Priced.title_odds).
+  1b. THE TITLE SCREEN (AR2, claude/HANDOFF_AR2_TITLE_ODDS_SCREEN_2026-11-30.md;
+     Nick, 11-30: Rest of season "should show, quite simply, the moves that
+     have the biggest possible positive impact on my title odds"): the
+     Rest of season goal (advice_goals, target rs_title) screens with
+     candidate_moves(per_point=title_point_values(...)) instead of the two
+     horizon weeks' points: a roster's screen value is
+         sum_w title_point_values[w] x its expected startable points in week w
+     over every regular-season week from the horizon's first (marginal_value's
+     by_week at screen_sims), where title_point_values[w] = L_w x density_w
+     (title_leverage below, and the stakes' margin density): exactly how the
+     price's later-weeks term prices a point, applied to every week. So the
+     screen ranks a move by a linear estimate of the very number the goal is
+     ranked by, and a move that loses points this week but wins a week that
+     matters more for the League Championship (the Durant case, 11-30: week 9
+     against the title rival) reaches the finalists. The drops and adds kept
+     by that screen are ranked by the same value (drops_n / adds_n).
+     The best stash_n free agents OUT at the move's window (an O or OFS tag,
+     or the window's week among his out weeks; best by projected FPPG) are
+     valued through THE PLAN instead (_plan_title_value): the season pass puts
+     such a pickup in an open IL slot and fills the active spot with a
+     replacement-level stand-in, which the price counts and a static roster
+     cannot see (AR2's recall test, 12-01: every manager's true top 3 added
+     the one such star, and neither screen kept him). One plan build each,
+     against the cheapest drop; his move with another drop differs by the two
+     drops' screen costs.
   3. RANK by a Weighting; RECOMMENDED (decision 1, amended 11-05) is wins
      this week + next + 0.5 x the title term only when it is NEGATIVE: a veto.
      THE POINTS TIE-BREAK (V2 s.6.2, V1 s.7.6): a move whose |dwp| summed
@@ -729,6 +754,11 @@ class Priced:
     dT_rs: float = 0.0      # the title change from regular-season weeks (stake units)
     dT_po: float = 0.0      # ... from bracket weeks (stake units)
     followup_standin: bool = False    # the follow-up drop is a plan stand-in (a placeholder pickup)
+    # AR2 s.4: the title-odds change (dT_rs / rs_weight) per draw, (horizon weeks' draws at
+    # price_sims, the later weeks' at long_sims) -- their means sum to it; each comparison
+    # between two moves priced on the same inputs and sims is paired (common random numbers).
+    # None without stakes. Never compared or printed.
+    rs_draws: Optional[tuple] = field(default=None, compare=False, repr=False)
 
     def flat(self) -> bool:
         """The points tie-break applies: the win chances cannot tell it apart."""
@@ -959,21 +989,43 @@ def _totals(ctx, roster) -> tuple:
 # =============================================================================
 
 def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
-                    screen_weeks: Optional[Sequence[int]] = None) -> list:
+                    screen_weeks: Optional[Sequence[int]] = None,
+                    per_point: Optional[Mapping[int, float]] = None,
+                    drops_n: Optional[int] = None, adds_n: Optional[int] = None,
+                    stash_n: int = 0) -> list:
     """Every move worth pricing, best screen value first.
 
     screen_weeks (Advice goals, modules/advice_goals): screen on the points in
     THESE weeks (marginal_value's by_week, the context spanning the horizon's
     first week through the last of them) instead of the horizon's -- a goal
     for week 12 screens week 12. None (every caller before the goals): the
-    horizon, exactly as before."""
+    horizon, exactly as before.
+    per_point (AR2, the title screen): {week: value of one point that week}
+    (title_point_values); the screen value is sum_w per_point[w] x the week's
+    expected points over those weeks, and the drops, adds and moves are ranked
+    by it (Move.screen_points then carries that value, title-odds units).
+    drops_n / adds_n: how many drops and adds the screen keeps (default
+    settings.drops_screen / adds_screen). stash_n (with per_point): how many
+    free agents out at the window are valued through the plan (docstring 1b)."""
+    if per_point is not None and screen_weeks is not None:
+        raise ValueError("candidate_moves: screen_weeks or per_point, not both")
+    if per_point is not None and not per_point:
+        raise ValueError("candidate_moves: per_point has no week")
     st = inputs.managers[manager]
     prot = protected_for(inputs, manager, settings)
+    if per_point is not None:
+        pp = {int(w): float(v) for w, v in per_point.items()}
+        screen_weeks = sorted(pp)
     ctx = _mv_ctx(inputs, inputs.weeks() if screen_weeks is None else [int(w) for w in screen_weeks],
                   settings.screen_sims, settings.seed)
     R, IL, back = after_step(st, activation_step(inputs, manager))     # 44a: a move after the step
+    n_drops = settings.drops_screen if drops_n is None else int(drops_n)
+    n_adds = settings.adds_screen if adds_n is None else int(adds_n)
 
     def _tot(roster):
+        if per_point is not None:
+            bw, starts = mv.roster_week_totals(ctx, list(roster), screen_weeks)
+            return sum(pp[w] * float(np.mean(bw[w])) for w in screen_weeks), float(starts.mean())
         if screen_weeks is None:
             p, s, _bw = _totals(ctx, roster)
             return p, s
@@ -993,7 +1045,7 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
     lock = inputs.locked.get(manager, frozenset())      # H53: an earlier step's, never undone
     droppable = [n for n in R if n not in prot and n not in back and n not in lock]
     dcost = {d: -gain([n for n in R if n != d])[0] for d in droppable}
-    drops = sorted(droppable, key=lambda d: (dcost[d], d))[:settings.drops_screen]
+    drops = sorted(droppable, key=lambda d: (dcost[d], d))[:n_drops]
     pool = [n for n in inputs.pool]
 
     def best_adds(against):
@@ -1002,8 +1054,15 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
         for f in pool:
             p, s = _tot(list(against) + [f])
             vals[f] = (p - bp, s)
-        return sorted(pool, key=lambda f: (-vals[f][0], f))[:settings.adds_screen]
+        return sorted(pool, key=lambda f: (-vals[f][0], f))[:n_adds]
 
+    # AR2: the title screen values an add who is out at the window through the plan (docstring 1b)
+    stash = []
+    if per_point is not None and stash_n > 0:
+        outs = [f for f in pool if _out_at_window(inputs, f)]
+        stash = sorted(outs, key=lambda f: (-float(inputs.projection(f).projected_fppg), f))[:int(stash_n)]
+        pool = [f for f in pool if f not in set(outs)]       # a static roster cannot value them
+    sv: dict = {}                       # a stash add's plan value against the cheapest drop
     if drops:
         d0 = drops[0]
         adds = best_adds([n for n in R if n != d0])
@@ -1012,10 +1071,17 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
             for f in adds:
                 p, s = gain(rest + [f])
                 moves.append(Move(manager, "add_drop", f, drop=d, screen_points=p, screen_starts=s))
+            for f in stash:
+                if f not in sv:
+                    sv[f] = _plan_title_value(inputs, manager, Move(manager, "add_drop", f, drop=d0), ctx, pp)
+                moves.append(Move(manager, "add_drop", f, drop=d, screen_points=sv[f] + dcost[d0] - dcost[d]))
     if len(R) < st.active_capacity:                      # an open ACTIVE spot only
         for f in best_adds(list(R)):
             p, s = gain(list(R) + [f])
             moves.append(Move(manager, "add_open", f, screen_points=p, screen_starts=s))
+        for f in stash:
+            mo = Move(manager, "add_open", f)
+            moves.append(replace(mo, screen_points=_plan_title_value(inputs, manager, mo, ctx, pp)))
     newly_out = [n for n in R if n not in back and n not in lock and inputs.il_ok(n)]
     if newly_out and len(R) >= st.active_capacity:
         for pl in newly_out:
@@ -1037,10 +1103,44 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
     return moves
 
 
-def finalists(moves: Sequence[Move], settings: Settings) -> list:
-    """The best `finalists` by screen value, plus the best move of every kind
-    (so an IL move is always priced when one exists)."""
-    out = list(moves[:settings.finalists])
+def _out_at_window(inputs: MondayInputs, name: str) -> bool:
+    """A free agent the title screen values through the plan: out at the move's
+    window -- an O or OFS tag now, or the window's week among his projection's
+    out weeks. Only which adds take a plan build; the plan decides the rest."""
+    if inputs.status(name) in OUT_TAGS:
+        return True
+    p = inputs.projections.get(name)
+    return p is not None and int(inputs.horizon[0]) in {int(w) for w in (p.out_weeks or [])}
+
+
+def _plan_title_value(inputs: MondayInputs, manager: str, mo: Move, ctx, per_point: Mapping[int, float]) -> float:
+    """The title screen's value of a move through the plan (AR2): the season
+    pass's plan rebuilt with the move (known_for at the move's window, the
+    activation step, the plan's own follow-up for an IL move) against the plan
+    as it stands, each week's ACTIVE roster valued on the screen's context
+    (the plans' stand-ins added, as _later_ctx does) at per_point -- the
+    price's later-weeks term on every screened week, at screen_sims."""
+    w1, w2 = inputs.horizon
+    fu = _followup(inputs, manager, mo)[0] if mo.to_il else None
+    P = _plan(inputs, known_for(mo, w1, fu, w2, step=activation_step(inputs, manager)))
+    P0 = _plan(inputs)
+    for Q in (P0, P):
+        mv.add_players(ctx, PlanSpec.standins(Q))
+    v = 0.0
+    for w, x in per_point.items():
+        a, b = P[int(w)][manager]["active"], P0[int(w)][manager]["active"]
+        if sorted(a) == sorted(b):
+            continue
+        pa = mv.roster_week_totals(ctx, list(a), [int(w)])[0][int(w)]
+        pb = mv.roster_week_totals(ctx, list(b), [int(w)])[0][int(w)]
+        v += float(x) * float(np.mean(pa) - np.mean(pb))
+    return v
+
+
+def finalists(moves: Sequence[Move], settings: Settings, n: Optional[int] = None) -> list:
+    """The best `finalists` (or n) by screen value, plus the best move of every
+    kind (so an IL move is always priced when one exists)."""
+    out = list(moves[:settings.finalists if n is None else int(n)])
     for k in KINDS:
         best = next((mo for mo in moves if mo.kind == k), None)
         if best is not None and best not in out:
@@ -1101,6 +1201,52 @@ def _win(mine: np.ndarray, theirs: np.ndarray, tie: float = 0.5) -> float:
     """P(mine wins): a tied week counts `tie` (0.5 a regular-season T; 1 or 0
     in a bracket week, where the higher seed takes it)."""
     return float(np.mean(mine > theirs) + float(tie) * np.mean(mine == theirs))
+
+
+def _win_draws(mine: np.ndarray, theirs: np.ndarray, tie: float = 0.5) -> np.ndarray:
+    """Per draw: 1 a win, `tie` a tie, 0 a loss (_win, unaveraged; the one
+    per-draw win indicator, advice_goals uses it)."""
+    return (mine > theirs).astype(float) + float(tie) * (mine == theirs)
+
+
+def title_leverage(inputs: MondayInputs, manager: str, week: Optional[int]) -> float:
+    """L_w, THE TITLE LEVERAGE (AR2 s.1): how much the manager's League
+    Championship odds move with week w's matchup,
+        P(League Champion | wins week w) - P(League Champion | loses week w),
+    in probability units. It is NOT computed here: it is the stakes file's
+    causal (near-tie) leverage, which title_odds_run.stakes reads off the
+    title-odds run's own iterations (rs_leverage_causal: among iterations
+    whose week-w margin is within the near-tie band; a T is in neither group;
+    a week never won or never lost in the band is null, worth 0), mapped by
+    drop_inputs to WeekStake.rs_leverage and priced by
+    injured_drop.win_value_parts -- the one price of a win. This is that
+    price's regular-season part over rs_weight. 0 without stakes."""
+    cfg = inputs.drop_config
+    if cfg is None or not cfg.rs_weight:
+        return 0.0
+    return _leverage_parts(inputs, manager, week)[0] / cfg.rs_weight
+
+
+def title_point_values(inputs: MondayInputs, manager: str) -> dict:
+    """{week: the League Championship odds one expected point is worth that
+    week} for every week from the horizon's first that the stakes price for
+    the regular-season title: injured_drop.point_value_parts' regular-season
+    part over rs_weight, i.e. title_leverage x the week's margin density (the
+    one price of a point, as price()'s later-weeks term uses). Weeks with no
+    value (a bracket week, a null leverage) are left out. {} without stakes."""
+    ts = inputs.stakes.get(manager)
+    cfg = inputs.drop_config
+    if ts is None or cfg is None or not cfg.rs_weight:
+        return {}
+    first = int(inputs.horizon[0])
+    out = {}
+    for w in sorted(ts.weeks):
+        if int(w) < first:
+            continue
+        v = injured_drop.point_value_parts(ts.weeks[w], cfg)[0] / cfg.rs_weight
+        if v:
+            out[int(w)] = v
+    return out
 
 
 def _leverage_parts(inputs: MondayInputs, manager: str, week: Optional[int]) -> tuple:
@@ -1313,6 +1459,9 @@ def _measure(inputs: MondayInputs, manager: str, settings: Settings, b: dict, P:
     changes, the title term (horizon, later weeks, by race)."""
     hz, P0 = b["hz"], b["P0"]
     dwp, dpts, dst = [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]
+    cfg = inputs.drop_config
+    rsw = float(cfg.rs_weight) if cfg is not None and cfg.rs_weight else 0.0
+    h_draws = np.zeros(settings.price_sims) if rsw else None     # AR2 s.4: the title change per draw
     for k, w in enumerate(hz):
         if w is None:
             continue
@@ -1320,9 +1469,14 @@ def _measure(inputs: MondayInputs, manager: str, settings: Settings, b: dict, P:
         sc, games = _scores(inputs, manager, players, il, w, settings)
         if b["opp_sc"][k] is not None:
             dwp[k] = _win(sc, b["opp_sc"][k], b["ties"][k]) - b["wp_base"][k]
+            if h_draws is not None and b["parts"][k][0]:
+                h_draws = h_draws + (b["parts"][k][0] / rsw) * (
+                    _win_draws(sc, b["opp_sc"][k], b["ties"][k])
+                    - _win_draws(b["base_sc"][k][0], b["opp_sc"][k], b["ties"][k]))
         dpts[k] = float(np.mean(sc - b["base_sc"][k][0]))
         dst[k] = float(np.mean(games - b["base_sc"][k][1]))
     levs, parts = b["levs"], b["parts"]
+    l_draws = None
     dT_h = sum(levs[k] * dwp[k] for k in (0, 1))
     dT_rs = sum(parts[k][0] * dwp[k] for k in (0, 1))
     dT_po = sum(parts[k][1] * dwp[k] for k in (0, 1))
@@ -1339,8 +1493,15 @@ def _measure(inputs: MondayInputs, manager: str, settings: Settings, b: dict, P:
             dT_l += (pv_rs + pv_po) * d
             dT_rs += pv_rs * d
             dT_po += pv_po * d
+            if rsw and pv_rs and d:
+                per = (mv.roster_totals(lctx, list(a))[2][int(w)] - mv.roster_totals(lctx, list(bb))[2][int(w)])
+                l_draws = (pv_rs / rsw) * per if l_draws is None else l_draws + (pv_rs / rsw) * per
+    rs_draws = None
+    if rsw:
+        rs_draws = (h_draws, l_draws if l_draws is not None else np.zeros(int(settings.long_sims)))
     return {"dwp": tuple(dwp), "dpts": tuple(dpts), "dstarts": tuple(dst), "dT_horizon": dT_h,
-            "dT_later": dT_l, "dpts_later": dpl, "by_week": tuple(by_w), "dT_rs": dT_rs, "dT_po": dT_po}
+            "dT_later": dT_l, "dpts_later": dpl, "by_week": tuple(by_w), "dT_rs": dT_rs, "dT_po": dT_po,
+            "rs_draws": rs_draws}
 
 
 def price(inputs: MondayInputs, manager: str, moves: Sequence[Move], settings: Settings,
@@ -1375,7 +1536,8 @@ def price(inputs: MondayInputs, manager: str, moves: Sequence[Move], settings: S
         P = _plan(inputs, known_for(mo, w1, fu, w2, step=step))
         r = _measure(inputs, manager, settings, b, P)
         out.append(Priced(mo, r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
-                          r["dpts_later"], b["lbar"], fu, r["by_week"], r["dT_rs"], r["dT_po"], fs))
+                          r["dpts_later"], b["lbar"], fu, r["by_week"], r["dT_rs"], r["dT_po"], fs,
+                          rs_draws=r["rs_draws"]))
     return out
 
 

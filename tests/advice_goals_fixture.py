@@ -146,3 +146,55 @@ def injured_stash_fixture():
 def injured_stash_inputs(fx, nick_adds: int = 2):
     return fx.inputs(opponents=STASH_OPP, now=S.at(1, 3), balance=False,
                      adds={"Nick": nick_adds, "Hayden": 0, "Benton": 0, "Garrett": 0})
+
+
+# =============================================================================
+# AR2: the Durant shape (claude/HANDOFF_AR2_TITLE_ODDS_SCREEN_2026-11-30.md)
+# =============================================================================
+
+def durant_fixture(stash: bool = False):
+    """AR2's Durant shape (Nick, 11-30: +Quickley -Durant cost points in week 7
+    and won week 9 against the title rival). A Monday move in week 1 (horizon
+    1-2, week 3 later); weeks 1 and 2 barely matter for the League
+    Championship and week 3 decides it (durant_stakes). Nick's roster: four
+    keepers (protected), ten Fillers (one 15-FPPG game a week: the cheap drops
+    on any two weeks' points) and Old Star (four 40-FPPG games in week 1,
+    none after: the dearest drop over weeks 1-2 among the eleven, the
+    cheapest by title value). Free agents: Late Star (six 40-FPPG games in
+    week 3 only) and six Wires (two 20-FPPG games in weeks 1 and 2). So
+    "+Late Star -Old Star" loses week-1 points and wins week 3: Balanced's
+    two-week screen keeps only the six cheapest drops by those weeks' points
+    (no Old Star) and its top 12 moves by them (no Late Star), while the
+    title screen ranks it first. stash: also Hurt Star, a free agent out (O)
+    for weeks 1-2 and back for six 45-FPPG games in week 3, with one of
+    Nick's two IL slots open -- the plan stashes him in it."""
+    fx = S.Fixture(weeks=(1, 2, 3))
+    for i in range(4):
+        fx.player(f"Keeper {i}", [(w, d) for w in (1, 2, 3) for d in (0, 3)], 45.0, manager="Nick",
+                  keep=0.9 - 0.01 * i)
+    for i in range(10):
+        fx.player(f"Filler {i}", [(w, i % 7) for w in (1, 2, 3)], 15.0, manager="Nick", keep=0.1)
+    fx.player("Old Star", [(1, d) for d in (1, 2, 4, 5)], 40.0, manager="Nick", keep=0.05)
+    days = [(w, d) for w in (1, 2, 3) for d in range(7)]
+    for m in ("Hayden", "Benton", "Garrett"):
+        fx.filler(m, 15, 18.0, days)
+    fx.player("Late Star", [(3, d) for d in (0, 1, 2, 4, 5, 6)], 40.0, fa=True)
+    for i in range(6):
+        fx.player(f"Wire {i}", [(1, 4), (1, 6), (2, 4), (2, 6)], 20.0, fa=True)
+    if stash:
+        fx.player("Hurt Star", [(w, d) for w in (1, 2, 3) for d in (0, 1, 2, 4, 5, 6)], 45.0, fa=True,
+                  status="O", out_weeks=[1, 2])
+    return fx
+
+
+def durant_stakes(lev=(0.01, 0.01, 0.4), sd=200.0):
+    """Nick's stakes with week 3 the one that decides the League Championship."""
+    from modules import injured_drop
+    ws = {w: injured_drop.WeekStake(w, lv, None, 0.0, sd) for w, lv in zip((1, 2, 3), lev)}
+    return injured_drop.TeamStakes(1, True, 0.4, 0.3, ws, 3)
+
+
+def durant_inputs(fx, nick_adds: int = 1):
+    inp = fx.inputs(horizon=(1, 2), opponents=OPP, adds={"Nick": nick_adds, "Hayden": 0, "Benton": 0, "Garrett": 0})
+    inp.stakes = {**inp.stakes, "Nick": durant_stakes()}
+    return inp

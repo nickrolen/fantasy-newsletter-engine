@@ -70,6 +70,32 @@ seed and common random numbers as Balanced:
            When Balanced's plan keeps a returner in IL this week (H54, a hold
            blocks every move), no goal may move either.
 
+REST OF SEASON (AR2, claude/HANDOFF_AR2_TITLE_ODDS_SCREEN_2026-11-30.md; Nick,
+11-30: Rest of season "should show, quite simply, the moves that have the
+biggest possible positive impact on my title odds %"). Ranked by the League
+Championship odds, as before; what changed is which moves are priced and how
+precisely the top is told apart:
+  screen    advice_v2.candidate_moves(per_point=advice_v2.title_point_values):
+            every regular-season week from the move's first, each point worth
+            title_leverage x the week's margin density (the price's own value
+            of a point) -- not Balanced's two weeks' points, which cut the
+            Durant move (it cost 19 points in week 7 and won week 9 against the
+            title rival). The drops and adds the screen keeps are ranked by the
+            same value (TitleScreen.drops / adds);
+  finalists the top TitleScreen.finalists by that value (and the best of each
+            kind), PLUS every move another goal or Balanced lists for the
+            manager in this run (their options: price_all's union), so a move
+            another chip shows is always priced here too;
+  re-price  the first pass's top TitleScreen.reprice_top are priced again at
+            TitleScreen.reprice_sims (common random numbers: keyed draws) and
+            ranked on that; the rest keep their first-pass order below them;
+  the mark  an option whose title odds are within noise_z paired standard
+            errors of option 1's is marked near_top ("within the noise of #1").
+            The near goals carry the same mark on their own number.
+The near goals (Wk N, Wks N-N+1/N+2) are priced again with the union when it
+holds a move they did not price (price_all's second pass), so one move cannot
+show under one chip and vanish from another's ranking without a reason.
+
 THE NOISE BAR (Part C.3). A goal shows a move different from Balanced's only
 when its gain over BALANCED'S PLAN on the goal's own target clears
     bar = max(z x SE, floor + per_week x h)
@@ -251,6 +277,36 @@ def far_public(cfg: dict = None) -> bool:
     return v
 
 
+@dataclass(frozen=True)
+class TitleScreen:
+    """config advice.title_screen (AR2; every key required, a positive integer):
+    Rest of season's screen and its re-pricing (module docstring)."""
+    finalists: int        # moves priced in full by the title screen's value (and the best of each kind)
+    drops: int            # drops the screen keeps, cheapest by title value
+    adds: int             # free agents the screen keeps, best by title value
+    reprice_top: int      # the first pass's top N priced again at reprice_sims (the first step's)
+    reprice_sims: int     # simulations for that second pass (the horizon weeks' matchups)
+    reprice_long_sims: int  # ... and the later weeks' long-run draws (advice_v2.Settings.long_sims)
+    stash: int            # free agents out at the window valued through the plan (best by projected FPPG)
+
+    KEYS = ("finalists", "drops", "adds", "reprice_top", "reprice_sims", "reprice_long_sims", "stash")
+
+    @staticmethod
+    def from_config(cfg: dict = None) -> "TitleScreen":
+        if cfg is None:
+            from .data_loader import _LEAGUE_CONFIG as cfg
+        g = ((cfg or {}).get("advice") or {}).get("title_screen")
+        if not isinstance(g, dict):
+            raise GoalError("config advice.title_screen is missing: Rest of season's screen cannot be read")
+        vals = {}
+        for k in TitleScreen.KEYS:
+            v = g.get(k)
+            if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
+                raise GoalError(f"config advice.title_screen.{k} must be an integer >= 1, not {v!r}")
+            vals[k] = v
+        return TitleScreen(**vals)
+
+
 def ros_public(cfg: dict = None) -> bool:
     """config advice.goals.ros_public (required, true or false): whether Rest
     of season's chip is shown (Nick, 11-26: on, while the single weeks stay
@@ -298,9 +354,7 @@ def public(goal: "Goal", cfg: dict = None) -> bool:
 # pricing a plan on any weeks
 # =============================================================================
 
-def _win_draws(mine: np.ndarray, theirs: np.ndarray, tie: float) -> np.ndarray:
-    """Per draw: 1 a win, `tie` a tie, 0 a loss (advice_v2._win, unaveraged)."""
-    return (mine > theirs).astype(float) + float(tie) * (mine == theirs)
+_win_draws = av._win_draws      # per draw: 1 a win, `tie` a tie, 0 a loss (the one definition)
 
 
 @dataclass
@@ -371,6 +425,8 @@ class GoalPriced:
     base: dict = field(default_factory=dict)    # {week: WeekDraws} standing pat at this step (S2)
     grid: dict = field(default_factory=dict)    # AR1 s.1b: {grid week: win-chance change, None: no matchup}
     grid_pts: dict = field(default_factory=dict)  # {grid week: the points change, same draws} (Nick, 11-30)
+    union: bool = False         # AR2: priced only because another goal or Balanced lists it (price_all)
+    first: Optional[float] = None   # AR2: Rest of season's first-pass target, when re-priced at more sims
 
 
 def week_changes(gp: GoalPriced) -> dict:
@@ -402,13 +458,56 @@ def _target(goal: Goal, inputs: av.MondayInputs, p: av.Priced, wk: dict, base: d
                         "stakes carry no leverage for it")
 
 
+def move_id(mo: av.Move) -> tuple:
+    """A move's identity across screens (Move equality also compares its screen value)."""
+    return (mo.manager, mo.kind, mo.add, mo.drop, mo.to_il)
+
+
+def title_finalists(inputs: av.MondayInputs, manager: str, settings: av.Settings,
+                    title: "TitleScreen") -> list:
+    """Rest of season's finalists (AR2 s.1-2): the title screen (advice_v2.
+    candidate_moves with title_point_values), its top title.finalists and the
+    best move of each kind. RAISES without stakes."""
+    pv = av.title_point_values(inputs, manager)
+    if not pv:
+        raise GoalError("Rest of season needs the stakes (no week has a League Championship value)")
+    moves = av.candidate_moves(inputs, manager, settings, per_point=pv, drops_n=title.drops, adds_n=title.adds,
+                               stash_n=title.stash)
+    return av.finalists(moves, settings, n=title.finalists)
+
+
+def _with_extra(inputs: av.MondayInputs, manager: str, moves: Sequence[av.Move], extra) -> tuple:
+    """(moves + the extra moves not among them, how many were added). An extra
+    move must be the manager's and add a free agent of these inputs: the union
+    is built from moves priced on the same inputs, so anything else RAISES."""
+    have = {move_id(mo) for mo in moves}
+    pool = set(inputs.pool)
+    out, n = list(moves), 0
+    for mo in extra or ():
+        if mo.manager != manager or mo.add not in pool:
+            raise GoalError(f"{manager}: the union's move {mo.describe()} is not a move of these inputs")
+        if move_id(mo) in have:
+            continue
+        have.add(move_id(mo))
+        out.append(mo)
+        n += 1
+    return out, n
+
+
 def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
-               opponents: Mapping[int, Optional[str]], ties: Mapping[int, float]) -> list:
-    """Every finalist for `goal`, priced: [GoalPriced], screen order."""
+               opponents: Mapping[int, Optional[str]], ties: Mapping[int, float], *,
+               extra: Sequence[av.Move] = (), title: Optional["TitleScreen"] = None) -> list:
+    """Every finalist for `goal`, priced: [GoalPriced], screen order (the union's
+    extra moves last, marked union). Rest of season screens by title value
+    (title_finalists; title: config advice.title_screen when None)."""
     if goal.target in BRACKET_TARGETS.values():
         raise GoalNotPriced(f"the {goal.key} goal is not priced yet")
-    screen = None if goal.target == "rs_title" else goal.weeks
-    moves = av.finalists(av.candidate_moves(inputs, manager, settings, screen_weeks=screen), settings)
+    if goal.target == "rs_title":
+        own = title_finalists(inputs, manager, settings, title or TitleScreen.from_config())
+    else:
+        own = av.finalists(av.candidate_moves(inputs, manager, settings, screen_weeks=goal.weeks), settings)
+    moves, _n = _with_extra(inputs, manager, own, extra)
+    own_ids = {move_id(mo) for mo in own}
     priced = av.price(inputs, manager, moves, settings)
     w1, w2 = inputs.horizon
     step = av.activation_step(inputs, manager)
@@ -421,7 +520,7 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
             P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
             wk = plan_weeks(inputs, manager, P, goal.weeks, settings, opponents, ties)
         t, pts = _target(goal, inputs, p, wk, base)
-        out.append(GoalPriced(p, t, pts, wk, base if wk else {}))
+        out.append(GoalPriced(p, t, pts, wk, base if wk else {}, union=move_id(p.move) not in own_ids))
     return out
 
 
@@ -444,17 +543,56 @@ def _last_add_bar(goal: Goal, inputs: av.MondayInputs, manager: str, settings: a
     return settings.last_add_bar * lev
 
 
+def _order(gps) -> list:
+    return sorted(gps, key=lambda g: (-goal_key(g)[0], -goal_key(g)[1], g.priced.move.kind,
+                                      g.priced.move.add, g.priced.move.drop or ""))
+
+
+def reprice_top(inputs: av.MondayInputs, manager: str, goal: Goal, ranked: Sequence[GoalPriced],
+                settings: av.Settings, title: "TitleScreen") -> list:
+    """AR2 s.4: Rest of season's first-pass top title.reprice_top priced again
+    at title.reprice_sims simulations for the horizon weeks and
+    title.reprice_long_sims long-run draws for the later weeks (advice_v2.price,
+    the same encoding and the same estimators with more draws: its follow-up
+    drop is the plan's and must come out the same) and ranked on that; the rest
+    follow in their first-pass order. Both draws matter: on 12-01's state the
+    later weeks' term at 200 long-run draws was most of a title number's noise,
+    which more horizon simulations alone cannot reduce. Each re-priced entry
+    keeps its first-pass target (GoalPriced.first)."""
+    from dataclasses import replace as _replace
+    if goal.target != "rs_title":
+        raise GoalError("only Rest of season is re-priced at more simulations")
+    top, rest = list(ranked[:title.reprice_top]), list(ranked[title.reprice_top:])
+    if not top:
+        return list(ranked)
+    s2 = _replace(settings, price_sims=int(title.reprice_sims), long_sims=int(title.reprice_long_sims))
+    again = av.price(inputs, manager, [g.priced.move for g in top], s2)
+    out = []
+    for g, p in zip(top, again):
+        if p.followup_drop != g.priced.followup_drop:
+            raise AssertionError(f"{manager}: {p.move.describe()}'s follow-up drop changed with the simulations")
+        t, pts = _target(goal, inputs, p, {}, {})
+        out.append(GoalPriced(p, t, pts, {}, {}, union=g.union, first=g.target))
+    return _order(out) + rest
+
+
 def rank_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
-              opponents, ties) -> tuple:
+              opponents, ties, *, extra: Sequence[av.Move] = (),
+              title: Optional["TitleScreen"] = None, reprice: bool = True) -> tuple:
     """(every priced finalist, best first by goal_key; the last add's bar):
     the ranking recommend_goal picks from (AR1 s.1a: the options are its top
-    qualifying entries, never re-priced)."""
+    qualifying entries). extra: the union's moves (price_all). Rest of season
+    (AR2): its top re-priced at more simulations (reprice_top) unless reprice
+    is False (a plan's later steps: the options are the first step's)."""
     st = inputs.managers[manager]
-    gps = price_goal(inputs, manager, goal, settings, opponents, ties)
+    if goal.target == "rs_title" and title is None:
+        title = TitleScreen.from_config()
+    gps = price_goal(inputs, manager, goal, settings, opponents, ties, extra=extra, title=title)
     lock = inputs.locked.get(manager, frozenset())
     gps = [g for g in gps if g.priced.followup_drop not in lock]
-    ranked = sorted(gps, key=lambda g: (-goal_key(g)[0], -goal_key(g)[1], g.priced.move.kind,
-                                        g.priced.move.add, g.priced.move.drop or ""))
+    ranked = _order(gps)
+    if goal.target == "rs_title" and reprice:
+        ranked = reprice_top(inputs, manager, goal, ranked, settings, title)
     bar = max(0.0, _last_add_bar(goal, inputs, manager, settings)) if st.adds_left == 1 else 0.0
     return tuple(ranked), bar
 
@@ -555,6 +693,53 @@ def noise(gp: GoalPriced) -> bool:
     return abs(gp.target) < av.FLAT_WIN
 
 
+def pair_se(a: GoalPriced, b: GoalPriced, goal: Goal) -> Optional[float]:
+    """AR2 s.4: the standard error of a.target - b.target, two moves priced on
+    the same inputs with the same draws (keyed common random numbers), so the
+    difference is paired draw by draw. Rest of season: the title change's
+    per-draw arrays (advice_v2.Priced.rs_draws: the horizon weeks' draws and
+    the later weeks' long-run draws, their variances summed); a wins goal:
+    each goal week's per-draw win difference, the weeks' variances summed (as
+    gain() does). None when the draws are not there."""
+    var = 0.0
+    if goal.target == "rs_title":
+        ra, rb = a.priced.rs_draws, b.priced.rs_draws
+        if ra is None or rb is None:
+            return None
+        for x, y in zip(ra, rb):
+            if len(x) == len(y):
+                d = np.asarray(x) - np.asarray(y)
+                var += float(d.var(ddof=1)) / len(d) if len(d) > 1 else 0.0
+            else:                       # (different simulation counts: not paired)
+                var += float(np.var(x, ddof=1)) / len(x) + float(np.var(y, ddof=1)) / len(y)
+        return math.sqrt(var)
+    if goal.target == "wins":
+        n = 0
+        for w in goal.weeks:
+            x, y = a.weeks.get(int(w)), b.weeks.get(int(w))
+            if x is None or y is None or x.wins is None or y.wins is None:
+                continue
+            d = x.wins - y.wins
+            var += float(d.var(ddof=1)) / len(d) if len(d) > 1 else 0.0
+            n += 1
+        return math.sqrt(var) if n else None
+    return None
+
+
+def near_top(options: Sequence[GoalPriced], goal: Goal, z: float) -> list:
+    """AR2 s.4, "within the noise of #1": for each option, whether its target
+    is within z paired standard errors (pair_se) of option 1's. Option 1 is
+    never marked; an option with no paired draws is not marked."""
+    out = []
+    for k, g in enumerate(options):
+        if k == 0:
+            out.append(False)
+            continue
+        se = pair_se(options[0], g, goal)
+        out.append(se is not None and (options[0].target - g.target) <= float(z) * se)
+    return out
+
+
 @dataclass(frozen=True)
 class GoalPlan:
     goal: Goal
@@ -567,11 +752,16 @@ class GoalPlan:
     # move"), else None
     options: tuple = ()
     closest: Optional[GoalPriced] = None
+    # AR2: every move the first step priced (move_id), so price_all's union knows what is missing,
+    # and those it priced only because the union listed them
+    priced_ids: frozenset = frozenset()
+    union_ids: frozenset = frozenset()
 
 
 def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
               opponents, ties, max_steps: Optional[int] = None, balanced: Optional[av.Plan] = None,
-              grid: Sequence[int] = (), options_n: int = 0) -> GoalPlan:
+              grid: Sequence[int] = (), options_n: int = 0, extra: Sequence[av.Move] = (),
+              title: Optional["TitleScreen"] = None) -> GoalPlan:
     """The goal's plan: steps like advice_v2.plan_for (each after the one before).
     In order (11-25): a hold blocks every move ("hold"); then no adds left this
     week ("no_adds": the card shows Balanced's own "No adds left" line, never
@@ -589,11 +779,15 @@ def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Se
     st = inputs.managers[manager]
     limit = st.adds_left if max_steps is None else min(st.adds_left, int(max_steps))
     cur, steps, stop = inputs, [], "pat"
-    options, closest = (), None
+    options, closest, ids, uids = (), None, frozenset(), frozenset()
     while len(steps) < limit:
-        ranked, bar = rank_goal(cur, manager, goal, settings, opponents, ties)
+        # AR2: the union's moves are the first step's (moves of these inputs); later steps screen alone
+        ranked, bar = rank_goal(cur, manager, goal, settings, opponents, ties,
+                                extra=(extra if not steps else ()), title=title, reprice=not steps)
         top = ranked[0] if ranked and av.qualifies(goal_key(ranked[0]), bar) else None
         if not steps:
+            ids = frozenset(move_id(g.priced.move) for g in ranked)
+            uids = frozenset(move_id(g.priced.move) for g in ranked if g.union)
             qual = [g for g in ranked if av.qualifies(goal_key(g), bar)][:max(0, int(options_n))]
             if top is not None and qual and qual[0] is not top:
                 raise AssertionError(f"{manager} {goal.key}: option 1 is not the plan's step 1")
@@ -609,7 +803,8 @@ def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Se
             stop = "adds" if len(steps) >= st.adds_left else "cap"
             break
         cur = av.apply_step(cur, manager, top.priced, first=len(steps) == 1)
-    return GoalPlan(goal, manager, tuple(steps), stop, options=options, closest=closest)
+    return GoalPlan(goal, manager, tuple(steps), stop, options=options, closest=closest, priced_ids=ids,
+                    union_ids=uids)
 
 
 # =============================================================================
@@ -904,12 +1099,14 @@ def cost_dict(cost: Optional[dict]) -> Optional[dict]:
             "adds": cost["adds"], "adds_balanced": cost["adds_balanced"], "holds_weeks": cost["holds_weeks"]}
 
 
-def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None) -> dict:
+def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None, near: bool = False) -> dict:
     """One option (AR1 s.1a) or plan step's numbers: the move's dict, the goal's
-    number (target, target_pts), noise (within the noise of standing pat) and
-    the grid weeks' win-chance changes (dwp_grid; AR1 s.1b)."""
+    number (target, target_pts), noise (within the noise of standing pat),
+    near_top (AR2: within the noise of option 1) and the grid weeks'
+    win-chance changes (dwp_grid; AR1 s.1b)."""
     d = move_dict(gp.priced)
     d.update({"target": _r(gp.target), "target_pts": _r(gp.pts, 3), "noise": noise(gp),
+              "near_top": bool(near),
               "dwp_grid": {str(w): _r(v) for w, v in sorted(gp.grid.items())},
               "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_pts.items())}})
     if rank is not None:
@@ -917,12 +1114,15 @@ def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None) -> dict:
     return d
 
 
-def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict) -> dict:
+def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict, z: Optional[float] = None) -> dict:
     """One manager's goal, as advice_latest.json's goals carry it: numbers only
     (advice_live adds the strings). move_dict(priced) -> the move's dict
     (advice_live._move_dict's), so a goal's step reads like Balanced's.
     AR1: "options" (the first step's top moves, option 1 = step 1), each
-    step's and option's "dwp_grid", and "closest" (the stop line's move)."""
+    step's and option's "dwp_grid", and "closest" (the stop line's move).
+    AR2: z (config advice.goals.noise_z) marks the options within the noise of
+    option 1 (near_top); "screen" says how many moves the first step priced
+    and how many of them only the union brought."""
     steps = []
     for k, s in enumerate(gplan.steps, 1):
         d = option_dict(s, move_dict)
@@ -933,19 +1133,34 @@ def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict) -> dict:
                   # "weeks" above is the plan's win chance itself, not a change
                   "dwp_weeks": {str(w): _r(v) for w, v in week_changes(s).items()}})
         steps.append(d)
-    options = [option_dict(g, move_dict, i) for i, g in enumerate(gplan.options, 1)]
+    marks = near_top(gplan.options, goal, z) if z is not None else [False] * len(gplan.options)
+    options = [option_dict(g, move_dict, i, near=mk) for i, (g, mk) in enumerate(zip(gplan.options, marks), 1)]
     return {"key": goal.key, "target": goal.target, "vs_balanced": cmp["vs_balanced"],
             "plan": steps, "stop": gplan.stop, "note": gplan.note or cmp.get("note") or "",
             "gain": _r(cmp.get("gain")), "se": _r(cmp.get("se")), "bar": _r(cmp.get("bar")),
             "cost": cost_dict(cmp.get("cost")), "options": options,
-            "closest": None if gplan.closest is None else option_dict(gplan.closest, move_dict)}
+            "closest": None if gplan.closest is None else option_dict(gplan.closest, move_dict),
+            "screen": {"priced": len(gplan.priced_ids), "union": len(gplan.union_ids),
+                       "union_in_options": sum(1 for g in gplan.options if g.union)}}
+
+
+def balanced_moves(adv: Optional["av.Advice"], inputs: av.MondayInputs, manager: str, options_n: int) -> list:
+    """The moves Balanced lists for the manager (AR1's options: step 1's
+    ranking's top options_n qualifying), for price_all's union. [] when it
+    holds, has no adds or no plan."""
+    pl = None if adv is None else adv.plan
+    if pl is None or pl.held or inputs.managers[manager].adds_left <= 0:
+        return []
+    rec = pl.steps[0].rec if pl.steps else adv.rec
+    return [p.move for _s, p in rec.qualifying()][:max(0, int(options_n))]
 
 
 def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goals: Sequence[Goal],
               settings: av.Settings, opponents: Mapping[str, Mapping[int, Optional[str]]],
               ties: Mapping, rules: NoiseRules, move_dict, max_steps: Optional[int] = None,
               claim_adds: Optional[Mapping[int, Mapping[str, int]]] = None, claim_move_dict=None,
-              grid: Sequence[int] = (), options_n: int = 0, grid_goals=None) -> dict:
+              grid: Sequence[int] = (), options_n: int = 0, grid_goals=None,
+              title: Optional["TitleScreen"] = None, union: bool = True) -> dict:
     """{manager: {goal key: entry, or {"error": ...}}} for every goal except
     Balanced (its plan is the top level). ONE goal failing for ONE manager is
     recorded there and the rest go on (the goals are soft: Balanced never
@@ -957,19 +1172,30 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
     entry carries "claim": {"week", "budget_week", "adds_left"}.
     AR1: options_n (config advice.options_n) options per goal; grid (the grid's
     weeks) priced for every step and option of the goals grid_goals(goal) says
-    (None: every goal). A goal without its grid weeks shows dashes there."""
+    (None: every goal). A goal without its grid weeks shows dashes there.
+    AR2, THE UNION (union=True): per manager, Rest of season is priced LAST,
+    with every move Balanced's options and every other goal made now lists as
+    options in this run added to its finalists; then each near goal is priced
+    again with that union and Rest of season's options when they hold a move it
+    did not price. A claim week's moves are chat claims on another roster
+    (claim_inputs): not moves made now, so not in the union. title: config
+    advice.title_screen (read when None and Rest of season is priced). Every
+    entry's options carry near_top (rules.z)."""
     import time as _time
     out = {}
     first = int(inputs.horizon[0])
+    if title is None and any(g.target == "rs_title" for g in goals):
+        title = TitleScreen.from_config()
     for m in sorted(inputs.managers):
         bal = balanced[m].plan
         o = dict(opponents[m])
         tv = {w: float(ties.get((m, w), 0.5)) for w in o}
         out[m] = {}
-        for g in goals:
-            if g.key == "balanced":
-                continue
+        plans = {}
+
+        def one(g, extra=()):
             t0 = _time.perf_counter()
+            gp = None
             try:
                 if g.claim:
                     K = int(g.weeks[0])
@@ -983,22 +1209,54 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
                     gp = plan_claim(ci, m, g, settings, o, tv, max_steps=max_steps, grid=gg,
                                     options_n=options_n)
                     c = compare_claim(ci, m, gp, settings, o, tv, rules, first)
-                    e = entry(g, gp, c, claim_move_dict(K))
+                    e = entry(g, gp, c, claim_move_dict(K), z=rules.z)
                     e["claim"] = {"week": K, "budget_week": K - 1, "adds_left": left,
                                   "balanced_adds": [] if bal is None else list(bal.adds),
                                   "title_odds": _r(c.get("title_odds"))}
                     e["seconds"] = round(_time.perf_counter() - t0, 2)
-                    out[m][g.key] = e
-                    continue
+                    return e, gp
                 gg = grid if (grid_goals is None or grid_goals(g)) else ()
                 gp = plan_goal(inputs, m, g, settings, o, tv, max_steps=max_steps, balanced=bal, grid=gg,
-                               options_n=options_n)
+                               options_n=options_n, extra=extra, title=title)
                 c = compare(inputs, m, gp, bal, settings, o, tv, rules)
-                e = entry(g, gp, c, move_dict)
+                e = entry(g, gp, c, move_dict, z=rules.z)
             except GoalNotPriced as ex:
                 e = {"key": g.key, "not_priced": str(ex)}
             except Exception as ex:                     # noqa: BLE001 -- recorded, never stops the run
                 e = {"key": g.key, "error": f"{type(ex).__name__}: {ex}"}
             e["seconds"] = round(_time.perf_counter() - t0, 2)
-            out[m][g.key] = e
+            return e, gp
+
+        todo = [g for g in goals if g.key != "balanced"]
+        ros = [g for g in todo if g.target == "rs_title"] if union else []
+        for g in [g for g in todo if g not in ros]:
+            out[m][g.key], plans[g.key] = one(g)
+        if not union:
+            continue
+        # AR2 s.2: the union -- Balanced's options and every goal made now's (not a claim's)
+        seen, U = set(), []
+        made_now = [balanced_moves(balanced[m], inputs, m, options_n)] + [
+            [x.priced.move for x in plans[g.key].options] for g in todo
+            if g not in ros and not g.claim and plans.get(g.key) is not None]
+        for mv_list in made_now:
+            for mo in mv_list:
+                if move_id(mo) not in seen:
+                    seen.add(move_id(mo))
+                    U.append(mo)
+        for g in ros:
+            out[m][g.key], plans[g.key] = one(g, extra=tuple(U))
+            if plans[g.key] is not None:
+                for x in plans[g.key].options:
+                    if move_id(x.priced.move) not in seen:
+                        seen.add(move_id(x.priced.move))
+                        U.append(x.priced.move)
+        # the near goals again, when the union holds a move they did not price
+        for g in [g for g in todo if g.near and plans.get(g.key) is not None]:
+            gp = plans[g.key]
+            if gp.stop in ("hidden", "hold", "no_adds") or all(move_id(mo) in gp.priced_ids for mo in U):
+                continue
+            s0 = out[m][g.key].get("seconds") or 0.0
+            out[m][g.key], plans[g.key] = one(g, extra=tuple(U))
+            out[m][g.key]["seconds"] = round(s0 + (out[m][g.key].get("seconds") or 0.0), 2)
+            out[m][g.key]["union_pass"] = True
     return out

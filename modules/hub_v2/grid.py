@@ -180,22 +180,49 @@ def moved_tag(x: dict) -> str:
     return _signed(dl) + (f" fills {seat_names(f)}" if f else "")
 
 
-def explain(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
-    """The one-line explanation of a positional day the move changes (AR1 s.2):
-    "Mon 12-14: 11 play, but only Towns can fill a C seat, so 9 start. Duren
-    fills it: 10." From the fill's own seats; "" when the day isn't one."""
+def _and(xs: Sequence[str]) -> str:
+    return xs[0] if len(xs) == 1 else ", ".join(xs[:-1]) + " and " + xs[-1]
+
+
+def _explain_reason(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
+    """The reason part of explain()'s line (everything after the day), or ""."""
     f = filled_seats(x) if int(x["delta"]) > 0 else []
     if not (x.get("lost") and f):
         return ""
     seat = f[0]
     elig = seat_eligible(seat)
     can = [n for n in x.get("plays") or [] if set(positions(n)) & elig]
-    who = ("nobody" if not can else "only " + (can[0] if len(can) == 1 else ", ".join(can[:-1]) + " and " + can[-1]))
+    who = ("nobody" if not can else "only " + _and(can))
     ins = [n for n in x.get("ins") or []]
     by = ins[0] if len(ins) == 1 else ("the move" if not ins else " and ".join(ins))
     s0, s1 = int(x["s"]), int(x["s"]) + int(x["delta"])
-    return (f"{dmd(x['d'])}: {x['n']} play, but {who} can fill a {seat} seat, so {s0} start. "
-            f"{by} fills it: {s1}.")
+    return f"{x['n']} play, but {who} can fill a {seat} seat, so {s0} start. {by} fills it: {s1}."
+
+
+def explain(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
+    """The one-line explanation of a positional day the move changes (AR1 s.2):
+    "Mon 12-14: 11 play, but only Towns can fill a C seat, so 9 start. Duren
+    fills it: 10." From the fill's own seats; "" when the day isn't one."""
+    r = _explain_reason(x, positions)
+    return f"{dmd(x['d'])}: {r}" if r else ""
+
+
+def merged_notes(xs: Sequence[dict], positions: Callable[[str], Sequence[str]]) -> List[str]:
+    """explain()'s lines for a move's changed days, one line per REASON (K15,
+    HC1 decision 4, folded into AR2): days whose explanation is the same after
+    the day share one line, their days joined in order ("Mon 12-14 and Sun
+    12-27: 11 play, but only Towns can fill a C seat, so 9 start. Duren fills
+    it: 10."); a reason on one day reads exactly as explain()."""
+    order, days = [], {}
+    for x in xs:
+        r = _explain_reason(x, positions)
+        if not r:
+            continue
+        if r not in days:
+            order.append(r)
+            days[r] = []
+        days[r].append(dmd(x["d"]))
+    return [f"{_and(days[r])}: {r}" for r in order]
 
 
 def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callable) -> dict:
@@ -205,7 +232,7 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
     explanation lines], "delta": {week: net starts}, "lo": {week: total after}}.
     A day the move doesn't change keeps the base cell; a changed one shows
     before -> after and its tag, "up" or "dn"."""
-    weeks, notes, delta, lo = [], [], {}, {}
+    weeks, changed, delta, lo = [], [], {}, {}
     for wk in base:
         xs = by_week.get(int(wk["w"]))
         if xs is None or len(xs) != len(wk["cells"]):
@@ -231,15 +258,13 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
                               seat_names(x.get("seats_after") or [])])
             n["dd"] = {"head": (c.get("dd") or {}).get("head") or dmd(x["d"]), "lines": lines}
             cells.append(n)
-            e = explain(x, positions)
-            if e:
-                notes.append(e)
+            changed.append(x)
         delta[int(wk["w"])] = net
         lo[int(wk["w"])] = int(wk["lo"]) + net
         weeks.append({"w": wk["w"], "label": wk["label"], "lead": wk["lead"],
                       "total": f"{wk['lo'] + net} starts", "change": f"{_signed(net)} starts",
                       "dir": "up" if net > 0 else "down" if net < 0 else "", "cells": cells})
-    return {"weeks": weeks, "notes": notes, "delta": delta, "lo": lo}
+    return {"weeks": weeks, "notes": merged_notes(changed, positions), "delta": delta, "lo": lo}
 
 
 def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None) -> str:
