@@ -121,7 +121,7 @@ def available(free: dict, fa_av, col_specs: list, prow: dict) -> dict:
 # the sorts beside Pts and Games, each a column too (item 14), from the
 # Players groups' cells (one string everywhere: hub_v2/pcols.py); LOW: lower
 # is better
-RANGE_SORTS = (("pts", "Proj pts"), ("total", "Games"), ("fppg", "FPPG"), ("l14", "L14"), ("l7", "L7"),
+RANGE_SORTS = (("pts", "Proj pts"), ("pfppg", "Proj FPPG"), ("total", "Games"), ("fppg", "FPPG"), ("l14", "L14"), ("l7", "L7"),
                ("l30", "L30"), ("ovr", "OVR"), ("pot", "POT"), ("dur", "DUR"), ("mind", "MIN \u0394"),
                ("avail", "Avail %"), ("age", "Age"))
 RANGE_TEXT = (("status", "Status"),)
@@ -199,6 +199,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                                                  "status")}
             cells["age"] = pl["rows"][i]["age"]
             cells["total"], cells["pts"] = str(tot), f"{pts:.1f}"
+            cells["pfppg"] = f"{float(pjv):.1f}"         # Nick 11-30: the rate beside the total
             fit = [m for m, ds in fit_days.items() if fa_av.playable(n, ds)]
             light = [m for m, ds in light_days.items() if ds and fa_av.playable(n, ds)]
             row = {"name": n, "cells": cells, "games": games, "fit": " ".join(fit), "light": " ".join(light),
@@ -211,6 +212,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                                          "f": f"{tot} games {DOT.strip()} {pts:.1f} proj pts"}}]
             rows.append(row)
             keys["pts"].append(pts)
+            keys["pfppg"].append(float(pjv))
             keys["total"].append(tot)
             for k in ("fppg", "l14", "l7", "l30", "ovr", "pot", "dur", "mind", "avail", "age"):
                 keys[k].append(_num(str(cells[k]).replace("%", "").replace("Prov.", "").strip()))
@@ -224,8 +226,8 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                           "note": (f"{r_.label}: {r_.sub}. "
                                    + ("Games he will play over the whole range (tap a count for each week's); "
                                       if ros else "Games he will play in each fantasy week of the range ")
-                                   + "(a week under way counts its days from today); Proj pts: Yahoo's projected "
-                                   "FPPG times those games. Each range lists its own best free agents by "
+                                   + "(a week under way counts its days from today); Proj FPPG: Yahoo's projected "
+                                   "points per game; Proj pts: Proj FPPG times those games. Each range lists its own best free agents by "
                                    "projected points over its own days, so a late range can surface players "
                                    "the next weeks don't.")}
         st = []

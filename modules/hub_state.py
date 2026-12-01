@@ -1112,6 +1112,8 @@ def build_grid_tab(av: Availability, managers, days: List[date], light_max: int,
                           "starts": _rng(s_lo, s_hi), "est": "1" if x.est else "",
                           "rng": "1" if hi != lo else "", "nba": "1" if x.nba_out else "",
                           "nba_names": ", ".join(x.nba_out)})
+            if x.idle[1]:                         # Nick 11-30: games left on the bench (Team > Schedule's "+N")
+                cells[-1]["idle"] = str(x.idle[1])
         rows.append({"manager": m, "cells": cells, "starts": _rng(st_lo, st_hi),
                      "idle": _rng(min(id_lo, id_hi), max(id_lo, id_hi)),
                      "rng": "1" if (st_lo, id_lo) != (st_hi, id_hi) else "", "_starts": (st_lo, st_hi)})
@@ -1739,6 +1741,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "advice_on": advice_raw is not None, "advice": advice_raw, "show_title": al.show_title_odds(),
             "first_day": first_day, "ranges": rsrc, "proj": proj, "wk_dates": wk_dates,
             "today": today, "week": week,                                 # AR1: the Advice grid's weeks
+            "now": now,                                     # Nick 11-30: a window closed since the pricing
             "range_list": sched_ctx_ranges(fcols, week, today, {int(w): list(v) for w, v in wk_dates.items()})},
         echo=echo)
     # 5e: Home's Last night . Tonight and Moves window (modules/hub_v2/home.py), each soft

@@ -272,10 +272,18 @@ def test_market_ranges_count_the_range_days_and_carry_the_sorts():
     for r, r0 in zip(t["rows"], a["rows"]):
         assert [c["n"] for c in r["games"]] == [c["n"] for c in r0["games"]]          # today's columns
         assert r["cells"]["total"] == str(sum(int(c["n"]) for c in r["games"]))
-    assert {x["k"] for x in rg["sorts"]} >= {"pts", "total", "ovr", "pot", "dur", "l7", "l30", "mind", "avail", "age"}
+    assert {x["k"] for x in rg["sorts"]} >= {"pts", "pfppg", "total", "ovr", "pot", "dur", "l7", "l30", "mind",
+                                             "avail", "age"}
     for x in rg["sorts"]:
         infotips.column("market", x["k"])
+    # Nick, 11-30: Proj FPPG beside Proj pts (Proj pts = Proj FPPG x the range's games)
+    for r in t["rows"]:
+        assert abs(float(r["cells"]["pfppg"]) * int(r["cells"]["total"]) - float(r["cells"]["pts"])) \
+            <= 0.05 * int(r["cells"]["total"]) + 0.051
+    assert [x["k"] for x in rg["sorts"]][:2] == ["pts", "pfppg"] and "pfppg" in t["orders"]
     h = TH.render(p)
+    i_pts, i_pf, i_g = h.index('data-sort="pts"'), h.index('data-sort="pfppg"'), h.index('data-sort="total"')
+    assert i_pts < i_pf < i_g                                              # Proj pts, Proj FPPG, Games
     assert 'data-mkr' in h and "history.replaceState(null,'','#/market'+q)" in __import__(
         "modules.hub_v2.page", fromlist=["script"]).script()
 

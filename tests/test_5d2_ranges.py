@@ -153,6 +153,7 @@ def test_the_grid_and_the_starters_read_the_same_day_fill(w):
         for d, c in zip(days, row["cells"]):
             x = src.day(m, d)
             assert c["starts"] == R.rng(*x.starts) and c["n"] == R.rng(*x.count) and c["kind"] == x.kind
+            assert c.get("idle", "0") == str(x.idle[1])  # Nick 11-30: Starts left's "+N" is Team > Schedule's
             st, maybe, nba = v2data.starters_on(av, m, d)
             assert st == list(x.sure_started) and maybe == [p for p in x.started if p not in st]
             assert nba == list(x.nba_out)

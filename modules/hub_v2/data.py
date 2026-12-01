@@ -1044,7 +1044,11 @@ def build(base, ctx: dict) -> dict:
                     foot.append("if Q plays: " + ", ".join(maybe))
                 if nba:
                     foot.append("out tonight: " + ", ".join(nba))
+                idle = int(x.get("idle") or 0)
+                if idle:
+                    foot.append(f"{idle} more with a game, on the bench")
                 cells.append({"n": x["starts"], "b": bucket(_lo(x["starts"]), DAY_EDGES),
+                              **({"sub": f"+{idle}"} if idle else {}),
                               "tip": {"h": f"{d:%a} {d.month:02d}-{d.day:02d} \u00b7 {team_of[m]}",
                                       "b": ", ".join(st) or "Nobody starts", "f": " \u00b7 ".join(foot)}})
             srows.append({"m": m, "total": r["starts"], "cells": cells})
@@ -1108,7 +1112,8 @@ def build(base, ctx: dict) -> dict:
                     "views": dict(c["views"]), "win": win, "flow": flow,
                     "starts": {"days": days_hdr, "rows": srows,
                                "note": "Darker = more starts that day, of 10 lineup spots (0\u20133, 4\u20135, "
-                                       "6\u20137, 8\u201310). Tap a day for who starts."},
+                                       "6\u20137, 8\u201310). +2: two more with a game, on the bench. "
+                                       "Tap a day for who starts."},
                     "missing": missing})
         mus[-1]["lines"] = lines
 

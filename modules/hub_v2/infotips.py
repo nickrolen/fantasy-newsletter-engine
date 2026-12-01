@@ -443,6 +443,8 @@ COLUMNS = {
                            "one claimed midweek joins next Monday."),
         # 5d2 s.4: the range picker's columns and sorts
         "pts": ("Proj pts", "Yahoo's projected fantasy points per game times the games he will play in the range."),
+        # Nick, 11-30: the per-game rate beside the total, so a big schedule doesn't hide a better player
+        "pfppg": ("Proj FPPG", "Yahoo's projected fantasy points per game: Proj pts before the games multiply it."),
         "total": ("Games", "Games he will play over the whole range (an injury entry, an O tag's next games, OFS "
                            "and a D tag's next game are left out)."),
         "l7": ("L7", "Fantasy points per game over the last 7 days."),

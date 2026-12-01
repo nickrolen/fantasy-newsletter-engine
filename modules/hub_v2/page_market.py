@@ -193,7 +193,7 @@ def _cell(c: dict, name: str) -> str:
 # =============================================================================
 
 DASH_HTML = "&mdash;"
-RANGE_COLS = (("pts", "Proj pts"), ("total", "Games"), ("fppg", "FPPG"), ("l14", "L14"), ("l7", "L7"),
+RANGE_COLS = (("pts", "Proj pts"), ("pfppg", "Proj FPPG"), ("total", "Games"), ("fppg", "FPPG"), ("l14", "L14"), ("l7", "L7"),
               ("l30", "L30"), ("ovr", "OVR"), ("pot", "POT"), ("dur", "DUR"), ("mind", "MIN \u0394"),
               ("avail", "Avail %"), ("status", "Status"), ("age", "Age"))
 
@@ -208,14 +208,14 @@ def range_table(t: dict, default: bool) -> str:
          f'data-dir="1" data-orders=\'{clean(t["orders_json"])}\'><thead><tr><th>{colh_btn("market", "name", "Player")}</th>']
     o.append('<th data-k="vtv" class="v2-vu"><button type="button" class="v2-tap" data-sort="vtv"'   # 5e
              f'{colh("market", "vtv")}>Value to you<span class="v2-arrow"></span></button></th>')
-    for k, lab in RANGE_COLS[:2]:
+    for k, lab in RANGE_COLS[:3]:
         on = k == "pts"
         o.append(f'<th data-k="{k}"{" aria-sort=" + chr(34) + "descending" + chr(34) if on else ""}>'
                  f'<button type="button" class="v2-tap" data-sort="{k}"{colh("market", k)}>{clean(lab)}'
                  f'<span class="v2-arrow">{" &#9662;" if on else ""}</span></button></th>')
     o.append(f'<th>{colh_btn("market", "games", "By week")}<span class="lh-sub">'
              f'{clean(DOT.join(w["label"] for w in t["weeks"]))}</span></th>')
-    for k, lab in RANGE_COLS[2:]:
+    for k, lab in RANGE_COLS[3:]:
         if k == "status":
             o.append(f'<th>{colh_btn("market", k, clean(lab))}</th>')
             continue
@@ -232,9 +232,9 @@ def range_table(t: dict, default: bool) -> str:
                  '<td class="lh-num v2-vu">' + (DASH_HTML if not vu else "".join(
                      f'<span class="v2-vu-v" data-m="{clean(m)}">{clean(t)}</span>' for m, t in vu.items()))
                  + "</td>"
-                 f'<td class="lh-num">{clean(c["pts"])}</td><td class="lh-num">{clean(c["total"])}</td>'
-                 '<td><span class="v2-mk-cells">' + "".join(_cell(g, r["name"]) for g in r["games"]) + "</span></td>"
-                 + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[2:]) + "</tr>")
+                 + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[:3])
+                 + '<td><span class="v2-mk-cells">' + "".join(_cell(g, r["name"]) for g in r["games"]) + "</span></td>"
+                 + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[3:]) + "</tr>")
     o.append(f'</tbody></table></div><div class="lh-table-note">{clean(t["note"])}</div>')
     return "".join(o)
 

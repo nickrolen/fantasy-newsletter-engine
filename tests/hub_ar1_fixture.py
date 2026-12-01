@@ -137,7 +137,7 @@ def advice(w: dict) -> dict:
                       "options_n": 3}}
 
 
-def build_view(p: dict, today: date = TODAY, adv: dict = None) -> dict:
+def build_view(p: dict, today: date = TODAY, adv: dict = None, now=None) -> dict:
     """p["v2"]["market"]["advice"] from advice_page.build on the world (the
     segment added when it isn't there)."""
     from modules.hub_v2 import advice_page
@@ -148,6 +148,8 @@ def build_view(p: dict, today: date = TODAY, adv: dict = None) -> dict:
     team_of = {m: v2["teams"][m]["team"] for m in order}
     ctx = {"ranges": w["src"], "fa_av": w["fa_av"], "wk_dates": w["wk_dates"], "today": w["today"],
            "week": w["week"]}
+    if now is not None:
+        ctx["now"] = now
     odds = {r["manager"]: r.get("odds") for r in (p.get("power") or {}).get("rows") or []}
     v2["market"]["advice"] = advice_page.build(adv, ctx, order, team_of, lambda n: "", lambda n: KEEP.get(n),
                                                show_title=True, odds_of=lambda m: odds.get(m))

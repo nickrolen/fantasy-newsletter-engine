@@ -252,6 +252,8 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-calm{background:var(--surface-sunken);color:var(--ink-2);padding:var(--space-10) var(--space-16);font-size:var(--type-body-size)}
 .v2-check{background:var(--dark);color:var(--ink-on-dark);padding:var(--space-10) var(--space-16);font-size:var(--type-meta-size);white-space:pre-wrap}
 .lh-heat__cell.v2-cell{min-height:var(--tap-min);height:auto;width:100%;border:0;padding:0;font-family:inherit;cursor:pointer}
+.v2-cell--sub{flex-direction:column;gap:0;line-height:1.1}
+.v2-cell-sub{font-size:var(--type-small-size);font-weight:700}
 .v2-cell[aria-expanded="true"]{outline:var(--hairline) solid var(--ink-strong);outline-offset:var(--space-2)}
 .lh-chart .v2-ev--up{stroke:var(--up)}
 .lh-chart .v2-ev-hit{fill:transparent;cursor:pointer;outline:none}
@@ -494,8 +496,10 @@ def _cell(c: dict) -> str:
     cls = "lh-s" + str(c["b"]) if c["b"] else "v2-s0"
     if not c.get("tip"):
         return f'<span class="lh-heat__cell {cls}">{clean(c["n"])}</span>'
-    return (f'<button type="button" class="lh-heat__cell v2-cell {cls}"{_tip_attrs(c["tip"])} '
-            f'aria-label="{_tip_label(c["tip"], c["n"])}">{clean(c["n"])}</button>')
+    sub = c.get("sub") or ""                        # Nick 11-30: "+2", games left on the bench
+    return (f'<button type="button" class="lh-heat__cell v2-cell{" v2-cell--sub" if sub else ""} {cls}"'
+            f'{_tip_attrs(c["tip"])} aria-label="{_tip_label(c["tip"], c["n"])}">{clean(c["n"])}'
+            + (f'<small class="v2-cell-sub">{clean(sub)}</small>' if sub else "") + '</button>')
 
 
 def _starts_left(st: dict) -> str:

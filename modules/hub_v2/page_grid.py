@@ -70,7 +70,7 @@ document.addEventListener('click',function(e){
 """
 
 LEGEND_BASE = ('<div class="gd-leg"><span><i class="gd-k-light"></i>light (4 or fewer play)</span>'
-               '<span><i class="gd-k-over"></i>full (more than 10 play)</span>'
+               '<span><i class="gd-k-over"></i>+2: two more with a game, on the bench</span>'
                '<span><i class="gd-k-hole"></i>a seat empty (positions)</span></div>')
 LEGEND_MOVE = ('<div class="gd-leg"><span><i class="gd-k-up"></i>a start gained</span>'
                '<span><i class="gd-k-dn"></i>a start lost</span>'

@@ -3,7 +3,8 @@ the top 3 moves per goal, every move's win chance in the grid's 3 weeks, the
 screen's cut, the grid (one component, starts, the positional mark) and the
 redesigned Market > Advice. Synthetic leagues only (made-up names)."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pytest
@@ -232,14 +233,16 @@ def test_the_12_14_case_c_empty_and_a_c_fills_it():
     assert gd.why_line(xs, noise=False) == "fills an empty C seat once"
 
 
-def test_a_full_day_where_positions_dont_bind_reads_full_with_no_mark():
+def test_an_overflow_day_where_positions_dont_bind_shows_the_bench_count():
+    # Nick, 11-30: "+2" under the 10 (two more with a game, on the bench), not "full"
     from modules.hub_v2 import grid as gd
     d = date(2026, 12, 14)
     src, _fa = _av(ELEVEN_ONE_C + [("K Center", ["C"])])                    # 12 play, two C: positions fit
     x = src.day("Marcus", d)
-    assert x.starts[0] == 10 and x.lost == 0 and x.over
+    assert x.starts[0] == 10 and x.lost == 0 and x.over and x.idle == (2, 2)
     c = gd.cell(src, "Marcus", d, d)
-    assert c["em"] == "full" and not c["hole"]
+    assert c["n"] == "10" and c["em"] == "+2" and not c["hole"]
+    assert "2 more with a game on the bench" in c["aria"]
 
 
 def test_two_empty_seats_name_both():
@@ -341,7 +344,7 @@ def test_the_page_renders_one_team_box_each_and_the_routes():
     assert "h==='v-advice'" in page.PAGE_JS                                 # the old link still lands
 
 
-def _view(mutate=None, today=None):
+def _view(mutate=None, today=None, now=None):
     import hub_ar1_fixture as AR
     import test_hub_v2 as T
     p = T.synth_payload()
@@ -349,7 +352,7 @@ def _view(mutate=None, today=None):
     adv = AR.advice(w)
     if mutate:
         mutate(adv)
-    AR.build_view(p, today=today or AR.TODAY, adv=adv)
+    AR.build_view(p, today=today or AR.TODAY, adv=adv, now=now)
     return p["v2"]["market"]["advice"]
 
 
@@ -392,6 +395,26 @@ def test_the_window_line_and_the_adds_line():
     assert tv["head"]["window"] == "Next window Mon 12-14"
     cl = tv["panes"]["week:9"]
     assert cl["adds"] == "3 week-8 adds left" and "chat claim" in cl["rows"][0]["why"]
+
+
+def test_after_the_window_closes_the_monday_moves_give_way_to_one_line_and_claims_stay():
+    # Nick, 11-30: "Why is advice still suggesting week 7 moves to me after the week 7 window closed?"
+    import hub_ar1_fixture as AR
+    from modules.hub_v2 import advice_page as ap
+    tz = ZoneInfo("America/Los_Angeles")
+    before = _view(today=AR.MONDAY, now=datetime(2026, 11, 30, 19, 0, tzinfo=tz))["teams"]["Marcus"]
+    assert before["head"]["window"].startswith("Window open") and before["panes"]["balanced"]["rows"]
+    tv = _view(today=AR.MONDAY, now=datetime(2026, 11, 30, 19, 30, tzinfo=tz))["teams"]["Marcus"]
+    assert tv["head"]["window"] == "Window closed · next window Mon 12-14"
+    for k, p in tv["panes"].items():
+        if k.startswith("week:"):
+            assert p["rows"] and p["stop"] != ap.CLOSED_TEXT                # chat claims still stand
+        else:
+            assert not p["rows"] and p["stop"] == ap.CLOSED_TEXT
+    assert not any(m["roster"] == "now" for m in tv["moves"].values())
+    # a chat-horizon build (after the nightly) is never "closed"
+    assert _view(now=datetime(2026, 12, 2, 9, 0, tzinfo=tz))["teams"]["Marcus"]["head"]["window"] \
+        == "Next window Mon 12-14"
 
 
 def test_chip_order_claim_line_and_availability():

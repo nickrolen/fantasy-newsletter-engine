@@ -5,7 +5,9 @@ the current fantasy week (its rest, as Team > Schedule has always shown it:
 today on) and the next two, with
 
     light     4 or fewer of his players play (Day.light, hub.light_night_max)
-    full      more than 10 play (Day.over: no room; AC1's word)
+    +N        N more with a game sit on the bench (Day.idle's high end, Team >
+              Schedule's strip label; Nick, 11-30: tell a day of exactly 10
+              from one with games left on the bench; it replaced "full")
     a seat empty by position
               starts < min(players who play, 10) (Day.lost, the positional-fit
               measure, ranges.positional_days): "11 play . C empty", the
@@ -108,10 +110,12 @@ def cell(src, m: str, d: date, today: date, dd: dict = None) -> dict:
         c["n"] = rng(*x.starts)
         if x.lost:
             c["em"] = f"{rng(*x.count)} play {DOT} {seat_names(x.seats)} empty"
-        elif x.over:
-            c["em"] = "full"
+        elif x.idle[1]:
+            c["em"] = f"+{x.idle[1]}"
     aria = (f"{dmd(d)}: no NBA games" if not x.nba else
-            f"{dmd(d)}: {c['n']} start" + (f", {c['em']}" if c["em"] else "")
+            f"{dmd(d)}: {c['n']} start"
+            + ((f", {x.idle[1]} more with a game on the bench" if c["em"].startswith("+") else f", {c['em']}")
+               if c["em"] else "")
             + (", light day" if x.light else ""))
     c["aria"] = aria
     lines = list((dd or {}).get("lines") or [])

@@ -49,6 +49,9 @@ VS_TEXT = {"same": "Same top move as Balanced",
 VS_CLAIM = {"noise": "Not clearly better than making no claim"}
 HIDDEN_TEXT = "No matchup in these weeks."
 HOLD_TEXT = "Balanced keeps a returner in IL this week, which blocks every move."
+# Nick, 11-30: after the window closes, the hub (the closing run's) reuses the
+# 4 PM pricing until the nightly; its Monday moves can't be made any more
+CLOSED_TEXT = "This week’s window closed. New advice after the 12:05 AM update."
 
 
 class AdvicePageError(RuntimeError):
@@ -156,6 +159,8 @@ class Builder:
         self.memo = {}
         self.hz = latest["horizon"]
         self.eff = date.fromisoformat(str(self.hz["effective"])[:10])
+        self.now = ctx.get("now")
+        self.closed = self._closed()
         info = getattr(self.src.av, "info", {}) or {}
         fa_info = getattr(self.fa_av, "info", {}) if self.fa_av is not None else {}
         self.positions = lambda n: list(((info.get(n) or fa_info.get(n) or {}).get("positions")) or [])
@@ -288,6 +293,14 @@ class Builder:
             earlier0.append({"activate": list(act.get("back") or []), "drop": None})
             earlier0 += [{"drop": n} for n in act.get("drops") or []]
         for x in chips:
+            if self.closed and not x.get("claim"):
+                # this week's moves can't be made now: one line; the chat-claim chips stay
+                view["panes"][x["key"]] = {
+                    "key": x["key"], "title": f"Best moves for {x['chip']}" if x["key"] != "balanced"
+                    else "Best moves (Balanced)", "sub": "", "vs": "", "rows": [], "stop": CLOSED_TEXT,
+                    "asof": self.latest.get("updated_text") or "", "adds": "", "near": bool(x.get("near", True)),
+                    "pre": ""}
+                continue
             view["panes"][x["key"]] = self.pane(m, x, e, g, earlier0, held, view["moves"])
         return view
 
@@ -306,11 +319,26 @@ class Builder:
             out = [x for x in out if x["key"] == "balanced"] + claims + [x for x in out if x["key"] != "balanced"]
         return out
 
+    def _closed(self) -> bool:
+        """A window Monday's advice (priced before the close) shown after the
+        close: the build's clock is past the horizon's close (Nick, 11-30)."""
+        from datetime import datetime
+        first = self.wk.get(self.week, [None])[0]
+        if self.hz.get("kind") == "chat" or first != self.today or self.now is None:
+            return False
+        try:
+            return self.now >= datetime.fromisoformat(str(self.hz["closes"]))
+        except (KeyError, ValueError, TypeError):
+            return False
+
     def window_text(self) -> str:
         """The next window (Home's Moves window, in a word): today's close on a
         window Monday before it closes, else the next fantasy week's Monday."""
         from datetime import datetime
         wk = self.wk
+        if self.closed:
+            nxt = wk.get(self.week + 1)
+            return f"Window closed{DOT}next window {gd.dmd(nxt[0])}" if nxt else "Window closed"
         first = wk.get(self.week, [None])[0]
         if self.hz.get("kind") != "chat" and first == self.today:
             try:
