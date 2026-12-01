@@ -14,12 +14,12 @@ MONTHLY_USD_PER_MANAGER = "7"   # each manager's share of the $30 Console limit
 
 [[kv_namespaces]]
 binding = "KV"
-id = "REPLACE_WITH_KV_ID"          # from: npx wrangler kv namespace create gm-chat
+id = "d2a44353857449a5bc4b3f7838121e25"          # from: npx wrangler kv namespace create gm-chat
 
 [[d1_databases]]
 binding = "DB"
 database_name = "gm-chat"
-database_id = "REPLACE_WITH_D1_ID" # from: npx wrangler d1 create gm-chat
+database_id = "bc0c2b21-911f-4372-9990-49cb70b9a182" # from: npx wrangler d1 create gm-chat
 
 # Off: invocation logs could keep request headers (the upload token). `npx wrangler tail` still works.
 [observability]
