@@ -29,7 +29,7 @@ export const LIMITS = {
   failuresBeforeLock: 10,          // per manager AND address (review 12-01: no griefing a friend's lockout)
   managerFailuresBeforeLock: 200,  // per manager, any address: the backstop
   lockSeconds: 3600,
-  maxTokens: 1500,
+  maxTokens: 8000,          // thinking + the answer (Sonnet 5.5 thinks first by default)
 };
 
 // USD per million tokens. Cache writes are the 5-minute kind.
@@ -280,6 +280,10 @@ export function buildRequest(env, m, snapshotText, turns, message, today) {
     model: env.MODEL,
     max_tokens: LIMITS.maxTokens,
     stream: true,
+    // Adaptive thinking is Sonnet 5.5's default; effort sets how much it thinks (and costs).
+    // 12-01: at the default (high) the first answer spent 1,500 tokens thinking and wrote nothing.
+    thinking: { type: "adaptive" },
+    output_config: { effort: env.EFFORT || "medium" },
     system: [
       { type: "text", text: GENERAL },
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
@@ -296,6 +300,7 @@ export function relay(upstream, onEnd) {
   const w = writable.getWriter();
   const send = (event, data) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
   const usage = { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 };
+  let wrote = false, saidThinking = false, stop = null;
   const pump = (async () => {
     const reader = upstream.body.getReader();
     let failed = null;
@@ -320,10 +325,15 @@ export function relay(upstream, onEnd) {
             usage.cache_read = u.cache_read_input_tokens || 0;
             usage.cache_write = u.cache_creation_input_tokens || 0;
             usage.output_tokens = u.output_tokens || 0;
+          } else if (ev.type === "content_block_start" && ev.content_block?.type === "thinking" && !saidThinking) {
+            saidThinking = true;
+            await send("status", { thinking: true });        // the panel shows "thinking…"; the thoughts stay unsent
           } else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+            wrote = true;
             await send("text", { t: ev.delta.text });
-          } else if (ev.type === "message_delta" && ev.usage) {
-            usage.output_tokens = ev.usage.output_tokens ?? usage.output_tokens;
+          } else if (ev.type === "message_delta") {
+            if (ev.usage) usage.output_tokens = ev.usage.output_tokens ?? usage.output_tokens;
+            if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
           } else if (ev.type === "error") {
             failed = ev.error?.type || "error";
           }
@@ -333,11 +343,13 @@ export function relay(upstream, onEnd) {
       failed = failed || "stream_broken";               // the client left, or Anthropic's stream broke
       try { await reader.cancel(); } catch { /* already closed */ }   // stop generating (and billing)
     }
+    if (!failed && !wrote) failed = stop === "max_tokens" ? "it ran out of room before answering" : "no answer";
+    else if (!failed && stop === "max_tokens") failed = null;   // a cut-off answer still arrives; the panel says so
     let usd = null;
     try { usd = await onEnd(usage); } catch { /* the usage row is best effort; the answer still ends */ }
     try {
       if (failed) await send("error", { error: `the answer stopped early (${failed}): try again` });
-      else await send("done", { usage, cost_usd: usd });
+      else await send("done", { usage, cost_usd: usd, stop_reason: stop });
     } catch { /* the client is gone */ }
     try { await w.close(); } catch { /* the client is gone */ }
   })();

@@ -286,6 +286,9 @@ test("the chat streams the GM's answer and records the usage", async () => {
   assert.equal(req.init.headers["x-api-key"], "sk-test-key");
   assert.equal(req.body.model, "claude-sonnet-5-5");
   assert.equal(req.body.stream, true);
+  assert.deepEqual(req.body.thinking, { type: "adaptive" });
+  assert.deepEqual(req.body.output_config, { effort: "medium" });
+  assert.equal(req.body.max_tokens, LIMITS.maxTokens);
   assert.equal(req.body.system.length, 3);
   assert.deepEqual(req.body.system[1].cache_control, { type: "ephemeral" });
   assert.ok(req.body.system[1].text.includes('"built_at":"2026-12-01T00:20:00-08:00"'));
@@ -418,4 +421,38 @@ test("the token matches scripts/gm_chat_try.py's (the same test vector)", async 
   const { token } = await deriveKeys("correct horse battery", "AAAAAAAAAAAAAAAAAAAAAA", 1000);
   assert.equal(token, "etnQ0OT2OIRr4mwXg16Kq_ooC-jQ-Pvr2xqzgyUPoJs");
   assert.equal(await sha256(normInvite("k7q2-m9xa-3pd8")), await sha256("K7Q2M9XA3PD8"));
+});
+
+
+test("thinking first: a status event, the thoughts never sent, then the answer", async () => {
+  const { token } = await signUp();
+  await withSnapshot();
+  fakeAnthropic(200, [
+    { type: "message_start", message: { usage: { input_tokens: 50, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "secret reasoning" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "Add LeBron." } },
+    { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 400 } }]);
+  const r = await call("/chat", { manager: "Marcus", token, message: "hi" });
+  const raw = await r.clone().text();
+  const ev = await events(r);
+  await Promise.all(waits);
+  assert.ok(!raw.includes("secret reasoning"));
+  assert.deepEqual(ev.map((e) => e.event), ["status", "text", "done"]);
+  assert.equal(ev.at(-1).data.stop_reason, "end_turn");
+});
+
+test("all thinking and no answer (max_tokens) is an error, not a blank", async () => {
+  const { token } = await signUp();
+  await withSnapshot();
+  fakeAnthropic(200, [
+    { type: "message_start", message: { usage: { input_tokens: 50, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 8000 } }]);
+  const ev = await events(await call("/chat", { manager: "Marcus", token, message: "hi" }));
+  await Promise.all(waits);
+  assert.equal(ev.at(-1).event, "error");
+  assert.match(ev.at(-1).data.error, /ran out of room/);
 });

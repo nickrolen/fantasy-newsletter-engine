@@ -29,8 +29,6 @@ import urllib.error
 import urllib.request
 
 ITERATIONS = 600_000
-# Cloudflare refuses urllib's default "Python-urllib" agent (error 1010, 12-01)
-USER_AGENT = "newsletter-gm/1.0"
 MIN_PASSPHRASE = 12                                  # client_crypto.MIN_PASSPHRASE
 
 
@@ -49,7 +47,7 @@ def token_for(passphrase: str, salt: str, iterations: int = ITERATIONS) -> str:
 
 def post(url: str, path: str, body: dict):
     req = urllib.request.Request(url.rstrip("/") + path, data=json.dumps(body).encode("utf-8"), method="POST",
-                                 headers={"Content-Type": "application/json", "User-Agent": USER_AGENT})
+                                 headers={"Content-Type": "application/json"})
     return urllib.request.urlopen(req, timeout=120)
 
 
@@ -95,12 +93,15 @@ def main(argv=None) -> int:
                     event = line[7:]
                 elif line.startswith("data: "):
                     d = json.loads(line[6:])
-                    if event == "text":
+                    if event == "status" and d.get("thinking"):
+                        print("(thinking...)\n", flush=True)
+                    elif event == "text":
                         print(d["t"], end="", flush=True)
                     elif event == "done":
                         u = d["usage"]
+                        cut = " (cut off: it hit the length limit)" if d.get("stop_reason") == "max_tokens" else ""
                         print(f"\n\n[{u['input_tokens']} in, {u['cache_read']} cached, {u['cache_write']} cache-written, "
-                              f"{u['output_tokens']} out; ${d['cost_usd']}]")
+                              f"{u['output_tokens']} out; ${d['cost_usd']}]{cut}")
                     elif event == "error":
                         print(f"\n\nERROR: {d['error']}")
                         return 1

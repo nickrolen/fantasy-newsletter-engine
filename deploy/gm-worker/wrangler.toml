@@ -9,6 +9,7 @@ compatibility_date = "2026-11-01"
 ALLOWED_ORIGIN = "https://nickrolen.github.io"
 MANAGERS = "Nick,Hayden,Benton,Garrett"
 MODEL = "claude-sonnet-5-5"
+EFFORT = "medium"               # how much it thinks first: low | medium | high
 DAILY_MESSAGES = "40"
 MONTHLY_USD_PER_MANAGER = "7"   # each manager's share of the $30 Console limit
 
