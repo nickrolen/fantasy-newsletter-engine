@@ -218,3 +218,14 @@ def test_todays_ratings_on_the_real_state(history):
         assert p["grades"]["schedule"]["letter"] is not None or p["grades"]["schedule"]["reason"]
     line = ratings.history_line(res)
     assert line["as_of"] == res["as_of"] and set(line["ovr"]) == {p["player"] for p in rated}
+
+
+def test_an_unmatched_player_gets_the_unmatched_reason_not_a_name_error():
+    """12-02 (S7's review): UNMATCHED was named but never defined, so a player
+    the NBA history can't place raised NameError in _skill_of."""
+    from types import SimpleNamespace as NS
+    from modules import ratings as R
+    hist = NS(index=NS(resolve=lambda name: (None, "unmatched")), _unmatched=set())
+    out = R._skill_of("Nobody Atall", "2026-27", 24, 3, 20.0, 10, hist, {"sc": {}})
+    assert out["v_reason"] == R.UNMATCHED and out["pot"] is None and out["ovr"] is None
+    assert hist._unmatched == {"Nobody Atall"} and isinstance(R.UNMATCHED, str) and R.UNMATCHED

@@ -470,6 +470,10 @@ def nba_season(actuals: dict, dates_by_team: dict, as_of: str) -> Callable:
 
 
 UNPROVEN_PRIOR = "replacement level (the proven rostered players' level, quantile {q:g})"
+# A player the NBA history can't place (its name index has no match): no OVR, POT or DUR, and
+# this is the reason the card shows. It was named at three places but never defined, so the
+# first such player raised NameError (S7's review, 12-02).
+UNMATCHED = "not in the NBA history yet (no match for his name)"
 
 
 def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] = None,
