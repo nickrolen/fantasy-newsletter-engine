@@ -568,6 +568,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("box") or {}).get("error")                 # BX1
     if e:
         out.append(f"Box score couldn't update: {e}")
+    e = (v2.get("box") or {}).get("preview_error")         # BX2
+    if e:
+        out.append(f"The day preview couldn't update: {e}")
     e = (v2.get("front") or {}).get("error")               # FO1
     if e:
         out.append(f"Front office couldn't update: {e}")
@@ -743,6 +746,7 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("tstats", "parts"),                # TS2: Team > Stats, every season (~0.8 MB)
              ("box", "views"),                   # BX1: every matchup's box score, every view
              ("box", "past"),                    # BX1: the week picker's earlier weeks (charts, lines)
+             ("box", "future"),                  # BX2: the week picker's upcoming weeks (their matchups)
              ("market", "advice"),               # AR1: each team's Advice page (the grid, every move's grid)
              # S4 (12-01, the payload back under its headroom guard): three keys
              # whose screens are lazy (publish.LAZY_SCREENS), no reader but the
@@ -1390,4 +1394,69 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         v2["box"] = {"error": err, "week": str(week), "grade_rule": "", "dist": {}, "views": {}, "past": {},
                      "weeks": [], "seconds": round(_time.perf_counter() - t0, 1)}
         echo(f"BOX SCORE FAILED (each Box score says so; the hub goes on): {err}")
+    if v2["box"]["error"] is None and ctx.get("src") is not None:
+        preview_soft(v2["box"], ctx, I, key_of, echo=echo)
     return v2
+
+
+def preview_soft(box: dict, ctx: dict, I, key_of: dict, echo=print) -> dict:
+    """BX2: the day preview (hub_v2/preview_parts) -- each night of this week
+    not banked yet (today's included) and every night of the next two weeks,
+    one projected view per matchup per night, and those two weeks in the week
+    picker ("upcoming"). Soft on its own, inside the box score: a failure is
+    box["preview_error"] (future days stay dimmed, as before BX2; soft_notes
+    names it) and BX1's box score goes on.
+        box["views"][mid]   gains the previews (this week: preview_parts.attach;
+                            a future week's matchup: preview_parts.future_parts)
+        box["future"]       {week: {"title", "matchups": [{"id", "a", "b"}]}} (side file)
+        box["weeks"]        the upcoming weeks first, newest first
+        box["preview"]      {"nights", "seconds", "swing": "line" | "absent"}"""
+    import time as _time
+    from datetime import timedelta
+    from .. import rest_patterns
+    from ..week_state import week_entry
+    from . import preview_parts as pp
+    t0 = _time.perf_counter()
+    box["preview_error"] = None
+    try:
+        data, week, today = ctx["data"], int(ctx["week"]), ctx["today"]
+        src = ctx["src"]
+        team_of = dict(ctx["team_of"])
+        from ..data_loader import _LEAGUE_CONFIG as lc
+        rest_cfg = (lc.get("absence_rest_entry") or {}).get("flag")
+        if not isinstance(rest_cfg, dict):
+            raise V2Error("config absence_rest_entry.flag is missing: the preview's rest risk needs it")
+        entries = [str(e.get("player_name")) for e in ((data.injury_overrides or {}).get("rest") or [])]
+        scan = rest_patterns.scan(data, I.blob, today - timedelta(days=1), entries, rest_cfg)
+        prows = ((ctx.get("players") or {}).get("rows")) or []
+        PI = pp.gather(src, today=today, team_of=team_of, card_of=key_of.get, nba_schedule=data.nba_schedule,
+                       tz=ctx["tz"], hub_cfg=lc.get("hub") or {}, players_rows=prows, rest_scan=scan,
+                       rest_cfg=rest_cfg, line=ctx.get("line"), mono=monograms(team_of))
+        upcoming = []
+        for w in (week + 1, week + 2):
+            if w not in src.wk_dates:
+                continue
+            e = week_entry(data, w)
+            mus = e.get("matchups") or []
+            if mus:                              # a bracket week has no pairing yet: left out
+                upcoming.append((w, week_title(e), [(mu["manager_a"], mu["manager_b"]) for mu in mus]))
+        nights = pp.add_to_box(box, PI, week, upcoming)
+        box["preview"] = {"nights": nights, "seconds": round(_time.perf_counter() - t0, 1),
+                          "swing": "line" if any("swing" in ln for ln in (ctx.get("line") or {}).get("lines") or [])
+                          else "absent"}
+    except Exception as e:                       # noqa: BLE001 -- the preview fails softly
+        err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
+        box["preview_error"] = err
+        box["future"] = {}
+        box["preview"] = {"nights": 0, "seconds": round(_time.perf_counter() - t0, 1), "swing": "absent"}
+        for mp in box["views"].values():         # undo a half-attached week: future days dimmed again
+            for c in mp.get("chips") or []:
+                if c.pop("fut", None):
+                    c.pop("now", None)
+                    c["aria"] = c["aria"].replace(" \u00b7 projected", " \u00b7 not banked yet")
+                    mp["views"].pop(c["key"], None)
+        for mid in [k for k, mp in box["views"].items() if mp.get("future")]:
+            box["views"].pop(mid)
+        box["weeks"] = [x for x in box["weeks"] if x.get("state") != "upcoming"]
+        echo(f"DAY PREVIEW FAILED (future days stay dimmed; the box score goes on): {err}")
+    return box

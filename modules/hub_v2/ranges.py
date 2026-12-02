@@ -176,6 +176,21 @@ def fill_seats(av, names: Sequence[str]) -> Tuple[List[str], float, Tuple[str, .
     return st, sum(float(av.info[p].get("proj_fppg", 0.0)) for p in st), open_
 
 
+def fill_slots(av, names: Sequence[str]) -> List[Tuple[str, Optional[str]]]:
+    """BX2 (the day preview): the exact fill's seating, [(slot name, the
+    player or None)] in lineup_fill.SEATS order -- the same exact_fill call
+    fill_seats makes through schedule_strength.fill_daily_lineup_detail (the
+    same rows, positions and projections), so its players are fill()'s
+    starters (the preview's test pins it)."""
+    from ..lineup_fill import exact_fill, SEATS as LF_SEATS
+    rows = []
+    for p in names:
+        inf = av.info[p]
+        rows.append((p, frozenset(inf["positions"]), float(inf.get("proj_fppg", 0.0))))
+    _st, _b, assignment = exact_fill(rows)
+    return [(LF_SEATS[i][0], assignment.get(i)) for i in range(len(LF_SEATS))]
+
+
 def nba_games_on(team_dates: dict, d: date) -> int:
     return sum(1 for ds in team_dates.values() if d in ds) // 2
 

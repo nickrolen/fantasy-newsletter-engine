@@ -1039,6 +1039,7 @@ def simulate_week_matrix(
     started: dict = None,
     chain_start: date = None,
     decided: dict = None,
+    day_scores: dict = None,
 ) -> dict[str, dict]:
     """
     Simulate one fantasy week, all `draws.n` simulations at once.
@@ -1071,6 +1072,12 @@ def simulate_week_matrix(
     {manager: {date: mean over simulations of that day's started points}},
     read off the same arrays before the team noise -- no draw is added or
     moved, so every price is unchanged.
+
+    day_scores (BX2, the day preview's swing): when a dict is given, it is
+    filled with {manager: {date: array[n] of that day's started points}},
+    per simulation, read off the same arrays as day_means (before the team
+    noise). No draw is added or moved: every price is unchanged. The arrays
+    are what night_swing conditions on.
 
     il_mask: {manager: names in an IL slot this week} (roster_plan): they
     score nothing all week, healthy or not -- an IL slot is fixed for the
@@ -1173,6 +1180,8 @@ def simulate_week_matrix(
                     acc[2] = manager
             if day_means is not None:
                 day_means.setdefault(manager, {})[game_date] = float(day_pts.sum(axis=1).mean())
+            if day_scores is not None:
+                day_scores.setdefault(manager, {})[game_date] = day_pts.sum(axis=1)
             res["score"] += day_pts.sum(axis=1)
             res["games"] += starters.sum(axis=1)
             for g in ("G", "F", "C"):
@@ -1344,6 +1353,20 @@ def run_matchup_simulation(
     return line_from_scores(manager_a, manager_b, scores_a, scores_b, draws, week_data["week"])
 
 
+def a_wins(manager_a: str, manager_b: str, total_a: np.ndarray, total_b: np.ndarray, draws,
+           week: int) -> np.ndarray:
+    """THE ONE DEFINITION of who wins each simulation (line_from_scores' win
+    probability, BX2's swing): a bool array, True where manager_a's total
+    beats manager_b's. A simulated tie is a coin flip keyed by the unordered
+    pairing and the week (project-wide convention), so swapping A and B
+    flips nothing and the all-zero week is not handed to B."""
+    first = sorted((manager_a, manager_b))[0]
+    coin = draws.uniforms("tie", matchup_id(manager_a, manager_b), week) < 0.5
+    a_wins_tie = coin if manager_a == first else ~coin
+    tie = total_a == total_b
+    return (total_a > total_b) | (tie & a_wins_tie)
+
+
 def line_from_scores(
     manager_a: str,
     manager_b: str,
@@ -1373,11 +1396,7 @@ def line_from_scores(
     # games in the simulated window), which would otherwise award
     # every simulation to manager_b and produce a 0%/100% line.
     # Keyed by the unordered pairing, so swapping A and B flips nothing.
-    first = sorted((manager_a, manager_b))[0]
-    coin = draws.uniforms("tie", matchup_id(manager_a, manager_b), week) < 0.5
-    a_wins_tie = coin if manager_a == first else ~coin
-    tie = total_a == total_b
-    wins_a = int(((total_a > total_b) | (tie & a_wins_tie)).sum())
+    wins_a = int(a_wins(manager_a, manager_b, total_a, total_b, draws, week).sum())
     wins_b = n - wins_a
 
     std_a = float(total_a.std())
@@ -1452,6 +1471,7 @@ class RemainderResult:
     remaining: dict             # manager -> simulate_week_matrix arrays
     tag_blocks: dict            # player -> TagBlock (basis says how it was drawn)
     day_means: dict = None      # manager -> {date: mean started points that day, before team noise}
+    day_scores: dict = None     # BX2 (keep_nights): manager -> {date: started points that day, per simulation}
 
 
 def simulate_week_remainder(
@@ -1467,6 +1487,7 @@ def simulate_week_remainder(
     nba_outs: dict = None,
     started: dict = None,
     decided: dict = None,
+    keep_nights: bool = False,
 ) -> RemainderResult:
     """B2: the as-of line. Banked from the logs, the rest simulated.
 
@@ -1484,6 +1505,10 @@ def simulate_week_remainder(
     for no reason.
 
     Starters are legal lineups (A4), the same fill as the pre-week line.
+
+    keep_nights (BX2): also keep each remaining day's started points per
+    simulation (RemainderResult.day_scores), for night_swing. Read off the
+    same arrays: the lines are identical either way.
     """
     if seed is None:
         raise ValueError("simulate_week_remainder needs an explicit seed")
@@ -1494,10 +1519,11 @@ def simulate_week_remainder(
     draws = KeyedDraws(seed, num_simulations)
     tw = (week, dates)
     day_means = {}
+    day_scores = {} if keep_nights else None
     rem = simulate_week_matrix(data, team_projections, week_data, injury_statuses, draws,
                                from_date=state.as_of, anchors=anchors, tag_week_info=tw,
                                observed=state.observed, il_mask=il_mask, day_means=day_means,
-                               nba_outs=nba_outs, decided=decided,
+                               nba_outs=nba_outs, decided=decided, day_scores=day_scores,
                                **({"started": started} if started is not None else {}))
     blocks = tag_blocks(data, team_projections, injury_statuses, draws, None, anchors, tw,
                         state.observed, state.as_of, nba_outs, decided)
@@ -1512,7 +1538,68 @@ def simulate_week_remainder(
         lines.append(line_from_scores(a, b, ra, rb, draws, week, ba, bb))
     return RemainderResult(week=week, as_of=state.as_of, seed=seed,
                            num_simulations=num_simulations, lines=lines,
-                           remaining=rem, tag_blocks=blocks, day_means=day_means)
+                           remaining=rem, tag_blocks=blocks, day_means=day_means, day_scores=day_scores)
+
+
+# =============================================================================
+# BX2: how one night changes the week (the day preview's swing)
+# =============================================================================
+
+NIGHT_QUARTER = 0.25    # Nick, 12-02: "good" and "bad" are the top and bottom quarter of the night
+
+
+def night_swing(manager: str, other: str, remaining: dict, nights: dict, draws, week: int,
+                banked: dict) -> dict:
+    """THE ONE DEFINITION of BX2's swing: for each remaining night of the
+    week, `manager`'s week win chance after a bad night, as things stand, and
+    after a good night, from the line's own simulation (same seed, same draws,
+    same totals; the win is a_wins, line_from_scores' own).
+
+        remaining  {manager: simulate_week_matrix arrays} (the remainder's)
+        nights     {date: array[n]}: `manager`'s started points that night,
+                   per simulation (simulate_week_matrix's day_scores)
+        banked     {manager: banked points} (week_state's)
+
+    A night's BAD and GOOD are the simulations in the bottom and the top
+    NIGHT_QUARTER of `manager`'s points that night (by rank: exactly
+    round(n * NIGHT_QUARTER) each; ties broken by simulation index, which is
+    independent of everything else). The chance in each is the share of
+    those simulations he wins the week. A night with the same points in
+    every simulation (no games for him) has no good or bad: all three are
+    the week's chance, gap 0.
+
+    Returns {date: {"bad", "now", "good", "gap"}} in percent (now equals the
+    line's win_prob for `manager`). The swing night is swing_night()'s."""
+    tot_m = remaining[manager]["score"] + float(banked[manager])
+    tot_o = remaining[other]["score"] + float(banked[other])
+    wins = a_wins(manager, other, tot_m, tot_o, draws, week)
+    n = len(wins)
+    now = 100.0 * float(wins.mean())
+    k = int(round(n * NIGHT_QUARTER))
+    out = {}
+    for d in sorted(nights):
+        x = np.asarray(nights[d], dtype=float)
+        if len(x) != n:
+            raise ValueError(f"night {d}: {len(x)} simulations against the week's {n}")
+        if k < 1 or float(x.max()) == float(x.min()):
+            out[d] = {"bad": now, "now": now, "good": now, "gap": 0.0}
+            continue
+        order = np.argsort(x, kind="stable")
+        bad = 100.0 * float(wins[order[:k]].mean())
+        good = 100.0 * float(wins[order[n - k:]].mean())
+        out[d] = {"bad": bad, "now": now, "good": good, "gap": good - bad}
+    return out
+
+
+def swing_night(swing: dict):
+    """The remaining night with the largest good-minus-bad gap (the earliest
+    on a tie), or None when no night has a gap."""
+    best = None
+    for d in sorted(swing):
+        g = swing[d]["gap"]
+        if g > 0 and (best is None or g > swing[best]["gap"]):
+            best = d
+    return best
 
 
 # =============================================================================

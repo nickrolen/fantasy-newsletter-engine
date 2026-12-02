@@ -211,9 +211,12 @@ def test_the_frame_has_a_chip_per_day_and_the_unbanked_ones_are_off(syn):
     fr = T[ref]
     days = re.findall(r'data-bx-day="([^"]+)"', fr)
     assert days[0] == "week" and len(days) == 8
-    on = re.findall(r"data-bx-day=\"(\d{4}-\d\d-\d\d)\" data-part='&quot;(v2-bx-t\d+)&quot;'", fr)
+    refs = re.findall(r"data-bx-day=\"(\d{4}-\d\d-\d\d)\" data-part='&quot;(v2-bx-t\d+)&quot;'( data-fut)?", fr)
+    # BX2: the unbanked days are no longer disabled: each is a projected night (dashed, data-fut)
+    on = [(d, r) for d, r, fut in refs if not fut]
     assert [d for d, _r in on] == ["2026-11-30", "2026-12-01", "2026-12-02"]
-    assert fr.count('aria-disabled="true"') == 4
+    assert [d for d, _r, fut in refs if fut] == ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]
+    assert fr.count('aria-disabled="true"') == 0
     assert "Through Wed 12-02" in fr and "Thursday" in fr
     for d, r in on:                                          # each night opens, and is one night
         assert f'data-bx-view="{d}"' in T[r] and "one night" in T[r]
@@ -274,7 +277,7 @@ def test_the_picker_lists_this_week_then_every_finished_week_newest_first(syn):
     p, vm, h = syn
     pk = re.search(r'<div class="v2-mw".*?data-mw-past hidden></div>', h, re.S).group(0)
     opts = re.findall(r'data-mw="(\d+)"', pk)
-    assert opts == ["9", "8", "7"]
+    assert opts == ["11", "10", "9", "8", "7"]                 # BX2: the two upcoming weeks above this week
     assert 'data-mw="9" data-mw-label="Week 9 · Nov 30–Dec 6" data-mw-st="this week" aria-current="true">' in pk
     assert "data-part" not in re.search(r'<a class="v2-mw-opt[^>]*data-mw="9"[^>]*>', pk).group(0)
     for w in ("8", "7"):
@@ -336,10 +339,13 @@ def test_published_the_box_and_the_weeks_are_parts_and_every_one_opens(tmp_path)
                    terms=H.TERMS)
     assert rep["ok"], rep["problems"]
     b = rep["build"]["box_parts"]
-    assert b["box_parts"] == 6 + 2 * (7 + 7 + 3)               # a frame per matchup, a part per banked night
-    assert set(b["frames"]) == {f"w{w}-{i}" for w in (7, 8, 9) for i in (0, 1)} and set(b["weeks"]) == {"7", "8"}
+    # a frame per matchup, a part per banked night; BX2: the two upcoming weeks' four
+    # matchups (frames) and a part per projected night (this week's 4 left x 2, 2 weeks x 7 x 2)
+    assert b["box_parts"] == 6 + 2 * (7 + 7 + 3) + 4 + (2 * 4 + 2 * 7 * 2)
+    assert set(b["frames"]) == {f"w{w}-{i}" for w in (7, 8, 9, 10, 11) for i in (0, 1)}
+    assert set(b["weeks"]) == {"7", "8", "10", "11"}
     assert b["box_largest"] < publish.LAZY_CAP_BYTES
-    assert rep["opened"]["box"] == {"frames": 6, "weeks": 2}
+    assert rep["opened"]["box"] == {"frames": 10, "weeks": 2, "previews": 36, "upcoming": 2}
     shell = (tmp_path / "pc" / "publish" / "index.html").read_text(encoding="utf-8")
     pg = PC.open_page(shell, PC.THROWAWAY_PASSPHRASE)["page"]
     assert "data-bx-view" not in pg and 'data-bx-day="' not in pg        # nothing of the box on the first load

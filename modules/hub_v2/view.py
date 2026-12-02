@@ -111,6 +111,16 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list) -> dict:
             "box_id": c["id"]}
 
 
+def future_card(x: dict, teams: dict, power: dict, w: str) -> dict:
+    """BX2: an upcoming week's matchup (data.preview_soft's box["future"]) for
+    the week picker's card and its page (the Box score, projected)."""
+    sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m,
+              "record": (power.get(m) or {}).get("record", "")} for m in (x["a"], x["b"])]
+    return {"id": x["id"], "route": f"matchups/{x['id']}", "href": f"#/matchups/{x['id']}", "sides": sides,
+            "title": f"{teams[x['a']]['team']} vs {teams[x['b']]['team']}", "sub": f"Week {w} \u00b7 upcoming",
+            "box_id": x["id"]}
+
+
 def win_chart(win: dict, a: str, b: str, teams: dict) -> dict:
     """Team a's win chance through the week (b's is its mirror), 0-100% with
     the 50% reference, end labels for both, hollow markers where the engine
@@ -417,6 +427,13 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
                                     "note": "How the week ended, and how its closing line did."},   # HC1 M3
                            "pages": cards}
+        # BX2: the next two weeks, projected (their matchups; each opens a page whose
+        # only pane is its Box score, every night a preview)
+        for w, blk in (bxd.get("future") or {}).items():
+            fcards = [future_card(x, teams, power, w) for x in blk["matchups"]]
+            mw_weeks[w] = {"kind": "future", "list": {"title": blk["title"], "cards": fcards,
+                                                      "note": ""},
+                           "pages": fcards}
         cur = next(x for x in bxd["weeks"] if x["state"] == "this week")
         lab = cur["label"].split(" \u00b7 ", 1)
         mweeks = {"current": cur["week"], "label_week": lab[0], "label_dates": lab[1] if len(lab) > 1 else "",

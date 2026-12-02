@@ -545,6 +545,11 @@
         "free_agents_top_n": 10,
         "light_night_max": 4,
         "stash_top_n": 5,
+        "preview": {
+            "_comment": "BX2 (12-02): a future night on the Box score (hub_v2/preview_parts). Every key required: a missing one raises.",
+            "late_tip": "19:00",
+            "_late_tip": "What to watch's Late games: games tipping at or after this time (HH:MM, the league clock, Pacific), and how many of the two teams' players are in them. Proposed by the BX2 handoff (7:00 PM Pacific); Nick to confirm."
+        },
         "week_tones": {
             "_comment": "S7 (Nick, 12-02; claude/HANDOFF_S7_SMALL_JOBS_2026-12-02.md s.1; modules/hub_v2/tones.py, the one definition). Each week row's starts, light days, overflow and empty seats are coloured against that week's league average (the four teams' mean, his included): green better, yellow about average, red worse. \"About average\" is within the band (inclusive). starts: within starts_abs starts or starts_pct of the average, whichever is bigger; light: within `light` days; overflow: within `overflow` days; empty: within `empty` seats (the week's total). Nick on the bands: \"seem fair\". Every key required (missing raises).",
             "starts_abs": 3,

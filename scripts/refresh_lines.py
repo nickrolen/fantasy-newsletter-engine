@@ -43,6 +43,8 @@ from types import SimpleNamespace
 from datetime import date, datetime
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from modules.data_loader import load_all_data, atomic_write_json          # noqa: E402
@@ -241,22 +243,27 @@ def price(p: Prepared, sims=sb.DEFAULT_NUM_SIMULATIONS, dry_run=False,
     cache key). `key` is cache_key(p, sims) if the caller already has it; it
     is also each calibration record's identity."""
     key = key or cache_key(p, sims)
-    res, payload = compute(p, sims, extra)
+    res, payload = compute(p, sims, extra, swing=True)
     if not dry_run:
         _write(p, res, payload, sims, key, produced_by)
     return payload
 
 
-def compute(p: Prepared, sims=sb.DEFAULT_NUM_SIMULATIONS, extra: dict = None) -> tuple:
+def compute(p: Prepared, sims=sb.DEFAULT_NUM_SIMULATIONS, extra: dict = None, swing: bool = False) -> tuple:
     """(the simulation result, the line's payload): price() without writing.
-    The closing line (modules/closing_line) prices through this too."""
+    The closing line (modules/closing_line) prices through this too.
+
+    swing (BX2, the live line only: price() passes it; the closing line
+    doesn't, so its bytes never change): each line also carries "swing",
+    night_swing's numbers for both sides from this same run (swing_payload)."""
     data, week, entry, as_of, seed = p.data, p.week, p.entry, p.as_of, p.seed
     live, anchors, events, assumptions = p.live, p.anchors, p.events, list(p.assumptions)
     teams, state, base, out_dir = p.teams, p.state, p.base, p.out_dir
     nba_outs = getattr(p, "nba_outs", None) or {}
     decided = getattr(p, "decided", None) or {}
     res = sb.simulate_week_remainder(data, teams, entry, state, seed, sims, live or None, anchors,
-                                     il_mask=p.il_mask or None, nba_outs=nba_outs, decided=decided)
+                                     il_mask=p.il_mask or None, nba_outs=nba_outs, decided=decided,
+                                     keep_nights=swing)
     basis = {n: b.basis for n, b in res.tag_blocks.items()}
     for e in events:
         if e["anchor"] is None:
@@ -288,6 +295,8 @@ def compute(p: Prepared, sims=sb.DEFAULT_NUM_SIMULATIONS, extra: dict = None) ->
             "games_left_a": fa["games_left"], "games_left_b": fb["games_left"],
             "top_day_a": fa["top_day"], "top_day_b": fb["top_day"],
         })
+        if swing:
+            lines[-1]["swing"] = swing_payload(res, state, ln.manager_a, ln.manager_b)
     # Which engine produced these numbers. ONE definition, shared with E1's
     # calibration log (modules/calibration_log.engine_version / engine_key):
     # a payload from a retired engine carries retired caveats, and the page
@@ -312,6 +321,29 @@ def compute(p: Prepared, sims=sb.DEFAULT_NUM_SIMULATIONS, extra: dict = None) ->
         payload["decided"] = decided
     payload.update(extra or {})
     return res, payload
+
+
+def swing_payload(res, state, a: str, b: str) -> dict:
+    """BX2: a line's "swing" -- for each side, each remaining night's week win
+    chance after a bad night, now and after a good night (simulator_betting.
+    night_swing, the one definition, on this run's own draws), and its swing
+    night (the largest gap; None when no night has one). Percent, 2 decimals.
+        {"quarter": 25, "a": {iso: [bad, now, good]}, "b": {...},
+         "night_a": iso or None, "night_b": iso or None}"""
+    banked = {a: state.banked[a], b: state.banked[b]}
+    nights = res.day_scores or {}
+    draws = sb.KeyedDraws(res.seed, res.num_simulations)
+    out = {"quarter": int(round(100 * sb.NIGHT_QUARTER))}
+    for side, m, o in (("a", a, b), ("b", b, a)):
+        mine = {d: v for d, v in (nights.get(m) or {}).items() if d in set(state.remaining)}
+        for d in state.remaining:                  # a night he has no player on: all zeros
+            mine.setdefault(d, np.zeros(res.num_simulations))
+        sw = sb.night_swing(m, o, res.remaining, mine, draws, res.week, banked)
+        out[side] = {d.isoformat(): [round(x["bad"], 2), round(x["now"], 2), round(x["good"], 2)]
+                     for d, x in sorted(sw.items())}
+        night = sb.swing_night(sw)
+        out["night_" + side] = night.isoformat() if night is not None else None
+    return out
 
 
 def daily_flow(res, state) -> dict:

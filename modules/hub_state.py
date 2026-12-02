@@ -1763,7 +1763,10 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     if payload["v2"] is not None:
         from .league_clock import league_tz
         v2data.box_soft(base, payload, {"data": data, "week": week, "team_of": dict(MANAGER_TO_TEAM),
-                                        "today": today, "tz": league_tz()}, echo=echo)
+                                        "today": today, "tz": league_tz(),
+                                        # BX2: the day preview's range source, live line and Players rows
+                                        "src": rsrc, "line": line,
+                                        "players": payload["v2"].get("players")}, echo=echo)
     # FO1: Teams > Front office (modules/hub_v2/front_office), every team; soft
     # on its own (v2.front.error). Last: it gathers the keys built above (the
     # standings, History's head to head, Market > Advice, Team > Stats).

@@ -35,7 +35,7 @@ day of its strip tapped (the readout), and Rest of season's week chip opened
 with a day in it, are states of their own. TS2: Team > Stats' six chips (one
 team), Luck with All teams on and the oldest season are states of their own. BX1: every week of the
 week picker, a matchup page of each kind on its Box score (its first and last night and the second
-team's box are states of their own), and on every state the page's names check (window.namesCut: no
+team's box are states of their own; BX2: a projected night, and an upcoming week's matchup page), and on every state the page's names check (window.namesCut: no
 player name ellipsized or clipped below its full text) -- every place it finds is a failure. AG3a: a chat-claim week's chip (Wk 8, Wk 9) is a
 [data-goal] chip like any other (tapped, never set through the "A week" select).
 S3 (11-30; the sweep had passed 23 minutes on Nick's machine, silent): one
@@ -306,7 +306,8 @@ def states_for(page, route):
           out.push(['arday','base']); out.push(['arcmp','pin']);
           const o=t0?t0.querySelector('select[data-ar-other] option[value]:not([value=""])'):null; if(o) out.push(['arteam', o.value]);}
         // BX1: the Box score's first and last banked night, and the second team's box
-        if(s.querySelector('.lh-seg button[data-pane="box"]')){out.push(['bxday','first']); out.push(['bxday','last']);
+        if(s.querySelector('.lh-seg button[data-pane="box"]')||s.querySelector('.v2-pane[data-pane-of="box"]:not([hidden])')){
+          out.push(['bxday','first']); out.push(['bxday','last']); out.push(['bxday','fut']);   // BX2: a projected night
           out.push(['bxteam','1']);}
         // 5e: the "I'm..." picker opened, and a team picked (Value to you, the light-days chip)
         if(document.getElementById('me-btn')&&['home','players','market'].includes(s.getAttribute('data-route'))){
@@ -337,7 +338,8 @@ APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')]
   else if(k==='bxday'||k==='bxteam'){const b0=s.querySelector('.lh-seg button[data-pane="box"]'); if(b0) b0.click();
     setTimeout(()=>{const bx=s.querySelector('.v2-bx'); if(!bx) return;
       if(k==='bxteam'){const t=bx.querySelector('[data-bx-team="1"]'); if(t) t.click(); return;}
-      const ds=[...bx.querySelectorAll('[data-bx-day][data-part]')]; const d=p==='first'?ds[0]:ds[ds.length-1]; if(d) d.click();},400);}
+      const ds=[...bx.querySelectorAll('[data-bx-day][data-part]')];
+      const d=p==='fut'?bx.querySelector('[data-bx-day][data-fut]'):p==='first'?ds[0]:ds[ds.length-1]; if(d) d.click();},400);}
   else if(k==='me'){const sh=document.getElementById('me-sheet');
     if(p==='open'){if(sh.hidden) document.getElementById('me-btn').click();}
     else{const b=document.querySelector('[data-me-pick]:not([data-me-pick=""])'); if(b) b.click();
@@ -408,6 +410,9 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None, all_popovers
               if(mus.length){out.push(mus[0]+'/box'); out.push(mus[mus.length-1]+'/box');}
               const old=[...document.querySelectorAll('[data-mw][data-part]')].map(o=>o.getAttribute('data-mw'));
               if(old.length){out.push('matchups/w'+old[old.length-1]+'-0/box');}
+              // BX2: an upcoming week's matchup page (its only pane, the Box score, every night projected)
+              const up=document.querySelector('[data-mw][data-mw-st="upcoming"]');
+              if(up){out.push('matchups/w'+up.getAttribute('data-mw')+'-0/box');}
               // 5e: Home's Moves window links open Market on its segment
               if(document.querySelector('a[href="#/market?seg=moves"]')) out.push('market?seg=moves');
               return out; }""")

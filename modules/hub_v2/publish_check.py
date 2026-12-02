@@ -400,7 +400,12 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
         problems.append(f"links in the lazy parts with no screen: {bx_links[:5]}")
     opened["box"] = {"frames": sum(1 for h in shown.values() if 'data-bx-day="week"' in h),
                      "weeks": sum(1 for k, h in shown.items() if k.startswith("part ")
-                                  and 'class="v2-sec" data-section="last"' in h)}
+                                  and 'class="v2-sec" data-section="last"' in h),
+                     # BX2: the projected nights and the upcoming weeks' parts
+                     "previews": sum(1 for k, h in shown.items() if k.startswith("part ")
+                                     and 'data-bx-pv="1"' in h and 'data-bx-day="week"' not in h),
+                     "upcoming": sum(1 for k, h in shown.items() if k.startswith("part ")
+                                     and 'data-section="upcoming"' in h)}
     # FO1: Teams > Front office -- each team's part rides in its screen as a
     # data-part, so the queue above opened it (and its links were checked there)
     opened["front"] = sum(1 for k, h in shown.items() if k.startswith("part ") and 'data-section="front"' in h)

@@ -104,8 +104,9 @@ def build_synth_payload() -> dict:
     import hub_v2_sched_fixture as SF
     import hub_v2_tstats_fixture as TF                  # TS2: Team > Stats, the made-up league's
     import hub_v2_box_fixture as BF                     # BX1: the box score and the week picker
-    return BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(add_synth_teams(add_synth_players(
-        _synth_payload_4b())))))))
+    import hub_v2_preview_fixture as PF                 # BX2: the day preview, the upcoming weeks
+    return PF.add_previews(BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(add_synth_teams(
+        add_synth_players(_synth_payload_4b()))))))))
 
 
 def _synth_payload_4b() -> dict:
@@ -400,10 +401,12 @@ def dyn_route(href: str) -> str:
         return "player"
     if parts[0] == "manager" and len(parts) > 2:          # MC2: #/manager/<name>/<tab> is his card's screen
         return "/".join(parts[:2])
-    if parts[0] == "teams" and len(parts) > 2 and parts[2] == "stats":   # TS2: the team page's Stats tab
+    if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front"):   # TS2's Stats tab, FO1's Front office
         return "/".join(parts[:2])
     if parts[0] == "matchups" and len(parts) > 1 and parts[1] == "week":  # BX1: the week picker
         return "matchups"
+    if parts[0] == "market" and len(parts) > 1 and parts[1] == "advice":   # AR1: #/market/advice/<team>[/<goal>]
+        return "market"                                   # (FO1's links; BX2's empty-seat link)
     if parts[0] == "matchups" and len(parts) > 2 and re.fullmatch(r"w\d+-\d+", parts[1]):   # BX1: a segment
         return "/".join(parts[:2])
     return href
@@ -412,6 +415,7 @@ def dyn_route(href: str) -> str:
 ALL_CSS = page.LAYOUT_CSS + page.pp.CSS + page.pm.CSS + page.pl.CSS   # the renderer's own CSS (4c1: Players, the card, Compare; 4c3: Market; 4c4: League)
 ALL_CSS += page.pmg.MGR_LINK_CSS + page.pmg.CSS   # MC2: the manager card (its CSS rides in each card's lazy part)
 ALL_CSS += page.pbx.CSS                           # BX1: the box score and the week picker
+ALL_CSS += page.pbx.PV_CSS                        # BX2: the day preview (rides in the box frames)
 ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
 ALL_CSS += page.pst.CSS                           # TS2: Team > Stats
 ALL_CSS += page.pfo.CSS + page.pfo.PAGE_CSS       # FO1: Teams > Front office (its CSS rides in each team's part)

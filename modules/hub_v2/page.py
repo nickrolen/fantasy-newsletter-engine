@@ -1029,6 +1029,46 @@ def _last_week(lw: dict, heading: str = "Last week") -> str:
     return "".join(o)
 
 
+def _future_week(fw: dict) -> str:
+    """BX2: an upcoming week in the week picker: its matchups, each opening its
+    page (the Box score, every night projected)."""
+    o = ['<section class="v2-sec" data-section="upcoming"><div class="lh-sechead">'
+         '<h2 class="lh-eyebrow">Upcoming</h2>'
+         f'<span class="lh-meta lh-meta--canvas">{clean(fw["title"])}</span></div>']
+    for fc in fw["cards"]:
+        o.append(f'<a class="lh-card v2-lcard" href="{fc["href"]}" data-upcoming="{clean(fc["id"])}">')
+        for s_ in fc["sides"]:
+            t = s_["team"]
+            o.append(f'<span class="lh-mrow {t["cls"]}">{_mono(t)}'
+                     f'<span class="v2-minw"><span class="lh-mrow__name">{clean(s_["name"])}</span>'
+                     f'<span class="lh-sub">{clean(s_["manager"])} &middot; {clean(s_["record"])}</span></span></span>')
+        o.append('<span class="lh-divider v2-mfoot"><span class="v2-note">Each night, projected</span>'
+                 '<span class="v2-details">Preview &rsaquo;</span></span></a>')
+    o.append((f'<span class="lh-sub">{clean(fw["note"])}</span>' if fw["note"] else "") + "</section>")
+    return "".join(o)
+
+
+def _future_page(fc: dict, vm: dict) -> str:
+    """BX2: an upcoming week's matchup page: the two teams, and the Box score
+    (its only pane, shown: every night a projection, pbx.preview_html)."""
+    o = [f'<section class="v2-screen" data-route="{clean(fc["route"])}" data-detail="1" hidden>',
+         _topbar("#/matchups", "Matchups", vm["age"]), '<div class="v2-mhead">']
+    for s_ in fc["sides"]:
+        t = s_["team"]
+        o.append(f'<div class="v2-mside {t["cls"]}">{_mono(t, "36")}<span class="v2-minw">'
+                 f'<a class="lh-mrow__name v2-tap" href="{t["href"]}">{clean(s_["name"])}</a>'
+                 f'<span class="lh-sub">{clean(s_["manager"])} &middot; {clean(s_["record"])}</span>'
+                 '</span></div>')
+    o.append(f'<span class="lh-meta">{clean(fc["sub"])}</span></div><div class="v2-stack">')
+    bxd = vm.get("box") or {}
+    if bxd.get("error"):
+        o.append(pbx.pane(None, note=f"The box score couldn't update on this run: {bxd['error']}", shown=True))
+    else:
+        o.append(pbx.pane((bxd.get("refs") or {}).get(fc["box_id"]), shown=True))
+    o.append("</div></section>")
+    return "".join(o)
+
+
 def _last_page(lc: dict, vm: dict, ids: _Ids) -> str:
     """Last week's matchup as it stood at the end: Summary (the final
     paragraph, Monday's preview, the closing line), Win %, Game flow, the

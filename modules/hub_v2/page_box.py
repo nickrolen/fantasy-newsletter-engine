@@ -48,7 +48,7 @@ CSS = """
 .v2-bx-days .v2-fchip{flex:none;flex-direction:column;justify-content:center;gap:0;line-height:1.1;padding:0 var(--space-10)}
 .v2-bx-days .v2-fchip small{font-size:var(--type-label-size);font-weight:600;color:inherit;opacity:.75}
 .v2-bx-days .v2-fchip[aria-disabled="true"]{opacity:.45;cursor:default}
-.v2-bx-day{min-height:var(--tap-min)}
+.v2-bx-day{min-height:var(--tap-min);min-width:var(--tap-min)}
 .v2-bx-tm{min-height:var(--tap-min)}
 .v2-bx-body{display:flex;flex-direction:column;gap:var(--space-10)}
 .v2-bx-view{display:flex;flex-direction:column;gap:var(--space-10)}
@@ -130,6 +130,51 @@ CSS = """
 .v2-mw-opt[aria-current="true"]{font-weight:800}
 .v2-mw-opt em{font-style:normal;color:var(--ink-3);font-size:var(--type-meta-size)}
 .v2-mw-past{display:flex;flex-direction:column;gap:var(--space-14)}
+"""
+
+
+# BX2: the day preview's CSS rides at the top of each matchup frame that has a
+# projected night (frame_html), as the Front office's and Money's do: the
+# first load carries none of it
+PV_CSS = """
+.v2-bx-days .v2-fchip[data-fut]{border-style:dashed;border-color:var(--ink-3)}
+.v2-bx-days .v2-fchip[data-fut][aria-pressed="true"]{border-style:solid}
+.v2-bx-days .v2-fchip[data-now]{position:relative}
+.v2-bx-days .v2-fchip[data-now]::after{content:"";position:absolute;top:var(--space-4);right:var(--space-6);width:var(--space-6);height:var(--space-6);border-radius:var(--radius-pill);background:var(--up)}
+.v2-pv-day{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-8);margin:0 var(--space-2);font-size:var(--type-meta-size);color:var(--ink-2)}
+.v2-pv-pill{flex:none;font-size:var(--type-label-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border:var(--hairline) dashed var(--ink-3);border-radius:var(--radius-pill);padding:0 var(--space-8)}
+.v2-pv .lh-card{border-style:dashed}
+.v2-pv-sw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-8)}
+.v2-pv-sw>span{display:flex;flex-direction:column;align-items:center;padding:var(--space-8);border-radius:var(--radius-9);background:var(--surface-subtle);border:var(--hairline) solid var(--line-soft)}
+.v2-pv-sw>span small{font-size:var(--type-label-size);font-weight:700;color:var(--ink-3)}
+.v2-pv-sw>span b{font-size:var(--type-title-size);font-weight:800;color:var(--ink-strong);font-variant-numeric:tabular-nums}
+.v2-pv-sw>span.r{background:var(--status-out-tint)}
+.v2-pv-sw>span.r b{color:var(--down)}
+.v2-pv-sw>span.g{background:var(--grade-a-tint)}
+.v2-pv-sw>span.g b{color:var(--up)}
+.v2-pv-tag{display:inline-block;margin-top:var(--space-8);font-size:var(--type-label-size);font-weight:800;color:var(--status-q);background:var(--status-q-tint);border-radius:var(--radius-pill);padding:0 var(--space-8)}
+.v2-pv .v2-bx-bars i{background-image:repeating-linear-gradient(135deg,transparent 0 var(--space-4),var(--surface) var(--space-4) var(--space-6))}
+.v2-pv-w{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-8);align-items:start;padding:var(--space-6) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
+.v2-pv-w:first-of-type{border-top:0}
+.v2-pv-w p{margin:0;min-width:0;overflow-wrap:anywhere}
+.v2-pv-w small{display:block;font-size:var(--type-small-size);color:var(--ink-3)}
+.v2-pv-wi{font-size:var(--type-label-size);font-weight:800;border-radius:var(--radius-6);padding:var(--hairline) var(--space-6);white-space:nowrap;background:var(--surface-sunken);color:var(--ink-2)}
+.v2-pv-wi.q,.v2-pv-wi.d,.v2-pv-wi.rest{background:var(--status-q-tint);color:var(--status-q)}
+.v2-pv-wi.empty{background:var(--status-out-tint);color:var(--status-out)}
+.v2-pv-grp{font-size:var(--type-label-size);font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:var(--space-10) 0 var(--space-2)}
+.v2-pv-lu{display:grid;grid-template-columns:2.8em minmax(0,1fr) auto;gap:var(--space-8);align-items:center;padding:var(--space-6) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
+.v2-pv-slot{font-size:var(--type-label-size);font-weight:800;text-align:center;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-6);padding:var(--hairline) 0}
+.v2-pv-who{min-width:0;overflow-wrap:anywhere}
+.v2-pv-who small{display:block;font-size:var(--type-small-size);color:var(--ink-3)}
+.v2-pv-who .lh-status{margin-left:var(--space-4)}
+.v2-pv-pv{text-align:right;white-space:nowrap}
+.v2-pv-pv b{display:block;font-weight:800;font-variant-numeric:tabular-nums}
+.v2-pv-pv small{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
+.v2-pv-pv small.up{color:var(--up)}
+.v2-pv-pv small.down{color:var(--down)}
+.v2-pv-lu.v2-pv-empty .v2-pv-who>b{color:var(--status-out)}
+.v2-pv-tot{display:flex;justify-content:space-between;gap:var(--space-8);margin-top:var(--space-8);font-weight:800;font-size:var(--type-body-size)}
+.v2-fut-card{display:flex;flex-direction:column;gap:var(--space-6);text-decoration:none;color:inherit}
 """
 
 
@@ -330,30 +375,140 @@ def view_html(vp: dict, teams: dict, ids, rule: str) -> str:
     return "".join(o)
 
 
+# =============================================================================
+# BX2: a night that hasn't happened yet (hub_v2/preview_parts' strings)
+# =============================================================================
+
+PILL = '<span class="v2-pv-pill">projected</span>'
+
+
+def _swing(sw: dict, teams: dict, ids) -> str:
+    tip = _info(ids, "bx_swing")
+    if sw.get("absent"):
+        return _card("How this night changes the week", f'<p class="v2-p">{clean(sw["absent"])}</p>', "", tip)
+    t = teams[sw["m"]]
+    body = ('<div class="v2-pv-sw">'
+            f'<span class="r"><small>Bad night</small><b>{clean(sw["bad"])}</b></span>'
+            f'<span><small>Now</small><b>{clean(sw["now"])}</b></span>'
+            f'<span class="g"><small>Good night</small><b>{clean(sw["good"])}</b></span></div>'
+            + ('<span class="v2-pv-tag">The week&rsquo;s swing night: the biggest gap left</span>' if sw["tag"] else "")
+            + f'<p class="v2-bx-note">{clean(sw["note"])}</p>')
+    from .preview_parts import possessive
+    return _card("How this night changes the week", body, f'{possessive(t["team"])} week win chance', tip)
+
+
+def _watch(items: list, teams: dict) -> str:
+    if not items:
+        return '<p class="v2-p">Nothing stands out.</p>'
+    o = []
+    for w in items:
+        who = (_pl(w["name"], w["card"]) if w["card"] else f'<b>{clean(w["name"])}</b>' if w["name"] else "")
+        link = ""
+        if w.get("link") and w.get("m"):
+            link = (f'<span class="v2-vu-v" data-m="{clean(w["m"])}"><a class="lh-link v2-tap" '
+                    f'href="{clean(w["link"]["href"])}">{clean(w["link"]["text"])}</a></span>')
+        sub = clean(w["sub"]) if w["sub"] else ""
+        o.append(f'<div class="v2-pv-w" data-pv-watch="{clean(w["kind"])}"><span class="v2-pv-wi {clean(w["kind"])}">'
+                 f'{clean(w["tag"])}</span><p>{who}{" " if who else ""}{clean(w["text"])}'
+                 + (f"<small>{sub}{' ' if sub and link else ''}{link}</small>" if sub or link else "") + "</p></div>")
+    return "".join(o)
+
+
+def _pv_row(r: dict) -> str:
+    if r.get("empty"):
+        return (f'<div class="v2-pv-lu v2-pv-empty"><span class="v2-pv-slot">{clean(r["slot"])}</span>'
+                f'<span class="v2-pv-who"><b>Empty</b><small>{clean(r["sub"])}</small></span>'
+                '<span class="v2-pv-pv"><b>0</b></span></div>')
+    chips = "".join(f'<span class="lh-status lh-status--{clean(c["k"])}" title="{clean(c["full"])}">'
+                    f'{clean(c["t"])}</span>' for c in r["chips"])
+    sub = " · ".join(x for x in (r["game"], r["min"]) if x)
+    form = (f'<small class="{clean(r["dir"])}">{clean(r["form"])}</small>' if r["form"] else "")
+    return (f'<div class="v2-pv-lu"><span class="v2-pv-slot">{clean(r["slot"])}</span>'
+            f'<span class="v2-pv-who">{_pl(r["name"], r["card"])}{chips}<small>{clean(sub)}</small></span>'
+            f'<span class="v2-pv-pv"><b>{clean(r["proj"])}</b>{form}</span></div>')
+
+
+def _pv_lineup(lu: dict) -> str:
+    o = ['<div class="v2-pv-grp">Starters</div>'] + [_pv_row(r) for r in lu["rows"]]
+    if lu["bench"]:
+        o.append('<div class="v2-pv-grp">Bench · overflow</div>')
+        o += [_pv_row(r) for r in lu["bench"]]
+    o.append(f'<div class="v2-pv-tot"><span>Projected tonight</span><b>{clean(lu["total"])}</b></div>')
+    return "".join(o)
+
+
+def preview_html(vp: dict, teams: dict, ids) -> str:
+    """A projected night (BX2), from its part's strings."""
+    a, b = teams[vp["a"]], teams[vp["b"]]
+    o = [f'<div class="v2-bx-view v2-pv" data-bx-view="{clean(vp["view"])}" data-bx-pv="1">'
+         f'<div class="v2-pv-day"><span>{clean(vp["head"])}</span>{PILL}</div>']
+    o.append(_swing(vp["swing"], teams, ids))
+    o.append(_card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["mono"]} left, {b["mono"]} right'))
+    o.append(_card("What to watch", _watch(vp["watch"], teams), "only what applies tonight"))
+    sw = ['<div class="v2-bx-sw" role="group" aria-label="Team">']
+    for i, m in enumerate((vp["a"], vp["b"])):
+        sw.append(f'<button type="button" class="v2-fchip v2-bx-tm" data-bx-team="{i}" '
+                  f'aria-pressed="{"true" if i == 0 else "false"}">{clean(teams[m]["team"])}</button>')
+    sw.append("</div>")
+    lus = [f'<div data-bx-box="{i}"{"" if i == 0 else " hidden"}>' + _pv_lineup(vp["lineups"][m]) + "</div>"
+           for i, m in enumerate((vp["a"], vp["b"]))]
+    o.append(_card("Lineups", "".join(sw) + "".join(lus) + f'<p class="v2-bx-note">{clean(vp["foot"])}</p>',
+                   "the expected starters"))
+    o.append("</div>")
+    return "".join(o)
+
+
+def preview_week_html(vp: dict, teams: dict, ids) -> str:
+    """A future week's Week view (BX2): the projected comparison over the week."""
+    a, b = teams[vp["a"]], teams[vp["b"]]
+    return (f'<div class="v2-bx-view v2-pv" data-bx-view="week" data-bx-pv="week">'
+            f'<div class="v2-pv-day"><span>{clean(vp["head"])}</span>{PILL}</div>'
+            + _card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["mono"]} left, {b["mono"]} right')
+            + f'<p class="v2-bx-note">{clean(vp["note"])}</p></div>')
+
+
+def any_view_html(vp: dict, teams: dict, ids, rule: str) -> str:
+    """A view part of either kind: BX1's played view, or BX2's projected one."""
+    k = vp.get("kind")
+    if k == "preview":
+        return preview_html(vp, teams, ids)
+    if k == "preview_week":
+        return preview_week_html(vp, teams, ids)
+    return view_html(vp, teams, ids, rule)
+
+
 def frame_html(mp: dict, teams: dict, ref_of, rule: str, ids) -> str:
-    """A matchup's frame: the day chips (each night's ref) and the Week view."""
-    o = ['<div class="v2-bx-days" role="group" aria-label="Day">']
+    """A matchup's frame: the day chips (each night's ref) and the Week view.
+    BX2: a projected night's chip is dashed (data-fut), today's carries the
+    dot (data-now) until its games are banked."""
+    o = (["<style>" + PV_CSS.strip() + "</style>"] if any(c.get("fut") for c in mp["chips"]) else []) + \
+        ['<div class="v2-bx-days" role="group" aria-label="Day">']
     for c in mp["chips"]:
         if c["key"] == "week":
             o.append('<button type="button" class="v2-fchip v2-bx-day" data-bx-day="week" aria-pressed="true">'
                      f'{clean(c["label"])}</button>')
             continue
-        ref = ref_of(c["key"]) if c["on"] else None
+        ref = ref_of(c["key"]) if (c["on"] or c.get("fut")) else None
         attr = f" {_ref_attr(ref)}" if ref is not None else ' aria-disabled="true"'
+        if c.get("fut") and ref is not None:
+            attr += " data-fut" + (" data-now" if c.get("now") else "")
         o.append(f'<button type="button" class="v2-fchip v2-bx-day" data-bx-day="{clean(c["key"])}"{attr} '
                  f'aria-pressed="false" aria-label="{clean(c["aria"])}">{clean(c["label"])}<small>{clean(c["sub"])}'
                  "</small></button>")
-    o.append('</div><div class="v2-bx-body">' + view_html(mp["views"]["week"], teams, ids, rule) + "</div>")
+    o.append('</div><div class="v2-bx-body">' + any_view_html(mp["views"]["week"], teams, ids, rule) + "</div>")
     return "".join(o)
 
 
-def pane(ref, *, note: str = "") -> str:
+def pane(ref, *, note: str = "", shown: bool = False) -> str:
     """A matchup page's Box score pane: the frame's ref (published: an
-    encrypted part's; the preview: a template id), or why there is none."""
+    encrypted part's; the preview: a template id), or why there is none.
+    shown (BX2): a future week's page has no other segment, so its pane is
+    not hidden."""
+    h = "" if shown else " hidden"
     if ref is None:
-        return ('<div class="v2-pane" data-pane-of="box" hidden><section class="lh-card"><p class="v2-p">'
+        return (f'<div class="v2-pane" data-pane-of="box"{h}><section class="lh-card"><p class="v2-p">'
                 f'{clean(note or "The box score isn&rsquo;t in this build.")}</p></section></div>')
-    return (f'<div class="v2-pane" data-pane-of="box" hidden><div class="v2-bx" {_ref_attr(ref)}>'
+    return (f'<div class="v2-pane" data-pane-of="box"{h}><div class="v2-bx" {_ref_attr(ref)}>'
             '<p class="v2-bx-load">Opening the box score&hellip;</p></div></div>')
 
 
@@ -373,7 +528,7 @@ def build_parts(vm: dict, put) -> dict:
         for key, vp in mp["views"].items():
             if key == "week":
                 continue
-            nights[key] = put(f"{mid}:{key}", view_html(vp, teams, _PartIds(f"bx{mid}{key}"), rule))
+            nights[key] = put(f"{mid}:{key}", any_view_html(vp, teams, _PartIds(f"bx{mid}{key}"), rule))
         out[mid] = put(f"{mid}:frame", frame_html(mp, teams, nights.get, rule, _PartIds(f"bx{mid}")))
     return out
 
@@ -449,9 +604,14 @@ def build_weeks(vm: dict, put) -> dict:
     ids = _PartIds("mw")
     out = {}
     for w, blk in (mw.get("weeks") or {}).items():
-        html = page._last_week(blk["list"], heading="Final scores")
-        for lc in blk.get("pages") or []:
-            html += page._past_page(lc, vm, _PartIds(f"mwp{lc['id']}"))
+        if blk.get("kind") == "future":            # BX2: an upcoming week's matchups, projected
+            html = page._future_week(blk["list"])
+            for fc in blk.get("pages") or []:
+                html += page._future_page(fc, vm)
+        else:
+            html = page._last_week(blk["list"], heading="Final scores")
+            for lc in blk.get("pages") or []:
+                html += page._past_page(lc, vm, _PartIds(f"mwp{lc['id']}"))
         out[w] = put(f"week:{w}", html)
     return out
 

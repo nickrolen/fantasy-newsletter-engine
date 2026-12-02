@@ -315,6 +315,27 @@ TIPS.update({
                "only when Yahoo's tag or the NBA's injury report gave one that day."),
 })
 
+# BX2 (12-02): a future night on the Box score, the day preview (hub_v2/preview_parts)
+TIPS.update({
+    "bx_pv_fpts": ("Projected fantasy points",
+                   "The projected starters' projected points per game, added up: the lineup Team › Schedule "
+                   "counts, each player's projection as on his team page. A range when a Q's game is in doubt: "
+                   "low if he sits, high if he plays."),
+    "bx_pv_starts": ("Projected starts",
+                     "Players with a game who fit a lineup slot, of 10. A range when a Q's game is in doubt."),
+    "bx_pv_pps": ("Points per start, projected",
+                  "Projected fantasy points divided by projected starts."),
+    "bx_pv_empty": ("Empty seats",
+                    "Lineup slots that no one with a game can fill."),
+    "bx_pv_over": ("Overflow",
+                   "Players with a game who sit: more than 10 play, or no open slot fits their position."),
+    "bx_swing": ("How this night changes the week",
+                 "The week's win chance from the live line's own simulation, read three ways: over every "
+                 "simulated outcome (Now), and over the outcomes where this team's night lands in its bottom "
+                 "quarter (Bad night) or its top quarter (Good night). The swing night is the night left with "
+                 "the biggest gap between the two. A later week shows this once its line is priced."),
+})
+
 # FO1 (12-01): Teams > Front office's title chart (hub_v2/front_office)
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
