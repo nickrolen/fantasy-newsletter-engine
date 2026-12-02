@@ -11,8 +11,13 @@
 // block's JSON, validated and drawn by charts.js (an SVG string of our own, parsed, never innerHTML), with
 // its numbers in a small table under it. While the GM looks something up, the bubble says what
 // ("Looking up Franz Wagner…").
+// GC1 (12-02): separate chats. The ⋯ menu has New chat and Chats (a sheet: open or delete one). Only the
+// open chat's turns go with a question. When the page opens and the open chat's last message is more than
+// FRESH_AFTER_HOURS old, a new chat starts (the old one stays in the list). The open chat's id is kept
+// beside the session in IndexedDB (not secret); its title (the first question) is sealed like the turns.
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
+import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle, openTitle } from "./chats.js";
 import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
@@ -29,6 +34,9 @@ let today = { messages: 0, cap: 40 };
 let starters = [];
 let slots = null;             // each manager's hub colour (the snapshot's league.slots): his chart series
 let busy = false;
+let chat = { id: null, title: "", stored: false };   // the open chat; stored: the Worker has it
+let lastAt = null;            // the open chat's last stored message (ISO): the 6-hour rule on coming back
+const now = () => Date.now();
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -42,7 +50,7 @@ const sentence = (s) => {
 
 // ------------------------------------------------------------ the phone's record
 
-const DB = "gm-chat", STORE = "session", KEY = "me";
+const DB = "gm-chat", STORE = "session", KEY = "me", CHAT = "chat";
 
 function idb() {
   return new Promise((resolve, reject) => {
@@ -67,7 +75,11 @@ async function idbDo(mode, fn) {
 
 const saveSession = async (s) => { try { await idbDo("readwrite", (st) => st.put(s, KEY)); return true; } catch { return false; } };
 const loadSession = async () => { try { return (await idbDo("readonly", (st) => st.get(KEY))) || null; } catch { return null; } };
-const dropSession = async () => { try { await idbDo("readwrite", (st) => st.delete(KEY)); } catch { /* nothing kept */ } };
+const dropSession = async () => {
+  try { await idbDo("readwrite", (st) => { st.delete(CHAT); return st.delete(KEY); }); } catch { /* nothing kept */ }
+};
+const saveChatId = async (id) => { try { await idbDo("readwrite", (st) => st.put(id, CHAT)); } catch { /* opens the newest next time */ } };
+const loadChatId = async () => { try { return (await idbDo("readonly", (st) => st.get(CHAT))) || null; } catch { return null; } };
 const seen = () => { try { return localStorage.getItem(SEEN) === "1"; } catch { return false; } };
 const markSeen = () => { try { localStorage.setItem(SEEN, "1"); } catch { /* fine */ } };
 
@@ -114,7 +126,14 @@ function show(v) {
   for (const n of ["load", "setup", "signin", "chat"]) $("v-" + n).hidden = n !== v;
   $("dots").hidden = v !== "chat";
   closeMenu();
-  if (v !== "chat") $("ttl").textContent = "Your GM";
+  if (v !== "chat") $("chats").hidden = true;
+  if (v === "setup" || v === "signin") { $("ttl").textContent = "Your GM"; $("sub").hidden = true; }
+}
+
+function setTitle() {
+  $("ttl").textContent = `${me.manager}'s GM`;
+  $("sub").textContent = chat.title || "";
+  $("sub").hidden = !chat.title;
 }
 
 function setHub() {
@@ -198,6 +217,13 @@ function drawCharts(box, text, final) {
       for (const x of r) tr.append(el("td", null, x));
       tbl.append(tr);
     }
+    for (const [a, b] of t.foot || []) {   // the reference line (GC1: its label may not fit on the chart)
+      const tr = el("tr", "gmref");
+      const td = el("td", null, b);
+      if (t.head.length > 2) td.colSpan = t.head.length - 1;
+      tr.append(el("td", null, a), td);
+      tbl.append(tr);
+    }
     d.append(tbl);
     fig.append(d);
   });
@@ -257,16 +283,25 @@ function renderAll(lost = 0) {
 
 // ------------------------------------------------------------ open the chat
 
+// The page opening (a saved sign-in, or just signed in): the chat open last on this phone, or his newest.
 async function openChat() {
   show("load");
   setHub();
+  const saved = await loadChatId();
+  return loadChat(isChatId(saved) ? saved : null, true);
+}
+
+// One chat's turns. id null: his newest chat (or a new one when he has none). onOpen: the page is opening,
+// so a chat whose last message is more than FRESH_AFTER_HOURS old gives way to a new one.
+async function loadChat(id, onOpen = false) {
   let h;
   try {
-    h = await api("/history", { manager: me.manager, token: me.token, limit: HISTORY });
+    h = await api("/history", { manager: me.manager, token: me.token, limit: HISTORY, ...(id ? { chat_id: id } : {}) });
   } catch (e) {
     if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
     show("chat");                         // a lockout (429) or no connection: keep the sign-in, say why
-    $("ttl").textContent = `${me.manager}'s GM`;
+    chat = { id: id || newChatId(), title: "", stored: false };
+    setTitle();
     turns = [];
     $("msgs").textContent = "";
     note(e.message);
@@ -276,20 +311,38 @@ async function openChat() {
   starters = Array.isArray(h.starters) ? h.starters.map(String).slice(0, 3) : [];
   slots = h.slots && typeof h.slots === "object" && !Array.isArray(h.slots) ? h.slots : null;
   $("run").textContent = h.run ? `As of ${h.run}` : "";
+  const raw = (Array.isArray(h.turns) ? h.turns : []).filter((t) => t && (t.role === "user" || t.role === "assistant"));
+  if (onOpen && raw.length && needsFresh(raw[raw.length - 1].ts, now())) return startNew(false);
+  lastAt = raw.length ? raw[raw.length - 1].ts : null;
+  const cid = isChatId(h.chat_id) ? h.chat_id : (id || newChatId());
   turns = [];
   let lost = 0;
-  for (const t of h.turns || []) {
-    if (t.role !== "user" && t.role !== "assistant") continue;
+  for (const t of raw) {
     try { turns.push({ role: t.role, text: await open(me.key, t.iv, t.ct, aadFor(me.manager, t.role)) }); } catch { lost++; }
   }
+  const c = h.chat && typeof h.chat === "object" ? h.chat : null;
+  chat = { id: cid, title: c ? await openTitle(me.key, me.manager, cid, c.title_iv, c.title_ct) : "", stored: !!c || raw.length > 0 };
+  await saveChatId(cid);
   show("chat");
-  $("ttl").textContent = `${me.manager}'s GM`;
+  setTitle();
   renderAll(lost);
+}
+
+// A new, empty chat: the hello and the starter questions. The Worker keeps it from its first answer on.
+async function startNew(focus = true) {
+  chat = { id: newChatId(), title: "", stored: false };
+  turns = [];
+  lastAt = null;
+  await saveChatId(chat.id);
+  show("chat");
+  setTitle();
+  renderAll();
+  if (focus) $("ta").focus({ preventScroll: true });
 }
 
 async function signOut(message = "") {
   await dropSession();
-  me = null; turns = [];
+  me = null; turns = []; chat = { id: null, title: "", stored: false };
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
     const c = await loadConfig();
     if (c) { cfg = c; buildWho(); }
@@ -323,7 +376,7 @@ async function ask(raw) {
   $("msgs").append(mine, bubble);
   scrollEnd(true);
 
-  const who = me;
+  const who = me, open0 = chat;           // the open chat: only its turns go with the question
   const prior = fitTurns(turns, text, who.manager, who.token);
   let answer = "", stop = null, done = false, failed = null, frame = 0, status = "";
   const paint = (final = false) => {
@@ -393,14 +446,20 @@ async function ask(raw) {
     paint(true);
     if (failed) bubble.append(el("span", "note", `Cut off: ${failed}`));
     else if (stop === "max_tokens") bubble.append(el("span", "note", "Cut off: too long. Ask for a shorter answer."));
-    if (!failed && me === who) {          // still the same sign-in (review 12-02)
+    if (!failed && me === who && chat === open0) {   // still the same sign-in (review 12-02) and chat
       turns.push({ role: "user", text }, { role: "assistant", text: answer });
       try {
         const sealed = [];
         for (const [role, t] of [["user", text], ["assistant", answer]]) {
           sealed.push({ role, ...(await seal(who.key, t, aadFor(who.manager, role))) });
         }
-        await api("/store", { manager: who.manager, token: who.token, turns: sealed });
+        const body = { manager: who.manager, token: who.token, chat_id: open0.id, turns: sealed };
+        // a chat's first store makes it, titled with its first question (sealed here, like the turns)
+        const title = open0.stored ? "" : titleOf(turns.find((t) => t.role === "user")?.text || text);
+        if (title) body.title = await sealTitle(who.key, who.manager, open0.id, title);
+        await api("/store", body);
+        if (chat === open0) lastAt = new Date(now()).toISOString();
+        if (!open0.stored) { open0.stored = true; open0.title = title; if (chat === open0 && me === who) setTitle(); }
       } catch { bubble.append(el("span", "note", "Not saved to your history.")); }
     }
   }
@@ -434,9 +493,89 @@ function standalone() {
   try { return matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; } catch { return false; }
 }
 
+// ------------------------------------------------------------ the chats list (GC1)
+
+function closeList() { $("chats").hidden = true; }
+
+function listNote(text) {
+  const l = $("clist");
+  l.textContent = "";
+  l.append(el("p", "small", text));
+}
+
+function chatRow(name, date, isOpen, onOpen, onDelete) {
+  const row = el("div", "crow");
+  if (isOpen) row.setAttribute("aria-current", "true");
+  const b = el("button", "copen");
+  b.type = "button";
+  const d = el("span", "cdate", date);
+  if (isOpen) d.append(date ? " · " : "", el("b", null, "Open"));
+  b.append(el("span", "cname", name), d);
+  b.addEventListener("click", onOpen);
+  row.append(b);
+  if (onDelete) {
+    const x = el("button", "cdel", "Delete");
+    x.type = "button";
+    x.setAttribute("aria-label", `Delete ${name}`);
+    x.addEventListener("click", onDelete);
+    row.append(x);
+  }
+  return row;
+}
+
+async function openList() {
+  if (busy || !me) return;
+  $("chats").hidden = false;
+  listNote("Loading…");
+  const who = me;
+  let r;
+  try { r = await api("/chats", { manager: who.manager, token: who.token }); } catch (e) {
+    if (e.status === 401) { closeList(); return signOut("Your passphrase changed. Sign in again."); }
+    return listNote(e.message);
+  }
+  if (me !== who) return;
+  const rows = [];
+  const list = Array.isArray(r.chats) ? r.chats.filter((c) => c && isChatId(c.id)) : [];
+  if (!list.some((c) => c.id === chat.id)) {          // the open chat isn't kept yet: a new chat
+    rows.push(chatRow("New chat", "", true, closeList, null));
+  }
+  for (const c of list) {
+    const title = await openTitle(who.key, who.manager, c.id, c.title_iv, c.title_ct);
+    const isOpen = c.id === chat.id;
+    rows.push(chatRow(chatName(title), chatDate(c.updated_at, now()), isOpen,
+      () => { closeList(); if (!isOpen) { show("load"); loadChat(c.id); } },
+      () => askDelete(c.id)));
+  }
+  const l = $("clist");
+  l.textContent = "";
+  if (!rows.length) return listNote("No chats yet.");
+  l.append(...rows);
+}
+
+function askDelete(id) {
+  sheet([el("b", null, "Delete this chat?"), document.createTextNode(" This can't be undone.")], "Delete", async () => {
+    try {
+      await api("/delete_chat", { manager: me.manager, token: me.token, chat_id: id });
+    } catch (e) {
+      if (e.status === 401) { closeList(); return signOut("Your passphrase changed. Sign in again."); }
+      return listNote(e.message);
+    }
+    if (id === chat.id) await startNew(false);        // the open chat is gone: a new one opens
+    if (!$("chats").hidden) await openList();
+  });
+}
+
 // ------------------------------------------------------------ wiring
 
+// Coming back to a page left open (the home-screen app resumes without reloading): the same 6-hour rule
+// as opening it (reviewer, 12-02: GC1 decision 1).
+function onVisible() {
+  if (document.visibilityState !== "visible" || !me || busy || !$("v-chat") || $("v-chat").hidden) return;
+  if (chat.stored && needsFresh(lastAt, now())) startNew(false);
+}
+
 function wire() {
+  document.addEventListener("visibilitychange", onVisible);
   $("dots").addEventListener("click", (e) => {
     e.stopPropagation();
     if (busy) return;                     // nothing to clear or sign out of mid-answer (review 12-02)
@@ -446,7 +585,21 @@ function wire() {
     $("mAdd").hidden = standalone();
   });
   document.addEventListener("click", (e) => { if (!e.target.closest("#menu")) closeMenu(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeMenu(); closeSheet(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    closeMenu();
+    if (!$("sheet").hidden) closeSheet(); else closeList();
+  });
+
+  $("mNew").addEventListener("click", () => {
+    closeMenu();
+    if (busy || !me) return;
+    if (!chat.stored && !turns.length) { $("ta").focus({ preventScroll: true }); return; }   // already a new chat
+    startNew();
+  });
+  $("mChats").addEventListener("click", () => { closeMenu(); openList(); });
+  $("cClose").addEventListener("click", closeList);
+  $("chats").addEventListener("click", (e) => { if (e.target === $("chats")) closeList(); });
 
   $("mAdd").addEventListener("click", () => {
     closeMenu();
@@ -458,8 +611,7 @@ function wire() {
     sheet([el("b", null, "Clear all your chats?"), document.createTextNode(" This can't be undone.")], "Clear", async () => {
       try {
         await api("/clear", { manager: me.manager, token: me.token });
-        turns = [];
-        renderAll();
+        await startNew(false);
       } catch (e) { note(e.message); }
     });
   });

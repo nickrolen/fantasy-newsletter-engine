@@ -15,11 +15,14 @@
 //   POST /salt       {manager}        his salt, so a phone can derive his keys
 //   POST /claim      {invite, salt, verifier, manager?}   first use of an invite;
 //                                     answers {manager}: the code says whose it is
-//   POST /history    {manager, token, limit?}            his stored turns (encrypted),
-//                                     today's count, the run, his starter questions
+//   POST /chats      {manager, token}                    GC1: his chats, newest first (titles encrypted)
+//   POST /history    {manager, token, chat_id?, limit?}  one chat's stored turns (encrypted; no chat_id:
+//                                     his newest chat), today's count, the run, his starter questions
 //   POST /chat       {manager, token, turns, message}    the GM's answer, streamed
-//   POST /store      {manager, token, turns:[{role, iv, ct}]}   save turns (encrypted)
-//   POST /clear      {manager, token}                    delete his stored turns
+//   POST /store      {manager, token, chat_id?, title?:{iv, ct}, turns:[{role, iv, ct}]}   save turns
+//                                     (encrypted) to a chat, made on its first store; keeps his newest 30
+//   POST /delete_chat {manager, token, chat_id}          GC1: delete one chat and its turns
+//   POST /clear      {manager, token}                    delete all his chats and turns
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -35,6 +38,12 @@
 // result. The page sees "status" {thinking} and {lookup: "<plain label>"}
 // events between the text. Usage is summed over every round; the message
 // counts once.
+//
+// GC1 (12-02, claude/HANDOFF_GC1_GM_CHATS_2026-12-02.md): separate chats. Each manager has up to
+// LIMITS.keepChats chats (D1 table chats; messages.chat_id). The page makes a chat's id (16 random bytes,
+// base64url) and sends only the open chat's turns with a question. A chat's title is its first question,
+// encrypted in the browser like the turns. A page from before GC1 sends no chat_id: /history gives it his
+// newest chat and /store adds to it, so it keeps working.
 
 import { GENERAL, managerBlock, snapshotBlock } from "./prompt.js";
 import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS } from "./tools.js";
@@ -48,6 +57,8 @@ export const LIMITS = {
   storeTurns: 2,
   ctChars: 64_000,
   keepTurns: 500,
+  keepChats: 30,            // GC1: chats beyond his newest 30 are deleted, with their turns (Nick, 12-02)
+  titleChars: 2_000,        // an encrypted title's ct (the page cuts the title to ~60 characters)
   failuresBeforeLock: 10,          // per manager AND address (review 12-01: no griefing a friend's lockout)
   managerFailuresBeforeLock: 200,  // per manager, any address: the backstop
   lockSeconds: 3600,
@@ -143,6 +154,47 @@ function needManager(env, m) {
 
 function nowSec() {
   return Math.floor(Date.now() / 1000);
+}
+
+// ---------------------------------------------------------------- chats (GC1)
+
+export const CHAT_ID_RE = /^[A-Za-z0-9_-]{22}$/;   // 16 bytes in base64url (the migration's: 22 hex)
+const B64U_RE = /^[A-Za-z0-9_-]+$/;
+
+export function newChatId() {
+  const a = crypto.getRandomValues(new Uint8Array(16));
+  let t = "";
+  for (const b of a) t += String.fromCharCode(b);
+  return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function chatIdOf(v, required = false) {
+  if (v === undefined || v === null) {
+    if (required) throw new HttpError(400, "which chat?");
+    return null;
+  }
+  if (typeof v !== "string" || !CHAT_ID_RE.test(v)) throw new HttpError(400, "bad chat id");
+  return v;
+}
+
+const NEWEST = "ORDER BY updated_at DESC, created_at DESC, id DESC";
+
+async function newestChat(env, m) {
+  return env.DB.prepare(`SELECT id, created_at, updated_at, title_iv, title_ct FROM chats WHERE manager = ? ${NEWEST} LIMIT 1`)
+    .bind(m).first();
+}
+
+// Turns with no chat (stored by a pre-GC1 page between the migration and the deploy) go into one
+// untitled chat, as the migration does.
+async function adoptLoose(env, m) {
+  const loose = await env.DB.prepare(
+    "SELECT COUNT(*) AS n, MIN(ts) AS a, MAX(ts) AS b FROM messages WHERE manager = ? AND chat_id IS NULL").bind(m).first();
+  if (!loose?.n) return;
+  const id = newChatId();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO chats (manager, id, created_at, updated_at) VALUES (?, ?, ?, ?)").bind(m, id, loose.a, loose.b),
+    env.DB.prepare("UPDATE messages SET chat_id = ? WHERE manager = ? AND chat_id IS NULL").bind(id, m),
+  ]);
 }
 
 // ---------------------------------------------------------------- auth
@@ -325,6 +377,7 @@ async function handleClaim(env, body) {
   // A new passphrase makes the old history unreadable, so it is deleted.
   await env.DB.batch([
     env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(owner),
+    env.DB.prepare("DELETE FROM chats WHERE manager = ?").bind(owner),
     env.DB.prepare("DELETE FROM auth_failures WHERE manager = ?").bind(owner),
     env.DB.prepare(
       "INSERT INTO accounts (manager, salt, verifier_hash, created_at, failures, locked_until) VALUES (?, ?, ?, ?, 0, 0) "
@@ -348,46 +401,110 @@ export function starters(snap, m) {
   return out;
 }
 
+// GC1: his chats, newest first, with their encrypted titles and how many turns each holds.
+async function handleChats(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  await adoptLoose(env, m);
+  const r = await env.DB.prepare(
+    "SELECT c.id, c.created_at, c.updated_at, c.title_iv, c.title_ct, "
+    + "(SELECT COUNT(*) FROM messages x WHERE x.manager = c.manager AND x.chat_id = c.id) AS messages "
+    + "FROM chats c WHERE c.manager = ? ORDER BY c.updated_at DESC, c.created_at DESC, c.id DESC LIMIT ?")
+    .bind(m, LIMITS.keepChats + 5).all();
+  return { chats: r.results || [] };
+}
+
 async function handleHistory(env, body, ip) {
   const m = await authenticate(env, body, ip);
   const limit = Math.max(1, Math.min(200, Math.floor(Number(body.limit)) || 50));
-  const r = await env.DB.prepare(
-    "SELECT id, ts, role, iv, ct FROM messages WHERE manager = ? ORDER BY id DESC LIMIT ?").bind(m, limit).all();
+  await adoptLoose(env, m);
+  // GC1: one chat's turns. No chat_id (a pre-GC1 page, or a phone with no open chat yet): his newest chat.
+  let chatId = chatIdOf(body.chat_id);
+  const chat = chatId
+    ? await env.DB.prepare("SELECT id, created_at, updated_at, title_iv, title_ct FROM chats WHERE manager = ? AND id = ?")
+      .bind(m, chatId).first()
+    : await newestChat(env, m);
+  if (!chatId) chatId = chat?.id || null;
+  const r = chatId
+    ? await env.DB.prepare("SELECT id, ts, role, iv, ct FROM messages WHERE manager = ? AND chat_id = ? ORDER BY id DESC LIMIT ?")
+      .bind(m, chatId, limit).all()
+    : { results: [] };
   const u = await env.DB.prepare("SELECT messages FROM usage WHERE manager = ? AND day = ?").bind(m, leagueDay()).first();
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the page works without it */ }
-  return { manager: m, turns: (r.results || []).reverse(),
+  return { manager: m, chat_id: chatId, chat: chat || null, turns: (r.results || []).reverse(),
     today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) },
     run: snap?.run?.label || null, starters: starters(snap, m), slots: snap?.league?.slots || null };
 }
 
 async function handleClear(env, body, ip) {
   const m = await authenticate(env, body, ip);
-  await env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(m).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(m),
+    env.DB.prepare("DELETE FROM chats WHERE manager = ?").bind(m),
+  ]);
   return { cleared: true };
+}
+
+// GC1: one chat and its turns. Every statement names the signed-in manager, so another manager's chat
+// (even one with the same id) is never touched.
+async function handleDeleteChat(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const id = chatIdOf(body.chat_id, true);
+  const had = await env.DB.prepare("SELECT id FROM chats WHERE manager = ? AND id = ?").bind(m, id).first();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM messages WHERE manager = ? AND chat_id = ?").bind(m, id),
+    env.DB.prepare("DELETE FROM chats WHERE manager = ? AND id = ?").bind(m, id),
+  ]);
+  return { deleted: !!had };
+}
+
+function sealedOf(v, what, max) {
+  for (const k of ["iv", "ct"]) {
+    if (typeof v[k] !== "string" || !B64U_RE.test(v[k]) || v[k].length > max) throw new HttpError(400, `bad ${what}${k}`);
+  }
 }
 
 async function handleStore(env, body, ip) {
   const m = await authenticate(env, body, ip);
   const turns = body.turns;
   if (!Array.isArray(turns) || !turns.length || turns.length > LIMITS.storeTurns) throw new HttpError(400, "bad turns");
-  const ts = new Date().toISOString();
-  const stmts = [];
   for (const t of turns) {
     if (!t || !["user", "assistant"].includes(t.role)) throw new HttpError(400, "bad role");
-    for (const k of ["iv", "ct"]) {
-      if (typeof t[k] !== "string" || !/^[A-Za-z0-9_-]+$/.test(t[k]) || t[k].length > LIMITS.ctChars) {
-        throw new HttpError(400, `bad ${k}`);
-      }
-    }
-    stmts.push(env.DB.prepare("INSERT INTO messages (manager, ts, role, iv, ct) VALUES (?, ?, ?, ?, ?)")
-      .bind(m, ts, t.role, t.iv, t.ct));
+    sealedOf(t, "", LIMITS.ctChars);
+  }
+  // GC1: the chat. A page from before GC1 sends none: his newest chat, or a new one.
+  let chatId = chatIdOf(body.chat_id);
+  if (!chatId) chatId = (await newestChat(env, m))?.id || newChatId();
+  let title = null;
+  if (body.title !== undefined && body.title !== null) {
+    if (typeof body.title !== "object") throw new HttpError(400, "bad title");
+    sealedOf(body.title, "title ", LIMITS.titleChars);
+    title = body.title;
+  }
+  const ts = new Date().toISOString();
+  // The chat is made on its first store (with its title, if sent); a later store only moves updated_at.
+  const stmts = [env.DB.prepare(
+    "INSERT INTO chats (manager, id, created_at, updated_at, title_iv, title_ct) VALUES (?, ?, ?, ?, ?, ?) "
+    + "ON CONFLICT(manager, id) DO UPDATE SET updated_at = excluded.updated_at")
+    .bind(m, chatId, ts, ts, title?.iv ?? null, title?.ct ?? null)];
+  for (const t of turns) {
+    stmts.push(env.DB.prepare("INSERT INTO messages (manager, ts, role, iv, ct, chat_id) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(m, ts, t.role, t.iv, t.ct, chatId));
   }
   stmts.push(env.DB.prepare(
     "DELETE FROM messages WHERE manager = ? AND id NOT IN (SELECT id FROM messages WHERE manager = ? ORDER BY id DESC LIMIT ?)")
     .bind(m, m, LIMITS.keepTurns));
+  // Keep his newest 30 chats: older ones go, with their turns; so does a chat the 500-turn cap emptied.
+  const keep = `SELECT id FROM chats WHERE manager = ? ${NEWEST} LIMIT ?`;
+  stmts.push(
+    env.DB.prepare(`DELETE FROM messages WHERE manager = ? AND chat_id IS NOT NULL AND chat_id NOT IN (${keep})`)
+      .bind(m, m, LIMITS.keepChats),
+    env.DB.prepare(`DELETE FROM chats WHERE manager = ? AND id NOT IN (${keep})`).bind(m, m, LIMITS.keepChats),
+    env.DB.prepare("DELETE FROM chats WHERE manager = ? AND NOT EXISTS "
+      + "(SELECT 1 FROM messages x WHERE x.manager = chats.manager AND x.chat_id = chats.id)").bind(m),
+  );
   await env.DB.batch(stmts);
-  return { stored: turns.length };
+  return { stored: turns.length, chat_id: chatId };
 }
 
 export function cleanTurns(turns) {
@@ -688,8 +805,10 @@ export default {
       switch (url.pathname) {
         case "/salt": return json(200, await handleSalt(env, body));
         case "/claim": return json(200, await handleClaim(env, body));
+        case "/chats": return json(200, await handleChats(env, body, ip));
         case "/history": return json(200, await handleHistory(env, body, ip));
         case "/store": return json(200, await handleStore(env, body, ip));
+        case "/delete_chat": return json(200, await handleDeleteChat(env, body, ip));
         case "/clear": return json(200, await handleClear(env, body, ip));
         case "/chat": return await handleChat(request, env, ctx, body, ip);
         default: throw new HttpError(404, "not found");

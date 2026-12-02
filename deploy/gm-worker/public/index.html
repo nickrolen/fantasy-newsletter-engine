@@ -21,9 +21,11 @@
 <div class="app">
   <header class="bar">
     <a class="pill" id="hub" href="https://nickrolen.github.io/newsletter-hub/">&lsaquo; Hub</a>
-    <h1 id="ttl">Your GM</h1>
+    <div class="ttlbox"><h1 id="ttl">Your GM</h1><p class="sub" id="sub" hidden></p></div>
     <button class="dots" id="dots" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu" hidden>&middot;&middot;&middot;</button>
     <div class="menu" id="menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="mNew">New chat</button>
+      <button type="button" role="menuitem" id="mChats">Chats</button>
       <button type="button" role="menuitem" id="mAdd">Add to Home Screen</button>
       <button type="button" role="menuitem" id="mClear">Clear my history</button>
       <button type="button" role="menuitem" id="mOut" class="red">Sign out on this phone</button>
@@ -62,7 +64,11 @@
     <div class="meta"><span id="run"></span><span id="used"></span></div>
     <div class="chatwrap">
       <div class="msgs" id="msgs" aria-live="polite"></div>
-      <div class="sheet" id="sheet" hidden><div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="sheetT">
+      <div class="sheet" id="chats" hidden><div class="sheetbox listbox" role="dialog" aria-modal="true" aria-labelledby="chatsT">
+        <div class="listhead"><p class="h3" id="chatsT">Chats</p><button type="button" class="link" id="cClose">Close</button></div>
+        <div class="clist" id="clist"></div>
+      </div></div>
+      <div class="sheet top" id="sheet" hidden><div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="sheetT">
         <p id="sheetT"></p>
         <div class="row"><button class="btn sec" type="button" id="sNo">Cancel</button><button class="btn danger" type="button" id="sYes">Clear</button></div>
       </div></div>

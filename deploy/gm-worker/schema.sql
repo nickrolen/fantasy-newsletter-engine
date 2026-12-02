@@ -1,6 +1,7 @@
 -- The GM chat's D1 database (deploy/gm-worker). Applied once, on a new database:
 --   npx wrangler d1 execute gm-chat --remote --file=schema.sql
 -- An existing database (set up before GT1) runs migrations/0002_pack.sql once instead.
+-- One set up before GC1 (separate chats) runs migrations/0003_chats.sql once.
 -- No message text is stored in the clear: messages.ct is AES-GCM ciphertext
 -- made in the manager's browser (src/client_crypto.js).
 
@@ -38,9 +39,26 @@ CREATE TABLE IF NOT EXISTS messages (
   ts       TEXT NOT NULL,
   role     TEXT NOT NULL,            -- user | assistant
   iv       TEXT NOT NULL,
-  ct       TEXT NOT NULL
+  ct       TEXT NOT NULL,
+  chat_id  TEXT                      -- GC1: the chat it belongs to (chats.id, with manager)
 );
 CREATE INDEX IF NOT EXISTS messages_by_manager ON messages (manager, id);
+CREATE INDEX IF NOT EXISTS messages_by_chat ON messages (manager, chat_id, id);
+
+-- GC1 (12-02): each manager's separate chats. id: 16 random bytes, base64url, made by the page.
+-- The title is the chat's first question, encrypted in the browser like the turns (AAD
+-- "gm-title-v1|<manager>|<chat id>"); a chat with no title is shown as "Earlier chat".
+-- (manager, id) is the key, and every query names the signed-in manager: a chat is his only.
+CREATE TABLE IF NOT EXISTS chats (
+  manager     TEXT NOT NULL,
+  id          TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  title_iv    TEXT,
+  title_ct    TEXT,
+  PRIMARY KEY (manager, id)
+);
+CREATE INDEX IF NOT EXISTS chats_by_updated ON chats (manager, updated_at);
 
 CREATE TABLE IF NOT EXISTS usage (     -- per manager per league day (Pacific); no content
   manager        TEXT NOT NULL,

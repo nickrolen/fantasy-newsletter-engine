@@ -15,6 +15,7 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one
   - `render.js`: the GM's answer as safe HTML (escaped, a fixed set of tags; a `chart` block becomes an empty
     `<figure class="gmchart">`);
   - `charts.js` (GT1): the chart kinds, `validate` and `svg` (the page draws every chart itself);
+  - `chats.js` (GC1): separate chats' pure parts: the fresh-chat gap, titles, dates, chat ids;
   - `_headers`: the page's CSP and other headers (Workers static assets);
   - the icons, the manifest, and the hub's two fonts (OFL).
 - The page may call the Worker only from its own address: any other origin, the hub included, is refused. No CORS.
@@ -26,7 +27,7 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one
     their search index;
   - the accounts: a salt and a token hash;
   - the invites: hashes only;
-  - the chat history: ciphertext only;
+  - the chat history: ciphertext only, in separate chats (GC1; each chat's title is ciphertext too);
   - the daily usage: counts and dollars, no text.
 
 **No secret lives in this folder:**
@@ -125,3 +126,26 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   and `... --command "SELECT * FROM pack_meta"` (its run and time).
 - **Usage** gains `lookups` (the GM's tool calls, summed per manager per day).
 - `wrangler d1 export` can't export a database with a virtual table (the search index, FTS5); nothing here needs an export.
+
+## GC1: separate chats (12-02)
+
+- **What Nick chose (12-02):** a New chat button, a Chats list, a fresh chat after 6 hours since his last
+  message, and the last 30 chats kept.
+- **The fresh-chat gap:** `FRESH_AFTER_HOURS = 6` in `public/chats.js`, the one place it lives. When the page
+  opens and the open chat's last message is older than that, a new chat starts; the old one stays in the list.
+- **Chats kept:** `LIMITS.keepChats = 30` in `src/index.js`. After each store, chats beyond his newest 30 go,
+  with their turns. The 500-turn cap per manager (`LIMITS.keepTurns`) stays.
+- **Storage:** D1 `chats` (manager, id, times, the encrypted title) and `messages.chat_id`. Only the open chat's
+  turns go with a question.
+- **Routes:** `/chats`, `/history` with `chat_id`, `/store` with `chat_id` and `title`, `/delete_chat`; `/clear`
+  deletes every chat. A page from before GC1 (no `chat_id`) continues his newest chat.
+- **Once, on the existing database, right before deploying this Worker:**
+  ```cmd
+  cd C:\Users\1429524\Desktop\newsletter\deploy\gm-worker
+  npx wrangler d1 execute gm-chat --remote --file=migrations/0003_chats.sql
+  npx wrangler deploy
+  ```
+  Each manager's existing messages become one untitled chat ("Earlier chat"). A second run fails at its first
+  line (the column is already there); nothing is lost.
+- **Check:** `npx wrangler d1 execute gm-chat --remote --command "SELECT manager, COUNT(*) FROM chats GROUP BY manager"`
+  (counts only; titles are ciphertext).

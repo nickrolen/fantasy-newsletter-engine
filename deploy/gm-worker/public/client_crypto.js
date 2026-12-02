@@ -65,6 +65,13 @@ export function aadFor(manager, role) {
   return enc.encode(`gm-turn-v1|${manager}|${role}`);
 }
 
+// GC1 (12-02): a chat's title (its first question) is sealed the same way, bound to its manager and chat:
+// a title can't be moved to another chat or manager without failing to open. The turns' AAD is unchanged,
+// so turns stored before GC1 still open.
+export function aadForTitle(manager, chatId) {
+  return enc.encode(`gm-title-v1|${manager}|${chatId}`);
+}
+
 export async function seal(key, text, aad) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: aad }, key, enc.encode(text));

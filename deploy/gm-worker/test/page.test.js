@@ -130,3 +130,10 @@ test("render: tables, in a scrolling box, cells escaped (12-02)", () => {
     '<p>Top 2:</p><div class="tbl"><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td></td></tr></table></div><p>end</p>');
   assert.equal(render("a | b"), "<p>a | b</p>");                   // a pipe in a sentence is not a table
 });
+
+test("coming back to a page left open applies the 6-hour rule too (reviewer, 12-02)", () => {
+  const js = pub("app.js");
+  assert.match(js, /addEventListener\("visibilitychange", onVisible\)/);
+  assert.match(js, /if \(chat\.stored && needsFresh\(lastAt, now\(\)\)\) startNew\(false\)/);
+  assert.match(js, /if \(chat === open0\) lastAt = new Date\(now\(\)\)\.toISOString\(\)/);
+});

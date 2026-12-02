@@ -19,7 +19,10 @@
 //
 //   validate(spec) -> {ok: true, spec} | {ok: false, reason}     pure
 //   svg(spec, width, slots) -> string                               pure; spec as validate returned it
-//   tableOf(spec) -> {head, rows}                                   every value as text (under the chart)
+//   tableOf(spec) -> {head, rows, foot}                             every value as text (under the chart);
+//                                                                   foot: the reference line [[label, value]]
+//   refText(ref, unit) -> string    a ref's words: its label, plus its value unless the label already says it
+//   refSpot(w, yRef, frame, marks) -> {x, y, anchor} | null          clear space for a line chart's ref label
 
 export const MAX_CHARTS = 2, MAX_SERIES = 4, MAX_POINTS = 30, LABEL = 24, TITLE = 70, UNIT = 12;
 
@@ -180,6 +183,54 @@ export function fmt(v, unit = "") {
   return unit ? (unit === "%" ? s + "%" : `${s} ${unit}`) : s;
 }
 
+// GC1 (12-02): "season avg 40.1 40.1 pts" -> "season avg 40.1". A label already says its value when the
+// number appears in it as written, at the chart's precision (fmt) or with its unit, as a number of its own
+// (not inside 140.1 or 40.15).
+function saysValue(label, v) {
+  const forms = new Set();
+  for (const f of [String(v), fmt(v), v.toFixed(1), v.toFixed(2)]) {
+    forms.add(f); forms.add(f.replace("−", "-")); forms.add(f.replace(/^-/, "−")); forms.add(f.replace(/,/g, ""));
+  }
+  const re = (f) => new RegExp(`(^|[^0-9.,])${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![0-9]|[.,][0-9])`);
+  return [...forms].some((f) => f && re(f).test(label));
+}
+
+export function refText(ref, unit = "") {
+  const label = String(ref?.label || "").trim();
+  const val = fmt(ref.value, unit);
+  if (!label) return val;
+  return saysValue(label, ref.value) ? label : `${label} ${val}`;
+}
+
+// Clear space for a ref label of width w beside a horizontal line at yRef: above it on the right, then
+// below it on the right, then the same on the left; never over a mark (points {x, y, r} and line
+// segments {x1, y1, x2, y2}) and inside the plot. null: no room (the Numbers table has it).
+export function refSpot(w, yRef, F, marks) {
+  const PAD = 2.5, ASC = 9, DESC = 3;
+  const hits = (b) => marks.some((m) => {
+    if (m.r !== undefined) {
+      const cx = Math.max(b.x0, Math.min(m.x, b.x1)), cy = Math.max(b.y0, Math.min(m.y, b.y1));
+      return (cx - m.x) ** 2 + (cy - m.y) ** 2 < (m.r + PAD) ** 2;
+    }
+    const n = Math.max(2, Math.ceil(Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / 1.5));
+    for (let k = 0; k <= n; k++) {
+      const x = m.x1 + ((m.x2 - m.x1) * k) / n, y = m.y1 + ((m.y2 - m.y1) * k) / n;
+      if (x > b.x0 - PAD && x < b.x1 + PAD && y > b.y0 - PAD && y < b.y1 + PAD) return true;
+    }
+    return false;
+  });
+  // baselines: above, the text's bottom clears a point on the line (r 3) by the pad; below, its top does
+  for (const [side, dy] of [["R", -10], ["R", 16], ["L", -10], ["L", 16]]) {
+    const anchor = side === "R" ? "end" : "start";
+    const x = side === "R" ? F.R : F.L + 4, y = yRef + dy;
+    const b = { x0: side === "R" ? x - w : x, x1: side === "R" ? x : x + w, y0: y - ASC, y1: y + DESC };
+    if (b.y0 < F.T - 4 || b.y1 > F.B + 4 || b.x0 < F.L) continue;
+    if (!hits(b)) return { x, y, anchor };
+  }
+  return null;
+}
+const textW = (s, size) => Math.ceil(String(s).length * size * 0.58) + 2;
+
 const NEUTRAL = ["n1", "n2", "n3", "n4"];
 function colour(name, i, slots) {
   const s = slots && Object.hasOwn(slots, name) ? slots[name] : null;
@@ -251,7 +302,7 @@ function hbar(spec, W, slots) {
       const rx = x(spec.ref.value);
       s += `<line x1="${r1(rx)}" x2="${r1(rx)}" y1="${top - 2}" y2="${h - 2}" class="gm-ref">`
         + title(`${spec.ref.label || "Reference"}: ${fmt(spec.ref.value, unit)}`) + "</line>";
-      s += T(Math.min(Math.max(rx, X0 + 30), X1 - 30), 11, `${spec.ref.label || "ref"} ${fmt(spec.ref.value, unit)}`, "gm-r", "middle", 11);
+      s += T(Math.min(Math.max(rx, X0 + 30), X1 - 30), 11, refText(spec.ref, unit), "gm-r", "middle", 11);
     }
     return { body: s, h };
   }, 56, vals.map((v) => fmt(v, unit)));
@@ -333,7 +384,21 @@ function line(spec, W, slots) {
   if (spec.ref) {
     s += `<line x1="${F.L}" x2="${F.R}" y1="${r1(y(spec.ref.value))}" y2="${r1(y(spec.ref.value))}" class="gm-ref">`
       + title(`${spec.ref.label || "Reference"}: ${fmt(spec.ref.value, unit)}`) + "</line>";
-    s += T(F.R, y(spec.ref.value) - 4, `${spec.ref.label || ""} ${fmt(spec.ref.value, unit)}`.trim(), "gm-r", "end", 11);
+    // its label goes in clear space, never over a mark (GC1, 12-02); no room: the Numbers table has it
+    const marks = [];
+    spec.series.forEach((se) => {
+      let prev = null;
+      se.values.forEach((v, i) => {
+        if (v === null) { prev = null; return; }
+        const p = { x: x(i), y: y(v) };
+        marks.push({ ...p, r: 3 });
+        if (prev) marks.push({ x1: prev.x, y1: prev.y, x2: p.x, y2: p.y });
+        prev = p;
+      });
+    });
+    const words = refText(spec.ref, unit);
+    const at = refSpot(textW(words, 11), y(spec.ref.value), F, marks);
+    if (at) s += T(at.x, at.y, words, "gm-r", at.anchor, 11);
   }
   spec.series.forEach((se, j) => {
     const cls = colour(se.name, j, slots);
@@ -478,6 +543,14 @@ export function svg(spec, width = 340, slots = null) {
 
 // Every value as text, for the small table under the chart (a phone can't hover a <title>).
 export function tableOf(spec) {
+  const t = tableRows(spec);
+  if (spec.ref && ["bar", "grouped", "line"].includes(spec.kind)) {
+    t.foot = [[String(spec.ref.label || "").trim() || "Reference line", fmt(spec.ref.value, spec.unit)]];
+  }
+  return t;
+}
+
+function tableRows(spec) {
   const u = spec.unit;
   switch (spec.kind) {
     case "bar": case "grouped": case "stacked": case "line":
