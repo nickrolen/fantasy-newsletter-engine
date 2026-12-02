@@ -451,7 +451,7 @@ function wire() {
   $("mAdd").addEventListener("click", () => {
     closeMenu();
     sheet([el("b", null, "Add your GM to your home screen."),
-      document.createTextNode(" In Safari, tap Share, then Add to Home Screen. It opens like an app.")], null);
+      document.createTextNode(" In Safari, tap ⋯ at the bottom, then Share, then Add to Home Screen. It opens like an app.")], null);
   });
   $("mClear").addEventListener("click", () => {
     closeMenu();
