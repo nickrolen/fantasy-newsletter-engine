@@ -54,6 +54,12 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .him p.h{font-weight:800}
 .him ul,.him ol{margin:4px 0 6px;padding-left:20px}.him li{margin:2px 0}
 .him b{font-weight:800}
+.him .tbl{overflow-x:auto;margin:4px 0 8px;-webkit-overflow-scrolling:touch}
+.him table{border-collapse:collapse;font-size:14px;width:max-content;min-width:100%}
+.him th,.him td{padding:6px 8px;border-bottom:1px solid var(--soft);text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+.him th{font-size:12px;font-weight:800;color:var(--ink2);border-bottom-color:var(--line)}
+.him td:first-child{font-weight:700;position:sticky;left:0;background:var(--surface)}
+.him tr:last-child td{border-bottom:0}
 .him code{font-size:14px;background:var(--soft);border-radius:4px;padding:0 4px}
 .him .note{display:block;margin-top:6px;font-size:12px;color:var(--ink3);font-weight:600}
 .him.bad{border-color:#FCA5A5}

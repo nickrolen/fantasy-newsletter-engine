@@ -2,8 +2,9 @@
 //
 // Everything is escaped first; then a small, fixed set of Markdown the GM uses
 // is turned into tags this file writes itself: **bold**, *italic*, `code`,
-// "- " / "* " lists, "1. " lists, "#" headings (shown bold), blank-line
-// paragraphs and single line breaks. No links, images or raw HTML: whatever
+// "- " / "* " lists, "1. " lists, "#" headings (shown bold), "| a | b |"
+// tables (12-02: the GM likes them; in a scrolling box on a phone),
+// blank-line paragraphs and single line breaks. No links, images or raw HTML: whatever
 // the model writes, nothing it says becomes markup of its own, and no tag
 // ever carries an attribute but the heading's fixed class.
 //
@@ -31,6 +32,25 @@ function inline(s) {
 }
 
 const BULLET = /^\s*[-*•]\s+(.*)$/;
+const ROW = /^\s*\|.*\|\s*$/;
+const RULE_ROW = /^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/;
+
+function cells(line) {
+  return line.trim().slice(1, -1).split("|").map((c) => inline(c.trim()));
+}
+
+// rows: escaped "| ... |" lines. A rule row ("|---|") after the first makes
+// the first a header; any other rule row is dropped.
+function table(rows) {
+  const head = rows.length > 1 && RULE_ROW.test(rows[1]) ? cells(rows[0]) : null;
+  const body = rows.slice(head ? 2 : 0).filter((r) => !RULE_ROW.test(r)).map(cells);
+  const width = Math.max(head ? head.length : 0, ...body.map((r) => r.length));
+  const pad = (r) => r.concat(Array(width - r.length).fill(""));
+  return '<div class="tbl"><table>'
+    + (head ? `<tr>${pad(head).map((c) => `<th>${c}</th>`).join("")}</tr>` : "")
+    + body.map((r) => `<tr>${pad(r).map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")
+    + "</table></div>";
+}
 const NUMBER = /^\s*(\d{1,3})[.)]\s+(.*)$/;
 
 export function render(text) {
@@ -61,6 +81,14 @@ export function render(text) {
       while (j < lines.length && !lines[j].trim()) j++;
       if (list && j < lines.length && kindOf(lines[j]) === list.tag) { k = j - 1; continue; }
       flushList();
+      continue;
+    }
+    if (ROW.test(line)) {
+      flushPara(); flushList();
+      const rows = [];
+      while (k < lines.length && ROW.test(lines[k])) rows.push(lines[k++].trimEnd());
+      k--;
+      out.push(table(rows));
       continue;
     }
     const b = line.match(BULLET), n = line.match(NUMBER);

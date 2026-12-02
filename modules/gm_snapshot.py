@@ -55,7 +55,10 @@ UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Ch
          "teams.*.advice_options[].options[].win_change": "change in win chance by week number, as a fraction (0.074 = +7.4 points)",
          "stakes": "probabilities 0-1. leverage is measured among near-tie outcomes (what that week itself causes), so it is smaller than title_if_win minus title_if_loss: quote the two odds, and use leverage only to rank weeks",
          "fppg": "fantasy points per game; projected_fppg is Yahoo's projection",
-         "games": "games he will play in that fantasy week, from today (injuries and tags applied)"}
+         "games": "games he will play in that fantasy week, from today (injuries and tags applied)",
+         "teams.*.roster.players[].keep": "keep chance, a fraction: the chance he is one of this manager's keepers NEXT season "
+                                  "(2027-28: 5 keepers, 6 for this season's Cup winner). Keepers have no cost "
+                                  "(the rules: Drafts and keepers)"}
 
 
 class SnapshotError(RuntimeError):

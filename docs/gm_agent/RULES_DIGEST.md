@@ -49,5 +49,7 @@ Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rul
   - **Picks:** picks for the next draft trade in Yahoo; later picks are agreed in the chat. A pick is traded only for a pick. Keeper rounds can't be traded.
 
 ## Drafts and keepers
-- **Keepers:** 6 each this season. From 2027-28, 5 each, and 6 for the previous season's Cup winner. Keepers sit at the end of the draft.
+- **Keepers:** 6 each this season (already chosen). **Next season (2027-28): 5 each, and 6 for this season's Cup winner** (weeks 22–23). Keepers sit at the end of the draft.
+  - **There is no keeper cost.** No draft round, money or salary is tied to a particular keeper: every keeper fills one of a manager's last-round picks, whoever he is. A keeper's only cost is the roster spot. Never reason about keeper "costs" or "rounds paid".
+  - **Keep chance** (each roster row's `keep`) is the engine's chance that the player is one of that manager's keepers next season, at next season's count (5, or 6 for the Cup winner).
 - **The draft order** is straight (not a snake): the reverse of the regular-season standings.

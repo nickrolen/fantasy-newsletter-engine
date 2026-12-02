@@ -8,7 +8,9 @@ import { render, esc } from "../public/render.js";
 import { fitTurns, SEND_BYTES, TURN_CHARS } from "../public/turns.js";
 
 const pub = (f) => readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8");
-const TAGS = new Set(["p", "/p", "br", "b", "/b", "i", "/i", "code", "/code", "ul", "/ul", "ol", "/ol", "li", "/li"]);
+const TAGS = new Set(["p", "/p", "br", "b", "/b", "i", "/i", "code", "/code", "ul", "/ul", "ol", "/ol", "li", "/li",
+  "table", "/table", "tr", "/tr", "th", "/th", "td", "/td", "/div"]);
+const FIXED = new Set(['p class="h"', 'div class="tbl"']);
 
 function tagsOf(html) {
   return [...html.matchAll(/<([^>]*)>/g)].map((m) => m[1]);
@@ -31,21 +33,22 @@ test("render: nothing the model writes becomes markup of its own", () => {
   ];
   for (const s of nasty) {
     const out = render(s);
-    for (const t of tagsOf(out)) assert.ok(TAGS.has(t) || t === 'p class="h"', `${s} -> <${t}>`);
+    for (const t of tagsOf(out)) assert.ok(TAGS.has(t) || FIXED.has(t), `${s} -> <${t}>`);
     assert.ok(!/[<>]/.test(out.replace(/<[^>]*>/g, "")), `${s} leaves a raw bracket: ${out}`);
   }
   assert.equal(esc(`<&>"'`), "&lt;&amp;&gt;&quot;&#39;");
 });
 
 test("render: random text never makes another tag", () => {
-  const parts = ["<", ">", "*", "**", "`", "-", "1.", "#", " ", "\n", "\n\n", '"', "'", "&", "a", "b c", "on", "=", "/"];
+  const parts = ["<", ">", "*", "**", "`", "-", "1.", "#", " ", "\n", "\n\n", '"', "'", "&", "a", "b c", "on", "=", "/",
+    "|", "| a |", "|---|", "\n|", "|\n"];
   let seed = 7;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   for (let n = 0; n < 2000; n++) {
     let s = "";
     for (let k = 0; k < 30; k++) s += parts[Math.floor(rnd() * parts.length)];
     const out = render(s);
-    for (const t of tagsOf(out)) assert.ok(TAGS.has(t) || t === 'p class="h"', JSON.stringify(s) + " -> <" + t + ">");
+    for (const t of tagsOf(out)) assert.ok(TAGS.has(t) || FIXED.has(t), JSON.stringify(s) + " -> <" + t + ">");
   }
 });
 
@@ -117,4 +120,13 @@ test("fitTurns: long answers never make the question too large (review 12-02)", 
   assert.ok(out.every((t) => t.text.length <= TURN_CHARS));
   assert.deepEqual(out.at(-1), { role: "assistant", text: big.slice(0, TURN_CHARS) });   // the newest kept
   assert.deepEqual(fitTurns([{ role: "user", text: "hi" }], "q"), [{ role: "user", text: "hi" }]);
+});
+
+test("render: tables, in a scrolling box, cells escaped (12-02)", () => {
+  assert.equal(render("| Player | FPPG |\n|---|---|\n| **Luka** | 51.9 |\n| <b>x</b> | 1 |"),
+    '<div class="tbl"><table><tr><th>Player</th><th>FPPG</th></tr><tr><td><b>Luka</b></td><td>51.9</td></tr>'
+    + "<tr><td>&lt;b&gt;x&lt;/b&gt;</td><td>1</td></tr></table></div>");
+  assert.equal(render("Top 2:\n| a | b |\n| c |\nend"),
+    '<p>Top 2:</p><div class="tbl"><table><tr><td>a</td><td>b</td></tr><tr><td>c</td><td></td></tr></table></div><p>end</p>');
+  assert.equal(render("a | b"), "<p>a | b</p>");                   // a pipe in a sentence is not a table
 });
