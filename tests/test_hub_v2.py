@@ -772,7 +772,8 @@ def test_charts_use_the_design_classes_and_no_colour():
             assert 'class="mc-bar-' in c
             continue
         assert "lh-c-line" in c and re.search(r'class="lh-t-(blue|teal|orange|plum)"', c)
-    assert 'class="lh-c-event v2-ev--' in h and 'data-tip-b="Marcus Wing healthy' in h      # 4c2: words on tap
+    # 12-02: the matchup Win % chart has no event markers; the cause is on the point's tap strip
+    assert re.search(r'class="lh-c-hit"[^>]*data-head="[^"]*Marcus Wing healthy', h)
 
 
 def test_desktop_two_columns_and_top_bar():

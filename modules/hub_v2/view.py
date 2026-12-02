@@ -123,8 +123,9 @@ def future_card(x: dict, teams: dict, power: dict, w: str) -> dict:
 
 def win_chart(win: dict, a: str, b: str, teams: dict) -> dict:
     """Team a's win chance through the week (b's is its mirror), 0-100% with
-    the 50% reference, end labels for both, hollow markers where the engine
-    recorded a cause, and one tap strip per point."""
+    the 50% reference, end labels for both, and one tap strip per point (its
+    readout gives the moment's cause). No event markers on this chart (Nick,
+    12-02: "get rid of the big circles... It makes the line too hard to see")."""
     def Y(v):
         return Y1 - (Y1 - Y0) * v / 100.0
     pts = win["points"]
@@ -147,15 +148,8 @@ def win_chart(win: dict, a: str, b: str, teams: dict) -> dict:
     out["lines"].append({"cls": team_cls(teams[a]["slot"]), "points": " ".join(f"{_f(x)},{_f(y)}"
                                                                                for x, y in zip(xs, ys)),
                          "proj": False})
-    # 4c2 (HUB_PREVIEW_NOTES s.1): no event text on the chart. Each event is a
-    # small hollow dot, up or down, and a tap (a 44-px circle) opens the
-    # tooltip: the time, the event, the swing -- the engine's strings
-    for i, p in enumerate(pts):
-        if not p["event"]:
-            continue
-        tip = p.get("tip") or {"h": p["when"], "b": p["event"], "f": ""}
-        out["events"].append({"cx": _f(xs[i]), "cy": _f(ys[i]), "dir": p.get("dir") or "down", "tip": tip,
-                              "label": " \u00b7 ".join(x for x in (tip["h"], tip["b"], tip.get("f", "")) if x)})
+    # 12-02 (Nick): no event markers here; a point's tap strip already reads
+    # "<time> · <cause>" (below), so nothing is lost but the circles
     last = pts[-1]
     ya, yb = _spread([Y(last["a"]), Y(last["b"])])
     out["ends"] = [{"cls": team_cls(teams[a]["slot"]), "x": _f(xs[-1] + 6), "y": _f(ya + 4),

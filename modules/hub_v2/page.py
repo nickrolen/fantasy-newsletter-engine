@@ -215,7 +215,7 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-mside a{color:var(--ink);text-decoration:none}
 .lh-chart .lh-c-hit{outline:none}
 .lh-chart .v2-dot{fill:var(--team)}
-.lh-chart .v2-sel{fill:none;stroke:var(--ink-strong);stroke-width:2}
+.lh-chart .v2-sel{fill:none;stroke:var(--ink-strong);stroke-width:1.5}
 .v2-mhead{background:var(--surface);border-bottom:var(--hairline) solid var(--line);padding:var(--space-14) var(--space-16);display:flex;flex-direction:column;gap:var(--space-12)}
 .v2-mside{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--space-10)}
 .v2-score{font-family:var(--font-display);font-size:var(--type-display-xl-size);line-height:var(--type-display-xl-lh);font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
@@ -461,7 +461,7 @@ def _chart(ch: dict, cid: str) -> str:
         o.append(f'<circle class="lh-c-event v2-ev--{clean(e["dir"])}"{dm} cx="{e["cx"]}" cy="{e["cy"]}" r="4"/>')
     if ch["dot"]:
         d = ch["dot"]
-        o.append(f'<g class="{d["cls"]}"><circle class="v2-dot" cx="{d["cx"]}" cy="{d["cy"]}" r="4"/></g>')
+        o.append(f'<g class="{d["cls"]}"><circle class="v2-dot" cx="{d["cx"]}" cy="{d["cy"]}" r="3"/></g>')
     for e in ch["ends"]:
         lead = e.get("lead")
         lead_h = (f'<line class="v2-c-lead" x1="{lead["x1"]}" y1="{lead["y1"]}" x2="{lead["x2"]}" y2="{lead["y2"]}"/>'
@@ -470,7 +470,7 @@ def _chart(ch: dict, cid: str) -> str:
         dm = f' data-m="{clean(e["m"])}"' if e.get("m") else ""
         o.append(f'<g class="{e["cls"]}"{dm}>{lead_h}<text class="lh-c-label{st}" x="{e["x"]}" y="{e["y"]}">'
                  f'{clean(e["t"])}</text></g>')
-    o.append('<circle class="v2-sel" r="6" cx="-20" cy="-20"/>')
+    o.append('<circle class="v2-sel" r="4.5" cx="-20" cy="-20"/>')
     for h in ch["hits"]:
         o.append(f'<rect class="lh-c-hit" x="{h["x"]}" y="{h["y"]}" width="{h["w"]}" height="{h["h"]}" tabindex="0" '
                  f'role="button" aria-label="{clean(h["label"])}" data-cx="{h["cx"]}" data-cy="{h["cy"]}" '

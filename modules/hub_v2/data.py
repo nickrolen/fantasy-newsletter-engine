@@ -319,6 +319,12 @@ def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> t
 # the matchup charts' series
 # =============================================================================
 
+def day_tick(d: date, n_days: int) -> str:
+    """A matchup chart's day label: "Mon" in a 7-day week; one letter ("M")
+    in a longer one, where three letters run together on a phone (12-02)."""
+    return f"{d:%a}" if n_days <= 7 else f"{d:%a}"[0]
+
+
 def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mono: dict = None) -> dict:
     """The Win % chart's points: x the moment's place in the week (0..1), the
     two percentages, the tap text (time, run or cause, both values), and an
@@ -355,11 +361,10 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
         out.append(pt)
         prev = pa
     days = [a0 + timedelta(days=i) for i in range((b0 - a0).days + 1)]
-    ticks = [{"x": (i + 0.5) / len(days), "t": f"{d:%a}"} for i, d in enumerate(days)]
+    ticks = [{"x": (i + 0.5) / len(days), "t": day_tick(d, len(days))} for i, d in enumerate(days)]
     last = out[-1] if out else None
     aria = (f"{team_of[a]}'s chance to beat {team_of[b]} through the week: "
             + (f"{last['ta']} now" if last else "no priced line yet")
-            + (", with events marked where the engine recorded a cause" if any(p["event"] for p in out) else "")
             + ".")
     return {"points": out, "ticks": ticks, "yticks": [{"v": 0.0, "t": "0%"}, {"v": 50.0, "t": "50%"},
                                                       {"v": 100.0, "t": "100%"}],
@@ -417,7 +422,7 @@ def flow_series(entry: dict, a: str, b: str, banked: dict, expected: Optional[di
             f"{team_of[b]} {_int(series[b]['banked'][-1])} banked"
             + (f"; projected to finish {_int(series[a]['end'])} to {_int(series[b]['end'])}"
                if series[a]["exp"] else "") + ".")
-    return {"n_days": len(days), "nb": nb, "ticks": [{"i": i, "t": f"{d:%a}"} for i, d in enumerate(days)],
+    return {"n_days": len(days), "nb": nb, "ticks": [{"i": i, "t": day_tick(d, len(days))} for i, d in enumerate(days)],
             "ymax": float(vmax), "yticks": yticks, "series": series, "tips": tips, "aria": aria}
 
 

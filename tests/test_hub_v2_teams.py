@@ -378,15 +378,26 @@ def test_every_grid_cell_is_a_tap_with_its_tooltip():
     assert 'data-tip-b="Marcus Guard, Marcus Big"' in h                         # who starts that day
 
 
-def test_event_markers_have_no_text_on_the_chart_and_open_the_tooltip():
+def test_win_chart_has_no_event_markers_and_its_cause_is_on_tap():
+    """12-02 (Nick): "get rid of the big circles on the line here on the win%
+    chart. It makes the line too hard to see!" No marker, no marker tap; the
+    moment's cause is on its point's tap strip, as every point's is. The end
+    dot and the tap ring are small."""
     h = render()
     ch = re.search(r'<svg class="lh-chart"[^>]*aria-label="Glass Cannons\' chance[^"]*"[^>]*>.*?</svg>',
                    h.replace("&#x27;", "'"), re.S).group(0)
-    assert "lh-c-event-text" not in ch and "healthy" not in "".join(re.findall(r"<text[^>]*>([^<]*)</text>", ch))
-    assert re.search(r'<circle class="lh-c-event v2-ev--down" [^>]*r="4"/>', ch)
-    hit = re.search(r'<circle class="v2-ev-hit"[^>]*/>', ch).group(0)
-    assert 'r="22"' in hit and 'tabindex="0"' in hit and 'role="button"' in hit
-    assert 'data-tip-h="Tue 12-03, 12:06 AM"' in hit and 'data-tip-f="GC \u22129.1%"' in hit
+    assert "lh-c-event" not in ch and "v2-ev-hit" not in ch and "events marked" not in ch
+    assert "healthy" not in "".join(re.findall(r"<text[^>]*>([^<]*)</text>", ch))
+    hit = re.search(r'<rect class="lh-c-hit"[^>]*data-head="Tue 12-03, 12:06 AM \u00b7 [^"]*healthy[^"]*"', ch)
+    assert hit, "the cause is on the point's tap strip"
+    assert re.search(r'<circle class="v2-dot" [^>]*r="3"/>', ch) and '<circle class="v2-sel" r="4.5"' in ch
+
+
+def test_day_labels_are_one_letter_in_a_long_week():
+    from datetime import date
+    from modules.hub_v2.data import day_tick
+    assert [day_tick(date(2026, 11, 30), n) for n in (7, 14)] == ["Mon", "M"]
+    assert day_tick(date(2026, 12, 3), 14) == "T" and day_tick(date(2026, 12, 6), 8) == "S"
 
 
 def test_the_tooltip_script_opens_closes_and_computes_nothing():
