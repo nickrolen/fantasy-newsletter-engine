@@ -1723,6 +1723,11 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "range_list": sched_ctx_ranges(fcols, week, today, sw),
             "sched_days": [[d for d in sw.get(week, []) if d >= today], sw.get(week + 1, []), sw.get(week + 2, [])],
             "par": aw.get("par"), "potw_wins": potw_counts(base)}, echo=echo)
+    # PC1: the player card's Schedule tab (modules/hub_v2/pcard.py), from the
+    # one range source; soft on its own (each card says it couldn't update)
+    if payload["v2"] is not None:
+        v2data.card_sched_soft(base, payload, {"ranges": rsrc, "fa_av": pctx.get("_fa_av"), "today": today,
+                                               "join": fcols.get("join")}, echo=echo)
     # 4c3: the Market tab (modules/hub_v2/market.py), after the Players rows it
     # reads (card keys, FPPG, L14), before they leave the payload
     if payload["v2"] is not None:

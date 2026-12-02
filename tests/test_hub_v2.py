@@ -105,8 +105,9 @@ def build_synth_payload() -> dict:
     import hub_v2_tstats_fixture as TF                  # TS2: Team > Stats, the made-up league's
     import hub_v2_box_fixture as BF                     # BX1: the box score and the week picker
     import hub_v2_preview_fixture as PF                 # BX2: the day preview, the upcoming weeks
-    return PF.add_previews(BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(add_synth_teams(
-        add_synth_players(_synth_payload_4b()))))))))
+    import hub_v2_pcard_fixture as CF                   # PC1: the player card's Schedule tab
+    return CF.add_card_sched(PF.add_previews(BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(
+        add_synth_teams(add_synth_players(_synth_payload_4b())))))))))
 
 
 def _synth_payload_4b() -> dict:
@@ -419,6 +420,7 @@ ALL_CSS += page.pbx.PV_CSS                        # BX2: the day preview (rides 
 ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
 ALL_CSS += page.pst.CSS                           # TS2: Team > Stats
 ALL_CSS += page.pfo.CSS + page.pfo.PAGE_CSS       # FO1: Teams > Front office (its CSS rides in each team's part)
+ALL_CSS += page.pp.card_css(MGRS)                  # PC1: the player card (its CSS rides in the card index)
 
 
 def visible_text(h: str) -> str:

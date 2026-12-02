@@ -157,9 +157,19 @@ TIPS = {
            "Pick your team and the hub shows what's yours: Value to you on Players and Market, and Market's "
            "\u201cPlays on my light days\u201d. It's a convenience, not a login: the hub has one shared "
            "passphrase, so anyone can pick any team. It's remembered in this browser only."),
-    "age_curve": ("The age curve",
-                  "How a player's fantasy scoring changes from one season to the next at each age, fitted on "
-                  "every NBA player's seasons since 2014-15. POT uses it."),
+    # PC1 (12-02): the player card's Schedule tab and Keeper cards (the age curve's tip went with its chart)
+    "card_sched": ("How he'd fit",
+                   "Each game day is counted the way Advice counts an add: your lineup that day, filled from your "
+                   "players who will play, with him added and nobody dropped. Green: he'd add a start (an open "
+                   "seat he can fill). Amber: he plays, but starts only if you bench someone. A game before he "
+                   "could join your roster has no colour: a pickup or trade now joins at the next Monday window. "
+                   "For your own player, green is a day he starts and amber a day he sits."),
+    "keep_race": ("The keeper race",
+                  "Every player on the roster, ranked by keep chance: the chance he's one of the team's keepers "
+                  "next season. The dashed line is the team's keeper count."),
+    "keep_like": ("Keepers like him",
+                  "Players within a year of his age and 3 OVR (2 years and 5 OVR when fewer than two fit), "
+                  "rostered or free, ranked by keep chance. Free agents have none."),
 }
 
 
@@ -318,7 +328,7 @@ TIPS.update({
 # BX2 (12-02): a future night on the Box score, the day preview (hub_v2/preview_parts)
 TIPS.update({
     "bx_pv_fpts": ("Projected fantasy points",
-                   "The projected starters' projected points per game, added up: the lineup Team › Schedule "
+                   "The projected starters' projected points per game, added up: the lineup Team \u203a Schedule "
                    "counts, each player's projection as on his team page. A range when a Q's game is in doubt: "
                    "low if he sits, high if he plays."),
     "bx_pv_starts": ("Projected starts",

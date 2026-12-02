@@ -22,6 +22,9 @@ missing      who has no photo: rostered players by team, then the free agents
              count; the last line totals every card, as the publish check does.
 
 Adding needs Pillow (python -m pip install pillow); nothing else here does.
+PC1: an added photo gets its cut-out (the card's hero) when rembg is installed;
+without it the line says so and the card frames the photo until
+python scripts\\headshot_cutouts.py runs.
 This script never pushes: after adding, run  python scripts\\state.py push
 """
 
@@ -52,7 +55,7 @@ def main(argv=None, out=print) -> int:
     a2.add_argument("--replace", action="store_true")
     sub.add_parser("missing")
     a = ap.parse_args(argv)
-    from modules import headshots as hs
+    from modules import headshots as hs, headshot_cutouts as hc
     base = Path(a.base_path)
     try:
         if a.cmd == "add":
@@ -64,6 +67,7 @@ def main(argv=None, out=print) -> int:
                 return 0
             out(f"{r['status'].upper()}: {r['player']} -> {rel} ({_kb(r['bytes'])})"
                 + (f"; removed {r['removed'].name}" if r["removed"] else ""))
+            out(f"  {hc.after_add(base, Path(r['path']).stem)}")           # PC1: his cut-out, when rembg is here
             out(hs.PUSH_HINT)
             return 0
         if a.cmd == "add-folder":
@@ -75,7 +79,8 @@ def main(argv=None, out=print) -> int:
                 what = r["status"].upper()
                 if r["status"] in ("added", "replaced"):
                     out(f"  {what:13} {r['file']} -> {r['player']} ({_kb(r['bytes'])})"
-                        + (f"; {r['detail']}" if r["detail"] else ""))
+                        + (f"; {r['detail']}" if r["detail"] else "")
+                        + f"; {hc.after_add(base, Path(r['path']).stem)}")      # PC1
                 elif r["status"] == "already there":
                     out(f"  {what:13} {r['file']} -> {r['player']} (kept; --replace to replace)")
                 else:

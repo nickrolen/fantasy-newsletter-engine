@@ -696,7 +696,7 @@ def test_the_new_pieces_obey_the_4b_4c_rules(synm):
         assert "http://" not in h and "https://" not in h                     # offline
         assert not re.search(r"#[0-9A-Fa-f]{6}\b", h) and "px" not in re.sub(r"<svg.*?</svg>", "", h, flags=re.S)
     import inspect
-    body = inspect.getsource(PP.card_html)
+    body = inspect.getsource(PP._season_html)                               # PC1: the Season tab's own
     for frag in ('clean(g["min"])', 'clean(s["minutes"])', '_info(ids, "min")'):
         assert frag in body
     seg = body[body.index('s.get("minutes")') - 200:body.index('("min", "MIN")') + 200]

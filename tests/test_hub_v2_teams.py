@@ -586,7 +586,7 @@ def test_bars_up_to_40_games_then_a_line():
 
 
 def test_the_card_renders_the_line_past_40():
-    src = inspect.getsource(PP.card_html)
+    src = inspect.getsource(PP._season_html)                                # PC1: the Season tab's own
     assert 'if b.get("line"):' in src and "_line(b[\"line\"]" in src
 
 

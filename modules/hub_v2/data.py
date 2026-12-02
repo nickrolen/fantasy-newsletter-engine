@@ -579,6 +579,10 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("front") or {}).get("error")               # FO1
     if e:
         out.append(f"Front office couldn't update: {e}")
+    pl = v2.get("players") or (side or {}).get("players") or {}
+    e = (pl.get("card_sched") or {}).get("error")           # PC1
+    if e:
+        out.append(f"The player cards' Schedule tab couldn't update: {e}")
     return out
 
 
@@ -636,6 +640,37 @@ def pcols_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
         v2["players"].pop("groups", None)
         return None, err
     return v2, None
+
+
+def card_sched_soft(base, payload: dict, ctx: dict, echo=print) -> None:
+    """PC1: the player card's Schedule tab (modules/hub_v2/pcard.schedule),
+    every card's next three fantasy weeks and his fit for each team, from the
+    one range source. v2["players"]["card_sched"] = {"weeks": [w..], "today",
+    "join", "cards": {key: ...}, "error": None, "seconds"}; it rides in the
+    side file with the Players rows. Soft on its own: a failure is its
+    "error" (each card's Schedule tab says it couldn't update; soft_notes
+    names it for the run row) and the rest of the hub goes on.
+    ctx: {"ranges", "fa_av", "today", "join", "opp_of" (tests; else the
+    stored NBA schedule's opponents)}."""
+    import time as _time
+    from . import pcard
+    from .players import schedule_opponents, _nba_games
+    v2 = payload["v2"]
+    t0 = _time.perf_counter()
+    src = ctx["ranges"]
+    try:
+        weeks = pcard.card_weeks(src.week, src.wk_dates)
+        opp = ctx["opp_of"] if "opp_of" in ctx else schedule_opponents(_nba_games(base))
+        cards = pcard.schedule(src, ctx.get("fa_av"), pcard.entries_of(v2["players"]["rows"]),
+                               list(v2["team_order"]), ctx["today"], ctx.get("join"), opp, weeks)
+        out = {"weeks": weeks, "today": ctx["today"].isoformat(),
+               "join": ctx["join"].isoformat() if ctx.get("join") else None, "cards": cards, "error": None}
+    except Exception as e:                       # noqa: BLE001 -- the card's tab fails softly
+        out = {"weeks": [], "today": None, "join": None, "cards": {},
+               "error": f"{type(e).__name__}: {e}".splitlines()[0][:400]}
+        echo(f"THE CARDS' SCHEDULE TAB FAILED (the hub goes on): {out['error']}")
+    out["seconds"] = round(_time.perf_counter() - t0, 2)
+    v2["players"]["card_sched"] = out
 
 
 def league_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:

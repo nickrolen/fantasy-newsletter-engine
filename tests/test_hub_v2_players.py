@@ -431,7 +431,8 @@ def test_the_free_agent_card_shows_his_ovr_ring_and_grades_5b(syn):
     h = v2pub.card_html_all(p, cards)[FA_KEY]
     t = visible_text(h)
     assert "No OVR or POT for free agents." not in t and "percentile of rostered players" not in t
-    assert "lh-ring" in h and 'aria-label="Overall rating 71 of 99"' in h and "lh-grades" in h
+    # PC1: the OVR ring became the hero's OVR tile (the number, its change and its InfoTip)
+    assert re.search(r'<div class="pc-tile pc-main">.*?<span class="pc-tv">71</span>', h) and "lh-grades" in h
     assert "Free agents have no keep chance." in t
     assert "On a league roster: 27.5 FPPG in 8 games" in t                     # the secondary line
 
@@ -468,7 +469,9 @@ def test_the_infotips_are_written_once_and_the_ovr_and_efficiency_words_are_the_
     assert infotips.tip("prov")[1] == "Small sample: this rating will settle as he plays more."   # Nick, 11-20
     assert "fa_pct" not in infotips.TIPS                                       # 5b: the free agents' tile is gone
     assert infotips.tip("grade_efficiency")[0] == "Efficiency"                  # 4a4 s.4
-    for k in ("pot", "fppg", "grades", "age_curve", "archetype", "grade_scoring", "grade_shooting",
+    assert "age_curve" not in infotips.TIPS                                   # PC1: the age curve is gone
+    for k in ("pot", "fppg", "grades", "card_sched", "keep_race", "keep_like", "archetype", "grade_scoring",
+              "grade_shooting",
               "grade_playmaking", "grade_rebounding", "grade_steals", "grade_blocks", "grade_efficiency",
               "grade_consistency", "grade_schedule"):
         assert infotips.tip(k)[1]
@@ -545,7 +548,7 @@ def test_the_archetype_shows_now_it_is_enabled(syn):
     p, cards = syn
     assert ratings.config()["archetype"]["enabled"] is True          # Nick, 11-20: turn them on
     assert any(z.get("arch") for z in _rows(p)) and not any(z.get("arch_off") for z in _rows(p))
-    assert any("lh-hero__arch" in h for h in v2pub.card_html_all(p, cards).values())
+    assert any("pc-arch" in h for h in v2pub.card_html_all(p, cards).values())          # PC1: the band's foot
 
 
 def test_the_archetype_is_absent_when_switched_off(monkeypatch):
@@ -560,7 +563,7 @@ def test_the_archetype_is_absent_when_switched_off(monkeypatch):
     cards = synth_cards(p)
     assert not any(z.get("arch") for z in _rows(p))
     assert any(z.get("arch_off") for z in _rows(p))                           # computed, never printed
-    assert not any("lh-hero__arch" in h or "v2-arch" in h for h in v2pub.card_html_all(p, cards).values())
+    assert not any("pc-arch" in h or "v2-arch" in h for h in v2pub.card_html_all(p, cards).values())
     assert 'class="v2-arch-k"' not in render(p)
 
 
@@ -619,7 +622,8 @@ def test_publish_mode_builds_the_new_card_files_encrypted_and_within_budget(tmp_
     idx = part(inner["cards"])
     assert idx["v"] == 2 and set(idx["cards"]) == set(cards["cards"])
     one = part(idx["cards"]["marcus-guard"]["card"])
-    assert "Marcus Guard" in one["html"] and "lh-hero" in one["html"]
+    assert "Marcus Guard" in one["html"] and "pc-hero" in one["html"]
+    assert idx["css"] == v2pub.card_css(p) and ".pc-hero" in idx["css"]          # PC1: the cards' CSS, once
     assert (out / idx["cards"]["marcus-guard"]["card"]["file"]).stat().st_size <= 60_000      # a lazy file's cap
 
 

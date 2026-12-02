@@ -50,18 +50,13 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-riser .lh-num{display:flex;align-items:baseline;gap:var(--space-6)}
 .v2-ovr-dsp{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700}
 .v2-empty{padding:var(--space-12) var(--space-14)}
-.v2-hero-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8)}
 .v2-btn{min-height:var(--tap-min);display:inline-flex;align-items:center;text-decoration:none}
+.v2-tbr{display:flex;align-items:center;gap:var(--space-8)}
 .v2-hs{position:relative;align-items:center}
 .v2-ini{font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;color:var(--ink-3)}
 .v2-hs img{position:absolute;inset:0}
-.v2-hero-r{display:flex;flex-direction:column;gap:var(--space-10);min-width:0}
-.v2-ratings{display:flex;gap:var(--space-12);align-items:center;flex-wrap:wrap}
-.v2-potcol{display:flex;flex-direction:column;gap:var(--space-2)}
-.v2-fa-tile{display:flex;flex-direction:column;gap:var(--space-4);min-width:0}
 .v2-chiprow{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center}
 .v2-arch-k{font-size:var(--type-meta-size);color:var(--ink-2)}
-.lh-grades.v2-g9{grid-template-columns:repeat(3,minmax(0,1fr))}
 .v2-prov{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3);margin-left:var(--space-4)}
 .v2-kpi-head>.v2-prov{margin-left:0}
 .v2-arch-h{font-size:var(--type-heading-size);font-weight:800}
@@ -74,11 +69,7 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-bars .lh-bars__avg{bottom:var(--y)}
 .v2-bars .lh-bars__avglabel{bottom:var(--y)}
 .v2-axis{display:flex;justify-content:space-between;gap:var(--space-8);font-size:var(--type-small-size);color:var(--ink-3)}
-.v2-last td:first-child{white-space:nowrap}
 .v2-list{display:flex;flex-direction:column}
-.v2-li{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft)}
-.v2-li .lh-sub{display:block}
-.v2-keepbig{font-family:var(--font-display);font-size:var(--type-display-lg-size);font-weight:700}
 .v2-cmp-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-12)}
 .v2-cmp-side{display:flex;flex-direction:column;gap:var(--space-8);align-items:flex-start;min-width:0}
 .v2-cmp-side.v2-right{align-items:flex-end;text-align:right}
@@ -95,8 +86,6 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-cmp-v.v2-win{font-weight:800;color:var(--ink-strong)}
 .v2-pick{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);text-decoration:none;color:var(--ink);cursor:pointer;background:transparent;width:100%;text-align:left;font:inherit;border-left:0;border-right:0;border-bottom:0;padding:0}
 .v2-pick .lh-sub{display:block}
-.v2-cline .lh-c-line{stroke:var(--team,var(--ink-2))}
-.v2-cline .v2-dot{fill:var(--team,var(--ink-2))}
 button.v2-gtile{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);background:var(--surface);border:var(--hairline) solid var(--line);border-radius:var(--radius-12);display:flex;flex-direction:column;align-items:center;gap:var(--space-4);padding:var(--space-8)}
 button.v2-gtile[aria-pressed="true"]{border-color:var(--ink-strong)}
 .v2-card-load,.v2-part-load{padding:var(--space-16);color:var(--ink-2);font-size:var(--type-body-size)}
@@ -325,7 +314,9 @@ def group_html(g: dict, det: dict) -> str:
 def card_screen(vm: dict) -> str:
     return ('<section class="v2-screen" data-route="player" data-detail="1" hidden>'
             f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
-            f'<span class="lh-meta">Updated <span class="v2-age">{clean(vm["age"])}</span></span></div>'
+            # PC1: Compare moved up to the top bar (the page sets its link when the card opens)
+            f'<span class="v2-tbr"><span class="lh-meta"><span class="v2-age">{clean(vm["age"])}</span></span>'
+            '<a class="lh-btn v2-btn" id="card-cmp" href="#/players" hidden>Compare</a></span></div>'
             '<div id="card-body"><p class="v2-card-load">Opening the card&hellip;</p></div></section>')
 
 
@@ -425,73 +416,71 @@ def _rows(items: list, head_key: str, body_key: str, empty: str) -> str:
                    f'<span class="lh-sub">{clean(x[body_key])}</span></span><span></span></div>' for x in items)
 
 
-def card_html(cv: dict) -> str:
-    """One player's card: the hero, then Season / Career / Keeper / History."""
-    key = cv["key"]
-    ids = _CardIds(f"c-{key}-")
+def _hero_html(cv: dict, ids, tcls: str) -> str:
+    """PC1: the hero band in his fantasy team's colour (free agents grey):
+    name, bio, chips and notes top left, the archetype bottom left, the
+    headshot (cut-out, or the framed original, or the initials) bottom right."""
     h = cv["hero"]
     chip = {"text": h["chip"]["team"] if h["chip"]["slot"] else "Free agent",
-            "cls": f'lh-t-{h["chip"]["slot"]}' if h["chip"]["slot"] else "", "team": h["chip"]["team"], "m": h["m"]}
-    tcls = chip["cls"]
-    o = [f'<div class="v2-cardwrap{" " + tcls if tcls else ""}" data-card-key="{clean(key)}"><section class="lh-hero">'
-         '<div class="v2-hero-bar"><span class="lh-meta">Player</span>'
-         f'<a class="lh-btn v2-btn" href="#/players/compare/{clean(key)}">Compare</a></div>'
-         '<div class="lh-hero__top">'
-         f'<div class="lh-headshot v2-hs" data-photo-slot="1" role="img" aria-label="{clean(h["name"])}">'
-         f'<span class="v2-ini" aria-hidden="true">{clean(h["ini"])}</span></div><div class="v2-hero-r">']
-    if h["ring"]:
-        o.append('<div class="v2-ratings">'
-                 f'<div class="lh-ring {tcls}"><svg width="80" height="80" viewBox="0 0 80 80" role="img" '
-                 f'aria-label="Overall rating {clean(h["ovr"])} of 99"><circle class="lh-ring__track" cx="40" cy="40" r="34" '
-                 'fill="none" stroke-width="7"/><circle class="lh-ring__arc" cx="40" cy="40" r="34" fill="none" '
-                 f'stroke-width="7" stroke-linecap="round" stroke-dasharray="{clean(h["ring"])}" transform="rotate(-90 40 40)"/>'
-                 f'</svg><div class="lh-ring__inner"><span class="lh-ring__value">{clean(h["ovr"])}</span>'
-                 '<span class="lh-ring__label">OVR</span></div></div>'
-                 f'<div class="v2-potcol"><span class="v2-kpi-head"><span class="lh-pot__label">POT</span>{_info(ids, "pot")}</span>'
-                 f'<span class="lh-pot__value">{clean(h["pot"])}</span>'
-                 + (f'<span class="lh-delta lh-delta--{clean(h["pot_dir"])}">POT {clean(h["pot_d"])}</span>' if h["pot_d"] else "")
-                 # 4a4: the OVR's own line (its change, or the word OVR) carries OVR's InfoTip, so the
-                 # tip sits by OVR's words, not after DUR; a thin record adds "OVR Prov." with its own
-                 + '<span class="v2-kpi-head">'
-                 + (f'<span class="lh-delta lh-delta--{clean(h["ovr_dir"])}">OVR {clean(h["ovr_d"])}</span>' if h["ovr_d"]
-                    else '<span class="lh-pot__label">OVR</span>')
-                 + f'{_info(ids, "ovr")}</span>'
-                 + (f'<span class="v2-kpi-head"><span class="v2-prov">OVR Prov.</span>{_info(ids, "prov")}</span>'
-                    if h.get("prov") else "")
-                 + '</div>'
-                 # 4a4 s.2.4: DUR beside OVR and POT (Nick: "more prominent", separate from OVR)
-                 + '<div class="v2-potcol"><span class="v2-kpi-head"><span class="lh-pot__label">DUR</span>'
-                 + f'{_info(ids, "dur")}</span><span class="lh-pot__value">{clean(h["dur"])}</span>'
-                 + (f'<span class="lh-delta lh-delta--{clean(h["dur_dir"])}">DUR {clean(h["dur_d"])}</span>' if h["dur_d"] else "")
-                 + '</div></div>')
-    else:
-        o.append(f'<div class="v2-fa-tile"><span class="lh-label">OVR</span><span class="lh-pot__value">&mdash;</span>'
-                 f'<span class="lh-sub">{clean(h["ovr_note"])}</span></div>')
-    o.append(f'<div class="v2-chiprow">{_chip(chip, small=False, link=True)}</div></div></div>')
+            "cls": tcls, "team": h["chip"]["team"], "m": h["m"]}
     status = "".join(_status(c) for c in h["chips"]) or '<span class="lh-status lh-status--ok">Healthy</span>'
-    o.append(f'<div class="v2-potcol"><h1 class="lh-hero__name">{clean(h["name"])}</h1>'
-             f'<span class="lh-hero__bio">{clean(h["bio"])}</span><span class="v2-chiprow">{status}'
-             + "".join(f'<span class="lh-sub">{clean(n)}</span>' for n in h["notes"]) + '</span></div>')
+    if chip["cls"] and chip["m"]:
+        tchip = (f'<a class="pc-tchip v2-tap" href="#/teams/{clean(chip["m"])}" aria-label="{clean(chip["team"])}">'
+                 f'{clean(chip["text"])}</a>')
+    else:
+        tchip = f'<span class="pc-tchip">{clean(chip["text"])}</span>'
+    o = [f'<section class="pc-hero" data-band="{clean(h["slot"] or "fa")}"><div class="pc-who">'
+         f'<h1 class="pc-name">{clean(h["name"])}</h1><p class="pc-bio">{clean(h["bio"])}</p>'
+         f'<div class="pc-chips">{status}{tchip}</div>'
+         + "".join(f'<p class="pc-note">{clean(n)}</p>' for n in h["notes"]) + "</div>"]
     if h.get("arch"):
         a = h["arch"]
-        o.append('<div class="lh-hero__arch"><span class="v2-chiprow"><span class="v2-arch-h">'
+        o.append('<div class="pc-arch"><span class="v2-chiprow"><span class="v2-arch-h">'
                  f'{clean(a["label"])}</span>' + ('<span class="v2-preview">Preview</span>' if a["preview"] else "")
                  + f'{_info(ids, "archetype")}</span>'
-                 + (f'<span class="v2-arch-k">{clean(a["kw"])}</span>' if a["kw"] else "") + '</div>')
-    o.append('</section><div class="v2-stack"><div class="v2-pane-host">')
-    o.append('<div class="lh-seg" role="tablist" data-seg="card">'
-             + "".join(f'<button type="button" role="tab" data-pane="{k}" aria-selected="{"true" if i == 0 else "false"}">'
-                       f'{lab}</button>' for i, (k, lab) in enumerate((("season", "Season"), ("career", "Career"),
-                                                                       ("keeper", "Keeper"), ("history", "History"))))
-             + "</div>")
-    s = cv["season"]
-    # Season
-    o.append('<div class="v2-pane" data-pane-of="season"><section class="lh-card v2-gap8"><div class="lh-kpis">'
-             + _kpi(s["kpis"][0], ids, "fppg") + _kpi(s["kpis"][1], ids) + _kpi(s["kpis"][2], ids)
-             + _kpi(s["kpis"][3], ids) + "</div>"
-             + (f'<span class="lh-sub">{clean(s["league"])}</span>' if s["league"] else "")
-             + (f'<span class="v2-kpi-head"><span class="lh-sub">{clean(s["minutes"])}</span>{_info(ids, "min")}</span>'
-                if s.get("minutes") else "") + "</section>")
+                 + (f'<span class="pc-archk">{clean(a["kw"])}</span>' if a["kw"] else "") + "</div>")
+    o.append(f'<div class="pc-photo v2-hs" data-photo-slot="1" data-photo-kind="{clean(h.get("photo") or "none")}" '
+             f'role="img" aria-label="{clean(h["name"])}"><span class="v2-ini" aria-hidden="true">'
+             f'{clean(h["ini"])}</span></div></section>')
+    return "".join(o)
+
+
+def _tile(label: str, value: str, d: str, ddir: str, ids, tipkey: str, main: bool = False, extra: str = "",
+          sub: str = "") -> str:
+    cls = {"up": "lh-delta lh-delta--up", "down": "lh-delta lh-delta--down"}.get(ddir, "lh-delta pc-flat")
+    return (f'<div class="pc-tile{" pc-main" if main else ""}"><span class="v2-kpi-head">'
+            f'<span class="lh-label">{clean(label)}</span>{_info(ids, tipkey)}</span>'
+            f'<span class="pc-tv">{clean(value)}</span>'
+            + (f'<span class="{cls}">{clean(d)}</span>' if d else "")
+            + (f'<span class="lh-sub">{clean(sub)}</span>' if sub else "") + extra + "</div>")
+
+
+def _tiles_html(cv: dict, ids) -> str:
+    """PC1: OVR (the main tile), POT and DUR under the band: each number, its
+    weekly change and its InfoTip; the provisional mark and the OVR note in
+    OVR's tile, as before."""
+    h = cv["hero"]
+    prov = (f'<span class="v2-kpi-head"><span class="v2-prov">Prov.</span>{_info(ids, "prov")}</span>'
+            if h.get("prov") else "")
+    if h["ring"]:
+        ovr = _tile("OVR", h["ovr"], h["ovr_d"], h["ovr_dir"], ids, "ovr", True, prov)
+    else:
+        ovr = _tile("OVR", "\u2014", "", "", ids, "ovr", True, "", h["ovr_note"])
+    return ('<div class="pc-tiles">' + ovr + _tile("POT", h["pot"], h["pot_d"], h["pot_dir"], ids, "pot")
+            + _tile("DUR", h["dur"], h["dur_d"], h["dur_dir"], ids, "dur") + "</div>")
+
+
+TABS = (("season", "Season"), ("sched", "Schedule"), ("career", "Career"), ("keeper", "Keeper"),
+        ("history", "History"))
+
+
+def _season_html(s: dict, ids, tcls: str) -> str:
+    o = ['<div class="v2-pane" data-pane-of="season"><section class="lh-card v2-gap8"><div class="lh-kpis">'
+         + _kpi(s["kpis"][0], ids, "fppg") + _kpi(s["kpis"][1], ids) + _kpi(s["kpis"][2], ids)
+         + _kpi(s["kpis"][3], ids) + "</div>"
+         + (f'<span class="lh-sub">{clean(s["league"])}</span>' if s["league"] else "")
+         + (f'<span class="v2-kpi-head"><span class="lh-sub">{clean(s["minutes"])}</span>{_info(ids, "min")}</span>'
+            if s.get("minutes") else "") + "</section>"]
     o.append(f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Attributes</h2>'
              f'{_info(ids, "grades", "vs rostered players")}</div>')
     if s["grades"]:
@@ -524,8 +513,6 @@ def card_html(cv: dict) -> str:
     else:
         o.append(f'<p class="v2-p">{clean(b["aria"])}</p>')
     o.append("</section>")
-    o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Keeper outlook</h2>'
-             f'{_info(ids, "keep")}</div><p class="v2-p">{clean(s["keep"]["text"])}</p></section>')
     o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">Last 5 games'
              '</h2></div>')
     if s["last"]:
@@ -538,10 +525,46 @@ def card_html(cv: dict) -> str:
     else:
         o.append('<p class="v2-p v2-empty">No games this season yet.</p>')
     o.append("</section></div>")
-    # Career
-    c = cv["career"]
-    o.append('<div class="v2-pane" data-pane-of="career" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-             '<h2 class="lh-eyebrow">FPPG by season</h2></div>' + _line(c["chart"], ids.next("ch")) + "</section>")
+    return "".join(o)
+
+
+def _vu(texts: dict) -> str:
+    """One string per manager, the viewer's shown (5e's .v2-vu-v)."""
+    return "".join(f'<span class="v2-vu-v" data-m="{clean(m)}">{clean(t)}</span>' for m, t in texts.items() if t)
+
+
+def _sched_html(sc: dict, ids) -> str:
+    """PC1 s.1b: his games, a row of seven days per line, three fantasy
+    weeks; each game day carries every manager's fit class (the page colours
+    the viewer's: card_css)."""
+    o = ['<div class="v2-pane" data-pane-of="sched" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">Upcoming schedule</h2>{_info(ids, "card_sched", "next 3 weeks")}</div>']
+    if sc["error"]:
+        o.append(f'<p class="v2-p">{clean(sc["error"])}</p></section></div>')
+        return "".join(o)
+    o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"])}</b> (you).</p>'
+             '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>'
+             '<p class="pc-leg pc-vonly"><span><i class="pc-k pc-ks"></i>Starts for you (an open seat)</span>'
+             '<span><i class="pc-k pc-ko"></i>Only if you bench someone</span>'
+             '<span><i class="pc-k"></i>No game</span><span><i class="pc-k pc-kb"></i>back-to-back</span></p>'
+             '<p class="pc-leg pc-noview"><span><i class="pc-k pc-kb"></i>back-to-back</span></p>')
+    for w in sc["weeks"]:
+        o.append(f'<div class="pc-wkh"><b>{clean(w["label"])}</b><span>{clean(w["games"])}'
+                 + (f'<span class="pc-vonly"> &middot; <em>{_vu(w["plus"])}</em></span>' if any(w["plus"].values())
+                    else "") + '</span></div><div class="pc-grid">')
+        for c in w["cells"]:
+            cls = "pc-d" + (" pc-g " + c["cls"] if c["opp"] else "") + (" pc-past" if c["past"] else "") \
+                + (" pc-b2b" if c["b2b"] else "")
+            o.append(f'<div class="{cls.strip()}"><span>{clean(c["day"])}</span>'
+                     + (f'<b>{clean(c["opp"])}</b>' if c["opp"] else "") + "</div>")
+        o.append("</div>")
+    o.append("</section></div>")
+    return "".join(o)
+
+
+def _career_html(c: dict, ids) -> str:
+    o = ['<div class="v2-pane" data-pane-of="career" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
+         '<h2 class="lh-eyebrow">FPPG by season</h2></div>' + _line(c["chart"], ids.next("ch")) + "</section>"]
     o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">By season</h2>'
              '</div>')
     if c["rows"]:
@@ -555,34 +578,199 @@ def card_html(cv: dict) -> str:
         o.append(f'<tr class="lh-group"><td>Career &middot; {clean(t["seasons"])}</td><td>{clean(t["gp"])}</td>'
                  f'<td>{clean(t["fppg"])}</td><td>{clean(t["total"])}</td><td></td></tr></tbody></table></div>')
     o.append(f'<div class="lh-table-note">{clean(c["note"])}</div></section></div>')
-    # Keeper
-    k = cv["keeper"]
-    o.append('<div class="v2-pane" data-pane-of="keeper" hidden><section class="lh-card v2-gap8"><div class="lh-kpis">'
-             f'<div class="lh-kpi"><span class="v2-kpi-head"><span class="lh-label">Keep %</span>{_info(ids, "keep")}</span>'
-             f'<span class="lh-kpi__value">{clean(k["keep"])}</span><span class="lh-kpi__ctx">{clean(k["keep_ctx"])}</span></div>'
-             f'<div class="lh-kpi"><span class="v2-kpi-head"><span class="lh-label">POT</span>{_info(ids, "pot")}</span>'
-             f'<span class="lh-kpi__value">{clean(k["pot"])}</span><span class="lh-kpi__ctx">{clean(k["rank"])}</span>'
-             + (f'<span class="lh-delta lh-delta--{clean(k["pot_dir"])}">{clean(k["pot_d"])}</span>' if k["pot_d"] else "")
-             + '</div></div></section>')
-    o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">The age curve</h2>'
-             f'{_info(ids, "age_curve")}</div><p class="v2-p">{clean(k["curve"]["text"])}</p>'
-             + _line(k["curve"]["chart"], ids.next("ch")) + "</section></div>")
-    # History
-    hs = cv["history"]
-    o.append('<div class="v2-pane" data-pane-of="history" hidden>'
-             '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Ownership</h2>'
-             + _rows(hs["own"], "season", "text", "Never on a league roster.") + "</section>"
-             '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Draft</h2>'
-             + _rows(hs["drafts"], "season", "text", "Never drafted in this league.") + "</section>"
-             '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Trades</h2>'
-             + _rows(hs["trades"], "season", "text", "Never traded in this league.") + "</section>"
-             '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Record book</h2>')
+    return "".join(o)
+
+
+def _keeper_html(k: dict, ids) -> str:
+    """PC1 s.1c: the keep chance as a ring with its line and rank, then the
+    team's keeper race and keepers like him (no age curve)."""
+    o = ['<div class="v2-pane" data-pane-of="keeper" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">Keeper outlook</h2>{_info(ids, "keep")}</div><div class="pc-keep">']
+    if k["ring"]:
+        o.append('<svg class="pc-ring" width="84" height="84" viewBox="0 0 84 84" role="img" '
+                 f'aria-label="Keep chance {clean(k["keep"])}"><circle class="lh-ring__track" cx="42" cy="42" r="35" '
+                 'fill="none" stroke-width="9"/><circle class="pc-ring-arc" cx="42" cy="42" r="35" fill="none" '
+                 f'stroke-width="9" stroke-linecap="round" stroke-dasharray="{clean(k["ring"])}" '
+                 f'transform="rotate(-90 42 42)"/><text x="42" y="49" text-anchor="middle">{clean(k["keep"])}</text></svg>')
+    o.append(f'<div class="pc-kline"><span>{clean(k["keep_ctx"])}</span>')
+    if k["rank"] != "\u2014":
+        o.append(f'<span class="lh-sub">{clean(k["rank"])} &middot; POT {clean(k["pot"])}'
+                 + (f' <span class="lh-delta lh-delta--{clean(k["pot_dir"])}">{clean(k["pot_d"])}</span>'
+                    if k["pot_d"] else "") + "</span>")
+    o.append("</div></div></section>")
+    r = k.get("race")
+    if r:
+        o.append(f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">{clean(r["title"])}'
+                 f'</h2>{_info(ids, "keep_race", r["spots"])}</div><div class="pc-race">')
+        for x in r["rows"]:
+            nm = (f'<a class="lh-name v2-tap" href="{clean(x["href"])}">{clean(x["name"])}</a>' if x["href"]
+                  else f'<span>{clean(x["name"])}</span>')
+            o.append(f'<div class="pc-rr{" pc-me" if x["me"] else ""}"><span class="pc-rn"><span class="pc-rk">'
+                     f'{clean(x["rank"])}</span>{nm}</span><span class="pc-bar"><span style="width:{clean(x["w"])}">'
+                     f'</span></span><b>{clean(x["keep"])}</b></div>')
+            if x["cut"]:
+                o.append(f'<div class="pc-cut">{clean(r["line"])}</div>')
+        o.append("</div>" + (f'<p class="lh-sub">{clean(r["more"])}</p>' if r["more"] else "")
+                 + (f'<p class="v2-p">{clean(r["text"])}</p>' if r["text"] else "") + "</section>")
+    lk = k.get("likes")
+    if lk:
+        o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">'
+                 f'Keepers like him</h2>{_info(ids, "keep_like", lk["band"])}</div><div class="v2-scroll">'
+                 '<table class="lh-table pc-like"><thead><tr><th>Player</th><th>Team</th><th>OVR</th><th>POT</th>'
+                 '<th>Keep</th></tr></thead><tbody>')
+        for z in lk["rows"]:
+            me = ' class="pc-me"' if z["me"] else ""
+            o.append(f'<tr{me}><td><a class="lh-name v2-tap" href="{clean(z["href"])}">{clean(z["name"])}</a></td>'
+                     f'<td>{clean(z["team"])}</td><td>{clean(z["ovr"])}</td><td>{clean(z["pot"])}</td>'
+                     f'<td>{clean(z["keep"])}</td></tr>')
+        o.append(f'</tbody></table></div><div class="lh-table-note">{clean(lk["text"])}</div></section>')
+    o.append("</div>")
+    return "".join(o)
+
+
+def _ev(items: list, empty: str) -> str:
+    if not items:
+        return f'<p class="v2-p">{clean(empty)}</p>'
+    return "".join(f'<div class="pc-ev"><b>{clean(x["season"])}</b><span>{clean(x["text"])}</span></div>'
+                   for x in items)
+
+
+def _history_html(hs: dict) -> str:
+    o = ['<div class="v2-pane" data-pane-of="history" hidden>'
+         '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Ownership</h2>'
+         + _ev(hs["own"], "Never on a league roster.") + "</section>"
+         '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Draft</h2>'
+         + _ev(hs["drafts"], "Never drafted in this league.") + "</section>"
+         '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Trades</h2>'
+         + _ev(hs["trades"], "Never traded in this league.") + "</section>"
+         '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Record book</h2>']
     if hs["records"]:
-        o.append("".join(f'<div class="v2-li"><span class="v2-minw"><b>{clean(r["record"])}</b>'
+        o.append("".join(f'<div class="pc-rec"><span class="v2-minw"><b>{clean(r["record"])}</b>'
                          f'<span class="lh-sub">{clean(r["detail"])}</span></span>'
-                         f'<span class="lh-num">{clean(r["rank"])} &middot; {clean(r["value"])}</span></div>'
+                         f'<span class="pc-rkp">{clean(r["rank"])} &middot; {clean(r["value"])}</span></div>'
                          for r in hs["records"]))
     else:
         o.append('<p class="v2-p">No record-book entries.</p>')
-    o.append("</section></div></div></div></div>")
+    o.append("</section></div>")
     return "".join(o)
+
+
+def card_html(cv: dict) -> str:
+    """One player's card (PC1, direction A): the hero band, the OVR / POT /
+    DUR tiles, then Season / Schedule / Career / Keeper / History. Compare
+    sits in the screen's top bar (card_screen; the page sets its link)."""
+    key = cv["key"]
+    ids = _CardIds(f"c-{key}-")
+    h = cv["hero"]
+    tcls = f'lh-t-{h["chip"]["slot"]}' if h["chip"]["slot"] else ""
+    o = [f'<div class="v2-cardwrap pc{" " + tcls if tcls else ""}" data-card-key="{clean(key)}">',
+         _hero_html(cv, ids, tcls), _tiles_html(cv, ids), '<div class="v2-pane-host pc-panes">',
+         '<div class="lh-seg pc-tabs" role="tablist" data-seg="card">'
+         + "".join(f'<button type="button" role="tab" data-pane="{k}" aria-selected="{"true" if i == 0 else "false"}">'
+                   f'{lab}</button>' for i, (k, lab) in enumerate(TABS)) + "</div>",
+         _season_html(cv["season"], ids, tcls), _sched_html(cv["sched"], ids), _career_html(cv["career"], ids),
+         _keeper_html(cv["keeper"], ids), _history_html(cv["history"]), "</div></div>"]
+    return "".join(o)
+
+
+# PC1: the card's own stylesheet. It rides ONCE in the card index (publish:
+# the index part; preview: #v2-cards), inserted by the page on the first card
+# it opens, so the first load does not carry it (card_css adds the viewer's
+# fit colours, one rule per manager). Tokens only: no hex, no px.
+CARD_CSS = """
+.pc{display:flex;flex-direction:column}
+.pc-hero{position:relative;overflow:hidden;min-height:calc(var(--headshot-hero) + var(--headshot-feature) - var(--space-24));padding:var(--space-16);padding-right:var(--headshot-feature);display:flex;flex-direction:column;gap:var(--space-10);color:var(--ink-on-dark);background:radial-gradient(120% 90% at 85% 100%,var(--team) 0,var(--team-ink) 75%)}
+.pc-hero[data-band="fa"]{background:radial-gradient(120% 90% at 85% 100%,var(--seq-3) 0,var(--dark-raised) 75%)}
+.pc-hero::after{content:"";position:absolute;inset:0;pointer-events:none;background-image:repeating-linear-gradient(115deg,color-mix(in srgb,var(--surface) 7%,transparent) 0 0.12em,transparent 0.12em 0.9em)}
+.pc-who{position:relative;z-index:2;display:flex;flex-direction:column;gap:var(--space-6);min-width:0}
+.pc-name{margin:0;font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;line-height:1;letter-spacing:var(--type-display-xl-ls);text-wrap:balance;overflow-wrap:anywhere}
+.pc-bio{margin:0;font-size:var(--type-meta-size);font-weight:700;color:var(--ink-on-dark)}
+.pc-chips{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center}
+.pc-hero .lh-status{background:var(--surface);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-10)}
+.pc-tchip{display:inline-flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size);font-weight:800;color:var(--ink-on-dark);text-decoration:none}
+.pc-tchip::before{content:"";display:inline-block;width:var(--space-10);height:var(--space-10);border-radius:var(--radius-3);background:var(--team-tint);margin-right:var(--space-6)}
+.pc-hero[data-band="fa"] .pc-tchip::before{background:var(--ink-on-dark-3)}
+.pc-note{margin:0;font-size:var(--type-small-size);color:var(--ink-on-dark)}
+.pc-arch{position:relative;z-index:2;margin-top:auto;display:flex;flex-direction:column;gap:var(--space-2)}
+.pc-arch .v2-arch-h{color:var(--ink-on-dark)}
+.pc-archk{font-size:var(--type-small-size);font-weight:700;color:var(--ink-on-dark-2)}
+.pc-arch .lh-info button{color:var(--ink-on-dark)}
+.pc-photo{position:absolute;right:0;bottom:0;z-index:1;width:calc(var(--headshot-hero) + var(--space-24) * 2);height:calc(var(--headshot-hero) + var(--space-24) * 2);display:flex;align-items:flex-end;justify-content:center}
+.pc-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+.pc-photo[data-photo-kind="framed"],.pc-photo[data-photo-kind="none"]{right:var(--space-16);bottom:var(--space-16);width:var(--headshot-feature);height:var(--headshot-feature);border-radius:var(--radius-14);overflow:hidden;background:var(--team-tint);box-shadow:0 0 0 var(--space-2) var(--team-tint);align-items:center}
+.pc-hero[data-band="fa"] .pc-photo[data-photo-kind="framed"],.pc-hero[data-band="fa"] .pc-photo[data-photo-kind="none"]{background:var(--surface-sunken);box-shadow:0 0 0 var(--space-2) var(--ink-on-dark-3)}
+.pc-photo[data-photo-kind="framed"] img{object-fit:cover;object-position:center}
+.pc-photo[data-photo-kind="cut"] .v2-ini{display:none}
+.pc-photo .v2-ini{color:var(--team-ink,var(--ink-3))}
+.pc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-8);padding:var(--space-12) var(--space-16);background:var(--surface);border-bottom:var(--hairline) solid var(--line)}
+.pc-tile{border:var(--hairline) solid var(--line);border-radius:var(--radius-12);padding:var(--space-8) var(--space-10);display:flex;flex-direction:column;align-items:center;gap:var(--space-2);text-align:center;min-width:0}
+.pc-tile .v2-kpi-head{justify-content:center}
+.pc-tile.pc-main{border-color:var(--team,var(--axis-strong));background:var(--team-tint,var(--surface-subtle))}
+.pc-tv{font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.pc-flat{color:var(--ink-3)}
+.pc-tile .lh-delta{white-space:normal}
+.pc-tabs{position:sticky;top:0;z-index:5;margin:var(--space-14) var(--space-12) 0}
+.pc-panes{display:flex;flex-direction:column}
+.pc-panes>.v2-pane{padding:var(--space-12);display:flex;flex-direction:column;gap:var(--space-12)}
+.pc .lh-grades.v2-g9{grid-template-columns:repeat(3,minmax(0,1fr))}
+.pc .v2-last td:first-child{white-space:nowrap}
+.pc .v2-cline .lh-c-line{stroke:var(--team,var(--ink-2))}
+.pc .v2-cline .v2-dot{fill:var(--team,var(--ink-2))}
+.pc-vonly{display:none}
+#hub[data-viewer] .pc-vonly{display:block}
+#hub[data-viewer] span.pc-vonly{display:inline}
+#hub[data-viewer] .pc-noview{display:none}
+.pc-leg{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-10);margin:0;font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
+.pc-leg.pc-vonly{display:none}
+#hub[data-viewer] .pc-leg.pc-vonly{display:flex}
+.pc-leg span{display:inline-flex;align-items:center;gap:var(--space-4)}
+.pc-k{display:inline-block;width:var(--space-10);height:var(--space-10);border-radius:var(--radius-3);background:var(--line-soft);border:var(--hairline) solid var(--line)}
+.pc-ks{background:var(--grade-a-tint);border-color:var(--grade-a)}
+.pc-ko{background:var(--status-q-tint);border-color:var(--status-q)}
+.pc-kb{box-shadow:inset 0 calc(var(--space-4) * -1) 0 var(--seq-2)}
+.pc-wkh{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-8);margin-top:var(--space-8)}
+.pc-wkh b{font-family:var(--font-display);font-size:var(--type-display-sm-size)}
+.pc-wkh>span{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2);text-align:right}
+.pc-wkh em{font-style:normal;color:var(--up)}
+.pc-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-2)}
+.pc-d{border-radius:var(--radius-6);min-height:var(--tap-min);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:var(--type-small-size);line-height:1.15;background:var(--line-soft);color:var(--ink-3);font-weight:700;text-align:center;overflow-wrap:anywhere}
+.pc-d b{font-family:var(--font-display);font-size:var(--type-meta-size);color:inherit}
+.pc-d.pc-g{background:var(--surface-sunken);color:var(--ink-2)}
+.pc-d.pc-past{opacity:0.4}
+.pc-d.pc-b2b{box-shadow:inset 0 calc(var(--space-4) * -1) 0 var(--seq-2)}
+.pc-keep{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-14);align-items:center}
+.pc-ring .pc-ring-arc{stroke:var(--team,var(--ink-strong))}
+.pc-ring text{font-family:var(--font-display);font-weight:700;font-size:var(--type-display-sm-size);fill:var(--ink)}
+.pc-kline{display:flex;flex-direction:column;gap:var(--space-4);font-size:var(--type-body-size);font-weight:700;min-width:0}
+.pc-race{display:flex;flex-direction:column}
+.pc-rr{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:var(--space-8);align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size)}
+.pc-rn{display:flex;align-items:center;gap:var(--space-4);min-width:0}
+.pc-rk{color:var(--ink-3);font-variant-numeric:tabular-nums}
+.pc-rr b{text-align:right;font-variant-numeric:tabular-nums}
+.pc-bar{display:block;height:var(--space-8);border-radius:var(--radius-pill);background:var(--seq-1);overflow:hidden}
+.pc-bar>span{display:block;height:100%;background:var(--seq-2);background:color-mix(in srgb,var(--team,var(--seq-3)) 40%,var(--surface))}
+.pc-rr.pc-me{font-weight:800}
+.pc-rr.pc-me .pc-bar>span{background:var(--team,var(--seq-3))}
+.pc-cut{border-top:var(--space-2) dashed var(--seq-2);margin:var(--space-4) 0;padding-top:var(--space-2);font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-align:right}
+.pc-like tr.pc-me td{background:var(--team-tint,var(--surface-subtle));font-weight:800}
+.pc-ev{display:grid;grid-template-columns:minmax(0,4.6em) minmax(0,1fr);gap:var(--space-10);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
+.pc-ev b{font-family:var(--font-display);color:var(--ink-2)}
+.pc-rec{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-8);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft)}
+.pc-rec .lh-sub{display:block}
+.pc-rkp{align-self:start;font-size:var(--type-meta-size);font-weight:700;background:var(--team-tint,var(--surface-sunken));color:var(--team-ink,var(--ink-2));border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);white-space:nowrap}
+@media (min-width:{{bp-wide}}){
+ .pc-tabs{top:calc(var(--tap-min) + var(--space-8) + var(--hairline))}
+}
+"""
+
+
+def card_css(managers) -> str:
+    """CARD_CSS plus the viewer's fit colours: manager i's letters are the
+    day's classes f<i>s (a start: green), f<i>o (only by benching someone:
+    amber); the "I'm..." pick (#hub[data-viewer]) chooses whose."""
+    rules = []
+    for i, m in enumerate(managers):
+        v = f'#hub[data-viewer="{m}"]'
+        rules.append(f"{v} .pc-d.f{i}s{{background:var(--grade-a-tint);color:var(--grade-a)}}"
+                     f"{v} .pc-d.f{i}o{{background:var(--status-q-tint);color:var(--status-q)}}")
+    return CARD_CSS + "".join(rules)

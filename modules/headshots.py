@@ -55,6 +55,7 @@ IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 IGNORED = ("thumbs.db", "desktop.ini")
 SLUG_FILE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*\.webp$")
 PUSH_HINT = "Then run: python scripts\\state.py push"
+CUT_DIRNAME = "cutouts"              # PC1: assets/headshots/cutouts/ (headshot_cutouts.CUT_DIRNAME)
 
 
 class HeadshotError(RuntimeError):
@@ -96,6 +97,8 @@ def library(base_path=".", lib: Path = None) -> Dict[str, Path]:
     out, bad = {}, []
     for p in sorted(d.iterdir()):
         if _ignored(p):
+            continue
+        if p.is_dir() and p.name == CUT_DIRNAME:          # PC1: the cut-outs (modules/headshot_cutouts.py)
             continue
         if p.is_dir() or not SLUG_FILE.match(p.name):
             bad.append(p.name)

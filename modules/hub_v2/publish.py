@@ -119,21 +119,47 @@ def refusal(base, out_dir) -> str:
     return scratch_refusal(b, o / "index.html")
 
 
-def card_html_all(payload: dict, cards_obj: dict) -> dict:
-    """{key: the new card's HTML} for every Players row with a card."""
+def card_photos(base, cards_obj: dict) -> dict:
+    """PC1: {key: {"path", "kind"}} -- each card's headshot to serve: his
+    cut-out ("cut") unless rejected or missing, else the original ("framed";
+    modules/headshot_cutouts.choose). No base: the originals, framed."""
+    photos = cards_obj.get("photos") or {}
+    if base is None:
+        return {k: {"path": v, "kind": "framed"} for k, v in photos.items()}
+    from .. import headshot_cutouts
+    return headshot_cutouts.choose(base, photos)
+
+
+def card_css(payload: dict) -> str:
+    """PC1: the cards' own stylesheet, once (page_players.card_css; tokens
+    filled), for the card index."""
+    from . import page_players, tokens
+    order = list((payload.get("v2") or {}).get("team_order") or payload["rosters"].keys())
+    return tokens.fill(page_players.card_css(order))
+
+
+def card_html_all(payload: dict, cards_obj: dict, photos: dict = None) -> dict:
+    """{key: the new card's HTML} for every Players row with a card. photos
+    (card_photos): which headshot each card frames or stands in its band."""
     from . import card, page_players
-    return {k: page_players.card_html(v) for k, v in card.views(payload, cards_obj).items()}
+    photos = card_photos(None, cards_obj) if photos is None else photos
+    out = {}
+    for k, v in card.views(payload, cards_obj).items():
+        v["hero"]["photo"] = (photos.get(k) or {}).get("kind") or "none"
+        out[k] = page_players.card_html(v)
+    return out
 
 
 def preview_cards(base, payload: dict, cards_obj: dict) -> dict:
     """The plaintext preview's new cards: {"cards": {key: {"html", "photo":
-    a data URI or None}}} (embedded in DIR/hub_v2_preview.html only)."""
+    a data URI or None}}, "css"} (embedded in DIR/hub_v2_preview.html only)."""
     from .. import headshots
     out = {}
-    for k, h in card_html_all(payload, cards_obj).items():
-        ph = cards_obj["photos"].get(k)
-        out[k] = {"html": h, "photo": headshots.data_uri(Path(base) / ph) if ph else None}
-    return {"v": 2, "cards": out}
+    ph = card_photos(base, cards_obj)
+    for k, h in card_html_all(payload, cards_obj, ph).items():
+        p = ph.get(k)
+        out[k] = {"html": h, "photo": headshots.data_uri(Path(base) / p["path"]) if p else None}
+    return {"v": 2, "cards": out, "css": card_css(payload)}
 
 
 def card_files(base, payload: dict, cards_obj: dict, root_key: bytes, terms=()) -> tuple:
@@ -150,20 +176,23 @@ def card_files(base, payload: dict, cards_obj: dict, root_key: bytes, terms=()) 
         return {"file": rel, "key": hub_crypto.b64(k)}
 
     idx, card_sizes, photo_sizes = {}, [], []
-    for k, h in sorted(card_html_all(payload, cards_obj).items()):
+    phs = card_photos(base, cards_obj)                              # PC1: cut-outs where there are
+    for k, h in sorted(card_html_all(payload, cards_obj, phs).items()):
         ref = put(hub_cards.CARD_DIR, hub_cards._gz({"html": h}))
         card_sizes.append(len(files[ref["file"]]))
-        ph = cards_obj["photos"].get(k)
+        ph = phs.get(k)
         pref = None
         if ph:
-            pref = put(hub_cards.PHOTO_DIR, (Path(base) / ph).read_bytes())
+            pref = put(hub_cards.PHOTO_DIR, (Path(base) / ph["path"]).read_bytes())
             photo_sizes.append(len(files[pref["file"]]))
         idx[k] = {"card": ref, "photo": pref}
-    ref = put(hub_cards.CARD_DIR, hub_cards._gz({"v": 2, "cards": idx}))
+    ref = put(hub_cards.CARD_DIR, hub_cards._gz({"v": 2, "cards": idx, "css": card_css(payload)}))
     srt = sorted(card_sizes)
     rep = {"cards": len(idx), "index_bytes": len(files[ref["file"]]),
            "card_bytes_median": srt[len(srt) // 2] if srt else 0, "card_bytes_max": srt[-1] if srt else 0,
            "photo_bytes_median": sorted(photo_sizes)[len(photo_sizes) // 2] if photo_sizes else 0,
+           "photo_bytes_max": max(photo_sizes) if photo_sizes else 0,
+           "cutouts": sum(1 for v in phs.values() if v["kind"] == "cut"),
            "photos": len(photo_sizes), "files": len(files)}
     return files, ref, rep
 

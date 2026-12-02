@@ -12,9 +12,13 @@ charts. The old card's archetype (player_card_builder.classify_archetype,
 card["archetype"]) is NEVER read: only the ratings' archetype appears, and
 only when enabled (or in a --archetype-preview build, marked).
 
-    view(card, row, ctx) -> {"key", "hero", "season", "career", "keeper",
-                             "history"}: strings, plus percentage strings for
-                             the bars (the engine scales them)
+    view(card, row, ctx) -> {"key", "hero", "season", "sched", "career",
+                             "keeper", "history"}: strings, plus percentage
+                             strings for the bars (the engine scales them)
+PC1 (12-02): the hero band's team slot, the Schedule tab (sched_view, from
+v2.players.card_sched: modules/hub_v2/pcard.schedule), the Keeper tab's ring,
+the team's keeper race and keepers like him (pcard.race / pcard.likes, from
+the payload's rosters and Players rows); the age curve is gone.
 4a3: the Season tab's minutes line (MIN and MIN delta, the Players row's
 strings) and the last-5 table's MIN (the row's min_g: a game's minutes as
 soon as its day has them; "loading" before; a dash on an injured day).
@@ -38,7 +42,8 @@ LAST_N = 5
 # the line charts' frame (viewBox units; the design's 356-wide phone chart)
 W, H = 356, 160
 X0, X1, Y0, Y1 = 36, 300, 12, 128
-AGE_LO, AGE_HI = 20, 37
+NDASH = "\u2013"
+KEEP_R = 35                     # the Keeper tab's ring radius (viewBox units)
 # 4c2 (4c1 decision 9): past this many games the game-by-game BarChart becomes
 # a line. At 40 a bar is about 5 px wide in the 356-px phone chart with the
 # design's 4 px gaps, and its tap column about 9 px; past it the bars blur into
@@ -175,36 +180,132 @@ def line(points: list, ylab, aria: str, mark: Optional[int] = None, ref: Optiona
             "grid": grid, "labels": labels, "hits": hits, "dot": {"cx": _f(xs[k]), "cy": _f(ys[k])}, "empty": ""}
 
 
-def age_curve(age, curve: dict) -> dict:
-    """The Keeper tab's age curve: the NBA's expected change in fantasy scoring
-    from one season to the next, by age (ratings.age_multiplier on config
-    ratings.skill.age_curve, the curve POT uses since 4a4), his age marked."""
-    from ..ratings import age_multiplier
-    pts = []
-    for a in range(AGE_LO, AGE_HI + 1):
-        ch = 100.0 * (age_multiplier(a, curve) - 1.0)
-        pts.append((str(a), ch, f"at {a}: {_signed1(ch)}% next season"))
-    mark = None
-    text = "No age on record: no place on the curve."
-    if age is not None:
-        a = int(age)
-        if AGE_LO <= a <= AGE_HI:
-            mark = a - AGE_LO
-        ch = 100.0 * (age_multiplier(a, curve) - 1.0)
-        text = f"At {a}, the NBA age curve expects {_signed1(ch)}% fantasy scoring next season."
-    ch = line(pts, lambda v: f"{_signed1(v)}%", "The NBA age curve: the expected change in a player's "
-              "scoring from one season to the next, by age" + (f", with him at {int(age)}" if age is not None else ""),
-              mark=mark)
-    if mark is None:
-        ch["dot"] = None
-    return {"chart": ch, "text": text}
+def _dl(iso: str) -> str:
+    d = date.fromisoformat(str(iso)[:10])
+    return f"{d:%a} {d.day}"
+
+
+def _md(iso: str) -> str:
+    d = date.fromisoformat(str(iso)[:10])
+    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+
+
+def _starts(n: int) -> str:
+    return f"{n} start" + ("" if n == 1 else "s")
+
+
+SCHED_ERR = "The schedule couldn't update on this run."
+
+
+def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> dict:
+    """The Schedule tab's strings: his games over the card's three fantasy
+    weeks and, per manager (index i in the team order), each day's fit class
+    "f<i><letter>" (pcard's letters; the page shows the viewer's). Each
+    week's head: "N games" (from today on) and, per manager, "+M starts for
+    you" (Advice's starts rule, pcard) or "M starts" for his own team."""
+    if not sc or sc.get("error") or key not in (sc.get("cards") or {}):
+        return {"error": SCHED_ERR, "weeks": [], "fit_for": {}}
+    c = sc["cards"][key]
+    today = sc["today"]
+    join = sc.get("join")
+    letters = {m: c["fit"][m]["c"] for m in managers}
+    weeks, j = [], 0
+    for wi, wk in enumerate(c["weeks"]):
+        cells, games, idx = [], 0, []
+        for iso, opp, b2b in wk["days"]:
+            past = iso < today
+            fit = [letters[m][j] for m in managers]
+            cls = " ".join(f"f{i}{x}" for i, x in enumerate(fit) if x not in ("-", "p"))
+            cells.append({"day": _dl(iso), "opp": opp, "b2b": bool(b2b and opp), "past": past, "cls": cls})
+            if opp and not past:
+                games += 1
+                idx.append(j)
+            j += 1
+        rest = wk["days"][0][0] < today
+        plus = {}
+        for m in managers:
+            f = c["fit"][m]
+            mm = int(f["m"][wi])
+            ls = [letters[m][x] for x in idx]
+            if f["own"]:
+                plus[m] = _starts(mm)
+            elif not ls:
+                plus[m] = ""
+            elif "n" in ls:
+                plus[m] = ""
+            elif all(x == "j" for x in ls) and join:
+                plus[m] = f"joins {_md(join)}"
+            else:
+                plus[m] = f"+{_starts(mm)} for you"
+        weeks.append({"label": f"Wk {wk['w']}" + (" \u00b7 rest" if rest else ""),
+                      "games": f"{games} game" + ("" if games == 1 else "s"), "plus": plus, "cells": cells})
+    return {"error": "", "weeks": weeks, "fit_for": {m: team_of.get(m, m) for m in managers}}
+
+
+def keep_ring(pct: Optional[int]) -> Optional[str]:
+    """The keep ring's stroke-dasharray (radius KEEP_R)."""
+    if pct is None:
+        return None
+    c = 2 * math.pi * KEEP_R
+    return f"{c * pct / 100.0:.1f} {c:.1f}"
+
+
+def race_view(rc: dict, key: str, name: str, team: str) -> dict:
+    """The team's keeper race (pcard.race): the first RACE_SHOW rows, his own
+    row added after them when he is further down, the dashed line after the
+    keeper line, the "+K more" note and the line under it."""
+    from .pcard import RACE_SHOW, _pct_num
+    from .players import ordinal
+    line = int(rc["line"])
+    order = rc["order"]
+    me = next((r for r in order if r["card"] == key or r["name"] == name), None)
+    shown = list(order[:RACE_SHOW])
+    if me is not None and me["rank"] > RACE_SHOW:
+        shown.append(me)
+    rows = []
+    for r in shown:
+        rows.append({"rank": f"{r['rank']}.", "name": r["name"], "href": f"#/players/{r['card']}" if r["card"] else "",
+                     "keep": r["keep"], "w": r["w"], "me": r is me, "cut": r["rank"] == line and line < len(order)})
+    rest = [r for r in order if r not in shown]
+    more = ""
+    if rest:
+        top = max((_pct_num(r["keep"]) or 0) for r in rest)
+        more = f"+{len(rest)} more, {top}% or less"
+    if me is None:
+        text = ""
+    elif me["rank"] < line:
+        text = f"He's {ordinal(me['rank'])}: inside the {line}."
+    elif me["rank"] == line:
+        text = f"He's {ordinal(me['rank'])}: the last of the {line} spots."
+    else:
+        k = me["rank"] - line
+        text = f"He's {ordinal(me['rank'])}: {k} place{'s' if k != 1 else ''} outside the {line}."
+    own = f"{team}'" if team.endswith("s") else f"{team}'s"            # "Glass Cannons' keeper race"
+    return {"title": f"{own} keeper race", "spots": f"{line} spots", "line": f"{line} keeper spots",
+            "rows": rows, "more": more, "text": text}
+
+
+def likes_view(lk: Optional[dict], age) -> Optional[dict]:
+    if lk is None:
+        return None
+    band = f"age {lk['lo_age']} to {lk['hi_age']}, OVR {lk['lo_ovr']} to {lk['hi_ovr']}"
+    rows = []
+    for z in lk["rows"]:
+        ros = z["kind"] == "rostered"
+        rows.append({"name": z["name"], "href": f"#/players/{z['key']}", "team": z["chip"]["team"] if ros else "Free agent",
+                     "ovr": z["ovr"], "pot": z["pot"], "keep": z["keep"] if ros else NDASH, "me": z["key"] == lk["key"]})
+    young = age is not None and float(age) < 26
+    return {"band": band + (" (widened)" if lk["widened"] else ""), "rows": rows,
+            "text": ("Young players near his level, and how likely their teams are to keep them." if young else
+                     "Players near his age and level, and how likely their teams are to keep them.")}
 
 
 def view(card: dict, row: dict, ctx: dict) -> dict:
     """The new card's strings for one player. card: hub_cards.build's card
     (every season's games: the preview's, or the published card with its
     history re-joined); row: his v2 Players row; ctx: {"season": the current
-    season key, "curve": ratings' age curve, "team_size": {manager: n}}."""
+    season key, "team_size": {manager: n}, PC1's "sched", "managers", "team_of",
+    "race" and "rows": views() builds them}."""
     name = card["player_name"]
     if name != row["name"]:
         raise CardError(f"card {card.get('card')}: the card is {name}, the Players row {row['name']}")
@@ -228,6 +329,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     # "new": since MM-DD; "note" (IA1): the NBA report's call on his next game, the commissioner's call
     notes = [c["text"] for c in card.get("status") or [] if c.get("kind") in ("new", "note")]
     hero = {"name": name, "bio": bio, "ini": row["ini"], "chip": row["chip"], "m": row["m"],
+            "slot": row["chip"].get("slot") or "",                  # PC1: the band's colour ("" grey)
             "chips": row["chips"], "healthy": row["healthy"], "notes": notes,
             "ovr": row["ovr"], "ovr_d": (row["ovr_d"] or {}).get("long", ""),
             "ovr_dir": (row["ovr_d"] or {}).get("dir", ""), "ring": (row["ring"] or {}).get("hero"),
@@ -297,16 +399,20 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
                       "He has not been on a league roster before."}
 
     # ---------------------------------------------------------------- keeper
+    from .pcard import _pct_num, likes as _likes
     if rostered:
         kp = card.get("keep_k5_pct") or DASH
         keeper = {"keep": kp, "keep_ctx": card.get("keep_text") or "",
                   "rank": f"{row['keep_rank']} of {ctx['team_size'].get(row['m'], DASH)} on {row['chip']['team']}"
                   if row["keep_rank"] else DASH,
-                  "pot": row["pot"], "pot_d": hero["pot_d"], "pot_dir": hero["pot_dir"]}
+                  "pot": row["pot"], "pot_d": hero["pot_d"], "pot_dir": hero["pot_dir"],
+                  "ring": keep_ring(_pct_num(kp))}
+        rc = (ctx.get("race") or {}).get(row["m"])
+        keeper["race"] = race_view(rc, row["key"], name, row["chip"]["team"]) if rc else None
     else:
         keeper = {"keep": DASH, "keep_ctx": "Free agents have no keep chance.", "rank": DASH,
-                  "pot": DASH, "pot_d": "", "pot_dir": ""}
-    keeper["curve"] = age_curve(age, ctx["curve"])
+                  "pot": DASH, "pot_d": "", "pot_dir": "", "ring": None, "race": None}
+    keeper["likes"] = likes_view(_likes(ctx.get("rows") or [], row["key"]) if row["key"] else None, age)
 
     # ---------------------------------------------------------------- history
     own = []
@@ -338,21 +444,28 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
         records.append({"record": r["record"], "rank": f"#{r['rank']}", "value": vt,
                         "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
     history = {"own": own, "drafts": drafts, "trades": trades, "records": records}
-    return {"key": card.get("card") or row["key"], "hero": hero, "season": season, "career": career,
-            "keeper": keeper, "history": history}
+    sched = sched_view(ctx.get("sched"), row["key"], list(ctx.get("managers") or []), ctx.get("team_of") or {})
+    return {"key": card.get("card") or row["key"], "hero": hero, "season": season, "sched": sched,
+            "career": career, "keeper": keeper, "history": history}
 
 
 def views(payload: dict, cards_obj: dict) -> dict:
     """{card key: view} for every player in payload v2's Players list that
     has a card (hub_cards.build's output for the same payload)."""
     from ..data_loader import CURRENT_SEASON
-    from ..ratings import config as rcfg
     v2 = payload["v2"]
     rows = {z["key"]: z for z in v2["players"]["rows"] if z["key"]}
     missing = sorted(set(rows) - set(cards_obj["cards"]))
     if missing:
         raise CardError(f"no card built for {missing[:5]}")
-    from ..ratings import skill_config
-    ctx = {"season": CURRENT_SEASON, "curve": skill_config(rcfg(), "pot")["age_curve"],   # 4a4: POT's NBA curve
-           "team_size": {m: str(len(rb["players"])) for m, rb in payload["rosters"].items()}}
+    from .pcard import race
+    order = list(v2.get("team_order") or payload["rosters"].keys())
+    ctx = {"season": CURRENT_SEASON,
+           "team_size": {m: str(len(rb["players"])) for m, rb in payload["rosters"].items()},
+           # PC1: the Schedule tab's data, the keeper races (once per team), every row for "keepers like him"
+           "sched": v2["players"].get("card_sched"), "managers": order,
+           "team_of": {m: v2["teams"][m]["team"] for m in order if m in (v2.get("teams") or {})},
+           "race": {m: race(payload["rosters"][m], v2["teams"][m]) for m in order
+                    if m in payload["rosters"] and m in (v2.get("teams") or {})},
+           "rows": list(v2["players"]["rows"])}
     return {k: view(cards_obj["cards"][k], rows[k], ctx) for k in sorted(rows)}

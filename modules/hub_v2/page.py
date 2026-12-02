@@ -1603,8 +1603,11 @@ var cardsP=null,photos={},shownKey=null;
 function cardIndex(){
   if(cardsP){return cardsP;}
   var el=document.getElementById('v2-cards');
-  cardsP=el?Promise.resolve(JSON.parse(el.textContent)):
-    ((window.HUB&&window.HUB.cards)?window.HUB.cards():Promise.reject(new Error('no cards')));
+  cardsP=(el?Promise.resolve(JSON.parse(el.textContent)):
+    ((window.HUB&&window.HUB.cards)?window.HUB.cards():Promise.reject(new Error('no cards')))).then(function(ix){
+    if(ix.css&&!document.getElementById('v2-card-css')){             // PC1: the cards' stylesheet, once
+      var st=document.createElement('style');st.id='v2-card-css';st.textContent=ix.css;document.head.appendChild(st);}
+    return ix;});
   cardsP.catch(function(){cardsP=null;});
   return cardsP;
 }
@@ -1642,11 +1645,13 @@ function showCard(key){
   var cur=body.querySelector('[data-card-key]');
   if(cur&&cur.getAttribute('data-card-key')===key){return;}
   shownKey=key;
+  var cmp=document.getElementById('card-cmp');if(cmp){cmp.hidden=true;}
   var wait=document.createElement('p');wait.className='v2-card-load';wait.textContent='Opening the card\u2026';
   body.textContent='';body.appendChild(wait);
   cardOf(key).then(function(c){
     if(shownKey!==key){return;}
     body.innerHTML=c.html;                         // the engine's HTML: every string through clean()
+    if(cmp){cmp.href='#/players/compare/'+key;cmp.hidden=false;}   // PC1: Compare, in the top bar
     var seg=body.querySelector('.lh-seg[data-seg]');if(seg&&seen.card){pick(seg,seen.card);}
     photoOf(c,key).then(function(u){putPhoto(body.querySelector('[data-photo-slot]'),u);},function(){});
   },function(err){if(shownKey===key){cardMessage(body,err);}});

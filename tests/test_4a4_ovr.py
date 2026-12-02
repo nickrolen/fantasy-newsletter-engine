@@ -118,11 +118,11 @@ def test_prov_shows_on_the_table_the_hero_compare_and_the_roster_grid(monkeypatc
     sec = re.search(r'data-route="players"(.*?)</section></div></section>', h, re.S).group(1)
     assert sec.count('<span class="v2-prov">Prov.</span>') == 1
     card = v2pub.card_html_all(p, synth_cards(p))[z["key"]]
-    assert '<span class="v2-prov">OVR Prov.</span>' in card
+    assert re.search(r'<div class="pc-tile pc-main">.*?<span class="v2-prov">Prov\.</span>', card)   # PC1: in OVR's tile
     tip = infotips.tip("prov")
     assert tip[1] == "Small sample: this rating will settle as he plays more."
     others = [c for k, c in v2pub.card_html_all(p, synth_cards(p)).items() if k != z["key"]]
-    assert not any("OVR Prov." in c for c in others)
+    assert not any('<span class="v2-prov">Prov.</span>' in c for c in others)
     assert "p.prov" in h and "'Prov.'" in h                                      # Compare draws it from the data
 
 
