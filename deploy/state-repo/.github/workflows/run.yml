@@ -257,6 +257,11 @@ jobs:
         uses: actions/checkout@v6
         with:
           path: state
+          # The branch's tip when this job starts, NOT the event's commit: a run
+          # queued behind another in the group (five phone entries in a few
+          # minutes, 12-02) would otherwise start from the commit its event saw,
+          # and its push would find the repo moved (rescue branch, #55).
+          ref: ${{ github.event.repository.default_branch }}
 
       - name: ENGINE_COMMIT
         id: pin

@@ -208,3 +208,10 @@ def test_the_catch_up_without_an_issue_event_applies_the_open_entries(tmp_path, 
     # the nightly's row is this run's effect
     text = _effect(base, out, [{"mode": "nightly", "outcome": "ok"}])
     assert text.startswith("**Effect**")
+
+
+def test_the_state_checkout_takes_the_branch_tip_not_the_event_commit():
+    # 12-02 (#55): five entries in a few minutes; a run queued behind another
+    # started from its event's commit and its push found the repo moved.
+    state = next(s for s in _steps() if s.get("id") == "state")
+    assert state["with"]["ref"] == "${{ github.event.repository.default_branch }}"
