@@ -49,6 +49,7 @@ from . import page_players as pp
 from . import page_market as pm
 from . import page_league as pl
 from . import page_sched as ps
+from . import tones
 from . import page_manager as pmg
 from . import page_stats as pst
 from . import page_box as pbx
@@ -290,6 +291,7 @@ button.v2-dchip[aria-selected="true"]{background:var(--dark);color:var(--ink-on-
 }
 """
 LAYOUT_CSS += ps.CSS                       # 5d2: Team > Schedule, Matchups > Next week
+LAYOUT_CSS += tones.CSS                    # S7: the week colours (every screen that tones a week)
 # 4c2: one rule per Detailed chip group: the table shows a column when its
 # data-group is one of the column's groups; the group's note shows likewise
 LAYOUT_CSS += "".join(f'.v2-rt[data-mode="detailed"][data-group="{g}"] .v2-g-{g}{{display:table-cell}}\n'

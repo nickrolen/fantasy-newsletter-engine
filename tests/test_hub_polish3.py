@@ -267,7 +267,9 @@ def test_nothing_scores_the_win_pct_history():
     names = {p.relative_to(ROOT).as_posix() for d in ("modules", "scripts") for p in (ROOT / d).glob("*.py")
              if "winprob" in p.read_text(encoding="utf-8")}
     assert names == {"modules/winprob_history.py", "modules/hub_matchups.py", "modules/hub_state.py",
-                     "modules/hub_charts.py", "scripts/refresh_lines.py", "scripts/backfill_winprob.py"}
+                     "modules/hub_charts.py", "scripts/refresh_lines.py", "scripts/backfill_winprob.py",
+                     # S7: TS1's Team > Stats shows it (time ahead, comebacks, collapses); it never scores it
+                     "modules/team_stats.py"}
     for scorer in ("modules/calibration_log.py", "modules/backtest_metrics.py", "modules/title_odds_run.py",
                    "modules/closing_line.py"):
         if (ROOT / scorer).exists():

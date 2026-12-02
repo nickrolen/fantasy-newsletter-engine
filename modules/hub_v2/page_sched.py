@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from .text import clean, colh, colh_btn
 from .page_grid import grid_html
+from . import tones
 
 CSS = """
 .v2-sov{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -102,6 +103,8 @@ button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:colum
 .v2-nx-chips{display:flex;flex-wrap:wrap;gap:var(--space-4);padding-left:calc(var(--mono-36) + var(--space-6))}
 .v2-nx-chip{font-size:var(--type-label-size);font-weight:700;color:var(--ink-2);background:var(--surface-subtle);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);white-space:nowrap}
 .v2-nx-more{color:var(--ink-3);background:transparent;box-shadow:inset 0 0 0 var(--hairline) var(--line)}
+.v2-sov .v2-tone,.v2-stile .v2-tone,.v2-nx-num .v2-tone{padding:0 var(--space-2);border-radius:var(--radius-6);white-space:nowrap}
+.v2-stile b .v2-tone{font-size:inherit;font-weight:inherit}
 """
 
 TAP_CLASSES = ("v2-sday",)
@@ -123,6 +126,33 @@ document.addEventListener('click',function(e){
     return;}
 });
 """
+
+
+def _toned(t, text: str, base: str = "") -> str:
+    """A week number with its tone (hub_v2/tones): colour, arrow, aria-label."""
+    cls = (base + tones.cls(t)).strip()
+    aria = f' aria-label="{clean(t["aria"])}"' if t else ""
+    return f'<span class="{cls}"{aria}>{clean(text)}{tones.arrow_html(t)}</span>'
+
+
+def _tile_v(x: dict) -> str:
+    """A week tile's value: toned when the tile carries tones (S7), its
+    pieces ("parts") each toned and joined by " / "."""
+    ts_ = x.get("tones")
+    if not ts_:
+        return clean(x["v"])
+    parts = x.get("parts") or [x["v"]]
+    return " / ".join(_toned(t, v) for t, v in zip(ts_, parts))
+
+
+def _nx_days(s: dict) -> str:
+    """Next week's card line under the starts: light and overflow, each
+    toned (S7: both counts shown); before S7's tones, the old line."""
+    t = s.get("tones")
+    if not t:
+        return clean(s.get("days") or "") or "&nbsp;"
+    return (_toned(t["light"], f'{s["light"]} light') + " &middot; "
+            + _toned(t["over"], f'{s["over"]} overflow'))
 
 
 def _strip(days: list, key: str, tcls: str = "") -> str:
@@ -255,10 +285,10 @@ def schedule_pane(sp: dict, t: dict, pl_link, info=None) -> str:
               f'{" &middot; " if r["edge"] else ""}<span class="{ {"up": "v2-sup", "down": "v2-sdown"}.get(r["edge_dir"], "")}">'
               f'{clean(r["edge"])}</span></span>' if op["m"] else f'<span class="lh-sub">{clean(op["text"])}</span>')
         o.append(f'<tr><td><b>{clean(r["label"])}</b><span class="lh-sub">{clean(r["sub"])}</span></td>'
-                 f'<td><span class="v2-sbig lh-team-text">{clean(r["starts"])}</span>'
+                 f'<td>{_toned(r.get("tone"), r["starts"], "v2-sbig lh-team-text")}'
                  f'<span class="lh-sub">of {clean(r["games"])} games</span></td>'
                  f'<td class="v2-savg">{clean(r["avg"])}</td><td>{clean(r["rank"])}</td><td>{oc}</td></tr>')
-    o.append('</tbody></table></div></section>')                           # HC1 T7: in the startable InfoTip
+    o.append('</tbody></table></div>' + tones.legend_html() + '</section>')   # HC1 T7; S7: the legend, once
     o.append('<div class="v2-fchips" role="tablist" aria-label="Week">')
     for i, w in enumerate(sp["weeks"]):
         o.append(f'<button type="button" class="v2-fchip" data-swk="{w["w"]}" '
@@ -270,7 +300,7 @@ def schedule_pane(sp: dict, t: dict, pl_link, info=None) -> str:
                  '<section class="lh-card v2-gap8"><div class="lh-sechead">'
                  f'<h2 class="lh-eyebrow">{clean(p["label"])}</h2><span class="lh-meta">{clean(p["sub"])} &middot; '
                  f'{"vs " + clean(op["text"]) if op["m"] else clean(op["text"])}</span></div><div class="v2-stiles">'
-                 + "".join(f'<div class="v2-stile"><span>{clean(x["label"])}</span><b>{clean(x["v"])}</b>'
+                 + "".join(f'<div class="v2-stile"><span>{clean(x["label"])}</span><b>{_tile_v(x)}</b>'
                            f'<em>{clean(x["ctx"])}</em></div>' for x in p["tiles"])
                  + '</div><h3 class="lh-eyebrow">Day by day</h3>'
                  + grid_html(p["grid"], f'{t["slot"]}-{w["w"]}')
@@ -312,6 +342,8 @@ def next_week(nw: dict, teams: dict, mono, info: str = "") -> str:
         o.append(f'<span class="lh-sub">{clean(nw["note"])}</span></div></section>')
         return "".join(o)
     o.append(f'<p class="v2-nxnote">{clean(nw.get("head_note") or nw["early"])}</p>')
+    if any((c["a"].get("tones") for c in nw["cards"])):
+        o.append(tones.legend_html())                     # S7: the colours' legend, once on this screen
     for c in nw["cards"]:
         o.append(f'<a class="lh-card v2-lcard v2-nxcard" href="#/{clean(c["route"])}" data-next="{clean(c["id"])}">'
                  '<span class="v2-nx-colh">Startable games</span>')
@@ -319,8 +351,8 @@ def next_week(nw: dict, teams: dict, mono, info: str = "") -> str:
             t = teams[s["m"]]
             o.append(f'<span class="v2-nx-row {t["cls"]}">{mono(t)}<span class="v2-minw"><span class="lh-mrow__name">'
                      f'{clean(s["team"])}</span><span class="lh-sub">{clean(s["m"])} &middot; {clean(s["record"])}</span></span>'
-                     f'<span class="v2-nx-num"><span class="lh-dsp v2-banked">{clean(s["starts"])}</span>'
-                     f'<span class="lh-sub">{clean(s.get("days") or "") or "&nbsp;"}</span></span></span>')
+                     f'<span class="v2-nx-num">{_toned((s.get("tones") or {}).get("starts"), s["starts"], "lh-dsp v2-banked")}'
+                     f'<span class="lh-sub">{_nx_days(s)}</span></span></span>')
             chips = s.get("chips") or []
             if chips:
                 o.append('<span class="v2-nx-chips">'

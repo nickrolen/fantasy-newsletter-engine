@@ -545,6 +545,14 @@
         "free_agents_top_n": 10,
         "light_night_max": 4,
         "stash_top_n": 5,
+        "week_tones": {
+            "_comment": "S7 (Nick, 12-02; claude/HANDOFF_S7_SMALL_JOBS_2026-12-02.md s.1; modules/hub_v2/tones.py, the one definition). Each week row's starts, light days, overflow and empty seats are coloured against that week's league average (the four teams' mean, his included): green better, yellow about average, red worse. \"About average\" is within the band (inclusive). starts: within starts_abs starts or starts_pct of the average, whichever is bigger; light: within `light` days; overflow: within `overflow` days; empty: within `empty` seats (the week's total). Nick on the bands: \"seem fair\". Every key required (missing raises).",
+            "starts_abs": 3,
+            "starts_pct": 0.05,
+            "light": 1,
+            "overflow": 1,
+            "empty": 3
+        },
         "team_slots": {"Nick": "blue", "Hayden": "teal", "Benton": "plum", "Garrett": "orange"},
         "_team_slots": "4b (Nick, 11-13): each manager's colour slot in the new hub (design/league-hub: team-blue, team-orange, team-teal, team-plum), the same in every chart, chip, bar and monogram. Required: every manager once, each slot once, nothing else (modules/hub_v2/data.team_slots raises). Hayden (orange in the current hub) and Garrett (green) change colour at the switch-over; the current page keeps hub_charts.MANAGER_COLOURS until then.",
         "default_avatars": {"sha256": [], "url_contains": []},

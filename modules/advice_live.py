@@ -1426,7 +1426,7 @@ def _hist_options(goals: Optional[dict]) -> Optional[dict]:
     if not goals or goals.get("error"):
         return None
     keep = ("rank", "kind", "add", "drop", "to_il", "followup_drop", "target", "target_pts", "noise", "dwp",
-            "title_odds", "dwp_grid", "back_week", "standin_week")
+            "title_odds", "dwp_grid", "dpts_grid", "back_week", "standin_week")    # S7: points by week too
     out = {}
     for m, by in (goals.get("managers") or {}).items():
         row = {}

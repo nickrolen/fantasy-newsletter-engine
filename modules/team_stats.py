@@ -22,6 +22,8 @@ THE VOCABULARY (s.2a; one row = one player on one roster on one day)
                    and bench alike. The logs mark ANY game a player didn't play
                    the same way (Yahoo's DNP rows): hurt, resting or otherwise
                    out. Never "scored 0.0": is_injured is the flag
+    starts per week  starts in the finished weeks / the finished weeks (S7;
+                   a 14-day week is one week)
     starts lost    missed games he'd have started: seated in the day's best
                    lineup (lineup_fill.exact_fill) from the players who played
                    (their points) plus the missed players (each at his value)
@@ -787,7 +789,7 @@ def records_view(records: dict) -> dict:
 # THE STATS (s.3-s.8): one registry, each stat's direction declared once
 # =============================================================================
 #
-# unit: pts (points), n (a count), rate (a share, 0-1), signed (a share
+# unit: pts (points), n (a count), n1 (a count per week, one decimal), rate (a share, 0-1), signed (a share
 # around 0, "+3.3%"), wins (half wins), record (W-L-T), text (a line, no rank).
 # better: "higher", "lower" or None (no rank: a split or a line).
 # scope: "all" (every season) or "current" (2026-27 on; the reason when not).
@@ -826,6 +828,7 @@ STATS = (
     Stat("top_heavy", "scoring", "Top 3 scorers' share", "rate", None),
     # Lineups (s.5)
     Stat("starts", "lineups", "Starts", "n", "higher"),
+    Stat("starts_per_week", "lineups", "Starts per week", "n1", "higher"),     # S7 (Nick, 12-02)
     Stat("start_rate", "lineups", "Start rate", "rate", "higher"),
     Stat("seats_filled", "lineups", "Seats filled", "rate", "higher"),
     Stat("blunders", "lineups", "Blunders", "n", "lower"),
@@ -1242,6 +1245,8 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
         x["top_heavy"] = sum(v for _n, v in top[:3]) / c.starter_points if c.starter_points > 0 else None
         # lineups
         x["starts"] = c.starts
+        # S7: starts in the finished weeks / those weeks (the weeks this module counts; a 14-day week is one)
+        x["starts_per_week"] = (sum(C[m]["weeks"].get(w, Counts()).starts for w in fin) / len(fin)) if fin else None
         x["start_rate"] = c.start_rate
         x["seats_filled"] = c.seats_filled_rate
         x["blunders"] = c.blunders

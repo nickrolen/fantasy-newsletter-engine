@@ -202,6 +202,8 @@ TEAM_STATS = {
         "The share of your starters' points from your top 3 scorers."),
     'starts': ('Starts',
         'Roster games your starters played.'),
+    'starts_per_week': ('Starts per week',
+        'Your starts in finished weeks, divided by those weeks. Week 7 (14 days) counts as one week.'),
     'start_rate': ('Start rate',
         "Starts divided by roster games: how many of your players' games you started."),
     'seats_filled': ('Seats filled',

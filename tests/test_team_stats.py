@@ -178,7 +178,7 @@ def test_every_stat_declares_its_direction_unit_and_infotip():
     from modules.hub_v2 import infotips
     for st in ts.STATS:
         assert st.better in ("higher", "lower", None), st.key
-        assert st.unit in ("pts", "n", "rate", "signed", "wins", "wins_signed", "pts_signed", "record"), st.key
+        assert st.unit in ("pts", "n", "n1", "rate", "signed", "wins", "wins_signed", "pts_signed", "record"), st.key
         assert infotips.tip(f"ts_{st.key}")[1], st.key
         if st.scope != "all":
             assert st.why_not, st.key

@@ -64,6 +64,8 @@ def fmt(unit: str, v) -> str:
         return f"{v['w']}-{v['l']}" + (f"-{v['t']}" if v["t"] else "")
     if unit == "n":
         return f"{int(v):,}"
+    if unit == "n1":
+        return f"{v:,.1f}"
     if unit == "pts":
         s = f"{abs(v):,.1f}"
         return (MINUS + s) if v < 0 else s

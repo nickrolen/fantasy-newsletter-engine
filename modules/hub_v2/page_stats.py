@@ -38,7 +38,7 @@ SECTIONS = {
                             "worst_week", "consistency")),
                 ("Volume vs quality", ("starter_points", "points_per_start", "more_starts", "better_starts")),
                 ("Against expectations", ("vs_projection", "top_heavy"))),
-    "lineups": (("Starts", ("starts", "start_rate", "seats_filled")),
+    "lineups": (("Starts", ("starts", "starts_per_week", "start_rate", "seats_filled")),
                 ("Lineup mistakes", ("blunders", "blunder_points", "dead_starts", "potential_gain",
                                      "lineup_cost_losses")),
                 ("The bench", ("bench_games", "overflow", "bench_points"))),

@@ -9,6 +9,11 @@ with a game (the games grid's meaning, config hub.light_night_max); 5 to 10 is
 no label; an OVERFLOW DAY is more than 10 (someone with a game sits). Empty
 slots are counts ("Empty slots: 43", "Mon 11-30 \u00b7 5 open"), never a day's name.
 
+S7 (Nick, 12-02): each week row's starts, light days, overflow and empty
+slots carry a tone against that week's league average of the four teams'
+same numbers (hub_v2/tones, the one rule): the overview row's starts, the
+week's tiles, and Matchups > Next week's cards. The games grid stays as it is.
+
     v2["sched"] = {
       "weeks": [{"w", "label", "sub", "chip", "long", "days": [{"iso", "dow", "d", "today"}]}]
                     the rest of this week, next week, the week after (the
@@ -34,6 +39,7 @@ from typing import Dict, List, Optional
 
 from .ranges import rng, SEATS
 from . import grid as gd
+from . import tones
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -295,10 +301,18 @@ def build(ctx: dict) -> tuple:
     open_i = next((i for i, x in enumerate(weeks) if x["w"] == J), 0)
 
     teams = {m: {"ov": [], "panes": [], "pickups": None, "playoffs": None} for m in managers}
+    tc = tones.config()                                     # S7: the week colours' bands
     for x in weeks:
         days = x["_days"]
         tr = {m: src.team(m, days) for m in managers}
         avg = rng(_avg([tr[m].starts[0] for m in managers]), _avg([tr[m].starts[1] for m in managers]))
+        # S7 (hub_v2/tones): each team's week numbers against the four teams' mean for this week
+        wt = {"starts": tones.tone_week("starts", {m: tr[m].starts for m in managers}, managers, tc,
+                                        {m: rng(*tr[m].starts) for m in managers}),
+              "empty": tones.tone_week("empty", {m: tr[m].empty for m in managers}, managers, tc,
+                                       {m: rng(*tr[m].empty) for m in managers}),
+              "light": tones.tone_week("light", {m: tr[m].light_days for m in managers}, managers, tc),
+              "over": tones.tone_week("over", {m: tr[m].over_days for m in managers}, managers, tc)}
         order = sorted(managers, key=lambda m: (-tr[m].starts[0], -tr[m].starts[1], m))
         for m in managers:
             t, tx = tr[m], tr[m].texts()
@@ -315,19 +329,22 @@ def build(ctx: dict) -> tuple:
                 otxt = {"m": o, "text": team_of.get(o, o)}
             row = {"label": x["label"], "sub": x["sub"], "starts": tx["starts"], "games": tx["games"],
                    "avg": avg, "rank": f"#{order.index(m) + 1} of {len(managers)}", "opp": otxt,
-                   "ostarts": ostarts, "edge": edge, "edge_dir": edge_dir}
+                   "ostarts": ostarts, "edge": edge, "edge_dir": edge_dir, "tone": wt["starts"][m]}
             teams[m]["ov"].append(row)
             heads, rows = grid_rows(src, m, days, blocks, card_of, info, today, standins)
             teams[m]["panes"].append({
                 "w": x["w"], "label": x["label"], "sub": x["sub"], "opp": otxt,
                 "tiles": [
                     {"k": "starts", "label": "Startable", "v": tx["starts"],
-                     "ctx": f"{row['rank']} {DOT} avg {avg}"},
+                     "ctx": f"{row['rank']} {DOT} avg {avg}", "tones": [wt["starts"][m]]},
                     {"k": "games", "label": "Total games", "v": tx["games"], "ctx": "players who will play"},
                     {"k": "pts", "label": "Proj. points", "v": tx["pts"], "ctx": "your starters"},
                     {"k": "idle", "label": "Idle", "v": tx["idle"], "ctx": "games by players who sit"},
-                    {"k": "empty", "label": "Empty slots", "v": tx["empty"], "ctx": "starting slots no one fills"},
+                    {"k": "empty", "label": "Empty slots", "v": tx["empty"], "ctx": "starting slots no one fills",
+                     "tones": [wt["empty"][m]]},
+                    # S7: the two numbers, each toned ("parts": the value's pieces, joined by " / ")
                     {"k": "days", "label": "Light / overflow", "v": f"{tx['light']} / {tx['over']}",
+                     "parts": [tx["light"], tx["over"]], "tones": [wt["light"][m], wt["over"][m]],
                      "ctx": "days (4 or fewer / more than 10 with a game)"}],
                 "strip": [strip_day(src, m, d, today, standins) for d in days],
                 # AR1: the grid (hub_v2/grid.py), the one component Market > Advice shows too:
@@ -425,6 +442,13 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 "unknown": {"text": f"Opponent set after week {after}.", "poss": poss},
                 "note": "Next week's matchups are set by the results still to come."}
     cards, done = [], set()
+    # S7 (hub_v2/tones): every card's numbers against the four teams' mean for next week
+    tc = tones.config()
+    nt = {x: src.team(x, days) for x in managers}
+    wt = {"starts": tones.tone_week("starts", {x: nt[x].starts for x in managers}, managers, tc,
+                                    {x: rng(*nt[x].starts) for x in managers}),
+          "light": tones.tone_week("light", {x: nt[x].light_days for x in managers}, managers, tc),
+          "over": tones.tone_week("over", {x: nt[x].over_days for x in managers}, managers, tc)}
     for m in managers:
         o = opp[m]
         if m in done:
@@ -432,7 +456,7 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
         done |= {m, o}
         sides = []
         for s in (m, o):
-            t = src.team(s, days)
+            t = nt[s]
             inj, chips = [], []
             av = src.next_av
             il = av.il.get(s) or {}
@@ -456,7 +480,9 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                           # 5e (Nick's note 1): the card's chips (3, then "+N more") and day counts
                           "chips": chips[:CHIPS_SHOWN], "more": (f"+{len(chips) - CHIPS_SHOWN} more"
                                                                  if len(chips) > CHIPS_SHOWN else ""),
-                          "days": f" {DOT} ".join(lo)})
+                          "days": f" {DOT} ".join(lo),
+                          # S7: the card's starts, light and overflow, toned (both counts shown)
+                          "tones": {k: wt[k][s] for k in ("starts", "light", "over")}})
         look = None
         if stakes is not None:
             row = (((stakes.get("teams") or {}).get(m) or {}).get("regular_season") or {}).get(str(w)) or \

@@ -39,7 +39,9 @@ WHERE EACH CARD'S NUMBERS COME FROM (one definition each)
               move_ledger, as Team > Roster prints them).
   next 3 wks  gm_scout.grid_summary on the hub's own range source
               (ranges.Source.team: Team > Schedule's numbers; the empty seats
-              by gm_price._empty_seats).
+              by gm_price._empty_seats, their total and the top three). S7:
+              each number toned against that week's league average of the
+              same four teams' numbers (hub_v2/tones).
   advice      Market > Advice's view (v2.market.advice: advice_page made every
               string): each goal's first row, Balanced and every goal whose
               first move differs from Balanced's.
@@ -77,7 +79,8 @@ MINUS = "−"
 ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
 NUM_WORD = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
-RANK_KEYS = ("points_per_start", "start_rate", "vs_projection", "bench_points", "out_rate", "points_for")
+RANK_KEYS = ("points_per_start", "start_rate", "vs_projection", "bench_points", "out_rate", "points_for",
+             "starts_per_week")                     # S7: Starts per week (Team > Stats' own row)
 REPORT_WEEKS = 3                 # the next 3 weeks (gm_scout.REPORT_WEEKS)
 EMPTY_TOP = 3                    # next 3 weeks: the three seats left empty most (a 14-day week names eight)
 KEEP_EXTRA = 2                   # keepers card: the players just under the cut, too
@@ -181,6 +184,8 @@ def gather(base, payload: dict, ctx: dict) -> dict:
     g = _Grid(ctx["ranges"], wk, today)
     inp["grid"] = {m: gs.grid_summary(g, m, grid_weeks) for m in order}
     inp["week_first"] = {w: wk[w][0] for w in grid_weeks}
+    from . import tones
+    inp["tones"] = tones.config()                           # S7: the week colours' bands
     inp["advice"] = ((v2.get("market") or {}).get("advice")) or None
     inp["rosters"] = {m: payload["rosters"][m] for m in order}
     inp["keep_w"] = {m: list(v2["teams"][m]["roster"]["keep_w"]) for m in order}
@@ -413,17 +418,36 @@ def moves(inp: dict, m: str) -> dict:
     return {"chips": chips, "pending": pend, "none": "" if pend else "No pending claims"}
 
 
+def _empty_n(w: dict) -> int:
+    """The week's empty seats in all (the seats' own counts, summed)."""
+    return sum(int(v) for v in w["empty_seats"].values())
+
+
 def next_weeks(inp: dict, m: str) -> list:
+    """Each week's starts, light days, overflow and empty seats, each toned
+    against that week's league average (S7: hub_v2/tones, the one rule) from
+    the same numbers for all four teams (gm_scout.grid_summary's, as shown)."""
+    from . import tones
+    c = inp["tones"] if "tones" in inp else tones.config()
     out = []
     opp = inp["opponents"].get(m) or {}
+    order = list(inp["managers"])
+    by = {o: {int(x["week"]): x for x in inp["grid"][o]} for o in order}
     for w in inp["grid"][m]:
         wk = int(w["week"])
         rest = inp["week_first"].get(wk) is not None and inp["week_first"][wk] < inp["today"]
         # the seats he leaves empty most (gm_scout sorts them, most first): the top EMPTY_TOP
         es = DOT.join(f"{k}×{v}" for k, v in list(w["empty_seats"].items())[:EMPTY_TOP]) or "none"
+        n_e = _empty_n(w)
+        shown = {"starts": _rng(w["starts"]), "light": str(w["light_days"]), "over": str(w["over_days"]),
+                 "empty": str(n_e)}
+        vals = {"starts": lambda x: tuple(x["starts"]), "light": lambda x: x["light_days"],
+                "over": lambda x: x["over_days"], "empty": _empty_n}
+        tn = {k: tones.tone_week(k, {o: (f(by[o][wk]) if wk in by[o] else None) for o in order}, order, c,
+                                 {m: shown[k]})[m] for k, f in vals.items()}
         out.append({"label": f"Wk {wk}" + (f"{DOT}rest" if rest else ""), "opp": opp.get(wk) or DASH,
-                    "starts": _rng(w["starts"]), "light": str(w["light_days"]), "over": str(w["over_days"]),
-                    "empty": es})
+                    "starts": shown["starts"], "light": shown["light"], "over": shown["over"],
+                    "empty": es, "empty_n": shown["empty"], "tones": tn})
     return out
 
 
@@ -592,10 +616,19 @@ def _pl(p: dict) -> str:
     return pl(p["name"], p.get("card") or "", "v2-pl v2-tap")
 
 
+def _tchip(t, text: str) -> str:
+    """A week number's chip, toned (hub_v2/tones): its colour, its arrow and
+    the aria-label that says it in words."""
+    from . import tones
+    aria = f' aria-label="{clean(t["aria"])}"' if t else ""
+    return f'<span class="v2-fo-chip{tones.cls(t)}"{aria}>{clean(text)}{tones.arrow_html(t)}</span>'
+
+
 def part_html(model: dict, team: dict, gm_url: str = None) -> str:
     """One team's Front office (decision 1's order). team: the view's team
     dict (cls, team, manager, slot). gm_url: the GM chat page (vm["gm_url"]),
     its card last; None leaves it out."""
+    from . import tones
     from .infotips import tip
     from .page import _spark
     m = model["m"]
@@ -643,13 +676,17 @@ def part_html(model: dict, team: dict, gm_url: str = None) -> str:
     # next 3 weeks
     o.append('<section class="lh-card" data-fo-card="weeks">'
              + _head("Next 3 weeks", _link(f"#/teams/{mq}", "Schedule")))
+    if model["weeks"]:
+        o.append(tones.legend_html())                     # S7: the colours' legend, once on this screen
     for w in model["weeks"]:
+        tn = w.get("tones") or {}
+        empty = f'{w.get("empty_n", "")} empty' + (f"{DOT}{w['empty']}" if w["empty"] != "none" else "")
         o.append(f'<div class="v2-fo-wkrow"><span><b>{clean(w["label"])}</b> <span class="lh-sub">vs {clean(w["opp"])}</span></span>'
                  '<span class="v2-fo-chips">'
-                 f'<span class="v2-fo-chip">{clean(w["starts"])} starts</span>'
-                 f'<span class="v2-fo-chip">{clean(w["light"])} light</span>'
-                 f'<span class="v2-fo-chip">{clean(w["over"])} overflow</span>'
-                 f'<span class="v2-fo-chip">empty {clean(w["empty"])}</span></span></div>')
+                 + "".join(_tchip(tn.get(k), txt) for k, txt in (
+                     ("starts", f'{w["starts"]} starts'), ("light", f'{w["light"]} light'),
+                     ("over", f'{w["over"]} overflow'), ("empty", empty)))
+                 + "</span></div>")
     if not model["weeks"]:
         o.append('<p class="v2-p">No weeks left this season.</p>')
     o.append("</section>")
