@@ -30,6 +30,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=None, help="write the snapshot here")
     ap.add_argument("--push", action="store_true", help="POST it to the GM Worker (env GM_WORKER_URL, GM_UPLOAD_TOKEN)")
     ap.add_argument("--base-path", default=str(ROOT))
+    ap.add_argument("--hub-state", default=None, help="a scratch hub payload for the roster ratings (a local look)")
     a = ap.parse_args(argv)
     from modules import gm_snapshot as gs
     url, token = os.environ.get("GM_WORKER_URL", ""), os.environ.get("GM_UPLOAD_TOKEN", "")
@@ -38,12 +39,12 @@ def main(argv=None) -> int:
         if not a.out:
             return 0
     try:
-        snap = gs.build_live(a.base_path)
+        snap = gs.build_live(a.base_path, hub_state=a.hub_state)
     except Exception as e:                           # noqa: BLE001 -- said, and the run carries on
         print(f"GM snapshot: NOT BUILT: {type(e).__name__}: {e}")
         return 1
     miss = "; ".join(f"{k}: {v}" for k, v in snap["missing"].items())
-    print(f"GM snapshot: {snap['chars']:,} characters, {len(snap['teams'])} teams, "
+    print(f"GM snapshot: {snap['chars']:,} characters ({snap['core_chars']:,} in the GM's core), {len(snap['teams'])} teams, "
           f"{len(snap.get('free_agents') or [])} free agents, built in {snap['seconds']} s"
           + (f"; missing {miss}" if miss else ""))
     if a.out:

@@ -1,5 +1,6 @@
--- The GM chat's D1 database (deploy/gm-worker). Applied once:
+-- The GM chat's D1 database (deploy/gm-worker). Applied once, on a new database:
 --   npx wrangler d1 execute gm-chat --remote --file=schema.sql
+-- An existing database (set up before GT1) runs migrations/0002_pack.sql once instead.
 -- No message text is stored in the clear: messages.ct is AES-GCM ciphertext
 -- made in the manager's browser (src/client_crypto.js).
 
@@ -50,5 +51,32 @@ CREATE TABLE IF NOT EXISTS usage (     -- per manager per league day (Pacific); 
   cache_read     INTEGER NOT NULL DEFAULT 0,
   cache_write    INTEGER NOT NULL DEFAULT 0,
   cost_usd       REAL NOT NULL DEFAULT 0,
+  lookups        INTEGER NOT NULL DEFAULT 0,   -- GT1: the GM's lookups (tool calls); migrations/0002_pack.sql
   PRIMARY KEY (manager, day)
+);
+
+-- GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.3): the data pack each cloud run
+-- uploads (scripts/gm_pack.py --push, POST /pack): small JSON records the GM's
+-- lookups read, only what the hub already shows the managers plus the
+-- newsletters. run: the run whose upload last wrote the record; hash: the
+-- client's (an unchanged record isn't sent again).
+CREATE TABLE IF NOT EXISTS pack (
+  key      TEXT PRIMARY KEY,
+  section  TEXT NOT NULL,
+  run      TEXT NOT NULL,
+  hash     TEXT NOT NULL,
+  json     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pack_by_section ON pack (section);
+
+-- search: the records' search lines (players, trades, moves, newsletter lines),
+-- indexed when they're uploaded (SQLite FTS5, which D1 supports)
+CREATE VIRTUAL TABLE IF NOT EXISTS pack_search USING fts5(
+  key UNINDEXED, next UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
+);
+
+-- the pack's run: id, label and time, set when an upload finishes ("done")
+CREATE TABLE IF NOT EXISTS pack_meta (
+  k  TEXT PRIMARY KEY,
+  v  TEXT NOT NULL
 );

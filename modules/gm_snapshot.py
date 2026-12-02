@@ -22,7 +22,26 @@ recounted here:
                  (ranges.Source.player_games on the free agents' Availability:
                  Team > Schedule's count), and whose Advice lists him;
   trade_block    config/TRADE_BLOCK.json (trade_block.load);
-  rules          docs/gm_agent/RULES_DIGEST.md (the league's rules, short).
+  rules          docs/gm_agent/RULES_DIGEST.md (the league's rules, short);
+GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
+  season_weeks   each team's games and starts in every remaining regular-
+                 season week (this week from today on), Team > Schedule's
+                 numbers: ranges.Source.team, the hub's range source, over
+                 the week's days (light and overflow days too). The regular
+                 season's last week is config postseason_format's
+                 (ranges.stage_weeks_cfg, the Rest-of-season range's);
+  ratings        each roster row's OVR, POT, DUR and age as the Players tab
+                 shows them: the Players rows of the hub's side file
+                 (output/hub_players.json, checked against the payload it was
+                 built with: gm_pack.load_hub), matched through PlayerIndex;
+  league.weeks   every fantasy week's dates from this week on, and the
+                 stages (regular season, Semifinals, Final, Cup);
+  league.slots   each manager's hub colour (hub_v2.data.team_slots), for the
+                 chat page's charts;
+  run.id         the run's id, the same one the data pack carries (run_id).
+The size budget is BUDGET_CHARS (about 35K tokens, the design's): over it,
+the free agents past FA_CORE_N move to the pack (a lookup), and the snapshot
+says so ("free_agents_note"). MAX_CHARS stays the hard limit.
 
 A part that fails is named in "missing" with its error and left out: the GM
 says it doesn't have it, never guesses. The teams part never fails soft (no
@@ -32,6 +51,7 @@ snapshot is pushed without it).
 from __future__ import annotations
 
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -41,11 +61,16 @@ from typing import Optional
 
 SCHEMA = 1
 FA_N = 40
+FA_CORE_N = 20            # GT1: kept in the core when it is over BUDGET_CHARS (the rest: the pack)
 OPTIONS_N = 3
 WEEKS_N = 3
 # The Worker refuses a bigger body; the design keeps the snapshot under about
 # 40k tokens (~ 4 characters a token) so it caches cheaply.
 MAX_CHARS = 200_000
+# GT1 (the handoff's budget, 12-02): the snapshot stays under this. Measured 12-01,
+# the real snapshot is ~2 characters a token (83K characters = 42-44K tokens), so
+# this is a characters budget, not the design's 35K tokens: see the GT1 result.
+BUDGET_CHARS = 140_000
 RULES_FILE = Path("docs") / "gm_agent" / "RULES_DIGEST.md"
 # Cloudflare refuses urllib's default "Python-urllib" agent (error 1010, 12-01)
 USER_AGENT = "newsletter-gm/1.0"
@@ -56,6 +81,11 @@ UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Ch
          "stakes": "probabilities 0-1. leverage is measured among near-tie outcomes (what that week itself causes), so it is smaller than title_if_win minus title_if_loss: quote the two odds, and use leverage only to rank weeks",
          "fppg": "fantasy points per game; projected_fppg is Yahoo's projection",
          "games": "games he will play in that fantasy week, from today (injuries and tags applied)",
+         "season_weeks": "per team, every remaining regular-season week (this one from today): games and starts as "
+                         "[low, high] (high counts Q-tagged players as playing), light and overflow days: Team > "
+                         "Schedule's numbers, on rosters as they will stand after the pending moves",
+         "teams.*.roster.players[].ovr/pot/dur": "the Players tab's ratings (0-100): OVR = value now, POT = value as "
+                                                 "a keeper (next season), DUR = durability; prov = provisional",
          "teams.*.roster.players[].keep": "keep chance, a fraction: the chance he is one of this manager's keepers NEXT season "
                                   "(2027-28: 5 keepers, 6 for this season's Cup winner). Keepers have no cost "
                                   "(the rules: Drafts and keepers)"}
@@ -158,6 +188,82 @@ def _free_agents(ctx, latest: Optional[dict], n: int = FA_N) -> list:
     return out
 
 
+def run_id(base, env=None) -> str:
+    """The run's id, the same for the snapshot and the data pack (gm_pack):
+    GitHub's run id and attempt in a cloud run (one job: both steps see the
+    same), else the hub payload's generated_at (a local build), else
+    "local"."""
+    env = os.environ if env is None else env
+    if env.get("GITHUB_RUN_ID"):
+        return f"gh-{env['GITHUB_RUN_ID']}-{env.get('GITHUB_RUN_ATTEMPT') or '1'}"
+    try:
+        p = Path(base) / "output" / "hub_state.json"
+        return "local-" + str(json.loads(p.read_text(encoding="utf-8"))["generated_at"])
+    except Exception:                                # noqa: BLE001 -- an id, never a failure
+        return "local"
+
+
+def season_weeks(ctx, managers) -> dict:
+    """{manager: [{week, days, games, starts, light_days, over_days}]} for
+    every remaining regular-season week: Team > Schedule's numbers
+    (ranges.Source.team, gm_scout.grid_summary's rule: the week's days from
+    today on). The regular season ends at the Rest-of-season range's week."""
+    from .hub_v2.ranges import stage_weeks_cfg
+    g = ctx.grid()
+    last = int(stage_weeks_cfg()["ros"][1])
+    out = {}
+    for m in managers:
+        rows = []
+        for w in range(int(g.week), last + 1):
+            days = [d for d in g.wk_dates.get(w) or [] if d >= g.today]
+            if not days:
+                continue
+            t = g.src.team(m, days)
+            rows.append({"week": w, "days": t.days, "games": list(t.games), "starts": list(t.starts),
+                         "light_days": t.light_days, "over_days": t.over_days})
+        out[m] = rows
+    return out
+
+
+def roster_ratings(base, teams: dict, state=None) -> dict:
+    """Each roster row's OVR, POT, DUR and age, from the Players tab's rows
+    (gm_pack.load_hub: the side file checked against its payload), matched
+    through PlayerIndex. In place; returns where they came from. RAISES when
+    the side file is missing or stale (the part is then named in missing)."""
+    from . import gm_pack
+    from .data_loader import PlayerIndex
+    payload, side = gm_pack.load_hub(base, state)
+    rows = PlayerIndex({r["name"]: r for r in side["players"]["rows"]})
+    unmatched = []
+    for t in teams.values():
+        for p in (t.get("roster") or {}).get("players") or []:
+            r = rows.get(p["player"])
+            if r is None:
+                unmatched.append(p["player"])
+                continue
+            for k in ("ovr", "pot", "dur"):
+                if r.get(f"{k}_k") is not None:
+                    p[k] = r[f"{k}_k"]
+            if str(r.get("age") or "").isdigit():
+                p["age"] = int(r["age"])
+            if r.get("prov"):
+                p["prov"] = True
+    return {"from": "the Players tab (output/hub_players.json)", "hub_built": payload.get("generated_at"),
+            **({"not_on_the_players_tab": unmatched} if unmatched else {})}
+
+
+def all_weeks(ctx) -> dict:
+    """Every fantasy week's first and last day from this week on, and the
+    stages' weeks (config postseason_format, ranges.stage_weeks_cfg)."""
+    from .hub_v2.ranges import stage_weeks_cfg
+    g = ctx.grid()
+    weeks = {str(w): [g.wk_dates[w][0].isoformat(), g.wk_dates[w][-1].isoformat()]
+             for w in sorted(g.wk_dates) if w >= g.week and g.wk_dates[w]}
+    st = stage_weeks_cfg()
+    names = {"ros": "regular season", "semis": "Semifinals", "finals": "Final", "cup": "Cup"}
+    return {"weeks": weeks, "stages": {names[k]: list(v) for k, v in st.items()}}
+
+
 def _move_text(hz) -> str:
     """What a manager can do right now, in words (12-01: the first answer read
     the past window close as a closed claim)."""
@@ -177,9 +283,11 @@ def _team(ctx, manager: str, latest: Optional[dict]) -> dict:
     return s
 
 
-def build(ctx) -> dict:
+def build(ctx, hub_state=None) -> dict:
     """The snapshot (the module docstring). RAISES SnapshotError when a team
-    can't be scouted; any other part that fails is named in "missing"."""
+    can't be scouted; any other part that fails is named in "missing".
+    hub_state: a scratch hub payload for the ratings (default
+    output/hub_state.json and its side file)."""
     from . import trade_block
     t0 = time.perf_counter()
     base = Path(ctx.base)
@@ -187,7 +295,8 @@ def build(ctx) -> dict:
     g = ctx.grid()
     hz = ctx.hz
     snap = {"schema": SCHEMA, "built_at": ctx.now.isoformat(timespec="seconds"),
-            "run": {"label": f"the {ctx.now:%I:%M %p} Pacific run on {ctx.now:%a %m-%d}".replace(" 0", " "),
+            "run": {"id": run_id(base),
+                    "label": f"the {ctx.now:%I:%M %p} Pacific run on {ctx.now:%a %m-%d}".replace(" 0", " "),
                     "tags_run": ctx.meta.get("tags_run"), "advice_run": (latest or {}).get("run_id"),
                     "advice_as_of": (latest or {}).get("as_of")},
             "league": {"week": int(g.week), "today": g.today.isoformat(), "managers": list(ctx.managers),
@@ -208,27 +317,69 @@ def build(ctx) -> dict:
     parts = {"stakes": lambda: _stakes(base, g.week, getattr(ctx, "opponents", None)),
              "free_agents": lambda: _free_agents(ctx, latest),
              "trade_block": lambda: (trade_block.load(base) or {}).get("teams") or {},
-             "rules": lambda: (base / RULES_FILE).read_text(encoding="utf-8")}
+             "rules": lambda: (base / RULES_FILE).read_text(encoding="utf-8"),
+             "season_weeks": lambda: season_weeks(ctx, list(snap["teams"])),          # GT1
+             "ratings": lambda: roster_ratings(base, snap["teams"], hub_state),                  # GT1: in the roster rows
+             "calendar": lambda: all_weeks(ctx),                                      # GT1: into league
+             "slots": lambda: _slots(list(ctx.managers))}                             # GT1: into league
     for k, fn in parts.items():
         try:
             snap[k] = fn()
         except Exception as e:                       # noqa: BLE001 -- named, never a silent gap
             snap["missing"][k] = f"{type(e).__name__}: {str(e)[:200]}"
+    for k in ("calendar", "slots"):                  # league facts: they live under league
+        if k in snap:
+            v = snap.pop(k)
+            if k == "calendar":
+                snap["league"]["weeks"] = v["weeks"]
+                snap["league"]["stages"] = v["stages"]
+            else:
+                snap["league"]["slots"] = v
+    budget(snap)
     snap["seconds"] = round(time.perf_counter() - t0, 2)
     size = len(dumps(snap))
     if size > MAX_CHARS:
         raise SnapshotError(f"the snapshot is {size:,} characters, over {MAX_CHARS:,}: trim a part first")
+    core = core_chars(snap)
     snap["chars"] = size
+    snap["core_chars"] = core
     return snap
+
+
+def _slots(managers) -> dict:
+    from .hub_v2.data import team_slots
+    return team_slots(managers=managers)
+
+
+def budget(snap: dict, limit: int = None) -> Optional[int]:
+    """GT1: over BUDGET_CHARS, the free agents past FA_CORE_N leave the core
+    (the data pack's market section carries the whole list: gm_pack) and the
+    snapshot says so. Returns how many moved (None when nothing did)."""
+    limit = BUDGET_CHARS if limit is None else limit
+    fa = snap.get("free_agents")
+    if not isinstance(fa, list) or len(fa) <= FA_CORE_N or len(dumps(snap)) <= limit:
+        return None
+    moved = len(fa) - FA_CORE_N
+    snap["free_agents"] = fa[:FA_CORE_N]
+    snap["free_agents_more"] = fa[FA_CORE_N:]       # the Worker keeps these out of the prompt (a lookup)
+    snap["free_agents_note"] = (f"the top {FA_CORE_N} by projected FPPG; {moved} more are a lookup "
+                                "(free_agents), kept out of this core for its size")
+    return moved
+
+
+def core_chars(snap: dict) -> int:
+    """The characters the GM's cached core costs: the snapshot without what
+    the Worker keeps out of the prompt (free_agents_more)."""
+    return len(dumps({k: v for k, v in snap.items() if k != "free_agents_more"}))
 
 
 def dumps(snap: dict) -> str:
     return json.dumps(snap, default=str, ensure_ascii=False, separators=(",", ":"))
 
 
-def build_live(base_path=".", now: datetime = None) -> dict:
+def build_live(base_path=".", now: datetime = None, hub_state=None) -> dict:
     from . import gm_context
-    return build(gm_context.load(base_path, now))
+    return build(gm_context.load(base_path, now), hub_state)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

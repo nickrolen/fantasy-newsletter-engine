@@ -580,6 +580,20 @@ jobs:
           GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
         run: python scripts/gm_snapshot.py --push
 
+      # -- GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.3): the GM's data pack, built
+      #    from the hub this run just built (only what the hub shows, plus the
+      #    published newsletters) and pushed to the Worker's /pack; only records
+      #    that changed are sent. Optional and soft, like the snapshot's step
+      - name: Push the GM chat's data pack
+        id: gm-pack
+        if: steps.run.outputs.ran == 'true'
+        continue-on-error: true
+        working-directory: engine
+        env:
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+        run: python scripts/gm_pack.py --push
+
       # -- the failure issue: one open at a time; the next good run closes it
       # -- step 3a: the entry's effect, once the refresh has priced (or not)
       - name: Comment the entry's effect

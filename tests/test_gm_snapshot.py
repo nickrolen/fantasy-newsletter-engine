@@ -102,7 +102,11 @@ def test_a_failing_part_is_named_and_left_out(tmp_path, monkeypatch):
     assert snap["league"]["move"]["now"] == ("The Monday window is closed. A claim posted in the group chat now "
                                              "joins Mon 12-14 and uses a week-7 add.")
     assert snap["run"]["label"] == "the 12:00 PM Pacific run on Tue 12-01"
-    assert snap["units"] and snap["chars"] == len(gs.dumps({k: v for k, v in snap.items() if k != "chars"}))
+    assert snap["units"] and snap["chars"] == len(gs.dumps({k: v for k, v in snap.items() if k not in ("chars", "core_chars")}))
+    assert snap["core_chars"] == snap["chars"] and snap["run"]["id"].startswith("local")
+    for k in ("season_weeks", "ratings", "slots"):                   # GT1's parts: soft, named (no grid source,
+        assert k in snap["missing"], k                                # no hub files, a made-up league here)
+    assert snap["league"]["weeks"] == {"7": ["2026-11-30", "2026-12-13"], "8": ["2026-12-14", "2026-12-20"]}
 
 
 def test_no_snapshot_without_every_team(tmp_path, monkeypatch):
@@ -221,8 +225,84 @@ def test_the_rules_digest_names_the_champion_and_rule_16():
 def test_the_real_snapshot_has_every_team_and_fits():
     snap = gs.build_live(ROOT)
     from modules.data_loader import MANAGERS
-    assert set(snap["teams"]) == set(MANAGERS) and not snap["missing"], snap["missing"]
+    missing = dict(snap["missing"])
+    if "built for" in missing.get("ratings", ""):     # a local folder's side file is from an older hub build
+        missing.pop("ratings")
+    assert set(snap["teams"]) == set(MANAGERS) and not missing, missing
     assert snap["chars"] < gs.MAX_CHARS and len(snap["free_agents"]) == gs.FA_N
+    # GT1: the always-on core's budget (the handoff's 140,000 characters)
+    assert snap["core_chars"] < gs.BUDGET_CHARS, snap["core_chars"]
+    assert set(snap["season_weeks"]) == set(MANAGERS) and snap["league"]["slots"] and len(snap["league"]["weeks"]) >= 3
+    print(f"the core: {snap['core_chars']:,} characters")
+
+
+# =============================================================================
+# GT1: the always-on core's additions
+# =============================================================================
+
+class _Src:
+    def __init__(self):
+        self.calls = []
+
+    def team(self, m, days):
+        self.calls.append((m, list(days)))
+        n = len(days)
+        return NS(days=n, games=(4 * n, 4 * n + 1), starts=(3 * n, 3 * n), light_days=1, over_days=0)
+
+
+def test_season_weeks_are_team_schedules_numbers_for_every_remaining_regular_season_week(monkeypatch):
+    from modules.hub_v2 import ranges
+    monkeypatch.setattr(ranges, "stage_weeks_cfg", lambda *a: {"ros": (1, 9), "semis": (10, 11), "finals": (12, 12), "cup": (13, 13)})
+    days = lambda a, n: [date(2026, 11, 30 + i) if 30 + i <= 30 else date(2026, 12, 30 + i - 30) for i in range(a, a + n)]   # noqa: E731
+    wk = {7: [date(2026, 11, 30)] + [date(2026, 12, d) for d in range(1, 14)],
+          8: [date(2026, 12, d) for d in range(14, 21)], 9: [date(2026, 12, d) for d in range(21, 28)],
+          10: [date(2026, 12, 28)]}
+    src = _Src()
+    g = NS(week=7, today=date(2026, 12, 2), wk_dates=wk, src=src)
+    out = gs.season_weeks(NS(grid=lambda: g), ["Marcus", "Tyler"])
+    assert [r["week"] for r in out["Marcus"]] == [7, 8, 9]                    # through the regular season's last week
+    assert out["Marcus"][0] == {"week": 7, "days": 12, "games": [48, 49], "starts": [36, 36], "light_days": 1, "over_days": 0}
+    assert src.calls[0] == ("Marcus", [d for d in wk[7] if d >= date(2026, 12, 2)])   # this week from today
+    assert set(out) == {"Marcus", "Tyler"}
+    cal = gs.all_weeks(NS(grid=lambda: g))
+    assert list(cal["weeks"]) == ["7", "8", "9", "10"] and cal["weeks"]["8"] == ["2026-12-14", "2026-12-20"]
+    assert cal["stages"]["regular season"] == [1, 9] and cal["stages"]["Cup"] == [13, 13]
+
+
+def _hub_pair(base, rows, gen="2026-12-01T00:20:00-08:00", side_gen=None):
+    (base / "output").mkdir(parents=True, exist_ok=True)
+    (base / "output" / "hub_state.json").write_text(json.dumps({"generated_at": gen, "engine": {"key": "k"},
+        "v2": {"players_file": {"rows": len(rows), "generated_at": gen}}}), encoding="utf-8")
+    (base / "output" / "hub_players.json").write_text(json.dumps({"schema": 1, "generated_at": side_gen or gen,
+        "engine": "k", "players": {"rows": rows}}), encoding="utf-8")
+
+
+def test_roster_rows_get_the_players_tabs_ratings_and_age(tmp_path):
+    _hub_pair(tmp_path, [{"name": "Nikola Jokić", "ovr_k": 98, "pot_k": 99, "dur_k": 79, "age": "31"},
+                         {"name": "Al Rookie", "ovr_k": 74, "pot_k": 79, "dur_k": 77, "age": "20", "prov": True},
+                         {"name": "Bo Nofield", "ovr_k": None, "pot_k": None, "dur_k": None, "age": "—"}])
+    teams = {"Marcus": {"roster": {"players": [{"player": "Nikola Jokic"}, {"player": "Al Rookie"}]}},
+             "Tyler": {"roster": {"players": [{"player": "Bo Nofield"}, {"player": "Not Listed"}]}}}
+    note = gs.roster_ratings(tmp_path, teams)
+    assert teams["Marcus"]["roster"]["players"][0] == {"player": "Nikola Jokic", "ovr": 98, "pot": 99, "dur": 79, "age": 31}
+    assert teams["Marcus"]["roster"]["players"][1]["prov"] is True
+    assert teams["Tyler"]["roster"]["players"][0] == {"player": "Bo Nofield"}          # no rating: nothing made up
+    assert note["not_on_the_players_tab"] == ["Not Listed"]
+    _hub_pair(tmp_path, [], side_gen="2026-11-28T00:00:00-08:00")
+    from modules import gm_pack
+    with pytest.raises(gm_pack.PackError, match="built for 2026-11-28"):              # a stale side file: the part is named
+        gs.roster_ratings(tmp_path, teams)
+
+
+def test_over_the_budget_the_free_agents_past_20_move_to_the_lookup():
+    snap = {"teams": {}, "free_agents": [{"player": f"FA {i}", "pad": "x" * 200} for i in range(40)]}
+    assert gs.budget(dict(snap), limit=10_000_000) is None
+    s2 = dict(snap)
+    assert gs.budget(s2, limit=1000) == 20
+    assert [f["player"] for f in s2["free_agents"]] == [f"FA {i}" for i in range(20)]
+    assert [f["player"] for f in s2["free_agents_more"]] == [f"FA {i}" for i in range(20, 40)]
+    assert "lookup" in s2["free_agents_note"] and gs.core_chars(s2) < len(gs.dumps(s2))
+    assert gs.FA_CORE_N == 20 and gs.BUDGET_CHARS == 140_000 and gs.MAX_CHARS == 200_000
 
 
 # =============================================================================

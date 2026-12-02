@@ -2,7 +2,9 @@
 
 Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one Cloudflare Worker:
 - `src/index.js`: the routes, auth, caps and streaming;
-- `src/prompt.js`: the GM's instructions;
+- `src/prompt.js`: the GM's instructions (when to look things up; the chart block's syntax);
+- `src/tools.js` (GT1): the GM's read-only lookups (`player`, `team`, `box`, `history`, `newsletter`, `search`,
+  `free_agents`), answered from the data pack in D1;
 - `public/`: **the chat page itself** (Nick, 12-02), served by the Worker from its own address
   (`https://gm-chat.nickrolen30.workers.dev/`), never the hub's: every GitHub Pages site on the account shares
   `nickrolen.github.io`, so a page there could read a saved sign-in. The hub only links to it (Home's
@@ -10,14 +12,18 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one
   - `index.html`, `app.css`, `app.js`: setup with an invite code, sign-in, the chat (streaming), clear history,
     sign out, Add to Home Screen;
   - `client_crypto.js`: the passphrase crypto (the page and the tests share it);
-  - `render.js`: the GM's answer as safe HTML (escaped, a fixed set of tags);
+  - `render.js`: the GM's answer as safe HTML (escaped, a fixed set of tags; a `chart` block becomes an empty
+    `<figure class="gmchart">`);
+  - `charts.js` (GT1): the chart kinds, `validate` and `svg` (the page draws every chart itself);
   - `_headers`: the page's CSP and other headers (Workers static assets);
   - the icons, the manifest, and the hub's two fonts (OFL).
 - The page may call the Worker only from its own address: any other origin, the hub included, is refused. No CORS.
 
 **Storage:**
 - **KV** holds the league snapshot.
-- **D1** (`schema.sql`) holds:
+- **D1** (`schema.sql`; an older database adds GT1's tables with `migrations/0002_pack.sql`, once) holds:
+  - the data pack (GT1): small records each cloud run uploads (`scripts/gm_pack.py --push`, `POST /pack`), and
+    their search index;
   - the accounts: a salt and a token hash;
   - the invites: hashes only;
   - the chat history: ciphertext only;
@@ -103,3 +109,19 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   - The model, the hub's address (the page's "‹ Hub" link), the daily message cap (40) and each manager's monthly budget ($7) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
   - A message counts toward the daily cap even if Anthropic then fails to answer.
   - The monthly dollar cap is the Console's spend limit ($30).
+
+## GT1: the data pack and the lookups (12-02)
+
+- **Once, on the existing database** (before deploying the new Worker):
+  ```cmd
+  cd C:\Users\1429524\Desktop\newsletter\deploy\gm-worker
+  npx wrangler d1 execute gm-chat --remote --file=migrations/0002_pack.sql
+  ```
+  A second run fails at its first line (the column is already there); nothing is lost.
+- **Then** `npx wrangler deploy`, the engine deploy, and `python scripts\state.py install-workflows` (the run's new
+  step "Push the GM chat's data pack"). The next run uploads the pack; until then a lookup says the pack isn't
+  there yet.
+- **What's there:** `npx wrangler d1 execute gm-chat --remote --command "SELECT section, COUNT(*), SUM(LENGTH(json)) FROM pack GROUP BY section"`
+  and `... --command "SELECT * FROM pack_meta"` (its run and time).
+- **Usage** gains `lookups` (the GM's tool calls, summed per manager per day).
+- `wrangler d1 export` can't export a database with a virtual table (the search index, FTS5); nothing here needs an export.

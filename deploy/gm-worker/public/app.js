@@ -7,9 +7,14 @@
 // passphrase. Sign out deletes the record. His turns are encrypted here before
 // they are stored (client_crypto.js) and opened here when they come back.
 // Model text is shown only through render.js (escaped, fixed tags).
+// GT1: a chart block becomes render.js's empty <figure class="gmchart">; drawCharts fills it from the
+// block's JSON, validated and drawn by charts.js (an SVG string of our own, parsed, never innerHTML), with
+// its numbers in a small table under it. While the GM looks something up, the bubble says what
+// ("Looking up Franz Wagner…").
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
-import { render } from "./render.js";
+import { render, chartBlocks } from "./render.js";
+import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +27,7 @@ let me = null;                // { manager, token, key }
 let turns = [];               // [{ role: "user" | "assistant", text }]
 let today = { messages: 0, cap: 40 };
 let starters = [];
+let slots = null;             // each manager's hub colour (the snapshot's league.slots): his chart series
 let busy = false;
 
 class ApiError extends Error {
@@ -145,13 +151,62 @@ function meEl(text) { return el("div", "me", text); }
 function himEl(text) {
   const e = el("div", "him");
   e.innerHTML = render(text);          // render() escapes everything first
+  drawCharts(e, text, true);
   return e;
+}
+
+function chartError(fig, why) {
+  fig.textContent = "";
+  fig.append(el("p", "gmerr", `A chart couldn't be drawn: ${why}.`));
+}
+
+// Fill each chart placeholder from its block. final: the answer is whole (an unclosed block was cut off).
+function drawCharts(box, text, final) {
+  const figs = box.querySelectorAll("figure.gmchart");
+  const blocks = chartBlocks(text);
+  figs.forEach((fig, i) => {
+    const b = blocks[i];
+    if (!b) return;
+    if (i >= MAX_CHARTS) return chartError(fig, `at most ${MAX_CHARTS} charts an answer`);
+    if (!b.closed) {
+      if (final) chartError(fig, "it was cut off");
+      else fig.append(el("p", "gmwait", "Drawing the chart…"));
+      return;
+    }
+    let spec;
+    try { spec = JSON.parse(b.json); } catch { return chartError(fig, "its numbers weren't readable"); }
+    const v = validate(spec);
+    if (!v.ok) return chartError(fig, v.reason);
+    const c = v.spec;
+    const width = Math.max(260, Math.min(640, (box.clientWidth || 360) - 28));
+    const doc = new DOMParser().parseFromString(chartSvg(c, width, slots), "image/svg+xml");
+    if (doc.documentElement.nodeName !== "svg" || doc.getElementsByTagName("parsererror").length) {
+      return chartError(fig, "this phone couldn't draw it");
+    }
+    if (c.title) fig.append(el("figcaption", "gmcap", c.title));
+    fig.append(document.importNode(doc.documentElement, true));
+    if (c.note) fig.append(el("p", "gmnote", c.note));
+    const t = tableOf(c);                // every value as text: a phone can't hover the marks
+    const d = el("details", "gmdata");
+    d.append(el("summary", null, "Numbers"));
+    const tbl = el("table");
+    const hr = el("tr");
+    for (const h of t.head) hr.append(el("th", null, h));
+    tbl.append(hr);
+    for (const r of t.rows) {
+      const tr = el("tr");
+      for (const x of r) tr.append(el("td", null, x));
+      tbl.append(tr);
+    }
+    d.append(tbl);
+    fig.append(d);
+  });
 }
 
 function thinkingEl() {
   const e = el("div", "him think");
   e.setAttribute("aria-label", "Thinking");
-  e.append(el("i"), el("i"), el("i"), document.createTextNode("Thinking…"));
+  e.append(el("i"), el("i"), el("i"), el("span", "tlabel", "Thinking…"));
   return e;
 }
 
@@ -219,6 +274,7 @@ async function openChat() {
   }
   today = { messages: Number(h.today?.messages) || 0, cap: Number(h.today?.cap) || 40 };
   starters = Array.isArray(h.starters) ? h.starters.map(String).slice(0, 3) : [];
+  slots = h.slots && typeof h.slots === "object" && !Array.isArray(h.slots) ? h.slots : null;
   $("run").textContent = h.run ? `As of ${h.run}` : "";
   turns = [];
   let lost = 0;
@@ -269,14 +325,21 @@ async function ask(raw) {
 
   const who = me;
   const prior = fitTurns(turns, text, who.manager, who.token);
-  let answer = "", stop = null, done = false, failed = null, frame = 0;
-  const paint = () => {
+  let answer = "", stop = null, done = false, failed = null, frame = 0, status = "";
+  const paint = (final = false) => {
     frame = 0;
     const end = nearEnd();
     bubble.className = "him";
     bubble.removeAttribute("aria-label");
     bubble.innerHTML = render(answer);
+    drawCharts(bubble, answer, final);
+    if (status && !final) bubble.append(el("span", "note live", status));   // a lookup mid-answer
     if (end) scrollEnd(true);
+  };
+  const say = (s) => {                  // "Thinking…" / "Looking up Franz Wagner…"
+    status = s;
+    if (!answer) { const l = bubble.querySelector(".tlabel"); if (l) l.textContent = s; bubble.setAttribute("aria-label", s); }
+    else if (!frame) frame = requestAnimationFrame(() => paint());
   };
   try {
     let r;
@@ -301,7 +364,11 @@ async function ask(raw) {
         heard();
         if (ev === "text" && typeof d.t === "string") {
           answer += d.t;
-          if (!frame) frame = requestAnimationFrame(paint);
+          status = "";
+          if (!frame) frame = requestAnimationFrame(() => paint());
+        } else if (ev === "status") {
+          if (typeof d.lookup === "string" && d.lookup) say(d.lookup.slice(0, 80) + "…");
+          else if (d.thinking) say("Thinking…");
         } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
@@ -322,7 +389,8 @@ async function ask(raw) {
     note(failed);
     $("ta").value = text;                 // his question back in the box, to send again
   } else {
-    paint();
+    status = "";
+    paint(true);
     if (failed) bubble.append(el("span", "note", `Cut off: ${failed}`));
     else if (stop === "max_tokens") bubble.append(el("span", "note", "Cut off: too long. Ask for a shorter answer."));
     if (!failed && me === who) {          // still the same sign-in (review 12-02)

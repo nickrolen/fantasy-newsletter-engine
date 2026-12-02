@@ -11,6 +11,7 @@
 //   GET  /health                      is it up; the snapshot's time
 //   GET  /config                      the managers and the hub's address (the page's)
 //   POST /snapshot   (upload token)   the league snapshot, after each cloud run
+//   POST /pack       (upload token)   the data pack (GT1): {op: hashes | put | done}
 //   POST /salt       {manager}        his salt, so a phone can derive his keys
 //   POST /claim      {invite, salt, verifier, manager?}   first use of an invite;
 //                                     answers {manager}: the code says whose it is
@@ -24,8 +25,19 @@
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
 // ciphertexts, and sees a turn's plain text only while answering it; it logs no
 // message text. Invites are created with wrangler (scripts/gm_invite.py).
+//
+// GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md): the GM can look things up. /chat
+// calls Claude with read-only tools (src/tools.js, answered from the data pack
+// in D1); when it stops for tool_use, the Worker runs them, sends the results
+// back with the whole assistant turn unchanged (thinking blocks and their
+// signatures: adaptive thinking requires it), and continues until the answer
+// ends. At most MAX_LOOKUPS lookups a question; a 6th gets a "limit reached"
+// result. The page sees "status" {thinking} and {lookup: "<plain label>"}
+// events between the text. Usage is summed over every round; the message
+// counts once.
 
 import { GENERAL, managerBlock, snapshotBlock } from "./prompt.js";
+import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS } from "./tools.js";
 
 export const LIMITS = {
   snapshotBytes: 400_000,
@@ -39,8 +51,20 @@ export const LIMITS = {
   failuresBeforeLock: 10,          // per manager AND address (review 12-01: no griefing a friend's lockout)
   managerFailuresBeforeLock: 200,  // per manager, any address: the backstop
   lockSeconds: 3600,
-  maxTokens: 8000,          // thinking + the answer (Sonnet 5.5 thinks first by default)
+  maxTokens: 8000,          // thinking + the answer (Sonnet 5.5 thinks first by default), per round
+  // GT1: the data pack's upload
+  packBytes: 1_100_000,     // a POST /pack body (the client sends <= 500 KB; the handoff's cap is 1 MB)
+  packRecords: 500,         // records per put
+  recordChars: 30_000,      // one record's JSON (the client keeps them <= 24,000)
+  searchLines: 4000,        // search lines per put
+  searchChars: 400,
+  packKeys: 5000,           // the pack's records in all ("done")
+  maxRounds: MAX_LOOKUPS + 2,   // Claude calls per question: 5 lookups, the limit's answer, the answer
 };
+
+export const PACK_SECTIONS = ["players", "teams", "box", "history", "newsletters", "market", "index"];
+export const LIMIT_TEXT = `Lookup limit reached: this question has used its ${MAX_LOOKUPS} lookups. `
+  + "Answer with what you have, and say plainly what you couldn't check.";
 
 // USD per million tokens. Cache writes are the 5-minute kind.
 export const PRICES = {
@@ -169,8 +193,106 @@ async function handleSnapshot(request, env) {
   }
   const missing = managers(env).filter((m) => !snap.teams[m]);
   if (missing.length) throw new HttpError(400, `the snapshot has no team for ${missing.join(", ")}`);
-  await env.KV.put("snapshot", text, { metadata: { built_at: snap.built_at || null, chars: text.length } });
-  return { stored: snap.built_at || "ok", chars: text.length };
+  // GT1: the free agents past the core's top ones (when the snapshot ran over its budget) stay out of the
+  // prompt: the free_agents lookup reads them from here
+  let core = text;
+  if (Array.isArray(snap.free_agents_more)) {
+    await env.KV.put("snapshot_more", JSON.stringify(snap.free_agents_more));
+    delete snap.free_agents_more;
+    core = JSON.stringify(snap);
+  } else {
+    await env.KV.put("snapshot_more", "[]");
+  }
+  await env.KV.put("snapshot", core, { metadata: { built_at: snap.built_at || null, chars: core.length,
+    run: snap.run?.id || null } });
+  return { stored: snap.built_at || "ok", chars: core.length };
+}
+
+// ---------------------------------------------------------------- the data pack (GT1)
+
+async function uploadAuth(request, env) {
+  const auth = request.headers.get("Authorization") || "";
+  const want = env.UPLOAD_TOKEN ? `Bearer ${env.UPLOAD_TOKEN}` : null;
+  if (!want || !sameText(await sha256(auth), await sha256(want))) throw new HttpError(401, "bad upload token");
+}
+
+const KEY_RE = /^[a-z]+:[A-Za-z0-9:_.~' -]{1,160}$/;
+
+function checkRun(v) {
+  if (typeof v !== "string" || !v || v.length > 120) throw new HttpError(400, "bad run");
+  return v;
+}
+
+// POST /pack, the same auth as /snapshot. {op: "hashes"} -> {hashes: {key: hash}};
+// {op: "put", run, records: [{key, section, hash, json, search: [[text, next]]}]} -> {stored, changed};
+// {op: "done", run, label, built_at, keys: [every key]} -> {deleted}: records not in keys are dropped, and
+// the pack's run is set (the lookups name it).
+async function handlePack(request, env) {
+  await uploadAuth(request, env);
+  const body = await readJson(request, LIMITS.packBytes);
+  if (body.op === "hashes") {
+    const r = await env.DB.prepare("SELECT key, hash FROM pack").all();
+    const hashes = {};
+    for (const x of r.results || []) hashes[x.key] = x.hash;
+    return { hashes };
+  }
+  if (body.op === "put") {
+    const run = checkRun(body.run);
+    const recs = body.records;
+    if (!Array.isArray(recs) || !recs.length || recs.length > LIMITS.packRecords) throw new HttpError(400, "bad records");
+    let lines = 0;
+    for (const r of recs) {
+      if (!r || typeof r.key !== "string" || !KEY_RE.test(r.key)) throw new HttpError(400, "bad key");
+      if (!PACK_SECTIONS.includes(r.section)) throw new HttpError(400, `bad section for ${r.key}`);
+      if (typeof r.hash !== "string" || !/^[0-9a-f]{16,64}$/.test(r.hash)) throw new HttpError(400, `bad hash for ${r.key}`);
+      if (typeof r.json !== "string" || !r.json || r.json.length > LIMITS.recordChars) throw new HttpError(413, `${r.key} is too large`);
+      if (r.search !== undefined && !Array.isArray(r.search)) throw new HttpError(400, `bad search for ${r.key}`);
+      for (const x of r.search || []) {
+        if (!Array.isArray(x) || typeof x[0] !== "string" || typeof x[1] !== "string"
+          || x[0].length > LIMITS.searchChars || x[1].length > 200) throw new HttpError(400, `bad search line in ${r.key}`);
+      }
+      lines += (r.search || []).length;
+    }
+    if (lines > LIMITS.searchLines) throw new HttpError(413, "too many search lines");
+    const old = {};
+    for (const x of (await env.DB.prepare("SELECT key, hash FROM pack").all()).results || []) old[x.key] = x.hash;
+    const stmts = [];
+    for (const r of recs) {
+      stmts.push(env.DB.prepare(
+        "INSERT INTO pack (key, section, run, hash, json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET "
+        + "section = excluded.section, run = excluded.run, hash = excluded.hash, json = excluded.json")
+        .bind(r.key, r.section, run, r.hash, r.json));
+      stmts.push(env.DB.prepare("DELETE FROM pack_search WHERE key = ?").bind(r.key));
+      for (const [t, n] of r.search || []) {
+        stmts.push(env.DB.prepare("INSERT INTO pack_search (key, next, text) VALUES (?, ?, ?)").bind(r.key, n, t));
+      }
+    }
+    await env.DB.batch(stmts);                  // one query against the per-invocation limit
+    return { stored: recs.length, changed: recs.filter((r) => old[r.key] !== r.hash).map((r) => r.key) };
+  }
+  if (body.op === "done") {
+    const run = checkRun(body.run);
+    const keys = body.keys;
+    if (!Array.isArray(keys) || keys.length > LIMITS.packKeys || keys.some((k) => typeof k !== "string" || !KEY_RE.test(k))) {
+      throw new HttpError(400, "bad keys");
+    }
+    const keep = new Set(keys);
+    const have = ((await env.DB.prepare("SELECT key FROM pack").all()).results || []).map((x) => x.key);
+    const stale = have.filter((k) => !keep.has(k));
+    const label = typeof body.label === "string" ? body.label.slice(0, 120) : run;
+    const at = typeof body.built_at === "string" ? body.built_at.slice(0, 40) : "";
+    const stmts = [];
+    for (const k of stale) {
+      stmts.push(env.DB.prepare("DELETE FROM pack WHERE key = ?").bind(k));
+      stmts.push(env.DB.prepare("DELETE FROM pack_search WHERE key = ?").bind(k));
+    }
+    for (const [k, v] of [["run", run], ["label", label], ["built_at", at], ["records", String(keys.length)]]) {
+      stmts.push(env.DB.prepare("INSERT INTO pack_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(k, v));
+    }
+    await env.DB.batch(stmts);
+    return { deleted: stale.length, records: keys.length };
+  }
+  throw new HttpError(400, "op is hashes, put or done");
 }
 
 async function handleSalt(env, body) {
@@ -236,7 +358,7 @@ async function handleHistory(env, body, ip) {
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the page works without it */ }
   return { manager: m, turns: (r.results || []).reverse(),
     today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) },
-    run: snap?.run?.label || null, starters: starters(snap, m) };
+    run: snap?.run?.label || null, starters: starters(snap, m), slots: snap?.league?.slots || null };
 }
 
 async function handleClear(env, body, ip) {
@@ -301,14 +423,15 @@ export function intVar(v, dflt) {
   return Number.isFinite(n) && n > 0 ? n : dflt;
 }
 
-async function addUsage(env, m, day, u, usd) {
+async function addUsage(env, m, day, u, usd, lookups = 0) {
   await env.DB.prepare(
     "UPDATE usage SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read = cache_read + ?, "
-    + "cache_write = cache_write + ?, cost_usd = cost_usd + ? WHERE manager = ? AND day = ?")
-    .bind(u.input_tokens || 0, u.output_tokens || 0, u.cache_read || 0, u.cache_write || 0, usd || 0, m, day).run();
+    + "cache_write = cache_write + ?, cost_usd = cost_usd + ?, lookups = lookups + ? WHERE manager = ? AND day = ?")
+    .bind(u.input_tokens || 0, u.output_tokens || 0, u.cache_read || 0, u.cache_write || 0, usd || 0, lookups || 0,
+      m, day).run();
 }
 
-export function buildRequest(env, m, snapshotText, turns, message, today) {
+export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null } = {}) {
   return {
     model: env.MODEL,
     max_tokens: LIMITS.maxTokens,
@@ -322,67 +445,176 @@ export function buildRequest(env, m, snapshotText, turns, message, today) {
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
       { type: "text", text: managerBlock(m, today) },
     ],
-    messages: [...turns, { role: "user", content: message }],
+    tools: toolDefs(managers(env)),
+    ...(toolChoice ? { tool_choice: toolChoice } : {}),
+    messages,
   };
 }
 
-// Anthropic's stream -> the panel's: "event: text" {t}, then "event: done"
-// {usage, cost_usd} or "event: error" {error}. Usage is recorded when it ends.
-export function relay(upstream, onEnd) {
+// The newest tool results end the cached prefix, so the next round reads the earlier ones from the cache
+// (a second breakpoint beside the snapshot's; the API allows four).
+export function moveBreakpoint(messages) {
+  for (const msg of messages) {
+    if (Array.isArray(msg.content)) for (const b of msg.content) if (b && b.cache_control) delete b.cache_control;
+  }
+  const last = messages[messages.length - 1];
+  if (last && Array.isArray(last.content) && last.content.length) {
+    last.content[last.content.length - 1].cache_control = { type: "ephemeral" };
+  }
+}
+
+async function callAnthropic(env, req) {
+  return fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify(req),
+  });
+}
+
+async function failureKind(up) {
+  let kind = `status ${up.status}`;
+  try { kind = (await up.json())?.error?.type || kind; } catch { /* keep the status */ }
+  return kind;                         // never the upstream body itself: it could echo the request
+}
+
+// One round of Anthropic's stream: text goes to the page as it comes ("event: text" {t}); a thinking block
+// starting says "status" {thinking: true} (the thoughts stay unsent); every content block is kept whole,
+// thinking blocks with their signatures, so the turn can be passed back unchanged (GT1).
+export async function readRound(upstream, send, st) {
+  const reader = upstream.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "", stop = null, failed = null, out = 0, roundText = false;
+  const blocks = [], partial = {};
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        const line = block.split("\n").find((l) => l.startsWith("data:"));
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        const at = Number.isInteger(ev.index) ? ev.index : Math.max(0, blocks.length - 1);
+        if (ev.type === "message_start" && ev.message?.usage) {
+          const u = ev.message.usage;
+          st.usage.input_tokens += u.input_tokens || 0;
+          st.usage.cache_read += u.cache_read_input_tokens || 0;
+          st.usage.cache_write += u.cache_creation_input_tokens || 0;
+          out = u.output_tokens || 0;
+        } else if (ev.type === "content_block_start" && ev.content_block) {
+          const b = ev.content_block;
+          if (b.type === "thinking") {
+            blocks[at] = { type: "thinking", thinking: b.thinking || "", signature: b.signature || "" };
+            if (!st.thinkingShown) { st.thinkingShown = true; await send("status", { thinking: true }); }
+          } else if (b.type === "redacted_thinking") blocks[at] = { type: "redacted_thinking", data: b.data };
+          else if (b.type === "text") blocks[at] = { type: "text", text: b.text || "" };
+          else if (b.type === "tool_use") { blocks[at] = { type: "tool_use", id: b.id, name: b.name, input: {} }; partial[at] = ""; }
+          else blocks[at] = { ...b };
+        } else if (ev.type === "content_block_delta" && ev.delta) {
+          const d = ev.delta;
+          let b = blocks[at];
+          if (d.type === "text_delta") {
+            if (!b) b = blocks[at] = { type: "text", text: "" };
+            b.text += d.text;
+            if (st.wrote && !roundText) await send("text", { t: "\n\n" });   // a new round's text, after a lookup
+            roundText = true;
+            st.wrote = true;
+            await send("text", { t: d.text });
+          } else if (d.type === "thinking_delta" && b) b.thinking += d.thinking;
+          else if (d.type === "signature_delta" && b) b.signature = (b.signature || "") + d.signature;
+          else if (d.type === "input_json_delta") partial[at] = (partial[at] || "") + (d.partial_json || "");
+        } else if (ev.type === "content_block_stop") {
+          const b = blocks[at];
+          if (b && b.type === "tool_use") {
+            try { b.input = partial[at] ? JSON.parse(partial[at]) : {}; } catch { b.input = {}; }
+          }
+        } else if (ev.type === "message_delta") {
+          if (ev.usage) out = ev.usage.output_tokens ?? out;
+          if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+        } else if (ev.type === "error") {
+          failed = ev.error?.type || "error";
+        }
+      }
+    }
+  } catch {
+    failed = failed || "stream_broken";               // the client left, or Anthropic's stream broke
+    try { await reader.cancel(); } catch { /* already closed */ }   // stop generating (and billing)
+  }
+  st.usage.output_tokens += out;
+  // an empty text block can't be sent back (the API refuses it); everything else goes back as it came
+  return { blocks: blocks.filter((b) => b && !(b.type === "text" && !b.text)), stop, failed };
+}
+
+// The whole answer: rounds until it ends, running the lookups between them. Streams to the page; returns
+// {readable, done}. onEnd(usage, lookups) records the usage (best effort) and returns the cost.
+export function converse(env, ctx, first, onEnd) {
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
   const send = (event, data) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
-  const usage = { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 };
-  let wrote = false, saidThinking = false, stop = null;
+  const st = { usage: { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 }, wrote: false,
+    thinkingShown: false, lookups: 0, capped: false };
+  let snapObj;
+  const snapshot = async () => {
+    if (snapObj === undefined) {
+      try { snapObj = JSON.parse(ctx.snapshotText); } catch { snapObj = null; }
+      try { if (snapObj) snapObj.free_agents_more = JSON.parse((await env.KV.get("snapshot_more")) || "[]"); } catch { /* the core's list only */ }
+    }
+    return snapObj;
+  };
   const pump = (async () => {
-    const reader = upstream.body.getReader();
-    let failed = null;
-    const dec = new TextDecoder();
-    let buf = "";
+    let up = first, failed = null, stop = null;
+    const messages = [...ctx.messages];
     try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let i;
-        while ((i = buf.indexOf("\n\n")) >= 0) {
-          const block = buf.slice(0, i);
-          buf = buf.slice(i + 2);
-          const line = block.split("\n").find((l) => l.startsWith("data:"));
-          if (!line) continue;
-          let ev;
-          try { ev = JSON.parse(line.slice(5).trim()); } catch { continue; }
-          if (ev.type === "message_start" && ev.message?.usage) {
-            const u = ev.message.usage;
-            usage.input_tokens = u.input_tokens || 0;
-            usage.cache_read = u.cache_read_input_tokens || 0;
-            usage.cache_write = u.cache_creation_input_tokens || 0;
-            usage.output_tokens = u.output_tokens || 0;
-          } else if (ev.type === "content_block_start" && ev.content_block?.type === "thinking" && !saidThinking) {
-            saidThinking = true;
-            await send("status", { thinking: true });        // the panel shows "thinking…"; the thoughts stay unsent
-          } else if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
-            wrote = true;
-            await send("text", { t: ev.delta.text });
-          } else if (ev.type === "message_delta") {
-            if (ev.usage) usage.output_tokens = ev.usage.output_tokens ?? usage.output_tokens;
-            if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
-          } else if (ev.type === "error") {
-            failed = ev.error?.type || "error";
+      for (let round = 1; ; round++) {
+        const r = await readRound(up, send, st);
+        stop = r.stop;
+        if (r.failed) { failed = r.failed; break; }
+        if (r.stop !== "tool_use") break;
+        if (round >= LIMITS.maxRounds) { failed = "it kept looking things up"; break; }
+        const results = [];
+        for (const u of r.blocks.filter((b) => b.type === "tool_use")) {
+          if (st.lookups >= MAX_LOOKUPS) {
+            st.capped = true;
+            results.push({ type: "tool_result", tool_use_id: u.id, content: LIMIT_TEXT });
+            continue;
           }
+          st.lookups++;
+          st.thinkingShown = false;                 // after a lookup, the page says "Thinking…" again
+          await send("status", { lookup: lookupLabel(u.name, u.input) });
+          let content, isError = false;
+          try {
+            content = await runTool(env, u.name, u.input, { managers: managers(env), snapshot: await snapshot() });
+          } catch (e) {
+            isError = true;                         // a lookup's failure is the model's to read, never a crash
+            content = e instanceof ToolError ? e.message : "the lookup failed";
+            if (!(e instanceof ToolError)) console.error("gm-worker lookup:", u.name, e && e.name);
+          }
+          if (st.lookups === MAX_LOOKUPS && !isError) content += `\n(That was this question's last lookup: ${MAX_LOOKUPS} of ${MAX_LOOKUPS}.)`;
+          results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+        }
+        messages.push({ role: "assistant", content: r.blocks }, { role: "user", content: results });
+        moveBreakpoint(messages);
+        up = await callAnthropic(env, buildRequest(env, ctx.manager, ctx.snapshotText, messages, ctx.day,
+          { toolChoice: st.capped ? { type: "none" } : null }));
+        if (!up.ok || !up.body) {
+          const kind = await failureKind(up);
+          failed = kind === "billing_error" || /credit/i.test(kind) ? "out of credit" : kind;
+          break;
         }
       }
     } catch (e) {
-      failed = failed || "stream_broken";               // the client left, or Anthropic's stream broke
-      try { await reader.cancel(); } catch { /* already closed */ }   // stop generating (and billing)
+      failed = failed || "stream_broken";
     }
-    if (!failed && !wrote) failed = stop === "max_tokens" ? "it ran out of room before answering" : "no answer";
-    else if (!failed && stop === "max_tokens") failed = null;   // a cut-off answer still arrives; the panel says so
+    if (!failed && !st.wrote) failed = stop === "max_tokens" ? "it ran out of room before answering" : "no answer";
     let usd = null;
-    try { usd = await onEnd(usage); } catch { /* the usage row is best effort; the answer still ends */ }
+    try { usd = await onEnd(st.usage, st.lookups); } catch { /* the usage row is best effort; the answer still ends */ }
     try {
       if (failed) await send("error", { error: `the answer stopped early (${failed}): try again` });
-      else await send("done", { usage, cost_usd: usd, stop_reason: stop });
+      else await send("done", { usage: st.usage, cost_usd: usd, stop_reason: stop, lookups: st.lookups });
     } catch { /* the client is gone */ }
     try { await w.close(); } catch { /* the client is gone */ }
   })();
@@ -408,21 +640,16 @@ async function handleChat(request, env, ctx, body, ip) {
   if (!(await bumpMessages(env, m, day, cap))) {
     throw new HttpError(429, `you've used today's ${cap} messages: they reset at midnight Pacific`);
   }
-  const up = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify(buildRequest(env, m, snap, turns, message, day)),
-  });
+  const messages = [...turns, { role: "user", content: message }];
+  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day));
   if (!up.ok || !up.body) {
-    let kind = `status ${up.status}`;
-    try { kind = (await up.json())?.error?.type || kind; } catch { /* keep the status */ }
-    // never the upstream body itself: it could echo the request
+    const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
-  const { readable, done } = relay(up, async (u) => {
+  const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages }, up, async (u, lookups) => {
     const usd = cost(env.MODEL, u);
-    await addUsage(env, m, day, u, usd);
+    await addUsage(env, m, day, u, usd, lookups);
     return usd;
   });
   ctx.waitUntil(done);
@@ -452,6 +679,10 @@ export default {
       if (url.pathname === "/snapshot") {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleSnapshot(request, env));
+      }
+      if (url.pathname === "/pack") {
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handlePack(request, env));
       }
       const body = await readJson(request, LIMITS.bodyBytes);
       switch (url.pathname) {

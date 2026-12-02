@@ -8,6 +8,10 @@
 // the model writes, nothing it says becomes markup of its own, and no tag
 // ever carries an attribute but the heading's fixed class.
 //
+// GT1 (12-02): a fenced block whose info string is "chart" becomes a fixed, empty placeholder,
+// <figure class="gmchart"></figure>, never anything the model wrote; the page (app.js) fills the n-th
+// figure from the n-th block (chartBlocks), validated and drawn by charts.js.
+//
 // Review 12-02: a list stays open across blank lines (models space their
 // items out), and a numbered list whose numbers aren't 1, 2, 3... keeps them
 // as text, so "5." never shows as "1."; code spans are cut out before bold
@@ -52,9 +56,41 @@ function table(rows) {
     + "</table></div>";
 }
 const NUMBER = /^\s*(\d{1,3})[.)]\s+(.*)$/;
+const CHART_OPEN = /^\s*```\s*chart\b/i;
+const FENCE = /^\s*```/;
+const SLOT = "\u0001chart\u0001";        // a chart block's line while the text is rendered
+
+// The answer's chart blocks, in order: {json, closed}. An unclosed block (still streaming, or cut off)
+// runs to the end of the text.
+export function chartBlocks(text) {
+  const out = [];
+  const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+  for (let k = 0; k < lines.length; k++) {
+    if (!CHART_OPEN.test(lines[k])) continue;
+    const body = [];
+    let closed = false;
+    for (k++; k < lines.length; k++) {
+      if (FENCE.test(lines[k])) { closed = true; break; }
+      body.push(lines[k]);
+    }
+    out.push({ json: body.join("\n"), closed });
+  }
+  return out;
+}
+
+function withSlots(text) {
+  const lines = String(text || "").replace(/[\u0000\u0001]/g, "").replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  for (let k = 0; k < lines.length; k++) {
+    if (!CHART_OPEN.test(lines[k])) { out.push(lines[k]); continue; }
+    for (k++; k < lines.length && !FENCE.test(lines[k]); k++);
+    out.push("", SLOT, "");
+  }
+  return out.join("\n");
+}
 
 export function render(text) {
-  const lines = esc(String(text || "").replace(/\r\n?/g, "\n")).split("\n");
+  const lines = esc(withSlots(text)).split("\n");
   const out = [];
   let para = [], list = null;
   const flushPara = () => {
@@ -74,6 +110,7 @@ export function render(text) {
   const kindOf = (line) => (BULLET.test(line) ? "ul" : NUMBER.test(line) ? "ol" : null);
   for (let k = 0; k < lines.length; k++) {
     const line = lines[k].trimEnd();
+    if (line === SLOT) { flushPara(); flushList(); out.push('<figure class="gmchart"></figure>'); continue; }
     if (!line.trim()) {
       flushPara();
       // a blank line inside a list: keep it open when the next line is another item of the same kind
