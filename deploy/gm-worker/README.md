@@ -1,9 +1,19 @@
 # The hub's GM chat: the Worker
 
-Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a)'s backend, one Cloudflare Worker:
+Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one Cloudflare Worker:
 - `src/index.js`: the routes, auth, caps and streaming;
 - `src/prompt.js`: the GM's instructions;
-- `src/client_crypto.js`: the passphrase crypto. The hub's panel uses the same file.
+- `public/`: **the chat page itself** (Nick, 12-02), served by the Worker from its own address
+  (`https://gm-chat.nickrolen30.workers.dev/`), never the hub's: every GitHub Pages site on the account shares
+  `nickrolen.github.io`, so a page there could read a saved sign-in. The hub only links to it (Home's
+  "Your GM" row and the Front office's last card; `config/league_config.json` `hub.gm_chat_url`).
+  - `index.html`, `app.css`, `app.js`: setup with an invite code, sign-in, the chat (streaming), clear history,
+    sign out, Add to Home Screen;
+  - `client_crypto.js`: the passphrase crypto (the page and the tests share it);
+  - `render.js`: the GM's answer as safe HTML (escaped, a fixed set of tags);
+  - `_headers`: the page's CSP and other headers (Workers static assets);
+  - the icons, the manifest, and the hub's two fonts (OFL).
+- The page may call the Worker only from its own address: any other origin, the hub included, is refused. No CORS.
 
 **Storage:**
 - **KV** holds the league snapshot.
@@ -17,7 +27,7 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a)'s ba
 - `ANTHROPIC_API_KEY` and `UPLOAD_TOKEN` are Worker secrets (`wrangler secret put`).
 - `GM_WORKER_URL` and `GM_UPLOAD_TOKEN` are GitHub secrets in `newsletter-state`, for the cloud run's push (`scripts/gm_snapshot.py --push`).
 
-**Tests:** `node --test test/*.test.js` (Node 22+; no install needed).
+**Tests:** `node --test test/*.test.js` (Node 22+; no install needed). `test/page.test.js` covers the page's files.
 
 ## Nick's setup (once)
 
@@ -70,16 +80,16 @@ Run everything in Command Prompt. Where a step prints something to send the revi
    python scripts\state.py install-workflows
    ```
    The next cloud run pushes the snapshot. Check that it arrived by opening `https://gm-chat.<subdomain>.workers.dev/health`: `snapshot_built_at` shows its time.
-8. **Try it before the panel exists:**
+8. **Try it from the command line** (optional; the page does the same):
    ```cmd
    python scripts\gm_invite.py Nick
    python scripts\gm_chat_try.py https://gm-chat.<subdomain>.workers.dev Nick --invite <the code>
    python scripts\gm_chat_try.py https://gm-chat.<subdomain>.workers.dev Nick "How does my week 9 look?"
    ```
-   The second line asks you to choose your GM passphrase. The panel will ask for the same one later.
+   The second line asks you to choose your GM passphrase. The page signs in with the same one.
 
 ## Everyday
-- **An invite:** `python scripts\gm_invite.py Hayden`. Text him the code. It works once, for 7 days. A new invite resets his passphrase and deletes his old history.
+- **An invite:** `python scripts\gm_invite.py Hayden`. Text him the code and the link it prints. He opens the link (or the hub's "Your GM"), enters the code and picks a passphrase. It works once, for 7 days. A new invite resets his passphrase and deletes his old history.
 - **Usage:**
   ```cmd
   npx wrangler d1 execute gm-chat --remote --command "SELECT * FROM usage ORDER BY day DESC LIMIT 20"
@@ -90,6 +100,6 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   npx wrangler d1 execute gm-chat --remote --command "UPDATE accounts SET failures=0, locked_until=0 WHERE manager='Hayden'; DELETE FROM auth_failures WHERE manager='Hayden'"
   ```
 - **Caps:**
-  - The model, the hub's address, the daily message cap (40) and each manager's monthly budget ($7) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
+  - The model, the hub's address (the page's "‹ Hub" link), the daily message cap (40) and each manager's monthly budget ($7) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
   - A message counts toward the daily cap even if Anthropic then fails to answer.
   - The monthly dollar cap is the Console's spend limit ($30).

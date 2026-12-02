@@ -5,14 +5,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
-import worker, { LIMITS, cleanTurns, cost, normInvite, sha256, leagueDay } from "../src/index.js";
-import { deriveKeys, newSalt, seal as seal3, open as open4, aadFor } from "../src/client_crypto.js";
+import worker, { LIMITS, cleanTurns, cost, normInvite, sha256, leagueDay, starters } from "../src/index.js";
+import { deriveKeys, newSalt, seal as seal3, open as open4, aadFor } from "../public/client_crypto.js";
 
 // Marcus's turns: sealed with his name and the role as associated data
 const seal = (key, text, role = "user", m = "Marcus") => seal3(key, text, aadFor(m, role));
 const open = (key, iv, ct, role = "user", m = "Marcus") => open4(key, iv, ct, aadFor(m, role));
 
-const HUB = "https://nickrolen.github.io";
+const SELF = "https://gm.test";                     // the Worker's own address: the chat page's origin
+const HUB_URL = "https://nickrolen.github.io/newsletter-hub/";
 const SCHEMA = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const ITER = 1000;                                  // the panel uses 600,000; tests stay fast
 
@@ -50,12 +51,12 @@ let env, waits;
 const ctx = { waitUntil: (p) => waits.push(p) };
 
 beforeEach(() => {
-  env = { DB: d1(), KV: kv(), ALLOWED_ORIGIN: HUB, MANAGERS: "Marcus,Tyler,Dana,Jordan",
+  env = { DB: d1(), KV: kv(), HUB_URL, MANAGERS: "Marcus,Tyler,Dana,Jordan",
     MODEL: "claude-sonnet-5-5", DAILY_MESSAGES: "40", ANTHROPIC_API_KEY: "sk-test-key", UPLOAD_TOKEN: "up-test-token" };
   waits = [];
 });
 
-async function call(path, body, { origin = HUB, method = "POST", headers = {}, ip = "198.51.100.7", noLength = false } = {}) {
+async function call(path, body, { origin = SELF, method = "POST", headers = {}, ip = "198.51.100.7", noLength = false } = {}) {
   const h = { "Content-Type": "application/json", "CF-Connecting-IP": ip, ...headers };
   if (origin) h.Origin = origin;
   const text = method === "GET" || method === "OPTIONS" ? undefined : JSON.stringify(body);
@@ -73,8 +74,8 @@ async function invite(manager, code = "K7Q2-M9XA-3PD8", expires = Math.floor(Dat
   return code;
 }
 
-async function signUp(manager = "Marcus", pass = "correct horse battery") {
-  const code = await invite(manager);
+async function signUp(manager = "Marcus", pass = "correct horse battery", code0 = undefined) {
+  const code = await invite(manager, code0);
   const salt = newSalt();
   const { token, key } = await deriveKeys(pass, salt, ITER);
   const [s, b] = await jsonOf(await call("/claim", { manager, invite: code, salt, verifier: token }));
@@ -82,17 +83,27 @@ async function signUp(manager = "Marcus", pass = "correct horse battery") {
   return { token, key, salt };
 }
 
-// ------------------------------------------------------------------ CORS and origin
+// ------------------------------------------------------------------ origin (no CORS)
 
-test("only the hub's origin gets CORS; another site is refused", async () => {
-  let r = await call("/health", null, { method: "OPTIONS" });
-  assert.equal(r.status, 204);
-  assert.equal(r.headers.get("Access-Control-Allow-Origin"), HUB);
-  r = await call("/health", null, { method: "OPTIONS", origin: "https://evil.example" });
-  assert.equal(r.status, 403);
+test("only the Worker's own page may call it: the hub and every other site are refused", async () => {
+  for (const origin of ["https://nickrolen.github.io", "https://evil.example", "null"]) {
+    const [s, b] = await jsonOf(await call("/salt", { manager: "Marcus" }, { origin }));
+    assert.equal(s, 403); assert.match(b.error, /origin/);
+    const r = await call("/health", null, { method: "OPTIONS", origin });
+    assert.equal(r.status, 403);
+    assert.equal(r.headers.get("Access-Control-Allow-Origin"), null);
+  }
+  const r = await call("/health", null, { method: "GET" });
+  assert.equal(r.status, 200);
   assert.equal(r.headers.get("Access-Control-Allow-Origin"), null);
-  const [s, b] = await jsonOf(await call("/salt", { manager: "Marcus" }, { origin: "https://evil.example" }));
-  assert.equal(s, 403); assert.match(b.error, /origin/);
+  assert.equal(r.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(r.headers.get("Cache-Control"), "no-store");
+});
+
+test("/config gives the page the managers and the hub's address", async () => {
+  const [s, b] = await jsonOf(await call("/config", null, { method: "GET" }));
+  assert.equal(s, 200);
+  assert.deepEqual(b, { managers: ["Marcus", "Tyler", "Dana", "Jordan"], hub: HUB_URL });
 });
 
 // ------------------------------------------------------------------ the snapshot
@@ -272,7 +283,7 @@ test("the chat streams the GM's answer and records the usage", async () => {
     turns: [{ role: "user", text: "hi" }, { role: "assistant", text: "Hello." }] });
   assert.equal(r.status, 200);
   assert.equal(r.headers.get("Content-Type"), "text/event-stream; charset=utf-8");
-  assert.equal(r.headers.get("Access-Control-Allow-Origin"), HUB);
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), null);
   const ev = await events(r);
   await Promise.all(waits);
   assert.equal(ev.filter((e) => e.event === "text").map((e) => e.data.t).join(""), "Claim Duren.");
@@ -461,4 +472,68 @@ test("the commissioner's own GM knows the rules' \"ask Nick\" means him", async 
   const { managerBlock } = await import("../src/prompt.js");
   assert.match(managerBlock("Nick", "2026-12-01"), /commissioner/);
   assert.doesNotMatch(managerBlock("Hayden", "2026-12-01"), /commissioner/);
+});
+
+// ------------------------------------------------------------------ the chat page's routes (12-02)
+
+test("the page's claim sends no manager: the invite says whose it is", async () => {
+  const code = await invite("Tyler", "PAGE-CODE-0001");
+  const salt = newSalt();
+  const { token } = await deriveKeys("tyler's long passphrase", salt, ITER);
+  const [s, b] = await jsonOf(await call("/claim", { invite: code, salt, verifier: token }));
+  assert.equal(s, 200); assert.deepEqual(b, { ok: true, manager: "Tyler" });
+  assert.equal((await call("/history", { manager: "Tyler", token })).status, 200);
+  const [s2] = await jsonOf(await call("/claim", { invite: code, salt, verifier: token }));
+  assert.equal(s2, 403);                                   // used
+  const [s3] = await jsonOf(await call("/claim", { manager: "Nobody", invite: "PAGE-CODE-0002", salt, verifier: token }));
+  assert.equal(s3, 400);
+});
+
+test("an invite for someone no longer a manager is refused", async () => {
+  const code = await invite("Ghost", "GHST-CODE-0001");
+  const salt = newSalt();
+  const { token } = await deriveKeys("a long enough passphrase", salt, ITER);
+  const [s] = await jsonOf(await call("/claim", { invite: code, salt, verifier: token }));
+  assert.equal(s, 403);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) n FROM accounts").get().n, 0);
+});
+
+test("/history also gives today's count, the run and his starter questions", async () => {
+  const { token } = await signUp();
+  let [s, b] = await jsonOf(await call("/history", { manager: "Marcus", token }));
+  assert.equal(s, 200);
+  assert.deepEqual(b.today, { messages: 0, cap: 40 });
+  assert.equal(b.run, null);                               // no snapshot yet: the page still works
+  assert.equal(b.manager, "Marcus");
+  assert.equal(b.starters[2], "Which weeks matter most for my title odds?");
+  await call("/snapshot", { ...SNAP, run: { label: "the 12:05 AM Pacific run on Wed 12-02" },
+    stakes: { teams: { Marcus: { weeks: { 7: { leverage: 0.08, opponent: "Jordan" }, 9: { leverage: 0.237, opponent: "Tyler" },
+      12: { leverage: 0.21, opponent: "Tyler" } } } } } },
+  { origin: null, headers: { Authorization: "Bearer up-test-token" } });
+  env.DB.raw.prepare("INSERT INTO usage (manager, day, messages) VALUES (?, ?, 12)").run("Marcus", leagueDay());
+  [s, b] = await jsonOf(await call("/history", { manager: "Marcus", token }));
+  assert.deepEqual(b.today, { messages: 12, cap: 40 });
+  assert.equal(b.run, "the 12:05 AM Pacific run on Wed 12-02");
+  assert.deepEqual(b.starters, ["Where are my title odds decided?", "What's my best move this week?",
+    "How do I beat Tyler in week 9?"]);
+});
+
+test("starters: the biggest week with an opponent; nothing usable falls back", () => {
+  assert.equal(starters(null, "Marcus")[2], "Which weeks matter most for my title odds?");
+  assert.equal(starters({ stakes: { teams: { Marcus: { weeks: { 8: { leverage: 0.3 } } } } } }, "Marcus")[2],
+    "Which weeks matter most for my title odds?");               // no opponent: not named
+  assert.equal(starters({ stakes: { teams: { Marcus: { weeks: { 8: { leverage: 0.1, opponent: "Dana" },
+    10: { leverage: "x", opponent: "Tyler" } } } } } }, "Marcus")[2], "How do I beat Dana in week 8?");
+});
+
+test("/clear deletes his turns only, and needs his token", async () => {
+  const m = await signUp();
+  const t = await signUp("Tyler", "tyler passphrase long", "TYLR-CODE-0001");
+  await call("/store", { manager: "Marcus", token: m.token, turns: [{ role: "user", ...(await seal(m.key, "mine")) }] });
+  await call("/store", { manager: "Tyler", token: t.token,
+    turns: [{ role: "user", ...(await seal(t.key, "his", "user", "Tyler")) }] });
+  assert.equal((await call("/clear", { manager: "Marcus", token: t.token })).status, 401);
+  const [s, b] = await jsonOf(await call("/clear", { manager: "Marcus", token: m.token }));
+  assert.equal(s, 200); assert.deepEqual(b, { cleared: true });
+  assert.deepEqual(env.DB.raw.prepare("SELECT manager FROM messages").all().map((r) => r.manager), ["Tyler"]);
 });

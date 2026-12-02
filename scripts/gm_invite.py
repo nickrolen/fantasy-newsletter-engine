@@ -82,8 +82,10 @@ def main(argv=None) -> int:
         print("REFUSED: wrangler couldn't store the invite:\n" + (r.stderr or r.stdout)[-1500:])
         return 1
     print(f"Invite for {m}: {code}  (valid {DAYS} days; one use)")
-    print("Text him the code and the hub link. He opens Teams > his team > Front office > GM, "
-          "enters the code, and chooses his own GM passphrase (12 characters or more).")
+    from modules.hub_v2.data import gm_chat_url
+    url = gm_chat_url() or "the hub's Your GM link"
+    print(f"Text him the code and this link: {url}")
+    print("He opens it, enters the code, and chooses his own GM passphrase (12 characters or more).")
     return 0
 
 

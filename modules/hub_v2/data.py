@@ -121,6 +121,21 @@ def team_slots(league_config: dict = None, managers=None) -> Dict[str, str]:
     return {m: got[m] for m in managers}
 
 
+def gm_chat_url(league_config: dict = None):
+    """league_config.json hub.gm_chat_url: the GM chat page's address (its own,
+    never the hub's: deploy/gm-worker, Nick 12-02), or None when it isn't set
+    (Home's row and the Front office's card are then left out). RAISES when
+    it is set to anything but an https address."""
+    if league_config is None:
+        from ..data_loader import _LEAGUE_CONFIG as league_config
+    url = (league_config.get("hub") or {}).get("gm_chat_url")
+    if url is None or url == "":
+        return None
+    if not isinstance(url, str) or not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._~/-]*)?", url):
+        raise V2Error(f"config/league_config.json hub.gm_chat_url must be an https address, not {url!r}")
+    return url
+
+
 _WORD = re.compile(r"[^\W\d_]+")
 
 

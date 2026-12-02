@@ -2,13 +2,23 @@
 // phase a). No secret is in this file: ANTHROPIC_API_KEY and UPLOAD_TOKEN are
 // Worker secrets (wrangler secret put), and everything else is in wrangler.toml.
 //
+// The chat page itself is static (public/, Workers static assets, its headers
+// in public/_headers) and lives on THIS address, not the hub's (Nick, 12-02):
+// every GitHub Pages site on the account shares nickrolen.github.io, so a page
+// there could read a saved sign-in. Only this address's own pages may call the
+// routes below; there is no CORS.
+//
 //   GET  /health                      is it up; the snapshot's time
+//   GET  /config                      the managers and the hub's address (the page's)
 //   POST /snapshot   (upload token)   the league snapshot, after each cloud run
 //   POST /salt       {manager}        his salt, so a phone can derive his keys
-//   POST /claim      {manager, invite, salt, verifier}   first use of an invite
-//   POST /history    {manager, token, limit?}            his stored turns (encrypted)
+//   POST /claim      {invite, salt, verifier, manager?}   first use of an invite;
+//                                     answers {manager}: the code says whose it is
+//   POST /history    {manager, token, limit?}            his stored turns (encrypted),
+//                                     today's count, the run, his starter questions
 //   POST /chat       {manager, token, turns, message}    the GM's answer, streamed
 //   POST /store      {manager, token, turns:[{role, iv, ct}]}   save turns (encrypted)
+//   POST /clear      {manager, token}                    delete his stored turns
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -81,16 +91,12 @@ export function cost(model, u) {
     + m(u.cache_write, p.cacheWrite)) * 1e6) / 1e6;
 }
 
-function cors(env, origin) {
-  const ok = origin && origin === env.ALLOWED_ORIGIN;
-  return ok ? { "Access-Control-Allow-Origin": origin, "Vary": "Origin",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type",
-    "Access-Control-Max-Age": "86400" } : { "Vary": "Origin" };
-}
+const API_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'" };
 
-function json(env, origin, status, body) {
+function json(status, body) {
   return new Response(JSON.stringify(body), { status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors(env, origin) } });
+    headers: { "Content-Type": "application/json; charset=utf-8", ...API_HEADERS } });
 }
 
 async function readJson(request, maxBytes, withText = false) {
@@ -175,7 +181,7 @@ async function handleSalt(env, body) {
 }
 
 async function handleClaim(env, body) {
-  const m = needManager(env, body.manager);
+  const m = body.manager === undefined ? null : needManager(env, body.manager);   // the page sends none
   const code = normInvite(body.invite);
   if (code.length < 8) throw new HttpError(400, "that invite code is too short");
   if (typeof body.salt !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(body.salt)) throw new HttpError(400, "bad salt");
@@ -186,22 +192,38 @@ async function handleClaim(env, body) {
   const vh = await sha256(body.verifier);
   const ts = new Date().toISOString();
   // Use the invite first, alone: only one claim can change the row (review 12-01: two taps at once).
+  // The row says whose code it is; a manager sent along (the CLI) must match it.
   const used = await env.DB.prepare(
-    "UPDATE invites SET used_at = ? WHERE code_hash = ? AND manager = ? AND used_at IS NULL AND expires_at >= ?")
-    .bind(ts, h, m, nowSec()).run();
-  if (!used?.meta?.changes) {
+    "UPDATE invites SET used_at = ? WHERE code_hash = ? AND (? IS NULL OR manager = ?) AND used_at IS NULL "
+    + "AND expires_at >= ? RETURNING manager").bind(ts, h, m, m, nowSec()).first();
+  const owner = used?.manager;
+  if (!owner || !managers(env).includes(owner)) {
     throw new HttpError(403, "that invite code isn't valid (used, expired, or for someone else): ask Nick for a new one");
   }
   // A new passphrase makes the old history unreadable, so it is deleted.
   await env.DB.batch([
-    env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(m),
-    env.DB.prepare("DELETE FROM auth_failures WHERE manager = ?").bind(m),
+    env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(owner),
+    env.DB.prepare("DELETE FROM auth_failures WHERE manager = ?").bind(owner),
     env.DB.prepare(
       "INSERT INTO accounts (manager, salt, verifier_hash, created_at, failures, locked_until) VALUES (?, ?, ?, ?, 0, 0) "
       + "ON CONFLICT(manager) DO UPDATE SET salt = excluded.salt, verifier_hash = excluded.verifier_hash, "
-      + "created_at = excluded.created_at, failures = 0, locked_until = 0").bind(m, body.salt, vh, ts),
+      + "created_at = excluded.created_at, failures = 0, locked_until = 0").bind(owner, body.salt, vh, ts),
   ]);
-  return { ok: true };
+  return { ok: true, manager: owner };
+}
+
+// The three questions a new chat offers (Nick, 12-02). The third names his
+// biggest remaining regular-season week and its opponent, from the snapshot.
+export function starters(snap, m) {
+  const out = ["Where are my title odds decided?", "What's my best move this week?"];
+  const weeks = snap?.stakes?.teams?.[m]?.weeks || {};
+  let best = null;
+  for (const [w, r] of Object.entries(weeks)) {
+    if (!r || typeof r.leverage !== "number" || !r.opponent) continue;
+    if (!best || r.leverage > best.lev) best = { w: Number(w), lev: r.leverage, opp: String(r.opponent) };
+  }
+  out.push(best ? `How do I beat ${best.opp} in week ${best.w}?` : "Which weeks matter most for my title odds?");
+  return out;
 }
 
 async function handleHistory(env, body, ip) {
@@ -209,7 +231,18 @@ async function handleHistory(env, body, ip) {
   const limit = Math.max(1, Math.min(200, Math.floor(Number(body.limit)) || 50));
   const r = await env.DB.prepare(
     "SELECT id, ts, role, iv, ct FROM messages WHERE manager = ? ORDER BY id DESC LIMIT ?").bind(m, limit).all();
-  return { turns: (r.results || []).reverse() };
+  const u = await env.DB.prepare("SELECT messages FROM usage WHERE manager = ? AND day = ?").bind(m, leagueDay()).first();
+  let snap = null;
+  try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the page works without it */ }
+  return { manager: m, turns: (r.results || []).reverse(),
+    today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) },
+    run: snap?.run?.label || null, starters: starters(snap, m) };
+}
+
+async function handleClear(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  await env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(m).run();
+  return { cleared: true };
 }
 
 async function handleStore(env, body, ip) {
@@ -356,7 +389,7 @@ export function relay(upstream, onEnd) {
   return { readable, done: pump };
 }
 
-async function handleChat(request, env, ctx, body, origin, ip) {
+async function handleChat(request, env, ctx, body, ip) {
   const m = await authenticate(env, body, ip);
   const message = typeof body.message === "string" ? body.message.trim() : "";
   if (!message) throw new HttpError(400, "an empty message");
@@ -394,7 +427,7 @@ async function handleChat(request, env, ctx, body, origin, ip) {
   });
   ctx.waitUntil(done);
   return new Response(readable, { status: 200,
-    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store", ...cors(env, origin) } });
+    headers: { "Content-Type": "text/event-stream; charset=utf-8", ...API_HEADERS } });
 }
 
 // ---------------------------------------------------------------- the router
@@ -405,33 +438,35 @@ export default {
     const origin = request.headers.get("Origin");
     const ip = request.headers.get("CF-Connecting-IP") || "unknown";
     try {
-      if (request.method === "OPTIONS") {
-        return new Response(null, { status: origin === env.ALLOWED_ORIGIN ? 204 : 403, headers: cors(env, origin) });
-      }
-      // A browser request from any other site is refused outright (the hub is the only page allowed).
-      if (origin && origin !== env.ALLOWED_ORIGIN) throw new HttpError(403, "origin not allowed");
+      // Only this address's own pages: a browser request from any other site
+      // (the hub included) is refused, and no CORS is ever granted (12-02).
+      if (origin && origin !== url.origin) throw new HttpError(403, "origin not allowed");
       if (request.method === "GET" && url.pathname === "/health") {
         const s = await env.KV.getWithMetadata("snapshot");
-        return json(env, origin, 200, { ok: true, snapshot_built_at: s?.metadata?.built_at || null });
+        return json(200, { ok: true, snapshot_built_at: s?.metadata?.built_at || null });
+      }
+      if (request.method === "GET" && url.pathname === "/config") {
+        return json(200, { managers: managers(env), hub: env.HUB_URL || null });
       }
       if (request.method !== "POST") throw new HttpError(404, "not found");
       if (url.pathname === "/snapshot") {
         if (origin) throw new HttpError(403, "not from a browser");
-        return json(env, origin, 200, await handleSnapshot(request, env));
+        return json(200, await handleSnapshot(request, env));
       }
       const body = await readJson(request, LIMITS.bodyBytes);
       switch (url.pathname) {
-        case "/salt": return json(env, origin, 200, await handleSalt(env, body));
-        case "/claim": return json(env, origin, 200, await handleClaim(env, body));
-        case "/history": return json(env, origin, 200, await handleHistory(env, body, ip));
-        case "/store": return json(env, origin, 200, await handleStore(env, body, ip));
-        case "/chat": return await handleChat(request, env, ctx, body, origin, ip);
+        case "/salt": return json(200, await handleSalt(env, body));
+        case "/claim": return json(200, await handleClaim(env, body));
+        case "/history": return json(200, await handleHistory(env, body, ip));
+        case "/store": return json(200, await handleStore(env, body, ip));
+        case "/clear": return json(200, await handleClear(env, body, ip));
+        case "/chat": return await handleChat(request, env, ctx, body, ip);
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {
-      if (e instanceof HttpError) return json(env, origin, e.status, { error: e.message });
+      if (e instanceof HttpError) return json(e.status, { error: e.message });
       console.error("gm-worker:", e && e.name, e && e.message);       // no request body is ever logged
-      return json(env, origin, 500, { error: "the GM hit an error" });
+      return json(500, { error: "the GM hit an error" });
     }
   },
 };

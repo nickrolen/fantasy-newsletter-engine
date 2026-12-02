@@ -97,10 +97,21 @@ def _options(latest: Optional[dict], manager: str, n: int = OPTIONS_N) -> list:
     return out
 
 
-def _stakes(base: Path, week: int) -> dict:
+def _stakes(base: Path, week: int, opponents=None) -> dict:
+    """stakes.json from this week on. opponents (ctx.opponents, optional): each
+    week's opponent too, so the GM (and the chat's starter question, 12-02)
+    can name him for any remaining week, not only the scout's next three."""
     p = base / "output" / "stakes.json"
     s = json.loads(p.read_text(encoding="utf-8"))
     out = {"run_id": s.get("run_id"), "as_of": s.get("as_of"), "teams": {}}
+    opp = {}
+    if opponents is not None:
+        wanted = sorted({int(w) for t in (s.get("teams") or {}).values()
+                         for w in (t.get("regular_season") or {}) if int(w) >= int(week)})
+        try:
+            opp = opponents(wanted)[0] if wanted else {}
+        except Exception:                    # noqa: BLE001 -- review 12-02: a schedule gap costs the
+            opp = {}                         # opponents only, never the stakes themselves
     for m, t in (s.get("teams") or {}).items():
         weeks = {}
         for w, r in sorted((t.get("regular_season") or {}).items(), key=lambda kv: int(kv[0])):
@@ -111,6 +122,8 @@ def _stakes(base: Path, week: int) -> dict:
                              "title_if_win": _r(r.get("p_if_win"), 3),
                              "title_if_loss": _r(r.get("p_if_loss"), 3),
                              "leverage": _r(r.get("rs_leverage_causal"), 3)}
+            if opp.get(m, {}).get(int(w)):
+                weeks[str(w)]["opponent"] = opp[m][int(w)]
         out["teams"][m] = {"title": _r(t.get("rs_title"), 3), "weeks": weeks}
     out["units"] = "probabilities 0-1; leverage = title odds if he wins the week minus if he loses it (near ties)"
     return out
@@ -189,7 +202,7 @@ def build(ctx) -> dict:
             snap["teams"][m] = _team(ctx, m, latest)
         except Exception as e:                       # noqa: BLE001 -- no snapshot without every team
             raise SnapshotError(f"{m}: the scout failed ({type(e).__name__}: {e})") from e
-    parts = {"stakes": lambda: _stakes(base, g.week),
+    parts = {"stakes": lambda: _stakes(base, g.week, getattr(ctx, "opponents", None)),
              "free_agents": lambda: _free_agents(ctx, latest),
              "trade_block": lambda: (trade_block.load(base) or {}).get("teams") or {},
              "rules": lambda: (base / RULES_FILE).read_text(encoding="utf-8")}

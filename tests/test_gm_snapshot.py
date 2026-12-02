@@ -63,6 +63,19 @@ def test_stakes_from_this_week_on(tmp_path):
     s = gs._stakes(tmp_path, 7)
     assert s["teams"]["Marcus"] == {"title": 0.193, "weeks": {"7": {"win": 0.75, "title_if_win": 0.227,
                                                                    "title_if_loss": 0.099, "leverage": 0.079}}}
+    seen = []
+
+    def opponents(weeks):
+        seen.append(weeks)
+        return {"Marcus": {7: "Tyler"}}, {}
+    s = gs._stakes(tmp_path, 7, opponents)
+    assert seen == [[7]] and s["teams"]["Marcus"]["weeks"]["7"]["opponent"] == "Tyler"
+
+    def broken(weeks):
+        raise KeyError("SCHEDULE.json has no week 7")
+    s = gs._stakes(tmp_path, 7, broken)                 # review 12-02: the stakes stay, without opponents
+    assert s["teams"]["Marcus"]["weeks"]["7"] == {"win": 0.75, "title_if_win": 0.227, "title_if_loss": 0.099,
+                                                  "leverage": 0.079}
 
 
 def _ctx(tmp_path, scout_fails=False):

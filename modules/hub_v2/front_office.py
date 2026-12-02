@@ -557,6 +557,10 @@ CSS = """
 .v2-fo-cut{border-top:var(--hairline) dashed var(--seq-2);margin:var(--space-10) 0 var(--space-6);position:relative}
 .v2-fo-cut span{position:absolute;right:0;top:calc(var(--space-8) * -1);background:var(--surface);padding:0 var(--space-6);font-size:var(--type-label-size);font-weight:700;color:var(--ink-3)}
 .v2-fo-sws{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center}
+.v2-fo-gm{display:flex;justify-content:space-between;align-items:center;gap:var(--space-12);background:var(--dark);border-color:var(--dark);color:var(--ink-on-dark)}
+.v2-fo-gm b{font-size:var(--type-body-size)}
+.v2-fo-gm p{margin:var(--space-2) 0 0;font-size:var(--type-meta-size);color:var(--ink-on-dark-2)}
+.v2-fo-gmgo{display:inline-flex;align-items:center;min-height:var(--tap-min);padding:0 var(--space-16);border-radius:var(--radius-9);background:var(--accent);color:var(--ink-on-dark);font-weight:700;text-decoration:none;white-space:nowrap}
 .v2-fo-sw{display:inline-flex;align-items:center;min-height:var(--tap-min);padding:0 var(--space-12);border:var(--hairline) solid var(--line);border-radius:var(--radius-pill);font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);text-decoration:none;background:var(--surface)}
 """
 
@@ -588,9 +592,10 @@ def _pl(p: dict) -> str:
     return pl(p["name"], p.get("card") or "", "v2-pl v2-tap")
 
 
-def part_html(model: dict, team: dict) -> str:
+def part_html(model: dict, team: dict, gm_url: str = None) -> str:
     """One team's Front office (decision 1's order). team: the view's team
-    dict (cls, team, manager, slot)."""
+    dict (cls, team, manager, slot). gm_url: the GM chat page (vm["gm_url"]),
+    its card last; None leaves it out."""
     from .infotips import tip
     from .page import _spark
     m = model["m"]
@@ -698,6 +703,11 @@ def part_html(model: dict, team: dict) -> str:
     if tr["note"]:
         o.append(f'<p class="v2-p">{clean(tr["note"])}</p>')
     o.append("</section>")
+    # your GM (12-02, Nick: the last card): the chat on its own address
+    if gm_url:
+        o.append('<section class="lh-card v2-fo-gm" data-fo-card="gm"><div><b>Your GM</b>'
+                 '<p>Ask about your team in plain words.</p></div>'
+                 f'<a class="v2-fo-gmgo v2-tap" href="{clean(gm_url)}">Open &rsaquo;</a></section>')
     # other teams (decision 3: any team, the same cards)
     o.append('<div class="v2-fo-sws" data-fo-card="others"><span class="lh-sub">Other teams</span>'
              + "".join(f'<a class="v2-fo-sw" href="#/teams/{clean(quote(x, safe=""))}/front">{clean(x)}</a>'
@@ -710,7 +720,8 @@ def parts_html(vm: dict) -> dict:
     """{manager: his part's HTML} from vm["front"] (the view's copy)."""
     fo = vm.get("front") or {}
     teams = {t["manager"]: t for t in vm["teams"]}
-    return {m: part_html(model, teams[m]) for m, model in (fo.get("teams") or {}).items() if m in teams}
+    return {m: part_html(model, teams[m], vm.get("gm_url")) for m, model in (fo.get("teams") or {}).items()
+            if m in teams}
 
 
 def templates(vm: dict) -> str:

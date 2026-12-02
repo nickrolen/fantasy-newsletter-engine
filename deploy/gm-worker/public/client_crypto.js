@@ -1,5 +1,5 @@
-// The GM chat's passphrase crypto, shared by the hub's chat panel and the
-// Worker's tests (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md s.3).
+// The GM chat's passphrase crypto, shared by the chat page (public/app.js,
+// served by the Worker) and the Worker's tests (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md s.3).
 //
 // It runs IN THE BROWSER. The passphrase and the encryption key never leave
 // the manager's phone:
@@ -9,7 +9,7 @@
 //   encKey  = HMAC-SHA256(master, "gm-enc-v1")     an AES-GCM-256 key; each
 //             turn is encrypted with a fresh 12-byte IV, its manager and role
 //             as associated data, before it is stored
-// The panel keeps the token and a NON-EXTRACTABLE CryptoKey (IndexedDB), never
+// The page keeps the token and a NON-EXTRACTABLE CryptoKey (IndexedDB), never
 // the passphrase itself (review 12-01).
 // The Worker stores the salt (so another phone can derive the same keys) and
 // the ciphertexts; it can't read the history, and neither can Nick.
@@ -45,7 +45,7 @@ async function hmac(keyBytes, label) {
 }
 
 // {token, key}: the auth token (base64url) and the AES-GCM CryptoKey.
-// iterations is for tests only; the panel always uses ITERATIONS.
+// iterations is for tests only; the page always uses ITERATIONS.
 export async function deriveKeys(passphrase, salt, iterations = ITERATIONS) {
   if (typeof passphrase !== "string" || passphrase.length < MIN_PASSPHRASE) {
     throw new Error(`the passphrase needs ${MIN_PASSPHRASE} characters or more (a few words is easiest)`);

@@ -313,6 +313,9 @@ INFO = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="cur
         'aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>')
 DOC = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
        'aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>')
+CHAT = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.6A8 8 0 1 1 21 12z"/></svg>')
 CHEV = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
         'aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>')
 BACK = ('<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
@@ -1115,6 +1118,11 @@ def render(vm: dict, *, cards: dict = None) -> str:
                  f'{CHEV}</button>'
                  # 5d1 s.6 (Nick, 11-20: past newsletters are hard to find): League > Archive
                  '<a class="lh-link v2-allissues" href="#/league/archive">All issues &rsaquo;</a></div>')
+    if vm.get("gm_url"):
+        # the GM chat (Nick, 12-02: a row right under Latest issue); its own address
+        o.append(f'<a class="lh-issuebar v2-gmbar" href="{clean(vm["gm_url"])}"><span class="v2-ib">{CHAT}'
+                 '<span class="v2-note"><strong>Your GM</strong> &middot; Ask about your team</span></span>'
+                 f'{CHEV}</a>')
     o.append('<div class="v2-stack"><div class="v2-cols"><div class="v2-col">'
              '<section class="v2-sec" data-section="matchups"><div class="lh-sechead">'
              f'<h2 class="lh-eyebrow">This week\'s matchups</h2><span class="lh-meta lh-meta--canvas">{clean(vm["clock"])}</span></div>'

@@ -218,6 +218,7 @@ def _strips_days(n: int, X) -> List[tuple]:
 def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_archive/",
           pictures: dict = None, player_cards: dict = None, base=None) -> dict:
     from ..hub_page import age_words, STALE_HOURS, STALE_TEXT
+    from .data import gm_chat_url
     if mode not in ("preview", "publish"):
         raise ViewError(f"mode {mode!r}")
     v2 = payload.get("v2")
@@ -464,6 +465,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                                 for m, c in mcards.items()}} if mcards else None),
         "tstats": tsd or None,                      # TS2: the parts (side file), drawn by page_stats
         "front": fod or None,                       # FO1: the Front office models (side file), drawn by front_office
+        "gm_url": gm_chat_url(),                    # the GM chat page (12-02): Home's row, the Front office's card
         "box": box, "mweeks": mweeks,               # BX1: the box score's parts and the week picker
         "league": dict(league(payload, teams, mode, archive_href),
                        history=league_history(payload, teams) if "league_history" in v2 else None),

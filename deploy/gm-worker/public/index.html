@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F172A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Your GM">
+<meta name="referrer" content="no-referrer">
+<title>Your GM</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icon-192.png">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<!-- The GM chat (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md; the mock Nick approved 12-02).
+     Served by the Worker from its own address; every word here follows the hub text rule. -->
+<div class="app">
+  <header class="bar">
+    <a class="pill" id="hub" href="https://nickrolen.github.io/newsletter-hub/">&lsaquo; Hub</a>
+    <h1 id="ttl">Your GM</h1>
+    <button class="dots" id="dots" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu" hidden>&middot;&middot;&middot;</button>
+    <div class="menu" id="menu" role="menu" hidden>
+      <button type="button" role="menuitem" id="mAdd">Add to Home Screen</button>
+      <button type="button" role="menuitem" id="mClear">Clear my history</button>
+      <button type="button" role="menuitem" id="mOut" class="red">Sign out on this phone</button>
+    </div>
+  </header>
+
+  <main id="v-load" class="view load"><p class="small">Loading&hellip;</p></main>
+
+  <main id="v-setup" class="view" hidden>
+    <form class="form" id="setupForm" novalidate>
+      <h2 class="h2">Set up your GM</h2>
+      <p class="lead">Enter the code Nick texted you, then pick a passphrase.</p>
+      <label>Invite code<input class="code" id="code" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="XXXX-XXXX-XXXX"></label>
+      <label>Passphrase<input id="p1" type="password" autocomplete="new-password"><span class="hint">12 characters or more</span></label>
+      <label>Passphrase again<input id="p2" type="password" autocomplete="new-password"></label>
+      <p class="priv">Your chat history is encrypted with your passphrase, so only you can read it.</p>
+      <p class="err" id="setupErr" role="alert"></p>
+      <button class="btn" id="setupBtn" type="submit">Set up</button>
+      <p class="small">Forget it and your old chats are gone. Nick can send a new code.</p>
+      <p class="small">Already set up? <button type="button" class="link" id="toSignin">Sign in</button></p>
+    </form>
+  </main>
+
+  <main id="v-signin" class="view" hidden>
+    <form class="form" id="signForm" novalidate>
+      <h2 class="h2">Sign in</h2>
+      <div><p class="label">Who are you?</p><div class="who" id="who"></div></div>
+      <label>Passphrase<input id="sp" type="password" autocomplete="current-password"></label>
+      <p class="err" id="signErr" role="alert"></p>
+      <button class="btn" id="signBtn" type="submit">Sign in</button>
+      <p class="small">You stay signed in on this phone. New here? <button type="button" class="link" id="toSetup">I have a code</button></p>
+    </form>
+  </main>
+
+  <main id="v-chat" class="view chat" hidden>
+    <div class="meta"><span id="run"></span><span id="used"></span></div>
+    <div class="chatwrap">
+      <div class="msgs" id="msgs" aria-live="polite"></div>
+      <div class="sheet" id="sheet" hidden><div class="sheetbox" role="dialog" aria-modal="true" aria-labelledby="sheetT">
+        <p id="sheetT"></p>
+        <div class="row"><button class="btn sec" type="button" id="sNo">Cancel</button><button class="btn danger" type="button" id="sYes">Clear</button></div>
+      </div></div>
+    </div>
+    <form class="comp" id="comp">
+      <textarea id="ta" rows="1" placeholder="Ask your GM" aria-label="Message" maxlength="4000"></textarea>
+      <button class="btn" id="send" type="submit" disabled>Send</button>
+    </form>
+  </main>
+</div>
+<noscript><p class="small pad">Your GM needs JavaScript.</p></noscript>
+</body>
+</html>

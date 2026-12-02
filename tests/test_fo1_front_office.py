@@ -284,11 +284,36 @@ def test_any_team_renders_the_same_cards_in_decision_ones_order(syn):
     for m in FF.MGRS:
         h = parts[m]
         assert re.findall(r'data-fo-card="(\w+)"', h) == ["chart", "races", "moves", "weeks", "advice", "ranks",
-                                                         "keepers", "trades", "others"]
+                                                         "keepers", "trades", "gm", "others"]
         assert h.index("v2-fo-status") < h.index('data-fo-card="chart"')            # the status line first
         others = re.findall(r'href="#/teams/([^"/]+)/front"', h)
         assert sorted(others) == sorted(x for x in FF.MGRS if x != m)              # the switcher: the other three
-        assert "Your GM" not in h and "GM" not in PC.visible_text(h)                # decision 4: no GM card
+        # the GM chat (12-02): the last card, a plain link to its own address (config hub.gm_chat_url)
+        assert re.findall(r'<a class="v2-fo-gmgo v2-tap" href="([^"]+)"', h) == [vm["gm_url"]]
+        assert vm["gm_url"] == v2data.gm_chat_url() and vm["gm_url"].startswith("https://")
+
+
+def test_no_gm_address_no_gm_card_and_no_home_row(syn):
+    p, vm, _ = syn
+    bare = dict(vm, gm_url=None)
+    for m, h in fo.parts_html(bare).items():
+        assert 'data-fo-card="gm"' not in h and "Your GM" not in PC.visible_text(h)
+    home = page.render(bare).split('data-route="home"', 1)[1].split('data-route="matchups"', 1)[0]
+    assert "v2-gmbar" not in home
+    home = page.render(vm).split('data-route="home"', 1)[1].split('data-route="matchups"', 1)[0]
+    assert home.count(f'class="lh-issuebar v2-gmbar" href="{vm["gm_url"]}"') == 1
+    i = home.index("v2-gmbar")
+    assert home.index("lh-issuebar") <= i < home.index('data-section="matchups"')   # under Latest issue, on top
+
+
+def test_gm_chat_url_takes_https_only():
+    assert v2data.gm_chat_url({"hub": {}}) is None and v2data.gm_chat_url({"hub": {"gm_chat_url": ""}}) is None
+    assert v2data.gm_chat_url({"hub": {"gm_chat_url": "https://gm.example.dev/"}}) == "https://gm.example.dev/"
+    assert v2data.gm_chat_url({"hub": {"gm_chat_url": "https://gm.example.dev"}}) == "https://gm.example.dev"
+    for bad in ["http://gm.example.dev/", "javascript:alert(1)", "https://x.dev/\"onmouseover=1", 7,
+                "https://nickrolen.github.io/x\"/>"]:
+        with pytest.raises(v2data.V2Error):
+            v2data.gm_chat_url({"hub": {"gm_chat_url": bad}})
 
 
 def test_the_team_page_has_the_segment_last_and_the_pane_opens_its_part(syn):

@@ -4,9 +4,16 @@
 name = "gm-chat"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
+# No <version>-gm-chat... preview addresses: an old version (with the hub's CORS) must not stay reachable (review 12-02)
+preview_urls = false
+
+# The chat page (public/): served from this Worker's own address, never the
+# hub's (12-02). public/_headers sets its security headers.
+[assets]
+directory = "./public"
 
 [vars]
-ALLOWED_ORIGIN = "https://nickrolen.github.io"
+HUB_URL = "https://nickrolen.github.io/newsletter-hub/"   # the page's "‹ Hub" link
 MANAGERS = "Nick,Hayden,Benton,Garrett"
 MODEL = "claude-sonnet-5-5"
 EFFORT = "medium"               # how much it thinks first: low | medium | high
