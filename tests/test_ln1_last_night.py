@@ -476,3 +476,21 @@ def test_the_publish_check_passes_on_a_synthetic_world_with_the_new_card(tmp_pat
     pg = PC.open_page(shell, PC.THROWAWAY_PASSPHRASE)["page"]
     home = _home(pg)
     assert home.count('class="v2-hm-best ') == len(p["v2"]["home"]["nightly"]["last"]["best"])
+
+
+def test_the_coverage_is_read_from_the_block_or_its_0_entry_and_a_missing_one_names_the_keys():
+    """12-03, the first real dry run: Yahoo's date page carried no coverage on
+    player_stats itself ('None' 'None'). Yahoo's JSON can put it in the block's
+    "0" entry (as nba_seasons reads a season's); both are read, and a block
+    with neither names its keys."""
+    assert NT._cover({"coverage_type": "date", "date": "2026-12-02"}) == ("date", "2026-12-02")
+    assert NT._cover({"0": {"coverage_type": "date", "date": "2026-12-02"}, "stats": []}) == ("date", "2026-12-02")
+    assert NT._cover({"stats": []}) == (None, None)
+    page = league_page([Player(1, "Ann Alpha", "AAA", {k: 1 for k in VALUES})])
+    entry = page["fantasy_content"]["league"][1]["players"]["0"]["player"]
+    entry[1]["player_stats"] = {"0": {"coverage_type": "date", "date": D.isoformat()},
+                                "stats": entry[1]["player_stats"]["stats"]}
+    assert NT.parse_page(page, D, HEADER)[0]["name"] == "Ann Alpha"
+    entry[1]["player_stats"] = {"stats": entry[1]["player_stats"]["stats"]}
+    with pytest.raises(NT.NbaTopError, match=r"player_stats keys \['stats'\]"):
+        NT.parse_page(page, D, HEADER)

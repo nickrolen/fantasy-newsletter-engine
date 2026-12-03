@@ -131,10 +131,11 @@ def parse_page(raw: dict, d: date, header: dict) -> List[dict]:
         ps = rest.get("player_stats")
         if not isinstance(ps, dict):
             raise NbaTopError(f"Yahoo's {iso} players page: {name} has no player_stats ({sorted(rest)})")
-        cov = (str(ps.get("coverage_type")), str(ps.get("date")))
+        cov = _cover(ps)
         if cov != ("date", iso):
             raise NbaTopError(f"Yahoo's {iso} players page: {name}'s stats cover {cov[0]!r} {cov[1]!r}, "
-                              f"not the day {iso}")
+                              f"not the day {iso} (player_stats keys {sorted(ps)}"
+                              + (f", its '0': {ps['0']!r}" if isinstance(ps.get('0'), dict) else "") + ")")
         raw_stats = {}
         for s in ps.get("stats") or []:
             st = (s or {}).get("stat") or {}
@@ -158,13 +159,25 @@ def parse_page(raw: dict, d: date, header: dict) -> List[dict]:
         pp = rest.get("player_points")
         if not isinstance(pp, dict) or "total" not in pp:
             raise NbaTopError(f"Yahoo's {iso} line for {name} has no player_points total ({sorted(rest)})")
-        if "coverage_type" in pp and (str(pp.get("coverage_type")), str(pp.get("date"))) != ("date", iso):
-            raise NbaTopError(f"Yahoo's {iso} line for {name}: its points cover {pp.get('coverage_type')!r} "
-                              f"{pp.get('date')!r}, not the day")
+        pcov = _cover(pp)
+        if pcov[0] is not None and pcov != ("date", iso):
+            raise NbaTopError(f"Yahoo's {iso} line for {name}: its points cover {pcov[0]!r} "
+                              f"{pcov[1]!r}, not the day")
         team = meta.get("editorial_team_abbr")
         out.append({"pid": pid, "name": str(name), "nba": str(team).upper() if team else "",
                     "row": row, "total": pp["total"]})
     return out
+
+
+def _cover(block: dict) -> tuple:
+    """(coverage_type, date) of a player_stats / player_points block: Yahoo's
+    JSON puts them on the block itself or in its "0" entry (as nba_seasons.
+    _coverage reads a season's); (None, None) when neither has them."""
+    for src in (block, block.get("0") if isinstance(block.get("0"), dict) else {}):
+        if "coverage_type" in src:
+            return (str(src.get("coverage_type")),
+                    None if src.get("date") is None else str(src.get("date")))
+    return (None, None)
 
 
 def _played(row: dict) -> bool:
