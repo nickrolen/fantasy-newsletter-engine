@@ -60,3 +60,25 @@ def test_the_script_compares_by_name_and_redoes_all_one_way(tmp_path):
     assert script.main(["--base-path", str(tmp_path), "--force", "--thresh", "64", "--erode", "1"],
                        out=said.append, remover=_remover()) == 0
     assert any(x.startswith("2 made") for x in said)
+
+
+def test_a_model_that_wont_load_or_run_shows_in_its_column_and_the_rest_go_on(tmp_path):
+    _lib(tmp_path)
+    loaded, said = [], []
+    models = [m for _l, m, _t, _e in hc.COMPARE]
+
+    def remover_for(model):
+        if model == models[-1]:
+            raise MemoryError("bad allocation")
+        loaded.append(model)
+        if model == models[-2]:
+            def boom(im):
+                raise RuntimeError("Failed to allocate memory")
+            return boom
+        return _remover()
+    hc.compare_sheet(tmp_path, ["alpha-drawn"], tmp_path / "c.html", remover_for=remover_for, echo=said.append)
+    html = (tmp_path / "c.html").read_text(encoding="utf-8")
+    assert f"{models[-1]} would not load: MemoryError" in html and f"{models[-2]} failed: RuntimeError" in html
+    assert html.count("data:image/webp;base64,") == 2 * (len(hc.COMPARE) - 2)
+    assert loaded == list(dict.fromkeys(models[:-1]))                              # one at a time, in order
+    assert any("would not load" in x for x in said)

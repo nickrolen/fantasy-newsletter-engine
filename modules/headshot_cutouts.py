@@ -57,7 +57,7 @@ COMPARE = (
     ("B: looser cut", "isnet-general-use", 64, 1),
     ("C: people model", "u2net_human_seg", 96, 1),
     ("D: portrait model", "birefnet-portrait", 96, 1),
-    ("E: general HD model", "birefnet-general", 96, 1),
+    ("E: general HD model, lite", "birefnet-general-lite", 96, 1),
 )
 
 
@@ -313,40 +313,63 @@ def contact_sheet(base_path, out_html: Path) -> int:
     return len(cells)
 
 
-def compare_sheet(base_path, slugs, out_html: Path, settings=COMPARE, remover_for: Callable = None) -> int:
+def compare_sheet(base_path, slugs, out_html: Path, settings=COMPARE, remover_for: Callable = None,
+                  echo=None) -> int:
     """12-02: each named player cut each of `settings`' ways ((label, model,
     thresh, erode)), side by side on a team colour and the grey, written to
     out_html (scratch) only -- nothing in the library changes. remover_for:
-    model -> remover (rembg_remover unless given; one per model). Returns
-    how many players."""
+    model -> remover (rembg_remover unless given). ONE MODEL IN MEMORY AT A
+    TIME (the HD ones need about 1 GB each; two at once ran Nick's desk out of
+    memory): each model's columns are cut for every player, then it is let go.
+    A model that won't load or run shows its error in its cells; the others
+    go on. Returns how many players."""
+    import gc
     from PIL import Image
     from .hub_v2 import tokens
     v = tokens.values()
     lib = hs.library(base_path)
     remover_for = remover_for or rembg_remover
-    removers, rows = {}, []
+    photos = {}
     for slug in slugs:
-        src = lib[slug]
-        im = Image.open(src)
+        im = Image.open(lib[slug])
         im.load()
-        cells = []
-        for label, model, thresh, erode in settings:
-            if model not in removers:
-                removers[model] = remover_for(model)
+        photos[slug] = im
+    cells = {}                                                # (slug, i) -> html
+    for model in dict.fromkeys(m for _l, m, _t, _e in settings):
+        cols = [(i, t, e) for i, (_l, m, t, e) in enumerate(settings) if m == model]
+        try:
+            rm = remover_for(model)
+        except Exception as e:                                # noqa: BLE001 -- shown in its cells
+            for slug in slugs:
+                for i, _t, _e in cols:
+                    cells[(slug, i)] = f'<div class="x">{model} would not load: {type(e).__name__}</div>'
+            if echo:
+                echo(f"  {model}: would not load ({type(e).__name__}); its column says so")
+            continue
+        for slug in slugs:
             try:
-                img = compose(im, tidy_mask(removers[model](im.convert("RGB")), thresh=thresh, erode=erode))
+                mask = rm(photos[slug].convert("RGB"))
+            except Exception as e:                            # noqa: BLE001
+                for i, _t, _e in cols:
+                    cells[(slug, i)] = f'<div class="x">{model} failed: {type(e).__name__}</div>'
+                continue
+            for i, t, e in cols:
+                img = compose(photos[slug], tidy_mask(mask, thresh=t, erode=e))
                 uri = "data:image/webp;base64," + base64.b64encode(encode(img)).decode("ascii")
-                pics = "".join(f'<div class="b" style="background:{v[t]}"><img src="{uri}" alt=""></div>'
-                               for t in ("team-blue", "seq-3"))
-            except Exception as e:                            # noqa: BLE001 -- shown in its cell
-                pics = f'<div class="b">{type(e).__name__}</div>'
-            cells.append(f'<div class="c">{pics}</div>')
-        rows.append(f'<tr><th>{slug}</th>' + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+                cells[(slug, i)] = "".join(f'<div class="b" style="background:{v[k]}"><img src="{uri}" alt=""></div>'
+                                           for k in ("team-blue", "seq-3"))
+        if echo:
+            echo(f"  {model}: done")
+        del rm
+        gc.collect()
+    rows = [f'<tr><th>{slug}</th>' + "".join(f'<td><div class="c">{cells[(slug, i)]}</div></td>'
+                                             for i in range(len(settings))) + "</tr>" for slug in slugs]
     head = "<tr><th></th>" + "".join(f"<th>{lab}</th>" for lab, *_ in settings) + "</tr>"
     css = ("body{font:14px system-ui;margin:16px;background:#f3f4f6}table{border-collapse:separate;border-spacing:8px}"
            "th{text-align:left;vertical-align:middle}.c{display:flex;gap:4px}.b{width:110px;height:110px;"
            "display:flex;align-items:flex-end;justify-content:center;border-radius:10px;overflow:hidden}"
-           ".b img{width:100%;height:100%;object-fit:contain;object-position:center bottom}")
+           ".b img{width:100%;height:100%;object-fit:contain;object-position:center bottom}"
+           ".x{width:224px;color:#b91c1c}")
     out_html = Path(out_html)
     out_html.parent.mkdir(parents=True, exist_ok=True)
     out_html.write_text(f"<!doctype html><meta charset=utf-8><title>Cut-out comparison</title><style>{css}</style>"

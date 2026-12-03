@@ -61,7 +61,7 @@ def main(argv=None, out=print, remover=None) -> int:
             out(f"Cutting {len(slugs)} player(s) {len(hc.COMPARE)} ways; the first use of a model downloads it "
                 "(the HD ones are large and slower)...")
             n = hc.compare_sheet(base, slugs, base / COMPARE_SHEET,
-                                 remover_for=(lambda m: remover) if remover else None)
+                                 remover_for=(lambda m: remover) if remover else None, echo=out)
             out(f"Comparison: {COMPARE_SHEET} ({n} players). Nothing in the library changed.")
             return 0
         if a.cmd in ("reject", "allow"):
