@@ -10,8 +10,8 @@ like the photos themselves (config/STATE_MANIFEST.json's dir assets/headshots
 covers everything below it): state.py push carries them, and the public repo
 never holds a player photo. headshots.library() skips the cutouts folder.
 
-MAKING THEM (Nick's desk, scripts/headshot_cutouts.py): rembg (U^2-Net family,
-the "isnet-general-use" model) gives each library photo a soft mask; this
+MAKING THEM (Nick's desk, scripts/headshot_cutouts.py): rembg (MODEL below,
+BiRefNet general lite since 12-02) gives each library photo a soft mask; this
 module tidies it -- keep the largest region, fill its holes, feather the edge
 (tidy_mask, tested on drawn figures) -- and writes the photo with that alpha
 as WebP (cut-outs measured smaller as WebP than PNG, and the library is
@@ -44,14 +44,16 @@ REJECT_FILE = "rejected.json"
 EXT = ".webp"
 QUALITY = 82
 ALPHA_QUALITY = 90
-MODEL = "isnet-general-use"       # rembg's model (12-02: under review with `compare`)
-THRESH = 128                      # the soft mask's cut: >= is the figure
-ERODE = 0                         # px pulled in from the edge before the feather (drops a grey fringe)
+MODEL = "birefnet-general-lite"   # rembg's model: Nick's pick on the compare sheet, 12-02 (column E)
+THRESH = 96                       # the soft mask's cut: >= is the figure
+ERODE = 1                         # px pulled in from the edge before the feather (drops a grey fringe)
 FEATHER = 1.2                     # px, the edge's blur (a 1-2 px feather)
 
 # 12-02 (Nick: "guys are missing shoulders a lot of the time", about 1 in 3):
 # `compare` cuts a few named players each of these ways, side by side, so he
-# can pick one; the winner becomes MODEL / THRESH / ERODE above.
+# can pick one; the winner becomes MODEL / THRESH / ERODE above. Nick: "B is
+# still missing some shoulders. GO with D or E" -- E, the lighter of the two
+# (D ran out of memory once on his desk).
 COMPARE = (
     ("A: now", "isnet-general-use", 128, 0),
     ("B: looser cut", "isnet-general-use", 64, 1),
@@ -218,7 +220,7 @@ def rembg_remover(model: str = MODEL) -> Callable:
         import rembg                                          # noqa: F401 -- Nick's desk only
     except ImportError:
         raise CutoutError("rembg is not installed, and making cut-outs needs it: run  python -m pip install \"rembg[cpu]\"  "
-                          "once (the first run then downloads its model, about 170 MB) and try again") from None
+                          "once (the first run then downloads its model) and try again") from None
     import numpy as np
     session = rembg.new_session(model)
 
