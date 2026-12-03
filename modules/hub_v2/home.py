@@ -8,9 +8,24 @@ the IL slots and tags, the stored tip times).
 
 LAST NIGHT . TONIGHT ("nightly")
 - Last night is the previous NBA day on the league clock (Pacific).
-  * Each team's best performer: his best STARTED game that night (the game
-    that counted), sorted by fantasy points; the night's top performer is
-    marked. From the league log (data.lineups), the rows of that day.
+  * LN1 (Nick, 12-02: "the top, say 5, games of the previous night, regardless
+    of fantasy team, by total FP scored"; free agents and bench games
+    included; the whole NBA): the night's TOP_SHOWN best games in the NBA by
+    fantasy points, from the run's NBA-wide list (modules/nba_top_night, ctx
+    "nba_top": its file, or {"error"}, or None), by points then name. Each:
+    his fantasy team that night, or "Free agent" (a grey mark), and his NBA
+    team; "Top" on the night's best (a tie at the top marks each); "Bench" on
+    a rostered player's game that didn't count (his slot that night was BN,
+    IL or IL+). Rostered or not, and his slot, come from the league log's
+    rows for that day (data.lineups), matched by name through PlayerIndex
+    (nba_top_night.check_log: each rostered player's points must equal the
+    log's to the cent).
+  * THE FALLBACK: no NBA-wide list for last night (none yet, a failed fetch,
+    a bad file, a log mismatch): the same top games among the players the
+    run already tracks -- every rostered player's game in the league log
+    (bench included) and the free agents the hub names (ctx "actuals",
+    player_actuals' cache) -- and the sub-line adds "Free agents not yet in".
+    The reason rides in last.fallback for the run row (data.soft_notes).
   * The swings: one line per matchup, this week's win chance from the run
     before last night's first tip to the latest run, on the Win % chart's own
     points (hub_charts.winprob_points): "Jordan v Tyler: Jordan 41% -> 58%",
@@ -54,6 +69,8 @@ ARROW = " \u2192 "
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 SEATS = 10
 BENCH_SLOTS = ("BN", "IL", "IL+")
+TOP_SHOWN = 5                     # LN1: the night's top 5 games
+FA_NOTE = "Free agents not yet in"
 
 
 class HomeError(RuntimeError):
@@ -124,7 +141,10 @@ def nightly(ctx: dict) -> dict:
     "wk_dates", "nba_schedule", "lineups" (the league log's DataFrame),
     "managers" (the page's team order), "src" (hub_v2.ranges.Source),
     "swing_raw" ({"this": [{"a","b","pts"}], "last": [{"a","b","pts","fa",
-    "fb","id"}] or None}), "card_of" (name -> card key or None)."""
+    "fb","id"}] or None}), "card_of" (name -> card key or None); LN1:
+    "nba_top" (nba_top_night.read: the NBA-wide list, {"error"} or None),
+    "actuals" (player_actuals' cache) and "player_info" (name -> {"nba_team"}),
+    each optional (missing: the fallback, from the league log alone)."""
     from .. import price_lock
     today, week = ctx["today"], int(ctx["week"])
     wk = {int(w): list(v) for w, v in ctx["wk_dates"].items()}
@@ -135,35 +155,22 @@ def nightly(ctx: dict) -> dict:
     first_day = week in wk and today == wk[week][0]
     out = {"run": clock(ctx["now"]), "last": {}, "tonight": {}}
 
-    # --- last night: each team's best started game
-    lu = ctx["lineups"]
-    day = lu[lu["date"].astype(str).str[:10] == y.isoformat()]
-    st = day[~day["slot"].astype(str).isin(BENCH_SLOTS)]
+    # --- last night (LN1): the night's top games in the NBA
     src = ctx["src"]
     n_games = _games_on(y, sched)
-    best = []
-    for m in managers:
-        rows = st[st["manager"] == m]
-        rows = rows[rows["fantasy_points"].notna()]
-        if rows.empty:
-            continue
-        r = rows.loc[rows["fantasy_points"].astype(float).idxmax()]
-        best.append({"m": m, "name": str(r["player_name"]), "card": card_of(str(r["player_name"])),
-                     "nba": str(r.get("nba_team") or ""), "fp": float(r["fantasy_points"])})
-    best.sort(key=lambda x: (-x["fp"], x["m"]))
-    top = best[0]["fp"] if best else None
-    for x in best:
-        x["top"] = top is not None and x["fp"] == top
-        x["fp_text"] = _pts(x["fp"])
+    best, why = last_night(ctx, y, card_of)
     if n_games == 0:
-        empty = f"No NBA games last night ({dmd(y)})."
+        empty, why = f"No NBA games last night ({dmd(y)}).", ""
     elif not best:
         empty = f"Last night's games ({dmd(y)}) aren't in the league log yet."
     else:
         empty = ""
-    out["last"] = {"day": dmd(y), "games": n_games, "sub": (f"{dmd(y)}{DOT}{n_games} NBA game"
-                                                            + ("" if n_games == 1 else "s")) if n_games else dmd(y),
-                   "best": [{k: v for k, v in x.items() if k != "fp"} for x in best], "empty": empty}
+    sub = (f"{dmd(y)}{DOT}{n_games} NBA game" + ("" if n_games == 1 else "s")) if n_games else dmd(y)
+    if why and best:
+        sub += f"{DOT}{FA_NOTE}"
+    out["last"] = {"day": dmd(y), "games": n_games, "sub": sub,
+                   "best": [{k: v for k, v in x.items() if k != "fp"} for x in best], "empty": empty,
+                   "fallback": why if best else ""}
 
     # --- the swings, one line per matchup
     raw = ctx["swing_raw"] or {}
@@ -211,10 +218,88 @@ def nightly(ctx: dict) -> dict:
                               "out": [{"name": n, "last": _last(n), "card": card_of(n)} for n in d.nba_out],
                               "starts": [lo, hi]})
     out["tonight"] = t
-    out["note"] = ("Last night: each team's best started game (the games that counted), the night's best "
-                   "marked. Tonight: starters with a game, of the 10 lineup spots (\u201c4 + 1 Q\u201d: a "
+    out["note"] = ("Last night: the night's 5 best games in the NBA by fantasy points, free agents included. "
+                   "Bench: on a team's bench, so it didn't count. Tonight: starters with a game, of the 10 lineup spots (\u201c4 + 1 Q\u201d: a "
                    "fifth if his Q plays). Light day: 4 or fewer of a team's players have a game; overflow: "
                    "more than 10. \u2020 out tonight on the NBA's injury report.")
+    return out
+
+
+def last_night(ctx: dict, y: date, card_of) -> tuple:
+    """([row], fallback reason or ""): the night's TOP_SHOWN games (the
+    module docstring). A row: {"m" (manager, None for a free agent), "name",
+    "card", "nba", "fp", "fp_text", "top", "bench", "fa"}. No league-log rows
+    for the night: ([], "")."""
+    from .. import nba_top_night as NT
+    rows = NT.day_rows(ctx["lineups"], y)
+    if len(rows) == 0:
+        return [], ""
+    actuals = ctx.get("actuals")
+    top = ctx.get("nba_top")
+    why = ""
+    if top is None:
+        why = "no NBA-wide list for last night yet"
+    elif "error" in top:
+        why = f"the NBA-wide list didn't read: {top['error']}"
+    elif top.get("day") != y.isoformat():
+        why = f"the NBA-wide list is for {top.get('day')}, not {y.isoformat()}"
+    cands = []
+    if not why:
+        try:
+            m = NT.check_log(top["top"], rows, y, actuals)
+        except NT.NbaTopError as e:
+            why = str(e).splitlines()[0][:300]
+        else:
+            for r in top["top"]:
+                lr = m.get(int(r["pid"]))
+                if lr is not None:
+                    cands.append(_row(lr, str(lr["player_name"]), r["name"], float(r["points"]),
+                                      str(lr.get("nba_team") or "") or r["nba"]))
+                else:
+                    cands.append(_row(None, r["name"], None, float(r["points"]), r["nba"]))
+    if why:
+        cands = _tracked(ctx, rows, y, actuals)
+    cands.sort(key=lambda x: (-x["fp"], x["name"]))
+    best = cands[:TOP_SHOWN]
+    top_fp = best[0]["fp"] if best else None
+    for x in best:
+        names = x.pop("_names")
+        x["card"] = next((k for k in (card_of(n) for n in names if n) if k), None)
+        x["top"] = x["fp"] == top_fp
+        x["fp_text"] = _pts(x["fp"])
+    return best, why
+
+
+def _row(lr, name: str, alt, fp: float, nba: str) -> dict:
+    """One candidate: lr is his league-log row that night (None: a free agent)."""
+    slot = str(lr.get("slot") or "").upper() if lr is not None else ""
+    return {"m": str(lr["manager"]) if lr is not None else None, "name": name, "nba": nba, "fp": fp,
+            "bench": lr is not None and slot in BENCH_SLOTS, "fa": lr is None, "_names": (name, alt)}
+
+
+def _tracked(ctx: dict, rows, y: date, actuals) -> list:
+    """The fallback's candidates: every league-log game that night with points
+    (bench included), and every other player the actuals cache tracks who
+    played that night (a free agent; his NBA team from the player info)."""
+    from .. import nba_top_night as NT
+    out = []
+    for n in list(rows):
+        lr = rows[n]
+        fp = NT._fp(lr)
+        if fp is not None:
+            out.append(_row(lr, str(lr["player_name"]), None, fp, str(lr.get("nba_team") or "")))
+    info = ctx.get("player_info") or {}
+    iso = y.isoformat()
+    for rec in ((actuals or {}).get("players") or {}).values():
+        v = (rec.get("days") or {}).get(iso)
+        name = str(rec.get("name") or "")
+        if not v or int(v[1]) != 1 or not name or rows.canonical(name) is not None:
+            continue
+        try:
+            nba = str((info.get(name) or {}).get("nba_team") or "")
+        except Exception:                        # noqa: BLE001 -- a name the info can't read: no team shown
+            nba = ""
+        out.append(_row(None, name, None, float(v[0]), nba))
     return out
 
 

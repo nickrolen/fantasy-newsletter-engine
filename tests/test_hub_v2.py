@@ -1109,7 +1109,20 @@ def syn_home_ctx(p: dict, w: dict, src) -> dict:
             "ledger": {"live_claims": [{"manager": "Dana", "player": "Free Guy", "window": wk[10][0].isoformat(),
                                         "claim_week": 9, "entry": "e1"}],
                        "dropped": {"Dana Bench": {"manager": "Dana", "window": wk[10][0].isoformat(), "entry": "e1"}}},
-            "il_slots": {"Tyler": ["Tyler Hurt"]}, "tags": {"Tyler Hurt": None}}
+            "il_slots": {"Tyler": ["Tyler Hurt"]}, "tags": {"Tyler Hurt": None},
+            "nba_top": syn_nba_top(y)}
+
+
+def syn_nba_top(y) -> dict:
+    """LN1: the made-up night's NBA-wide list (modules/nba_top_night's file
+    shape): two made-up free agents (Free Guy has a card, Deep Bench Guy has
+    none) around the made-up league's bench games, whose points are the
+    league log's above (Jordan Bench 85 = 30 + 6*3 + 4*3 + 25, ...)."""
+    top = [(901, "Free Guy", "CCC", 90.0), (4, "Jordan Bench", "AAA", 85.0), (3, "Dana Bench", "AAA", 79.0),
+           (902, "Deep Bench Guy", "DDD", 76.5), (2, "Tyler Bench", "AAA", 73.0), (1, "Marcus Bench", "AAA", 67.0),
+           (5, "Jordan Big", "AAA", 56.0)]
+    return {"version": 1, "day": y.isoformat(), "route": "sort", "calls": 2, "seconds": 0.4,
+            "top": [{"pid": i, "name": n, "nba": t, "points": f, "minutes": 30} for i, n, t, f in top]}
 
 
 def add_synth_home(p: dict, w: dict, src) -> dict:

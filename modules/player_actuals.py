@@ -566,6 +566,14 @@ def parse_minutes(raw, who: str, d, games: int) -> int:
     return whole + (1 if sec >= 30 else 0)
 
 
+def game_stats_uri(game_key: str, pids: List[int], d: date) -> str:
+    """The game-scoped daily line (games played, stat 0; minutes, stat 2)
+    for these players on day d: the one request shape (YahooSource._game_raw;
+    LN1's nba_top_night, 12-02)."""
+    keys = ",".join(f"{game_key}.p.{p}" for p in pids)
+    return f"players;player_keys={keys}/stats;type=date;date={d.isoformat()}"
+
+
 class YahooSource:
     """The two daily requests, one batch at a time. `lg` is a
     yahoo_fantasy_api League. Counts its calls."""
@@ -581,8 +589,7 @@ class YahooSource:
         return self.day_full(pids, d, names)[0]
 
     def _game_raw(self, chunk: List[int], d: date) -> dict:
-        keys = ",".join(f"{self.game_key}.p.{p}" for p in chunk)
-        raw = self.lg.yhandler.get(f"players;player_keys={keys}/stats;type=date;date={d.isoformat()}")
+        raw = self.lg.yhandler.get(game_stats_uri(self.game_key, chunk, d))
         self.calls += 1
         return raw
 

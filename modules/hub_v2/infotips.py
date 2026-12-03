@@ -128,8 +128,8 @@ TIPS = {
              "pick)."),
     # 5e: Home's two cards (every line defined here)
     "nightly": ("Last night \u00b7 Tonight",
-                "Last night: each team's best started game of the night before (the games that counted), "
-                "sorted by fantasy points; Top marks the night's best. Then each matchup's win chance this week, "
+                "Last night: the night's 5 best games in the NBA by fantasy points, free agents included. "
+                "Bench: on a team's bench, so it didn't count. Then each matchup's win chance this week, "
                 "from the run before last night's first game to the latest run, as its Win % chart draws it; "
                 "on a week's first day, last week's two matchups from the run before their last day to their "
                 "finals. Tonight: each team's starters with a game today, of the 10 lineup spots (\u201c4 + 1 "

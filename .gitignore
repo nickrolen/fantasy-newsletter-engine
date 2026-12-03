@@ -341,6 +341,10 @@ config/GM_JOURNAL.md
 output/advice_latest.json
 output/advice_history.jsonl
 
+# LN1 (12-02): last night's top games across the NBA (modules/nba_top_night):
+# league state (the cloud writes it, the day's later runs reuse it).
+output/nba_top_night.json
+
 # 4c3: each team's Yahoo picture (modules/team_pictures): league state, the
 # managers' own images, never public.
 output/team_pictures

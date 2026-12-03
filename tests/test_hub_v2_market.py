@@ -340,6 +340,9 @@ def test_teammark_draws_each_picture_once_and_the_monogram_stays_under_it(tmp_pa
         assert h.count(uri.split(",", 1)[1]) == 1                       # once, in the pictures style
         assert f'.v2-pic-{SLOTS[m]}::after' in h
     marks = re.findall(r'<span class="lh-mono ([^"]*)"[^>]*>([^<]*)</span>', h)
+    fa = [(c, t) for c, t in marks if "v2-hm-fa" in c]                  # LN1: Home's free-agent mark, no team's
+    assert fa and all("v2-pic" not in c and t == "FA" for c, t in fa)
+    marks = [(c, t) for c, t in marks if "v2-hm-fa" not in c and "v2-lg-tbd" not in c]   # + 12-02: the "?" mark
     assert marks and all("v2-pic" in c and txt for c, txt in marks)    # the monogram's letters stay
     plain = page.render(view.build(synth_payload(), mode="preview", now=GEN + timedelta(hours=2)))
     assert "v2-pic-" not in plain.split("</style>", 2)[-1] and 'id="v2-pics"' not in plain

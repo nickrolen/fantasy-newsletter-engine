@@ -46,7 +46,8 @@
     {"path": "output/trade_block_history.jsonl", "what": "every change to config/TRADE_BLOCK.json, the changed teams before and after, append-only; written with the file by modules/trade_block.write_change (phone issue number, or the nightly run's upkeep); task 49"},
     {"path": "config/GM_JOURNAL.md", "what": "the GM agent's strategy journal: Nick's decisions, goals, trade talks and things to watch, newest first, one line per Journal: phone entry with its issue number; written only by modules/gm_journal.write_change (apply_entry.py); the GM agent reads it and never writes it (G1, 11-30)"},
     {"path": "output/advice_latest.json", "what": "the latest run's advice (advice v2): each manager's move and backup with every number, the horizon, also-wanted-by, the title-odds change, the run id and its cause; written only by modules/advice_live.write (the advice step of every run that prices)"},
-    {"path": "output/advice_history.jsonl", "what": "every run's advice, one row per run, append-only: each manager's top move and backup with its predicted gains, horizon and as-of; Monday's 12:01 row published; read by the scorecard (V4); written only by modules/advice_live.write"}
+    {"path": "output/advice_history.jsonl", "what": "every run's advice, one row per run, append-only: each manager's top move and backup with its predicted gains, horizon and as-of; Monday's 12:01 row published; read by the scorecard (V4); written only by modules/advice_live.write"},
+    {"path": "output/nba_top_night.json", "what": "last night's top 25 games across the whole NBA by the league's fantasy points (name, Yahoo id, NBA team, points, minutes; NBA facts only), for Home's Last night; written by the actuals step of the first run after a night (modules/nba_top_night.refresh; LN1, 12-02) and reused by the day's later runs", "merge": "cloud_wins"}
   ],
   "dirs": [
     {"path": "data/lore_backups", "what": "lore backups (modules/lore.py)"},

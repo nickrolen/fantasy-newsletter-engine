@@ -227,16 +227,23 @@ def test_the_trade_block_left_home_and_stays_on_market(syn):
     assert 'data-pane="block"' in mk
 
 
-def test_last_nights_best_per_team_sorted_with_the_top_marked(syn):
+def test_last_nights_top_5_games_across_the_nba_with_top_and_bench(syn):
+    """LN1 (Nick, 12-02): the night's top 5 games in the NBA, free agents and
+    bench games included (the made-up list, test_hub_v2.syn_nba_top)."""
     p, h = syn
     n = p["v2"]["home"]["nightly"]
     best = n["last"]["best"]
-    assert [x["m"] for x in best] == ["Jordan", "Dana", "Tyler", "Marcus"]
-    assert [x["fp_text"] for x in best] == ["56.0", "50.0", "44.0", "38.0"]     # the bench's 55+ never counts
-    assert [x["top"] for x in best] == [True, False, False, False]
-    assert all(x["name"].endswith("Big") for x in best)
+    assert [x["name"] for x in best] == ["Free Guy", "Jordan Bench", "Dana Bench", "Deep Bench Guy", "Tyler Bench"]
+    assert [x["fp_text"] for x in best] == ["90.0", "85.0", "79.0", "76.5", "73.0"]
+    assert [x["m"] for x in best] == [None, "Jordan", "Dana", None, "Tyler"]
+    assert [x["top"] for x in best] == [True, False, False, False, False]
+    assert [x["bench"] for x in best] == [False, True, True, False, True]
+    assert [x["fa"] for x in best] == [True, False, False, True, False]
+    assert [x["card"] for x in best] == ["free-guy", "jordan-bench", "dana-bench", None, "tyler-bench"]
+    assert n["last"]["fallback"] == "" and n["last"]["sub"] == "Tue 12-01 \u00b7 1 NBA game"
     home = _home_of(h)
     assert home.count('v2-hm-topmk">Top</span>') == 1
+    assert home.count('v2-hm-bench">Bench</span>') == 3
 
 
 def test_one_swing_line_per_matchup(syn):

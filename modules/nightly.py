@@ -100,7 +100,12 @@ s.2.4 and s.4 the design. The nightly run:
                    nightly run only, player_actuals.backfill_minutes: days
                    cached before 4a3, oldest first, at most actuals.minutes_
                    backfill_calls_max calls; its failure is recorded the same
-                   way (the "actuals" block's "minutes") and never stops the run
+                   way (the "actuals" block's "minutes") and never stops the run.
+                   LN1: then, every mode, nba_top_night.refresh: last night's
+                   top 25 games across the whole NBA (2 Yahoo calls), when
+                   output/nba_top_night.json isn't last night's; for Home's
+                   Last night only, so a failure is recorded (the "actuals"
+                   block's "nba_top", NBA TOP GAMES FAILED) and never stops the run
    9 hub           hub_state.build, then build_hub (encrypted when
                    HUB_PASSPHRASE is set, --preview-only otherwise).
                    5a: config hub.version picks the hub that publishes
@@ -1306,9 +1311,37 @@ class Run:
         if min_errors:
             detail += f"; {len(min_errors)} day(s) of minutes FAILED (recorded)"
         block["minutes"] = mins
+        # LN1: last night's top games across the whole NBA (modules/nba_top_night),
+        # for Home's "Last night": fetched when the file isn't last night's (the
+        # 12:05 AM nightly; a later run that day reuses it), checked against the
+        # tracked players and the league log. Feeds only that card, which falls
+        # back to the tracked players: a failure is recorded loudly (NBA TOP
+        # GAMES FAILED) and never stops the run.
+        block["nba_top"] = self._nba_top(r.get("source"), lines)
+        nt = block["nba_top"]
+        detail += ("; NBA top games: " + ("FAILED (recorded, the run goes on)" if nt.get("error") else
+                                          f"kept {nt['day']}" if nt.get("kept") else
+                                          f"{nt['day']}, {nt['calls']} call(s), {nt['seconds']} s"
+                                          if nt.get("day") else str(nt.get("skipped"))))
         self.ctx["actuals"] = block
         self.ctx["actuals_lines"] = lines
         return detail
+
+    def _nba_top(self, source, lines: list) -> dict:
+        """LN1: nba_top_night.refresh, softly. The run's "actuals" block's
+        "nba_top": its result, {"skipped"} (a source with no Yahoo session),
+        or {"error"}."""
+        from . import nba_top_night as NT
+        t0 = time.perf_counter()
+        if not hasattr(getattr(source, "lg", None), "yhandler"):
+            return {"skipped": "the source has no Yahoo session"}
+        try:
+            r = NT.refresh(self.base, source=source, today=self.today, now=self.now)
+        except Exception as e:                       # noqa: BLE001 -- recorded loudly, never stops the run
+            err = f"{type(e).__name__}: {e}".splitlines()[0][:500]
+            lines.append(f"NBA TOP GAMES FAILED: {err} -- Home's Last night shows the tracked players")
+            return {"error": err, "seconds": round(time.perf_counter() - t0, 2)}
+        return dict(r, error=None, seconds=round(time.perf_counter() - t0, 2))
 
     # -- 9
     def step_hub(self):

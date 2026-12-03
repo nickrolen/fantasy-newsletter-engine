@@ -112,6 +112,8 @@ LAYOUT_CSS = """
 .v2-hm-sub{display:flex;justify-content:space-between;gap:var(--space-8);font-size:var(--type-label-size);font-weight:800;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink-3);margin-top:var(--space-4)}
 .v2-hm-sub span+span{text-transform:none;letter-spacing:0;font-weight:600;text-align:right}
 .v2-hm-best{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:var(--space-8);min-height:var(--tap-min);border-bottom:var(--hairline) solid var(--line-soft)}
+.v2-hm-mks{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-2)}
+.lh-mono.v2-hm-fa{background:var(--surface-sunken);color:var(--ink-2)}
 .v2-hm-fp{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700;white-space:nowrap}
 .v2-hm-fp small,.v2-hm-big small{font-family:var(--font-sans);font-size:var(--type-label-size);font-weight:700;color:var(--ink-3);margin-left:var(--space-2)}
 .v2-hm-swing{display:flex;justify-content:space-between;align-items:center;gap:var(--space-8);min-height:var(--tap-min);padding:0 var(--space-10);background:var(--surface-subtle);border-radius:var(--radius-6);text-decoration:none;color:var(--ink);font-size:var(--type-body-size);font-weight:700}
@@ -706,7 +708,10 @@ def _nightly(vm: dict, ids: _Ids) -> str:
         o.append(f'<div class="v2-hm-best {t["cls"]}">{_mono(t)}<span class="v2-minw">{who}'
                  f'<span class="lh-sub">{clean(t["team"])}' + (f' &middot; {clean(x["nba"])}' if x["nba"] else "")
                  + "</span></span>"
-                 + ('<span class="lh-status lh-status--neutral v2-hm-topmk">Top</span>' if x["top"] else "<span></span>")
+                 + '<span class="v2-hm-mks">'
+                 + ('<span class="lh-status lh-status--neutral v2-hm-topmk">Top</span>' if x["top"] else "")
+                 + ('<span class="lh-status lh-status--neutral v2-hm-bench">Bench</span>' if x.get("bench") else "")
+                 + "</span>"
                  + f'<span class="v2-hm-fp lh-num">{clean(x["fp_text"])}<small>FP</small></span></div>')
     if n["swings"]:
         o.append(f'<div class="v2-hm-sub"><span>{clean(n["swing_head"])}</span><span></span></div>')

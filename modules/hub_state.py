@@ -1234,6 +1234,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                               free_agents as dl_free_agents, add_budget_for, CURRENT_SEASON,
                               _LEAGUE_CONFIG)
     from . import week_state as ws, price_lock, live_lines_page as llp, player_actuals as pa
+    from . import nba_top_night
     from . import keepability_v3 as kv3
     from .report_builder import build_current_team_health
     from .simulator_betting import schedule_week_dates
@@ -1750,7 +1751,10 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "lineups": data.lineups, "managers": list(payload["v2"]["team_order"]), "src": rsrc,
             "team_of": dict(MANAGER_TO_TEAM), "budget": int(budget),
             "adds_left": {m: max(0, int(budget) - len((adds or {}).get(m, []))) for m in managers},
-            "ledger": lv, "il_slots": il_slots, "tags": tags}, echo=echo)
+            "ledger": lv, "il_slots": il_slots, "tags": tags,
+            # LN1: Last night's top games across the NBA (modules/nba_top_night's file,
+            # read softly), and the fallback's inputs: the actuals cache, the NBA teams
+            "nba_top": nba_top_night.read(base), "actuals": actuals, "player_info": player_info}, echo=echo)
     # 4c4: the League tab (modules/hub_v2/league.py): standings, the title-odds
     # chart, power history, awards, the archive; History goes to the side file
     if payload["v2"] is not None:

@@ -532,7 +532,17 @@ def home_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
     raw = v2.pop("_swing", None)
     reg = (payload.get("cards") or {}).get("players") or {}
     key_of = {v["name"]: k for k, v in reg.items()}
-    c = dict(ctx, card_of=lambda n: key_of.get(n), swing_raw=raw)
+    from ..headshots import player_slug
+
+    def card_of(n):
+        """His card key: the registry's own spelling, else his slug (a card's
+        key is his slug; LN1: Yahoo's spelling of a free agent's name)."""
+        k = key_of.get(n)
+        if k is None and n:
+            s = player_slug(n)
+            k = s if s in reg else None
+        return k
+    c = dict(ctx, card_of=card_of, swing_raw=raw)
     out = {}
     for k, fn, label in (("nightly", home.nightly, "LAST NIGHT \u00b7 TONIGHT"), ("window", home.window, "MOVES WINDOW")):
         try:
@@ -561,6 +571,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
         e = ((v2.get("home") or {}).get(k) or {}).get("error")
         if e:
             out.append(f"{label} couldn't update: {e}")
+    fb = (((v2.get("home") or {}).get("nightly") or {}).get("last") or {}).get("fallback")
+    if fb:                                                  # LN1: the card fell back to the tracked players
+        out.append(f"Last night's top games: tracked players only ({fb})")
     e = (v2.get("fa_value") or {}).get("error")
     if e and e != "no window left this season":
         out.append(f"Value to you couldn't update: {e}")

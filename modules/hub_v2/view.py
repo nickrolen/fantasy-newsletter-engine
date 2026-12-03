@@ -495,6 +495,11 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
 # Home: Last night . Tonight and Moves window (5e)
 # =============================================================================
 
+# LN1: Home's "Last night" row for a free agent: a grey mark, "Free agent" where
+# the fantasy team goes (the page's .v2-hm-fa, tokens only)
+FA_TEAM = {"cls": "v2-hm-fa", "mono": "FA", "team": "Free agent", "slot": "", "manager": ""}
+
+
 def home_view(h: Optional[dict], teams: dict, payload: dict) -> dict:
     """The two cards, joined to teams and card routes. None (a payload from
     before 5e): each card says it couldn't update."""
@@ -508,7 +513,9 @@ def home_view(h: Optional[dict], teams: dict, payload: dict) -> dict:
     out = {}
     n = h.get("nightly") or {"error": "not built"}
     if "error" not in n:
-        n = dict(n, last=dict(n["last"], best=[dict(x, team=teams[x["m"]], href=href(x["card"]))
+        # LN1: a free agent's row has no team: the grey FA mark (FA_TEAM)
+        n = dict(n, last=dict(n["last"], best=[dict(x, team=teams[x["m"]] if x.get("m") else FA_TEAM,
+                                                    href=href(x["card"]))
                                                for x in n["last"]["best"]]),
                  tonight=dict(n["tonight"], rows=[dict(r, team=teams[r["m"]],
                                                        out=[dict(o, href=href(o["card"])) for o in r["out"]])
