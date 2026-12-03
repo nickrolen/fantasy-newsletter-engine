@@ -542,3 +542,14 @@ test("the prompt: the GM proposes and never prices on its own; it never guesses 
   assert.match(managerBlock("Marcus", "2026-12-03", "Nick", 2), /Pricings he has left today: 2\.$/);
   assert.ok(!/Pricings/.test(managerBlock("Marcus", "2026-12-03")));
 });
+
+test("GENERAL (12-03): players outside the snapshot can be priced; a later window is priced as the claim", async () => {
+  const { GENERAL } = await import("../src/prompt.js");
+  assert.match(GENERAL, /Yahoo's full projection list, which has more players than your snapshot/);
+  assert.match(GENERAL, /never tell him the engine can't price someone/);
+  assert.match(GENERAL, /if the engine can't price him, it says why and the pricing is given back/);
+  assert.match(GENERAL, /the engine prices it as a claim joining that Monday/);
+  assert.match(GENERAL, /the only difference is which week's add it uses/);
+  assert.match(GENERAL, /A move that would join a later Monday .* can't be priced yet/);
+  assert.match(GENERAL, /Never price the move he can make now in its place without saying so/);
+});
