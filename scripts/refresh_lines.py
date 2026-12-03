@@ -112,6 +112,9 @@ def _fetch_statuses(base: Path) -> dict:
         raise RuntimeError(f"Yahoo injury fetch failed ({e}); pass --statuses FILE or --no-tags")
     if not statuses:
         raise RuntimeError("Yahoo returned no injury statuses; pass --statuses FILE or --no-tags")
+    # TO1: an unconfirmed O stands as the cloud's last record has it (unconfirmed_o)
+    from modules import unconfirmed_o
+    unconfirmed_o.carry_latest(base, statuses)
     return statuses          # a Tags: the free agents ride along for the roster plan
 
 
@@ -167,6 +170,7 @@ def prepare(base_path=".", week=None, as_of=None, seed=None, statuses=None, no_t
     from modules.fetch_injury_statuses import Tags
     nba_outs = {}
     decided = {}
+    confirmed_at = {}               # TO1: a missed-game confirmation's anchor (unconfirmed_o)
     if no_tags:
         live = {}
         plan_tags = Tags.none()
@@ -175,6 +179,8 @@ def prepare(base_path=".", week=None, as_of=None, seed=None, statuses=None, no_t
         live = statuses if statuses is not None else _fetch_statuses(base)
         if not isinstance(live, Tags):
             live = Tags.from_json(live)
+        from modules import unconfirmed_o
+        confirmed_at = unconfirmed_o.anchor_at(live)
         free_agents = live.free_agents
         # step 3b: the NBA report's Outs ride on the tags (Tags.nba_outs); the
         # dict below keeps only the rostered tags, so they are kept apart here
@@ -199,7 +205,7 @@ def prepare(base_path=".", week=None, as_of=None, seed=None, statuses=None, no_t
         plan_tags = Tags(live, free_agents)
     previous = stored.get("tags") if stored and not fresh_tags else None
     anchors, events, tag_assumptions = ws.reconcile_tags(
-        previous, live, as_of, week_start, assume_tags_since_week_start)
+        previous, live, as_of, week_start, assume_tags_since_week_start, anchor_at=confirmed_at)
     assumptions += tag_assumptions
 
     # --- the week's rosters under the league's IL rules (roster_plan): the plan

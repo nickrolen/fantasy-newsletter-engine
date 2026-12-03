@@ -1179,7 +1179,8 @@ def build(base, ctx: dict) -> dict:
                 if k0 == "il":
                     chip = "IL" + (f" \u00b7 {backs[0]}" if backs else "")
                 elif k0 == "q":
-                    chip = "Q"
+                    # TO1: an unconfirmed O keeps its own mark (hub_state.UNCONFIRMED_MARK)
+                    chip = "O?" if kinds[0]["text"] == "O?" else "Q"
                 else:
                     chip = "Out" + (" \u00b7 " + kinds[0]["text"].split(", ", 1)[1]
                                     if ", " in kinds[0]["text"] else "")

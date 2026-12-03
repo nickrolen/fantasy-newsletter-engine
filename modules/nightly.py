@@ -784,6 +784,7 @@ class Run:
             # (Tags.nba_outs), so the closing line reads what the pre-tip line priced
             done.append(f"{n} rostered tag(s) fetched")
             return "; ".join(done)
+        done.append(self._unconfirmed_o(tags))
         row = tag_records.append(self.base, tags, run_id=self.run_id, mode=self.mode,
                                  week=self.week, now=self.now)
         done.append(f"{n} rostered tag(s) recorded at {row['taken_at']}")
@@ -874,10 +875,37 @@ class Run:
         if plays["lines"] or rest["lines"]:
             info["summary"] = f"{info['summary']}; " + "; ".join(plays["lines"] + rest["lines"])
         self.ctx["nba_report"] = info
+        uo = self._unconfirmed_o(tags)
         rec = tag_records.append(self.base, tags, run_id=self.run_id, mode=self.mode,
                                  week=self.week, now=self.now)
-        return (f"{info['summary']}; tags recorded at {rec['taken_at']}; "
+        return (f"{info['summary']}; {uo}; tags recorded at {rec['taken_at']}; "
                 f"{self._capture_pretip_playerlist()}")
+
+    def _unconfirmed_o(self, tags) -> str:
+        """TO1 (modules/unconfirmed_o): judge this run's O tags against the
+        previous tag record, after the NBA report's verdicts are on the tags
+        (they confirm one) and before the record is written (it carries the
+        state to the next run). The run record's "unconfirmed_o" block lists
+        each unconfirmed O (player, since, scratch, priced as) and each event
+        (unconfirmed, confirmed and how, cleared). A failure never stops the
+        run, as the NBA report's: it is named (UNCONFIRMED O FAILED, the block's
+        "error"), nothing is held, and Yahoo's tags stand (today's pricing)."""
+        from . import unconfirmed_o
+        try:
+            block = unconfirmed_o.apply(self.base, tags, now=self.now, today=self.today)
+        except Exception as e:                          # noqa: BLE001 -- named, never silent
+            tags.hold_unconfirmed({}, {})
+            why = f"{type(e).__name__}: {e}"
+            self.ctx["unconfirmed_o"] = {"unconfirmed": [], "events": [], "error": why}
+            return f"UNCONFIRMED O FAILED ({why}); Yahoo's tags stand"
+        if block.get("unconfirmed") or block.get("events"):
+            self.ctx["unconfirmed_o"] = block
+        if block.get("skipped"):
+            return f"unconfirmed O: skipped ({block['skipped']})"
+        bits = [f"{len(block['unconfirmed'])} unconfirmed O"]
+        bits += [f"{e['player']} {e['event']}" + (f" ({e['how']})" if e.get("how") else "")
+                 for e in block["events"]]
+        return "; ".join(bits)
 
     def _assess_report(self, nr, report, tags) -> dict:
         from .data_loader import PlayerIndex, load_all_data
@@ -1605,6 +1633,8 @@ class Run:
             row["trade_block"] = self.ctx["trade_block"]
         if self.ctx.get("returns") is not None:
             row["returns"] = self.ctx["returns"]
+        if self.ctx.get("unconfirmed_o") is not None:            # TO1
+            row["unconfirmed_o"] = self.ctx["unconfirmed_o"]
         if self.ctx.get("ledger") is not None:
             row["ledger"] = self.ctx["ledger"]
         if self.ctx.get("schedule") is not None:

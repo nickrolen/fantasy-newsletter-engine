@@ -395,7 +395,13 @@ def main():
     injuries_needed = not args.fast and not args.repro
     if should_fetch:
         print("Fetching current injury statuses from Yahoo API...")
-        _fetch = lambda: fetch_injury_statuses(oauth_file=str(oauth_file), verbose=True)
+        def _fetch():
+            # TO1: an unconfirmed O stands as the cloud's last tag record has it
+            # (modules/unconfirmed_o), so the build prices what the live line priced
+            from modules import unconfirmed_o
+            t = fetch_injury_statuses(oauth_file=str(oauth_file), verbose=True)
+            unconfirmed_o.carry_latest(base_path, t)
+            return t
         _why_not = None
     else:
         _fetch = None

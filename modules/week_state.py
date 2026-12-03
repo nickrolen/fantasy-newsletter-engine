@@ -96,6 +96,30 @@ def _iso(x) -> str:
     return str(x)[:10]
 
 
+def row_played(is_injured) -> bool:
+    """A PLAYERLOG row's DNP signal, read once: is_injured = he had a game and
+    scored 0. week_state.observed and log_played both read it here."""
+    return not bool(is_injured)
+
+
+def log_played(data: FantasyData, name: str, d: date):
+    """Did he play on d, by PLAYERLOG (rostered players only)? True / False /
+    None (no row: not on a roster that day, no game, or the log lacks it).
+    TO1 (unconfirmed_o) reads a late scratch through this."""
+    pl = data.playerlog
+    if pl is None or not len(pl):
+        return None
+    rows = pl[pl["date"].astype(str).str[:10] == d.isoformat()]
+    if not len(rows):
+        return None
+    idx = PlayerIndex({str(n): None for n in rows["player_name"]})
+    key = idx.canonical(name)
+    if key is None:
+        return None
+    hit = rows[rows["player_name"].astype(str) == key]
+    return any(row_played(x) for x in hit["is_injured"])
+
+
 def _had_game(opp) -> bool:
     """LINEUPS writes nba_opponent "" on a day his team did not play."""
     if opp is None or (isinstance(opp, float) and pd.isna(opp)):
@@ -179,7 +203,7 @@ def week_state(
                                     f"with a game and PLAYERLOG has no row. Re-run the log for {iso}.")
             for r in pl_d.itertuples():
                 name = canon(r.player_name)
-                observed.setdefault(name, {})[d] = not bool(r.is_injured)
+                observed.setdefault(name, {})[d] = row_played(r.is_injured)
                 if bool(r.started) and r.manager in banked:
                     bank(r.manager, name, d, float(r.fantasy_points))
         elif len(want):
@@ -222,7 +246,8 @@ def week_state(
 # =============================================================================
 
 def reconcile_tags(previous: Optional[dict], live: dict, as_of: date, week_start: date,
-                   assume_since_week_start: bool = False) -> tuple[dict, list, list]:
+                   assume_since_week_start: bool = False,
+                   anchor_at: Optional[dict] = None) -> tuple[dict, list, list]:
     """(anchors, events, assumptions) for the live chain tags.
 
     previous: {player: {"tag": str, "anchor": "YYYY-MM-DD"}} from the last
@@ -245,6 +270,12 @@ def reconcile_tags(previous: Optional[dict], live: dict, as_of: date, week_start
     needs a rule for when a returning tag is "the same" absence, and nobody
     has written one. The per-week tag log (append_tag_log) keeps the history
     that would let such a rule be measured.
+
+    anchor_at (TO1, unconfirmed_o.anchor_at): {player: date} -- an unconfirmed
+    O confirmed by his MISSED next game. When his O is new or changed here it
+    is anchored AT that game, not as_of, so the miss is the chain's first
+    observed game (never charged twice). Unchanged O keeps its anchor; the
+    week's baseline anchors at the week's start as every tag does.
     """
     assumptions = []
     live_chain = {}
@@ -275,8 +306,14 @@ def reconcile_tags(previous: Optional[dict], live: dict, as_of: date, week_start
             events.append({"player": name, "tag": raw, "event": "unchanged: kept anchor",
                            "anchor": old["anchor"]})
         else:
-            anchors[name] = as_of
             what = "new tag" if old is None else f"changed {old['tag']} -> {raw}"
+            at = PlayerIndex(dict(anchor_at or {})).get(name) if tag == "O" else None
+            if at is not None and at < as_of:
+                anchors[name] = at
+                events.append({"player": name, "tag": raw, "anchor": at.isoformat(),
+                               "event": f"{what}: confirmed by his missed game, anchored at it"})
+                continue
+            anchors[name] = as_of
             events.append({"player": name, "tag": raw, "event": f"{what}: re-anchored",
                            "anchor": as_of.isoformat()})
     live_idx = PlayerIndex({n: n for n in live_chain})

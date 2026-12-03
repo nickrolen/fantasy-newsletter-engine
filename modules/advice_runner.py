@@ -292,6 +292,8 @@ def preview(base_path=".", week: int = None, title_sims: int = 2000, statuses_fi
         tags = fis.Tags.from_json(json.loads(Path(statuses_file).read_text(encoding="utf-8")))
     else:
         tags = fis.fetch_injury_statuses(oauth_file=str(base / "oauth2.json"))
+        from . import unconfirmed_o           # TO1: as the cloud's last tag record has it
+        unconfirmed_o.carry_latest(base, tags)
     sp = run_season(data, title_sims, 20262027, injury_statuses=tags, through="regular")
     launch = max(week, ADVICE_PUBLISH_FROM_WEEK or week)
     keeper_watch = build_keeper_watch(data, week)

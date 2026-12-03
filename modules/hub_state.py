@@ -805,6 +805,10 @@ class Availability:
 # free agents: status, playable games, the two-week ranking (task 39)
 # =============================================================================
 
+# TO1 (unconfirmed_o): the status chip of a player whose O is unconfirmed, and
+# its one plain line (a note under his status, as the NBA report's call is)
+from .unconfirmed_o import MARK as UNCONFIRMED_MARK, TIP_TEXT as UNCONFIRMED_TIP   # noqa: E402
+
 PTS_LABEL = "Pts (3 wks)"
 PTS_LABELS = {3: "Pts (3 wks)", 2: "Pts (2 wks)"}   # by the count of shown columns (48g)
 
@@ -818,14 +822,16 @@ def free_agent_tags(tag_row: dict, names) -> dict:
     is never read as healthy (the 10-29 preview's Zubac lesson)."""
     from .data_loader import PlayerIndex
     from . import absence
+    from .tag_records import as_tags
     fa_blob = (tag_row.get("tags") or {}).get("free_agents")
     if fa_blob is None:
         raise HubInputError(f"the latest tag record ({tag_row.get('run_id')}) carries no free-agent tags"
                             + (" (a run priced without tags)" if (tag_row.get("tags") or {})
                                .get("free_agents_assumed_healthy") else "")
                             + ": the free agents' statuses cannot be shown. Run python scripts\\nightly.py")
-    fa_idx = PlayerIndex(dict(fa_blob))
-    ro_idx = PlayerIndex(dict((tag_row.get("tags") or {}).get("rostered") or {}))
+    eff = as_tags(tag_row)                   # TO1: the effective tags, as the engines price them
+    fa_idx = PlayerIndex(dict(eff.free_agents))
+    ro_idx = PlayerIndex(dict(eff))
     out, missing, bad = {}, [], []
     for n in names:
         t = fa_idx.get(n)
@@ -1290,6 +1296,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     except tag_records.TagRecordError as e:
         raise HubInputError(str(e)) from None
     tags = tag_records.hub_tags(tag_row, [n for v in rosters.values() for n in v])
+    unconfirmed_o = tag_records.unconfirmed(tag_row)     # TO1: shown "O?" (UNCONFIRMED_MARK)
     il_state = load_il_slots(base, data)
     if int(il_state.get("fantasy_week", -1)) != week:
         raise HubInputError(f"data/IL_SLOTS.json is for fantasy week {il_state.get('fantasy_week')}, "
@@ -1435,6 +1442,11 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                 chips.append({"text": "OFS", "kind": "out"})
             elif st["source"] == "override":
                 chips.append({"text": st["why"].replace("override, ", "out, "), "kind": "out"})
+            elif st["source"] == "tag" and unconfirmed_o.get(n) is not None:
+                # TO1: Yahoo's O after last night's late scratch, priced as his previous
+                # tag until confirmed; the grid counts his priced tag's days
+                chips.append({"text": UNCONFIRMED_MARK, "kind": "q"})
+                chips.append({"text": UNCONFIRMED_TIP, "kind": "note"})
             elif st["source"] == "tag":
                 t = st["why"].split(" ")[0]
                 chips.append({"text": t, "kind": "out" if t == "O" else "q"})

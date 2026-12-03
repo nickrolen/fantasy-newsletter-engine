@@ -114,13 +114,23 @@ def hub_tags(row: dict, rostered) -> dict:
     """{rostered player (the roster's spelling): tag} for the hub's statuses:
     the record's rostered tags resolved to the roster (absence.resolve_tags,
     which raises on a tag that lands on nobody), keeping the tags the line
-    models (absence.chain_tag) -- the same set the line's state file kept."""
+    models (absence.chain_tag) -- the same set the line's state file kept.
+    TO1: the EFFECTIVE tags (as_tags: an unconfirmed O is his priced-as tag),
+    as every engine prices them; unconfirmed() says who carries one."""
     from . import absence
-    resolved, _unmatched, _missing = absence.resolve_tags(row["tags"]["rostered"] or {}, rostered)
+    resolved, _unmatched, _missing = absence.resolve_tags(dict(as_tags(row)) or {}, rostered)
     # OFS is kept too: it is no chain tag (the line prices it as a season-long
     # out), but the hub's statuses and grid must see it (reviewing session,
     # 11-04: a rostered OFS player showed as healthy and counted in the grid)
     return {n: str(t) for n, t in dict(resolved).items() if kept_for_hub(t)}
+
+
+def unconfirmed(row: dict) -> dict:
+    """TO1: {player: entry} -- the record's unconfirmed O's (unconfirmed_o), a
+    PlayerIndex; {} for a record from before TO1."""
+    from .data_loader import PlayerIndex
+    from .unconfirmed_o import entries_checked
+    return PlayerIndex(entries_checked((row.get("tags") or {}).get("unconfirmed_o")))
 
 
 def notes_for(row: dict, names) -> dict:

@@ -177,11 +177,22 @@ class Tags(PlayerIndex):
     free agents, only when Yahoo gave any (notes_checked). Read by people and
     the GM agent (tag_records.notes_for, gm_scout); NOTHING prices, ranks or
     keys on it. Absent from older records and when empty.
+
+    unconfirmed_o, o_confirmed (TO1, Nick 12-03; modules/unconfirmed_o): an O
+    that appeared overnight right after a late scratch is UNCONFIRMED and
+    priced as his previous tag. The mapping (and free_agents) then hold the
+    EFFECTIVE tag (unconfirmed_o.effective_tag, the one place it changes), so
+    every engine prices it; raw() and to_json() keep Yahoo's own tag, and the
+    record carries the entries beside it ({player: {since, scratch, priced_as,
+    previous, yahoo}}; o_confirmed {player: {how, anchor, on, yahoo}}: a
+    missed-game confirmation's anchor for the line). A copy (dict(...),
+    Tags(dict(tags), ...)) keeps the effective tags and drops the entries.
+    Absent from older records and when empty.
     """
 
     def __init__(self, rostered=None, free_agents=None, free_agents_assumed_healthy=False,
                  nba_outs=None, free_agent_nba_outs=None, decided=None, free_agent_decided=None,
-                 notes=None):
+                 notes=None, unconfirmed_o=None, o_confirmed=None):
         super().__init__(rostered or {})
         self.free_agents = PlayerIndex(free_agents) if free_agents is not None else None
         self.free_agents_assumed_healthy = bool(free_agents_assumed_healthy)
@@ -190,6 +201,49 @@ class Tags(PlayerIndex):
         self.decided = decided
         self.free_agent_decided = free_agent_decided
         self.notes = notes_checked(notes)
+        self.unconfirmed_o, self.o_confirmed = {}, {}
+        if unconfirmed_o or o_confirmed:
+            self.hold_unconfirmed(unconfirmed_o, o_confirmed)
+
+    def _slot(self, name):
+        """(the mapping holding his tag, its key) -- rostered first -- or (None, None)."""
+        k = self.canonical(name)
+        if k is not None:
+            return self, k
+        fa = self.free_agents
+        k = fa.canonical(name) if fa is not None else None
+        return (fa, k) if k is not None else (None, None)
+
+    def hold_unconfirmed(self, unconfirmed_o=None, o_confirmed=None) -> None:
+        """TO1: lay unconfirmed-O entries over Yahoo's tags (replacing any held
+        before). Each entry must land on a player tagged O, or it raises."""
+        from .unconfirmed_o import CONFIRMED_FIELD, effective_tag, entries_checked
+        for name, e in (self.unconfirmed_o or {}).items():     # back to Yahoo's own first
+            where, k = self._slot(name)
+            if where is not None:
+                where[k] = e["yahoo"]
+        unc = entries_checked(unconfirmed_o)
+        for name, e in unc.items():
+            where, k = self._slot(name)
+            if where is None:
+                from .unconfirmed_o import UnconfirmedOError
+                raise UnconfirmedOError(f"unconfirmed O for {name}, who has no tag in this record")
+            where[k] = effective_tag(where[k], e)
+        self.unconfirmed_o = unc
+        self.o_confirmed = entries_checked(o_confirmed, CONFIRMED_FIELD)
+
+    def _raw_of(self, mapping) -> dict:
+        out = dict(mapping)
+        idx = PlayerIndex({k: k for k in out})
+        for name, e in (self.unconfirmed_o or {}).items():
+            k = idx.get(name)
+            if k is not None:
+                out[k] = e["yahoo"]
+        return out
+
+    def raw(self) -> dict:
+        """Yahoo's own rostered tags (an unconfirmed O shows as O)."""
+        return self._raw_of(self)
 
     @property
     def free_agent_decided(self) -> dict:
@@ -214,8 +268,8 @@ class Tags(PlayerIndex):
         return cls({}, None, free_agents_assumed_healthy=True)
 
     def to_json(self) -> dict:
-        out = {"rostered": dict(self),
-               "free_agents": None if self.free_agents is None else dict(self.free_agents),
+        out = {"rostered": self.raw(),       # Yahoo's own tags (TO1: never the effective one)
+               "free_agents": None if self.free_agents is None else self._raw_of(self.free_agents),
                "free_agents_assumed_healthy": self.free_agents_assumed_healthy}
         if self.nba_outs:                    # absent when empty: older records read the same
             out["nba_outs"] = dict(self.nba_outs)
@@ -227,6 +281,10 @@ class Tags(PlayerIndex):
             out["free_agent_decided"] = self.free_agent_decided
         if self.notes:                       # S3; absent when empty
             out["notes"] = dict(self.notes)
+        if self.unconfirmed_o:               # TO1; absent when empty
+            out["unconfirmed_o"] = dict(self.unconfirmed_o)
+        if self.o_confirmed:                 # TO1; absent when empty
+            out["o_confirmed"] = dict(self.o_confirmed)
         return out
 
     @classmethod
@@ -238,7 +296,8 @@ class Tags(PlayerIndex):
             return cls(blob.get("rostered") or {}, blob.get("free_agents"),
                        bool(blob.get("free_agents_assumed_healthy")), blob.get("nba_outs"),
                        blob.get("free_agent_nba_outs"), blob.get("decided"),
-                       blob.get("free_agent_decided"), blob.get("notes"))
+                       blob.get("free_agent_decided"), blob.get("notes"),
+                       blob.get("unconfirmed_o"), blob.get("o_confirmed"))
         return cls(blob or {}, None)
 
 
