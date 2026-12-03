@@ -204,37 +204,33 @@ def test_the_chart_points_are_the_history_runs_and_the_reports_before_them():
     assert xs == sorted(xs) and 0.0 <= xs[0] and xs[-1] <= 1.0
 
 
-def test_markers_carry_their_causes_and_open_the_tooltip_with_no_text_on_the_chart():
+def test_no_markers_the_causes_ride_on_their_runs_tap_text():
+    """12-02 (Nick): "get rid of the little circles in this chart too". No
+    marker or marker tap on the title-odds chart; each cause (a week's final,
+    a closing line, a trade) joins the tap text of the run it moved, with the
+    swing."""
     lg, _ = L.build(_inputs())
-    ev = lg["chart"]["events"]
-    bodies = " ".join(e["tip"]["b"] for e in ev)
-    assert "Week 4 final:" in bodies and "closing line priced" in bodies and "Trade: Dana \u21c4 Jordan" in bodies
-    for e in ev:
-        assert e["dir"] in ("up", "down") and e["tip"]["h"] and e["tip"]["f"]
+    assert lg["chart"]["events"] == []
+    heads = " ".join(p["head"] for p in lg["chart"]["points"])
+    assert "Week 4 final:" in heads and "closing line priced" in heads and "Trade: Dana \u21c4 Jordan" in heads
+    moved = [p for p in lg["chart"]["points"] if "final:" in p["head"] or "priced" in p["head"] or "Trade:" in p["head"]]
+    assert moved and all(re.search(r"\([A-Z]{2} [+\u2212-]\d", p["body"]) for p in moved)
     h = _league_html(render())
     svg = re.search(r'<svg class="lh-chart"[^>]*data-chart="lg-odds".*?</svg>', h, re.S).group(0)
+    assert "lh-c-event" not in svg and "v2-ev-hit" not in svg
+    assert "Week 4 final:" in svg                                   # on a tap strip's data-head
     texts = re.findall(r"<text[^>]*>([^<]*)</text>", svg)
-    for e in ev:
-        assert e["tip"]["b"] not in " ".join(texts)
-    hits = re.findall(r'<circle class="v2-ev-hit"[^>]*data-tip-b="([^"]*)"', svg)
-    assert len(hits) == len(ev) and all('aria-expanded="false"' in m.group(0)
-                                        for m in re.finditer(r'<circle class="v2-ev-hit"[^>]*>', svg))
-    # labels: the y axis, the week ticks and one end label per team, nothing else
     assert all(re.fullmatch(r"\d+%|W\d+|[A-Z]{2} \d+\.\d%", t) for t in texts), texts
 
 
-def test_a_cause_that_moved_nothing_gets_no_marker():
+def test_a_cause_that_moved_nothing_is_not_named():
     inp = _inputs()
     rows = inp["history_rows"]
     i = next(k for k, r in enumerate(rows) if r["kind"] == "closing")
     rows[i]["title_odds"] = dict(rows[i - 1]["title_odds"])
     lg, _ = L.build(inp)
-    at = [p["head"] for p in lg["chart"]["points"]]
-    assert not any(e["tip"]["h"] == at[e["i"]].split(" \u00b7 ")[0] and "closing" in e["tip"]["b"]
-                   and e["tip"]["h"].startswith(rows[i]["as_of"][5:10].replace("-", "-")) for e in lg["chart"]["events"]
-                   if False)
-    moved = [e for e in lg["chart"]["events"] if "closing" in e["tip"]["b"]]
-    assert len(moved) == len([r for r in rows if r["kind"] == "closing"]) - 1
+    named = [p for p in lg["chart"]["points"] if "closing line priced" in p["head"]]
+    assert len(named) == len([r for r in rows if r["kind"] == "closing"]) - 1
 
 
 def test_power_history_is_the_published_reports_newest_first_with_the_rank_change():

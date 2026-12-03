@@ -445,6 +445,15 @@ def chart(inp: dict, results: dict, tz) -> dict:
         if i is not None:
             mark(i, f"Trade: {t['trader_manager']} {chr(8644)} {t['tradee_manager']}")
     events.sort(key=lambda e: e["i"])
+    # 12-02 (Nick: "get rid of the little circles in this chart too"): no
+    # markers on the chart; each cause joins its run's tap text instead, so
+    # tapping that point still says what moved the odds (and by how much)
+    for e in events:
+        pt = out[e["i"]]
+        pt["head"] += f"{DOT}{e['tip']['b']}"
+        pt["body"] += f" ({e['tip']['f']})"
+    causes = events
+    events = []
     # --- ticks: each week's first day
     ticks = []
     for w in weeks:
@@ -455,7 +464,8 @@ def chart(inp: dict, results: dict, tz) -> dict:
     last = out[-1] if out else None
     aria = ("Title odds by run, every manager on one 0-100% scale"
             + (": now " + last["body"] if last else ": no run yet")
-            + (", with markers where a week's results, a closing line or a trade moved them" if events else "")
+            + (", each run's tap text naming a week's result, a closing line or a trade that moved them"
+               if causes else "")
             + ".")
     yticks = [{"v": float(v), "t": f"{v}%"} for v in (0, 25, 50, 75, 100)]
     return {"points": out, "events": events, "ticks": ticks, "yticks": yticks, "aria": aria,
