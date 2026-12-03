@@ -288,7 +288,9 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             x = c[s]
             sides.append({"m": m, "team": teams[m], "name": x["team"], "manager": m,
                           "record": power[m]["record"], "now": x["now"], "proj": x["proj"], "win": x["win"],
-                          "fav": mv["fav"] == s})
+                          "fav": mv["fav"] == s,
+                          # MC1: the small label under the win bar, and vs proj's pill (None: no pill)
+                          "wlab": mv["wlab"][s], "vsp": (mv["vsp"] or {}).get(s)})
         missing = [{"team": teams[r["m"]], "name": player(r["m"], r["i"])["name"],
                     "card": player(r["m"], r["i"]).get("card"), "chip": r["chip"], "sub": r["sub"]}
                    for r in mv["missing"]]
@@ -299,6 +301,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "bar_aria": f"Win chance: {c['a']['team']} {c['a']['win']}, {c['b']['team']} {c['b']['win']}",
             "spread": c["spread"], "total": c["total"], "moneyline": c["moneyline"],
             "note": mv["note"], "note_src": mv["note_src"], "clock": payload["matchups"]["clock"],
+            "day": mv["day"],                                 # MC1: "Day N of M" under the win bar
             "title": f"{c['a']['team']} vs {c['b']['team']}", "sub": sv["sub"],
             "paras": sv["paras"],
             "starts": {"days": mv["starts"]["days"], "note": mv["starts"]["note"],

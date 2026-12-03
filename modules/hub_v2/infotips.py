@@ -22,6 +22,10 @@ TIPS = {
              "chance."),                                                             # HC1 T16
     "proj": ("Proj",
              "Yahoo's projected fantasy points per game for him for the rest of the season."),
+    # MC1 (12-02): the matchup card's pill; the words are the handoff's (s.2)
+    "mc_vs_proj": ("vs proj",
+                   "Points from the games your starters played this week, minus their projections for those "
+                   "games at the start of the week. Games missed to injury or rest don't count against you."),
     "lines": ("The lines",
               "Spread: the favourite's projected margin. Total: both teams' projected points added together. "
               "Moneyline: American odds; \u2212200 means risking 200 to win 100, +200 winning 200 on 100."),

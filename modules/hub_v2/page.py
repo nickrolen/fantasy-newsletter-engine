@@ -62,7 +62,7 @@ from . import front_office as pfo
 # keyboard-reachable, as wide as the point's share of the axis.
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
-               "v2-oddslink", "v2-rank-team", "v2-tc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
+               "v2-oddslink", "v2-rank-team", "v2-tc-link", "v2-mc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
     + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES + pfo.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
@@ -153,7 +153,21 @@ button.lh-name{all:unset;position:relative;cursor:pointer;font-size:var(--type-r
 .v2-bigpic{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit;opacity:0}
 .v2-bigpic-on .v2-bigpic{opacity:1}
 .v2-bigpic-on::after{content:none}
-.v2-mcard{text-decoration:none;color:var(--ink);gap:var(--space-12)}
+.v2-mcard{text-decoration:none;color:var(--ink);gap:var(--space-12);position:relative}
+.v2-mc-link{position:absolute;inset:0;border-radius:inherit;min-height:var(--tap-min);z-index:0}
+.v2-mcard>span{position:relative;pointer-events:none}
+.v2-mc-who{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:var(--space-8)}
+.v2-mc-id--b{text-align:right;align-items:flex-end}
+.v2-mc-sb{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;column-gap:var(--space-6);text-align:center}
+.v2-mc-t{display:flex;flex-direction:column;align-items:center;gap:var(--space-4);min-width:0}
+.v2-mc-score{display:block;font-size:var(--type-display-xl-size);line-height:var(--type-display-xl-lh);font-weight:var(--type-display-xl-weight);letter-spacing:var(--type-display-xl-ls);color:var(--team)}
+.v2-mc-vs{align-self:start;padding-top:var(--space-10);font-family:var(--font-sans);font-size:var(--type-body-size);font-weight:800;letter-spacing:var(--type-eyebrow-ls);color:var(--ink-3)}
+.v2-mc-pill{all:unset;position:relative;cursor:pointer;pointer-events:auto;z-index:1;display:inline-block;font-family:var(--font-sans);font-size:var(--type-small-size);line-height:var(--type-small-lh);font-weight:800;white-space:nowrap;border-radius:var(--radius-pill);padding:var(--space-2) var(--space-6);background:var(--surface-sunken);color:var(--ink-3)}
+.v2-mc-pill--up{color:var(--up);background:color-mix(in srgb,var(--up) 10%,var(--surface))}
+.v2-mc-pill--down{color:var(--down);background:color-mix(in srgb,var(--down) 10%,var(--surface))}
+.v2-mc-proj{font-weight:600}
+.v2-mc-wlab{display:flex;justify-content:space-between;gap:var(--space-8);margin-top:calc(-1 * var(--space-6));font-size:var(--type-meta-size);font-weight:800}
+.v2-mc-day{text-align:center;margin-top:calc(-1 * var(--space-8));font-size:var(--type-meta-size);font-weight:700;color:var(--ink-3)}
 .v2-mpts{display:flex;flex-direction:column;align-items:flex-end}
 .v2-mcard .lh-mrow__name,.v2-mside .lh-mrow__name{white-space:normal;overflow-wrap:anywhere}
 .v2-banked{font-size:var(--type-display-sm-size);font-weight:600}
@@ -551,27 +565,57 @@ def _heat(rows: list, cols: list, *, total: bool, label_of, total_head: dict = N
 # =============================================================================
 
 def _matchup_card(mu: dict) -> str:
-    o = [f'<a class="lh-card v2-mcard" href="{mu["href"]}" data-matchup="{mu["id"]}">']
-    for s in mu["sides"]:
-        t = s["team"]
-        o.append(f'<span class="lh-mrow {t["cls"]}">{_mono(t)}'
-                 f'<span class="v2-minw"><span class="lh-mrow__name">{clean(s["name"])}</span>'
-                 f'<span class="lh-sub">{clean(s["manager"])} &middot; {clean(s["record"])}</span></span>'
-                 f'<span class="lh-num v2-mpts"><span class="lh-dsp v2-banked">{clean(s["now"])}</span>'
-                 f'<span class="lh-sub">proj {clean(s["proj"])}</span></span>'
-                 f'<span class="lh-mrow__win{" lh-team-text" if s["fav"] else ""}">{clean(s["win"])}</span></span>')
+    """This week's matchup card: a scoreboard (MC1, B3; Nick 12-02: "I don't
+    love that the win% values are so much bigger and more colorful than the
+    actual scoreboard"). Each team's score large in its colour, a small "VS"
+    between them; under each score vs proj's pill (a tap opens its sums; none
+    before the week's first banked night) and the projected final. The win
+    bar with its labels small under it, then the day line; the lines row and
+    the footer as before. The card opens the matchup (one link stretched
+    under it, as the team card's: the pill is a tap of its own on top)."""
     a, b = mu["sides"]
+    o = [f'<div class="lh-card v2-mcard" data-matchup="{mu["id"]}">'
+         f'<a class="v2-mc-link" href="{mu["href"]}" aria-label="{clean(mu["title"])}: details"></a>'
+         '<span class="v2-mc-who">']
+    for k, s in (("a", a), ("b", b)):
+        t = s["team"]
+        ident = (f'<span class="v2-minw v2-mc-id v2-mc-id--{k}"><span class="lh-mrow__name">{clean(s["name"])}</span>'
+                 f'<span class="lh-sub">{clean(s["manager"])} &middot; {clean(s["record"])}</span></span>')
+        o.append(_mono(t) + ident if k == "a" else ident + _mono(t))
+    o.append('</span><span class="v2-mc-sb">')
+    for k, s in (("a", a), ("b", b)):
+        if k == "b":
+            o.append('<span class="v2-mc-vs" aria-hidden="true">VS</span>')
+        v = s.get("vsp")
+        pill = ""
+        if v:
+            pill = (f'<button type="button" class="v2-mc-pill v2-mc-pill--{clean(v["dir"])} v2-tap"'
+                    f'{_tip_attrs(v["tip"])} aria-label="{_tip_label(v["tip"], v["text"])}">{clean(v["text"])}</button>')
+        o.append(f'<span class="v2-mc-t {s["team"]["cls"]}"><span class="lh-dsp v2-mc-score">{clean(s["now"])}</span>'
+                 f'{pill}<span class="lh-sub v2-mc-proj">proj {clean(s["proj"])}</span></span>')
+    o.append('</span>')
     o.append(f'<span class="lh-winbar" role="img" aria-label="{clean(mu["bar_aria"])}">'
              f'<span class="{a["team"]["cls"]}" style="width:{clean(mu["bar_a"])}"></span>'
-             f'<span class="{b["team"]["cls"]}"></span></span>')
+             f'<span class="{b["team"]["cls"]}"></span></span>'
+             f'<span class="v2-mc-wlab"><span class="lh-team-text {a["team"]["cls"]}">{clean(a["wlab"])}</span>'
+             f'<span class="lh-team-text {b["team"]["cls"]}">{clean(b["wlab"])}</span></span>'
+             f'<span class="v2-mc-day">{clean(mu["day"])}</span>')
     o.append('<span class="lh-tiles3">'
              f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Spread</span><span class="lh-kpi__value">{clean(mu["spread"])}</span></span>'
              f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Total</span><span class="lh-kpi__value">{clean(mu["total"])}</span></span>'
              f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Moneyline</span><span class="lh-kpi__value">{clean(mu["moneyline"])}</span></span>'
              '</span>')
     o.append(f'<span class="lh-divider v2-mfoot"><span class="v2-note" data-note="{clean(mu["note_src"])}">'
-             f'{clean(mu["note"])}</span><span class="v2-details">Details &rsaquo;</span></span></a>')
+             f'{clean(mu["note"])}</span><span class="v2-details">Details &rsaquo;</span></span></div>')
     return "".join(o)
+
+
+def _mc_head(vm: dict, ids: _Ids) -> str:
+    """This week's matchups' section header (Home and Matchups). MC1: each card
+    says "Day N of M" under its win bar, so the header no longer repeats it;
+    vs proj's InfoTip sits here when a card shows the pill."""
+    tip = _info(ids, "mc_vs_proj") if any(s.get("vsp") for mu in vm["matchups"] for s in mu["sides"]) else ""
+    return ('<div class="lh-sechead"><h2 class="lh-eyebrow">This week\'s matchups</h2>' + tip + '</div>')
 
 
 def _me_sheet(vm: dict, ids: _Ids) -> str:
@@ -1166,8 +1210,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
                  '<span class="v2-note"><strong>Your GM</strong> &middot; Ask about your team</span></span>'
                  f'{CHEV}</a>')
     o.append('<div class="v2-stack"><div class="v2-cols"><div class="v2-col">'
-             '<section class="v2-sec" data-section="matchups"><div class="lh-sechead">'
-             f'<h2 class="lh-eyebrow">This week\'s matchups</h2><span class="lh-meta lh-meta--canvas">{clean(vm["clock"])}</span></div>'
+             '<section class="v2-sec" data-section="matchups">' + _mc_head(vm, ids)
              + "".join(_matchup_card(mu) for mu in vm["matchups"]) + "</section>"
              + _nightly(vm, ids)                     # 5e: second, after This week's matchups (Nick, 11-22)
              + _ranking(vm, ids) + '</div><div class="v2-col">'
@@ -1180,8 +1223,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     g = vm["grid3"]
     o.append('<section class="v2-screen" data-route="matchups" hidden><div class="v2-stack">'
              + pbx.picker_html(vm.get("mweeks")) + '<div class="v2-cols" data-mw-now>'
-             '<section class="v2-sec"><div class="lh-sechead">'
-             f'<h2 class="lh-eyebrow">This week\'s matchups</h2><span class="lh-meta lh-meta--canvas">{clean(vm["clock"])}</span></div>'
+             '<section class="v2-sec">' + _mc_head(vm, ids)
              + "".join(_matchup_card(mu) for mu in vm["matchups"]) + "</section>"
              + '<section class="lh-card v2-gap8" data-section="grid"><div class="lh-sechead"><h2 class="lh-eyebrow">Games grid</h2>'
              + _info(ids, "games_grid", "starts per week") + '</div>'

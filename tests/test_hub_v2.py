@@ -181,7 +181,13 @@ def _synth_payload_4b() -> dict:
                                         "close": "Marcus \u221250"},
                                        {"label": "Total", "value": c["total"], "ctx": "\u25b2 40 since the close",
                                         "close": "3,120"}],
-                              "note": "The close is the official line."}})
+                              "note": "The close is the official line."},
+                    # MC1: the card's day line and win labels (data.day_line, data.win_labels's
+                    # shape); "vsp" is the box score fixture's (data.vsp_soft, the real path)
+                    "day": "Day 3 of 7",
+                    "wlab": ({"a": c["a"]["win"] + " to win", "b": c["b"]["win"]} if i == 0 else
+                             {"a": c["a"]["win"], "b": c["b"]["win"] + " to win"}),
+                    "vsp": None})
     v2 = {"schema": 1, "teams": teams, "team_order": MGRS,
           "spark_scale": {"max": 50.0, "top": "50%", "note": "Title odds at the end of each week, and now; 0\u201350%."},
           "grid3": {"cols": [{"label": "Wk 9", "sub": "rest"}, {"label": "Wk 10", "sub": ""}, {"label": "Wk 11", "sub": ""}],

@@ -31,7 +31,10 @@ page never prints them.
       "sched_cols": [{"label", "sub"}], "sched_note"
       "matchups": [{"id", "a", "b", "fav", "note", "note_src", "views",
                     "win": {...}, "flow": {...}, "starts": {...}, "missing": [...],
-                    "lines": {...}}]          this week's, in the payload's card order
+                    "lines": {...}, "day", "wlab": {"a", "b"},
+                    "vsp": {"a", "b": vs_proj.pill} or None}]   this week's, in the payload's card order
+                                (MC1: the card's day line, the small win labels, vs proj)
+      "vsp_error": None or the reason every vs proj pill is left out (MC1, vsp_soft)
       "issue": {"text", "file", "week"} or None
       "last": {"title", "note", "cards": [...]} or None   last week's matchups, final (4c2)
       "line_text": the header's line string (hub_state's, the same engine string)
@@ -576,6 +579,9 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("box") or {}).get("preview_error")         # BX2
     if e:
         out.append(f"The day preview couldn't update: {e}")
+    e = v2.get("vsp_error")                                 # MC1
+    if e:
+        out.append(f"The matchup cards' vs proj couldn't update: {e}")
     e = (v2.get("front") or {}).get("error")               # FO1
     if e:
         out.append(f"Front office couldn't update: {e}")
@@ -1085,6 +1091,7 @@ def build(base, ctx: dict) -> dict:
     views = {v["id"]: v for v in ctx["matchup_views"]}
     this_tab = grid_rows["this"]
     days_hdr = [{"dow": f"{d:%a}", "day": str(d.day)} for d in this_days]
+    day_text, final = day_line(line)                     # MC1: the card's "Day N of M" under the win bar
     mus, swing_this = [], []
     for i, (c, ln) in enumerate(zip(cards, line["lines"])):
         a, b = c["a"]["manager"], c["b"]["manager"]
@@ -1206,6 +1213,9 @@ def build(base, ctx: dict) -> dict:
                                        "Tap a day for who starts."},
                     "missing": missing})
         mus[-1]["lines"] = lines
+        # MC1: the card's small labels under the win bar, and its day line;
+        # "vsp" (vs proj) is box_soft's (vsp_soft), after the box score
+        mus[-1].update(day=day_text, wlab=win_labels(c, ln, final), vsp=None)
 
     # --- last week's matchups, final, with how the closing line did (4c2)
     last = last_week(base, data, week, ctx.get("matchups_last"), team_of, mono, tz)
@@ -1222,6 +1232,33 @@ def build(base, ctx: dict) -> dict:
             "matchups": mus, "issue": issue, "last": last, "line_text": ctx.get("line_text") or "",
             # 5e: the Win % series' raw points for Home's swings; home_soft pops it (never stored)
             "_swing": {"this": swing_this, "last": (last or {}).pop("_raw", None) if last else None}}
+
+
+def day_line(line: dict) -> tuple:
+    """(the matchup card's day line, final) from the live line's banked and
+    remaining league days (hub_state.build_matchups' clock, the same count):
+    "Day N of M"; "Final" once every day is banked; "No game days this week"."""
+    done = len(line.get("completed_dates") or [])
+    left = len(line.get("remaining_dates") or [])
+    if done + left == 0:
+        return "No game days this week", False
+    if left == 0:
+        return "Final", True
+    return f"Day {done} of {done + left}", False
+
+
+def win_labels(c: dict, ln: dict, final: bool) -> dict:
+    """MC1: the small labels under the card's win bar, {"a", "b"}: the
+    favourite's "64.0% to win" and the other's "36.0%" (a coin flip: both
+    plain); in a final week "Won" / "Lost" (or "Tied") on the banked scores."""
+    if final:
+        fa, fb = float(ln["banked_a"]), float(ln["banked_b"])
+        if fa == fb:
+            return {"a": "Tied", "b": "Tied"}
+        return {"a": "Won", "b": "Lost"} if fa > fb else {"a": "Lost", "b": "Won"}
+    pa, pb = float(ln["win_prob_a"]), float(ln["win_prob_b"])
+    return {"a": c["a"]["win"] + (" to win" if pa > pb else ""),
+            "b": c["b"]["win"] + (" to win" if pb > pa else "")}
 
 
 def _raw_pts(wpts: list) -> list:
@@ -1407,7 +1444,7 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         values = dict(zip(I.blob["cats"]["order"], I.blob["cats"]["values"]))
         today = ctx["today"].isoformat()
         this_ids = {(mu["a"], mu["b"]): mu["id"] for mu in v2.get("matchups") or []}
-        views, weeks = {}, []
+        views, weeks, this_raw = {}, [], {}
         for w in range(1, week + 1):
             e = week_entry(data, w)
             for i, x in enumerate(bxs.week_views(I, w)):
@@ -1417,6 +1454,7 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
                         raise V2Error(f"week {w}: the schedule's {x['a']} vs {x['b']} is not one of this week's "
                                       "matchup pages")
                     mid = this_ids[(x["a"], x["b"])]
+                    this_raw[mid] = x
                 views[mid] = bp.matchup_parts(x, mid, team_of=team_of, card_of=key_of.get, values=values,
                                               today=today if w == week else None)
             weeks.append({"week": str(w), "label": week_title(e), "state": "this week" if w == week else "final"})
@@ -1434,9 +1472,44 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         v2["box"] = {"error": err, "week": str(week), "grade_rule": "", "dist": {}, "views": {}, "past": {},
                      "weeks": [], "seconds": round(_time.perf_counter() - t0, 1)}
         echo(f"BOX SCORE FAILED (each Box score says so; the hub goes on): {err}")
+    if v2["box"]["error"] is None:
+        vsp_soft(base, v2, this_raw, ctx, echo=echo)
     if v2["box"]["error"] is None and ctx.get("src") is not None:
         preview_soft(v2["box"], ctx, I, key_of, echo=echo)
     return v2
+
+
+def vsp_soft(base, v2: dict, raw: dict, ctx: dict, echo=print, projection=None) -> None:
+    """MC1: each of this week's matchups' "vsp" {"a", "b"}: vs proj's pill
+    strings (modules/vs_proj, the one definition) over the box score's own
+    week view (raw: {matchup id: box_score.week_views' entry}). None for a
+    matchup with no banked day yet (no pill before the week starts). Soft on
+    its own: no PLAYERLIST from before the week's first tip (or any failure)
+    leaves every pill out and v2["vsp_error"] names it (soft_notes). A
+    starter with no first-tip projection is left out and named in the tap
+    text (vs_proj.team's left_out). projection: tests' stand-in for
+    vs_proj.tip_projection's."""
+    from .. import vs_proj as vp
+    v2["vsp_error"] = None
+    try:
+        if projection is None:
+            projection, _src = vp.tip_projection(base, ctx["data"], int(ctx["week"]))
+        team_of = ctx["team_of"]
+        for mu in v2.get("matchups") or []:
+            x = raw.get(mu["id"])
+            if x is None:
+                raise V2Error(f"matchup {mu['id']}: no box score view for this week")
+            if x["week"] is None:
+                mu["vsp"] = None
+                continue
+            mu["vsp"] = {s: vp.pill(vp.team(x["week"]["teams"][mu[s]], projection), team_of[mu[s]])
+                         for s in ("a", "b")}
+    except Exception as e:                       # noqa: BLE001 -- the pill fails softly
+        err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
+        v2["vsp_error"] = err
+        for mu in v2.get("matchups") or []:
+            mu["vsp"] = None
+        echo(f"VS PROJ FAILED (the matchup cards go on without it): {err}")
 
 
 def preview_soft(box: dict, ctx: dict, I, key_of: dict, echo=print) -> dict:

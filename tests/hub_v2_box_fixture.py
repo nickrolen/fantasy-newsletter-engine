@@ -148,21 +148,30 @@ def _views(key_of: dict) -> tuple:
     k = tuple(sorted(key_of.items()))
     if k not in _BUILT:
         I = inputs()
-        views = {}
+        views, raw = {}, {}
         for w in (7, 8, 9):
             for i, x in enumerate(bx.week_views(I, w)):
                 mid = f"w{w}-{i}"
+                if w == 9:
+                    raw[mid] = x                        # MC1: vs proj reads this week's own view
                 views[mid] = bp.matchup_parts(x, mid, team_of=TEAMS, card_of=key_of.get,
                                               values=dict(zip(ORDER, VALUES)), today="2026-12-03" if w == 9 else None)
-        _BUILT[k] = (views, bp.grade_rule(I.cfg), bp.distribution({0: list(views.values())}))
-    return copy.deepcopy(_BUILT[k])
+        _BUILT[k] = (views, bp.grade_rule(I.cfg), bp.distribution({0: list(views.values())}), raw, I.projection)
+    return copy.deepcopy(_BUILT[k][:3]) + _BUILT[k][3:]
+
+
+def projection():
+    """The synthetic league's per-game projections (inputs()'s): MC1's
+    stand-in for the first-tip PLAYERLIST."""
+    return inputs().projection
 
 
 def add_box(p: dict) -> dict:
     import test_hub_v2 as H
     reg = (p.get("cards") or {}).get("players") or {}
     key_of = {v["name"]: k for k, v in reg.items()}
-    views, rule, dist = _views(key_of)
+    from modules.hub_v2 import data as v2data
+    views, rule, dist, raw, proj = _views(key_of)
     past_cards = []
     for i, (a, b) in enumerate(PAIRS[7]):
         past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
@@ -179,4 +188,6 @@ def add_box(p: dict) -> dict:
                                 {"week": "8", "label": "Week 8 · Nov 23–29", "state": "final"},
                                 {"week": "7", "label": "Week 7 · Nov 16–22", "state": "final"}],
                       "seconds": 0.1}
+    # MC1: vs proj's pills on this week's cards, by the real path (data.vsp_soft)
+    v2data.vsp_soft(None, p["v2"], raw, {"team_of": TEAMS, "week": 9}, projection=proj, echo=lambda *_: None)
     return p
