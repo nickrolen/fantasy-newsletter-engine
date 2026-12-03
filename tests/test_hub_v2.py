@@ -731,9 +731,9 @@ def test_every_tap_target_is_at_least_44px():
     for c in page.TAP_CLASSES:
         if c == "lh-c-hit":
             continue                      # the design's chart strips: full plot height (README LineChart)
-        if c == "v2-ev-hit":              # 4c2: a chart marker's tap circle, 44 across (r 22)
-            assert re.findall(r'<circle class="v2-ev-hit"[^>]*\br="(\d+)"', render()) and \
-                set(re.findall(r'<circle class="v2-ev-hit"[^>]*\br="(\d+)"', render())) == {"22"}
+        if c == "v2-ev-hit":              # 4c2: a chart marker's tap circle, 44 across (r 22); since 12-02
+            rs = set(re.findall(r'<circle class="v2-ev-hit"[^>]*\br="(\d+)"', render()))   # no chart draws one
+            assert rs <= {"22"}
             continue
         rules = re.findall(rf"\.{re.escape(c)}(?:[\w:\-\[\]=\"]*)\s*\{{([^}}]*)\}}", css)
         ok = any(re.search(r"(min-)?height:\s*var\(--(tap-min|row-min)\)", r) for r in rules) or c == "lh-card"

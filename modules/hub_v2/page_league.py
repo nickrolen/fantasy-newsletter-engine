@@ -52,6 +52,8 @@ CSS = """
 .v2-lg-odds b{font-weight:800}
 .v2-lg-wk{display:flex;flex-direction:column;gap:var(--space-4);padding-top:var(--space-10)}
 .v2-lg-wk:first-of-type{padding-top:0}
+.v2-lg-wk[hidden]{display:none}
+.v2-lg-tbd{background:var(--surface-sunken);color:var(--ink-3)}
 .v2-lg-wkh{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-8)}
 .v2-lg-row{display:grid;grid-template-columns:var(--space-24) minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-6) 0}
 .v2-lg-row:first-child{border-top:0}
@@ -257,6 +259,10 @@ document.addEventListener('click',function(e){
 });
 document.addEventListener('change',function(e){
   var t=e.target;
+  if(t.matches&&t.matches('[data-pwk]')){                   // 12-02: Power rankings, one week at a time
+    var ws=document.querySelectorAll('[data-pwk-of]');
+    for(var i=0;i<ws.length;i++){ws[i].hidden=ws[i].getAttribute('data-pwk-of')!==t.value;}
+    return;}
   if(t.matches&&t.matches('[data-spick]')){                 // 5d1 s.8: the season goes in the route
     var k=t.getAttribute('data-spick'),to=(k==='potw')?'#/league/awards/potw?s=':'#/league/history/'+k+'?s=';
     location.hash=to+encodeURIComponent(t.value);}
@@ -355,8 +361,14 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
         o.append(f'<p class="lh-sub" data-power-pending>{clean(pw["pending"])}</p>')
     if not pw["weeks"]:
         o.append(f'<p class="v2-p">{clean(pw["empty"])}</p>')
-    for w in pw["weeks"]:
-        o.append(f'<div class="v2-lg-wk"><div class="v2-lg-wkh"><span class="lh-label">{clean(w["label"])}</span>'
+    else:                                            # 12-02 (Nick): one week at a time, picked, newest first
+        o.append('<div class="v2-lg-dsel"><label class="v2-fchip v2-spick">Week<select data-pwk '
+                 'aria-label="Power rankings: pick a week">'
+                 + "".join(f'<option value="{i}"{" selected" if i == 0 else ""}>{clean(w["label"])}</option>'
+                           for i, w in enumerate(pw["weeks"])) + "</select></label></div>")
+    for i, w in enumerate(pw["weeks"]):
+        o.append(f'<div class="v2-lg-wk" data-pwk-of="{i}"{"" if i == 0 else " hidden"}><div class="v2-lg-wkh">'
+                 f'<span class="lh-label">{clean(w["label"])}</span>'
                  f'<span class="lh-meta">{clean(w["sub"])}</span></div>')
         for r in w["rows"]:
             t = r["team"]
@@ -667,7 +679,8 @@ def _champions(c: dict, mono) -> str:
          f'<span class="lh-meta">{clean(c["meta"])}</span></div><div class="v2-mk-list">']
     for r in c["rows"]:
         t = r["team"]
-        head = (f'{mono(t, "28")}' if t else '<span></span>')
+        head = (f'{mono(t, "28")}' if t else                    # 12-02 (Nick): a season still to be won
+                '<span class="lh-mono v2-mono-28 v2-lg-tbd" aria-hidden="true">?</span>')
         # 5c: the season's team name (a string); since 5f the two seasons before
         # the Yahoo data carry theirs too (config pre_data_era, Nick 11-23)
         who = (f'<a class="v2-mn v2-tap" href="{t["mhref"]}">{clean(r["who"])}</a>' if t and t.get("mhref")
