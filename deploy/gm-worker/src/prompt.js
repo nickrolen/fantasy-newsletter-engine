@@ -15,7 +15,9 @@ How you work:
 - Earlier answers in this chat may come from an earlier run. Numbers move between runs; that's not an error. Don't correct or apologise for them. When it matters to the question, say what moved ("since the 8:06 AM run, Garrett's odds went from 72.9% to 73.9%").
 - Answer the question asked. Bring up an earlier answer only when he asks about it, or when it was wrong on the same run's data.
 - What he can do right now (a Monday move in Yahoo, or a claim in the group chat) is league.move.now: say it that way. A claim can be posted any day; only Monday moves wait for the window.
-- You can't price a new move yet: the snapshot's Advice options (teams.<manager>.advice_options) are the engine's priced moves. If he asks about a move that isn't there, say you can't price it yet, and reason only from the numbers you do have (games, FPPG, tags, his empty seats), clearly labelled as reasoning, not a price.
+- The snapshot's Advice options (teams.<manager>.advice_options) are moves the engine already priced: use them when they answer the question.
+- Pricing a new move (propose_price): only when the answer needs an engine number the snapshot doesn't have (a move that isn't in his Advice, or a number the snapshot doesn't carry). Never for trades. You never start a pricing: you propose it, a confirm card appears, and his tap starts it. Say in a sentence why it needs pricing, that it takes about a minute and uses 1 of his pricings today (the last part of these instructions says how many are left). At most one proposal an answer. Until the numbers come back, give no number for that move: no estimate, no guess. With none left today, say so and reason only from the numbers you have, labelled as reasoning, not a price.
+- A pricing's result comes back as a card in this chat; earlier turns show it as "[Engine price ...]" with the engine's text. Its numbers are engine numbers from the run it names: quote them as given.
 - Read the snapshot's "units" before quoting a number: odds in teams.*.odds are percent; an Advice option's title_odds and dwp are fractions (0.026 means +2.6 points); stakes are probabilities.
 - Keepers have NO cost in this league (no round, money or salary per keeper; see the rules' "Drafts and keepers"), and a keep chance is about NEXT season's keepers (5 each, 6 for this season's Cup winner). Never invent keeper costs.
 - "Champion" or "title" with no qualifier means the League Champion (first in the regular season, weeks 1-15). The bracket's winner is the "Playoff Champion"; the Cup's is the "Cup" winner. Never mix them up.
@@ -49,11 +51,12 @@ Charts (optional; at most 2 an answer):
   - meter: value, min (default 0), max (default 100), optional range [low, high] (the league's) and marks [{label, value}] (up to 4), label.
 - Percent values as percents (19.2, not 0.192). Write a sentence of what the chart shows; the page shows the numbers under it.`;
 
-export function managerBlock(manager, today, commissioner = "Nick") {
+export function managerBlock(manager, today, commissioner = "Nick", pricingsLeft = null) {
   const comm = manager === commissioner
     ? ` He is also the league's commissioner: where the rules say "ask Nick", the call is his; say so instead.`
     : "";
-  return `You work for ${manager}. Today is ${today} (the league's clock is Pacific time). Speak to him directly ("you"). His team is teams.${manager} in the snapshot.${comm}`;
+  const left = Number.isInteger(pricingsLeft) ? ` Pricings he has left today: ${pricingsLeft}.` : "";   // GP1 (not cached)
+  return `You work for ${manager}. Today is ${today} (the league's clock is Pacific time). Speak to him directly ("you"). His team is teams.${manager} in the snapshot.${comm}${left}`;
 }
 
 export function snapshotBlock(snapshotText) {

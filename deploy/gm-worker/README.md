@@ -3,6 +3,7 @@
 Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one Cloudflare Worker:
 - `src/index.js`: the routes, auth, caps and streaming;
 - `src/prompt.js`: the GM's instructions (when to look things up; the chart block's syntax);
+- `src/pricing.js` (GP1): the pricing's shared parts (the moves' shape check, the dispatch, the GM's read);
 - `src/tools.js` (GT1): the GM's read-only lookups (`player`, `team`, `box`, `history`, `newsletter`, `search`,
   `free_agents`), answered from the data pack in D1;
 - `public/`: **the chat page itself** (Nick, 12-02), served by the Worker from its own address
@@ -16,6 +17,7 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one
     `<figure class="gmchart">`);
   - `charts.js` (GT1): the chart kinds, `validate` and `svg` (the page draws every chart itself);
   - `chats.js` (GC1): separate chats' pure parts: the fresh-chat gap, titles, dates, chat ids;
+  - `pricing.js` (GP1): the pricing cards' pure parts (the result card's rows from `gm_price.public`'s JSON);
   - `_headers`: the page's CSP and other headers (Workers static assets);
   - the icons, the manifest, and the hub's two fonts (OFL).
 - The page may call the Worker only from its own address: any other origin, the hub included, is refused. No CORS.
@@ -31,7 +33,7 @@ Design: `claude/HUB_GM_CHAT_DESIGN_2026-12-01.md`. This folder is phase (a), one
   - the daily usage: counts and dollars, no text.
 
 **No secret lives in this folder:**
-- `ANTHROPIC_API_KEY` and `UPLOAD_TOKEN` are Worker secrets (`wrangler secret put`).
+- `ANTHROPIC_API_KEY`, `UPLOAD_TOKEN` and (GP1) `GITHUB_DISPATCH_TOKEN` are Worker secrets (`wrangler secret put`).
 - `GM_WORKER_URL` and `GM_UPLOAD_TOKEN` are GitHub secrets in `newsletter-state`, for the cloud run's push (`scripts/gm_snapshot.py --push`).
 
 **Tests:** `node --test test/*.test.js` (Node 22+; no install needed). `test/page.test.js` covers the page's files.
@@ -149,3 +151,22 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   line (the column is already there); nothing is lost.
 - **Check:** `npx wrangler d1 execute gm-chat --remote --command "SELECT manager, COUNT(*) FROM chats GROUP BY manager"`
   (counts only; titles are ciphertext).
+
+## GP1: the GM prices moves (12-03)
+
+`claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md`; the mock Nick approved 12-03.
+- **The flow:** the GM calls `propose_price` (never a pricing itself) -> the page draws a confirm card -> his
+  **Price it** POSTs `/price` -> a row in D1 `price_jobs` and a `workflow_dispatch` of `ask.yml` in
+  `newsletter-state` with **only the job id** -> the runner GETs `/price_job/<id>` (upload token), prices it
+  (`scripts/ask.py gm-price`, the same `gm_price.price_live` as a `Price:` issue), POSTs `/price_result` -> the
+  page (polling `/price_status` every 10 s while one runs, and on opening and coming back) draws the result card,
+  asks the GM for its read (`/chat` with `price_read`: not one of the day's 40), stores both encrypted and
+  acks (`/price_ack`): the moves and the result's plain text are deleted then (or after 24 hours undelivered).
+- **Caps:** `DAILY_PRICINGS` (3) a manager a league day, counted in `usage.pricings`; a refusal, an engine
+  error, no result in 5 minutes, or a dispatch GitHub doesn't accept gives it back. One running a manager.
+- **Setup:** `migrations/0004_pricing.sql` once (`npx wrangler d1 execute gm-chat --remote --file=...`; not
+  `d1 migrations apply`: this folder's migrations are run by hand, and that command would re-run 0002/0003);
+  the secret `GITHUB_DISPATCH_TOKEN` (fine-grained: `newsletter-state` only, Actions read and write);
+  `GITHUB_REPO`, `GITHUB_WORKFLOW`, `GITHUB_REF` in `wrangler.toml`.
+- **Tests:** `test/gp1.test.js` (the routes, the tool, refunds, the migration, the cards' pure parts) and
+  `test/gp1_page.test.js` (the real page on a tiny fake DOM, `test/fake_dom.js`, against the real Worker).

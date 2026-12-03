@@ -1,0 +1,132 @@
+// GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md; design s.8 phase b): the GM prices moves.
+// The pure parts the Worker's pricing routes share (src/index.js holds the routes):
+//
+//   normMoves(managers, m, text)   the moves in gm_price's grammar shape, his name first ("Nick: +A -B");
+//                                  refused (MovesRefused) when the text names another manager, or isn't
+//                                  the grammar's shape. The engine's full check runs in the job.
+//   whenLabel(snap, moves)         "Mon 12-14 window · week 8 add" / "Chat claim · joins Mon 12-14 · week 7 add"
+//   dispatchRequest(env, id)       the GitHub workflow_dispatch call: ONLY the job id as input
+//   readMessage(job, result)       the automatic turn that asks the GM for its read of a result
+//   PROPOSE_DEF                    the propose_price tool (constant text: the tools are in the cached prefix)
+//
+// The flow: the GM calls propose_price -> the page draws a confirm card -> his tap POSTs /price -> the
+// Worker stores a job (D1 price_jobs) and dispatches ask.yml with the job id -> the runner GETs
+// /price_job/<id> (upload token), prices it (scripts/ask.py gm-price), POSTs /price_result -> the page
+// (polling /price_status) draws the result card and asks the GM for its read (/chat price_read, not
+// counted against the day's messages), stores both encrypted, and acks (/price_ack): the plain text goes.
+
+export const PROPOSE = "propose_price";
+export const JOB_ID_RE = /^[A-Za-z0-9_-]{22}$/;      // 16 random bytes, base64url (the chats' id rule)
+export const MOVES_CHARS = 400;
+export const WHY_CHARS = 400;
+export const PRICE_TIMEOUT_S = 300;                  // no result 5 minutes after the tap: failed, refunded
+export const RESULT_TTL_S = 86400;                   // an undelivered result's plain text: 24 hours at most
+
+export class MovesRefused extends Error {}
+
+const HEAD_RE = /^\s*([A-Za-z][A-Za-z .'-]*?)\s*:\s*([\s\S]*)$/;     // gm_price.HEAD_RE
+const BODY_RE = /^[\p{L}\p{M}0-9 .,'’+\-;]+$/u;
+
+// The moves as the job will price them: "<his name>: <steps>". The manager is the session's, never the
+// model's: a text with another manager's prefix (at the start or on any step) is refused; a text with no
+// prefix gets his. Only the grammar's shape is checked here (the engine's checks run in the job).
+export function normMoves(managers, m, text) {
+  if (typeof text !== "string") throw new MovesRefused("no moves given");
+  let t = text.replace(/^\s*price\s*:/i, "").trim();
+  if (!t) throw new MovesRefused("no moves given");
+  if (t.length > MOVES_CHARS) throw new MovesRefused(`moves are limited to ${MOVES_CHARS} characters`);
+  if (/[\u0000-\u001f\u007f]/.test(t)) throw new MovesRefused("one request, on one line");
+  const isMgr = (s) => managers.find((x) => x.toLowerCase() === String(s).trim().toLowerCase()) || null;
+  const h = t.match(HEAD_RE);
+  if (h && isMgr(h[1])) {
+    if (isMgr(h[1]) !== m) throw new MovesRefused(`only ${m}'s own moves can be priced here`);
+    t = h[2].trim();
+  } else if (h) {
+    throw new MovesRefused(`start with his name and a colon ("${m}: +<add> -<drop>")`);
+  }
+  for (const seg of t.split(";")) {
+    const s = seg.trim();
+    if (!s) throw new MovesRefused("an empty step between semicolons");
+    const hh = s.match(HEAD_RE);
+    if (hh && isMgr(hh[1])) throw new MovesRefused(`only ${m}'s own moves can be priced here`);
+  }
+  if (!BODY_RE.test(t)) throw new MovesRefused("that isn't the price grammar (+add -drop, IL+, to IL, claim, hold, weeks)");
+  if (!/\+|^\s*hold\b|;\s*hold\b/i.test(t)) throw new MovesRefused("every pricing adds a player or holds one (trades aren't priced here)");
+  return `${m}: ${t.replace(/\s+/g, " ")}`;
+}
+
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function md(iso) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(iso || ""));
+  if (!m) return "";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return `${DOW[d.getUTCDay()]} ${m[2]}-${m[3]}`;
+}
+
+// When the moves would happen, from the snapshot's league.move (the engine's horizon) and league.weeks.
+// A claim (or any move once the window has closed) joins the next week's Monday and uses this week's add.
+export function whenLabel(snap, moves) {
+  const mv = snap?.league?.move;
+  if (!mv || !Number.isInteger(mv.budget_week)) return "";
+  const bw = mv.budget_week;
+  const claim = mv.kind === "chat" || /\bclaim\b/i.test(String(moves || ""));
+  if (claim) {
+    const joins = mv.kind === "chat" ? md(mv.effective) : md(snap?.league?.weeks?.[String(bw + 1)]?.[0]);
+    return `Chat claim${joins ? ` · joins ${joins}` : ""} · week ${bw} add`;
+  }
+  const win = md(mv.effective);
+  return `${win ? `${win} window` : "This week's window"} · week ${bw} add`;
+}
+
+// GitHub's workflow_dispatch: the job id is the only input (the runner fetches the moves by it).
+export function dispatchRequest(env, id) {
+  const repo = env.GITHUB_REPO || "nickrolen/newsletter-state";
+  const wf = env.GITHUB_WORKFLOW || "ask.yml";
+  return {
+    url: `https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`,
+    init: {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`, Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "gm-chat-worker", "Content-Type": "application/json" },
+      body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs: { job: id } }),
+    },
+  };
+}
+
+// GitHub says it's rate-limited (or the secondary limit): refund and say "busy".
+export function rateLimited(r) {
+  if (!r) return false;
+  if (r.status === 429) return true;
+  return r.status === 403 && (r.headers.get("x-ratelimit-remaining") === "0" || r.headers.get("retry-after") !== null);
+}
+
+// The automatic turn that asks for the GM's read (POST /chat with price_read; not counted against the
+// day's messages). The result is the engine's; the instructions are ours.
+export function readMessage(moves, res) {
+  const head = "(Automatic message from the chat page, not typed by him: the pricing he asked for came back. "
+    + "The text below is the engine's.)";
+  if (res?.verdict === "answered") {
+    return `${head}\nRequest: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
+      + "He can see the result card above. Give your read in 2-4 short sentences: what it does week by week, "
+      + "whether it clears the noise, the title odds, and anything to watch (another team wanting the player, "
+      + "the dropped player's keep chance). Use only these numbers and the snapshot's; don't repeat the whole card.";
+  }
+  return `${head}\nRequest: ${moves}\nThe engine refused to price it:\n\n${String(res?.summary || "").slice(0, 4000)}\n\n`
+    + "Explain in a sentence or two what that means for him and what could be priced instead. "
+    + "Don't propose another pricing unless he asks for one.";
+}
+
+export const PROPOSE_DEF = {
+  name: PROPOSE,
+  description: "Offer to have the engine price his moves (the same pricing Advice uses, on the last run's data). "
+    + "It draws a confirm card on his screen; HIS tap on Price it starts it (about a minute; it uses 1 of his "
+    + "daily pricings), and the numbers land in this chat later. Use it only when the answer needs an engine "
+    + "number the snapshot doesn't have. Never for trades. At most one an answer.",
+  input_schema: { type: "object", properties: {
+    moves: { type: "string", description: "His moves in the price grammar, his name first: \"Nick: +Jalen Okoro -Marcus Vance\". "
+      + "Steps separated by \"; \" and priced in order; \"claim\" at a step's end for a chat claim; \"+X IL+Y\" "
+      + "(Y into an open IL slot); \"+X -Y IL+Z\"; \"+X to IL\" (an injured free agent straight into an open IL slot); "
+      + "\"hold X\" first (keep a returner in IL); \"; weeks 8-10\" for the weeks to report." },
+    why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
+  required: ["moves", "why"] },
+};

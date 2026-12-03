@@ -98,7 +98,9 @@ function preGc1() {
   const old = SCHEMA
     .replace(/,\n\s*chat_id\s+TEXT[^\n]*\n/, "\n")
     .replace(/CREATE INDEX IF NOT EXISTS messages_by_chat[^\n]*\n/, "")
-    .replace(/-- GC1 \(12-02\): each manager's separate chats[\s\S]*?CREATE INDEX IF NOT EXISTS chats_by_updated[^\n]*\n/, "");
+    .replace(/-- GC1 \(12-02\): each manager's separate chats[\s\S]*?CREATE INDEX IF NOT EXISTS chats_by_updated[^\n]*\n/, "")
+    // GP1 (12-03) came after GC1: a pre-GC1 database has no pricing table either
+    .replace(/-- GP1 \(12-03\): the GM's engine pricings[\s\S]*?CREATE INDEX IF NOT EXISTS price_jobs_by_manager[^\n]*\n/, "");
   assert.ok(!/chat_id|chats/.test(old.replace(/--[^\n]*/g, "")), "the pre-GC1 schema still has GC1's parts");
   return old;
 }
@@ -348,8 +350,9 @@ test("chat dates: today's time, this year's day, older with the year", () => {
 test("the page: only the open chat's turns go with a question; the menu and the chats sheet", () => {
   const js = pub("app.js");
   // the question's turns are the open chat's (loadChat replaces them; startNew empties them)
-  assert.match(js, /const prior = fitTurns\(turns, text, who\.manager, who\.token\);/);
-  assert.match(js, /body: JSON\.stringify\(\{ manager: who\.manager, token: who\.token, turns: prior, message: text \}\)/);
+  // (GP1: a pricing card goes to the GM as its plain text, forModel; the stream is shared with the GM's read)
+  assert.match(js, /const prior = fitTurns\(turns\.map\(forModel\), text, who\.manager, who\.token\);/);
+  assert.match(js, /await stream\(\{ manager: who\.manager, token: who\.token, turns: prior, message: text \}, bubble,/);
   assert.match(js, /async function startNew\([^)]*\) \{\n\s+chat = \{ id: newChatId\(\), title: "", stored: false \};\n\s+turns = \[\];/);
   assert.match(js, /chat_id: open0\.id/);
   // still: model text only through render(), nothing secret in localStorage, the session record

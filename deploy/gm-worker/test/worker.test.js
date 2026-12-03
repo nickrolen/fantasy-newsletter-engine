@@ -216,7 +216,8 @@ test("turns are stored as ciphertext and come back for the browser to open", asy
     ["Should I claim Chet?", "Not yet: here's why."]);
   [s] = await jsonOf(await call("/store", { manager: "Marcus", token, turns: [{ role: "system", ...u }] }));
   assert.equal(s, 400);
-  [s] = await jsonOf(await call("/store", { manager: "Marcus", token, turns: [u, u, u].map((x) => ({ role: "user", ...x })) }));
+  // GP1: three turns at most (his question, the answer and a card); four is too many
+  [s] = await jsonOf(await call("/store", { manager: "Marcus", token, turns: [u, u, u, u].map((x) => ({ role: "user", ...x })) }));
   assert.equal(s, 400);
   [s] = await jsonOf(await call("/store", { manager: "Marcus", token, turns: [{ role: "user", iv: "a b", ct: "x" }] }));
   assert.equal(s, 400);

@@ -15,12 +15,19 @@
 // open chat's turns go with a question. When the page opens and the open chat's last message is more than
 // FRESH_AFTER_HOURS old, a new chat starts (the old one stays in the list). The open chat's id is kept
 // beside the session in IndexedDB (not secret); its title (the first question) is sealed like the turns.
+// GP1 (12-03): the GM prices moves. A propose_price event draws a confirm card under the answer; his tap on
+// Price it starts the pricing (/price); a pending card shows while it runs (the page polls /price_status
+// every 10 s, and on opening and on coming back); the result card and the GM's read land in the chat
+// (stored encrypted, as assistant turns: pricing.js's cards), then /price_ack deletes the plain text on the
+// Worker. "Pricings left today: N of 3" stays under the chat box.
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
 import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle, openTitle } from "./chats.js";
 import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
+import { cardTurn, parseCard, cardText, moveParts, resultCard, refusalReason, counterText, clean, POLL_MS,
+  failedText, refundText } from "./pricing.js";
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -36,6 +43,10 @@ let slots = null;             // each manager's hub colour (the snapshot's leagu
 let busy = false;
 let chat = { id: null, title: "", stored: false };   // the open chat; stored: the Worker has it
 let lastAt = null;            // the open chat's last stored message (ISO): the 6-hour rule on coming back
+let pricing = { left: null, cap: 3 };   // GP1: his pricings today (the Worker's count)
+let jobs = [];                // GP1: his pricings not yet delivered (running, or back and waiting)
+let pollT = null;
+const delivering = new Set();
 const now = () => Date.now();
 
 class ApiError extends Error {
@@ -275,9 +286,15 @@ function renderAll(lost = 0) {
   const m = $("msgs");
   m.textContent = "";
   if (lost) m.append(el("div", "cap", `${lost} older message${lost > 1 ? "s" : ""} couldn't be opened.`));
+  proposeEls.clear();
   if (!turns.length) m.append(helloEl());
-  for (const t of turns) m.append(t.role === "user" ? meEl(t.text) : himEl(t.text));
+  for (const t of turns) {
+    const c = t.role === "assistant" ? parseCard(t.text) : null;     // GP1: a pricing card
+    m.append(t.role === "user" ? meEl(t.text) : c ? cardEl(c) : himEl(t.text));
+  }
+  for (const j of jobs) showPending(j);
   setUsed();
+  setLeft();
   scrollEnd(true);
 }
 
@@ -293,7 +310,7 @@ async function openChat() {
 
 // One chat's turns. id null: his newest chat (or a new one when he has none). onOpen: the page is opening,
 // so a chat whose last message is more than FRESH_AFTER_HOURS old gives way to a new one.
-async function loadChat(id, onOpen = false) {
+async function loadChat(id, onOpen = false, noPoll = false) {
   let h;
   try {
     h = await api("/history", { manager: me.manager, token: me.token, limit: HISTORY, ...(id ? { chat_id: id } : {}) });
@@ -310,6 +327,7 @@ async function loadChat(id, onOpen = false) {
   today = { messages: Number(h.today?.messages) || 0, cap: Number(h.today?.cap) || 40 };
   starters = Array.isArray(h.starters) ? h.starters.map(String).slice(0, 3) : [];
   slots = h.slots && typeof h.slots === "object" && !Array.isArray(h.slots) ? h.slots : null;
+  if (h.pricings && Number.isFinite(Number(h.pricings.cap))) pricing = { left: Number(h.pricings.left), cap: Number(h.pricings.cap) };
   $("run").textContent = h.run ? `As of ${h.run}` : "";
   const raw = (Array.isArray(h.turns) ? h.turns : []).filter((t) => t && (t.role === "user" || t.role === "assistant"));
   if (onOpen && raw.length && needsFresh(raw[raw.length - 1].ts, now())) return startNew(false);
@@ -326,6 +344,7 @@ async function loadChat(id, onOpen = false) {
   show("chat");
   setTitle();
   renderAll(lost);
+  if (!noPoll) poll();          // GP1: running pricings, and any that came back while he was away
 }
 
 // A new, empty chat: the hello and the starter questions. The Worker keeps it from its first answer on.
@@ -338,11 +357,13 @@ async function startNew(focus = true) {
   setTitle();
   renderAll();
   if (focus) $("ta").focus({ preventScroll: true });
+  poll();
 }
 
 async function signOut(message = "") {
   await dropSession();
   me = null; turns = []; chat = { id: null, title: "", stored: false };
+  clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
     const c = await loadConfig();
     if (c) { cfg = c; buildWho(); }
@@ -363,22 +384,11 @@ function setSend() {
   $("send").disabled = busy || !ta.value.trim();
 }
 
-async function ask(raw) {
-  const text = String(raw || "").trim();
-  if (!text || busy || !me) return;
-  if (today.messages >= today.cap) { note(`That's today's ${today.cap} messages. More after midnight Pacific.`); return; }
-  busy = true;
-  $("ta").value = "";
-  setSend();
-  $("msgs").querySelector(".hello")?.remove();
-  const mine = meEl(text);
-  const bubble = thinkingEl();
-  $("msgs").append(mine, bubble);
-  scrollEnd(true);
-
-  const who = me, open0 = chat;           // the open chat: only its turns go with the question
-  const prior = fitTurns(turns, text, who.manager, who.token);
-  let answer = "", stop = null, done = false, failed = null, frame = 0, status = "";
+// One answer from /chat, streamed into bubble (GP1: shared by a question and the GM's read of a pricing).
+// onPropose(p): the GM proposed a pricing (the confirm card goes under the bubble). count: the message
+// counts against the day's (a read doesn't). Returns {answer, stop, done, failed, status, paint}.
+async function stream(body, bubble, { onPropose = null, count = true } = {}) {
+  let answer = "", stop = null, done = false, failed = null, frame = 0, status = "", errStatus = 0;
   const paint = (final = false) => {
     frame = 0;
     const end = nearEnd();
@@ -401,8 +411,7 @@ async function ask(raw) {
     const heard = () => { clearTimeout(quiet); quiet = setTimeout(() => ctl.abort(), QUIET_MS); };
     try {
       r = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "omit",
-        cache: "no-store", signal: ctl.signal,
-        body: JSON.stringify({ manager: who.manager, token: who.token, turns: prior, message: text }) });
+        cache: "no-store", signal: ctl.signal, body: JSON.stringify(body) });
     } catch { clearTimeout(quiet); throw new ApiError(0, ctl.signal.aborted ? "No answer came back. Try again." : "No connection. Try again."); }
     if (!r.ok || !r.body) {
       clearTimeout(quiet);
@@ -410,18 +419,19 @@ async function ask(raw) {
       try { j = await r.json(); } catch { /* not JSON */ }
       throw new ApiError(r.status, sentence(j?.error) || `Something went wrong (${r.status}).`);
     }
-    today.messages++;
-    setUsed();
+    if (count) { today.messages++; setUsed(); }
     try {
       await readEvents(r.body, (ev, d) => {
         heard();
         if (ev === "text" && typeof d.t === "string") {
-          answer += d.t;
+          answer += clean(d.t);           // GP1: model text can never carry a card's mark
           status = "";
           if (!frame) frame = requestAnimationFrame(() => paint());
         } else if (ev === "status") {
           if (typeof d.lookup === "string" && d.lookup) say(d.lookup.slice(0, 80) + "…");
           else if (d.thinking) say("Thinking…");
+        } else if (ev === "propose") {
+          if (onPropose && d && isChatId(d.pid) && typeof d.moves === "string") onPropose(d);
         } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
@@ -432,28 +442,67 @@ async function ask(raw) {
     if (!failed && !answer.trim()) failed = "No answer came back. Try again.";
   } catch (e) {
     failed = e.message || "Something went wrong.";
-    if (e.status === 401 && me === who) { busy = false; setSend(); return signOut("Your passphrase changed. Sign in again."); }
-    if (e.status === 429 && /today/.test(failed)) today.messages = today.cap;
+    errStatus = e.status || 0;
   }
   if (frame) { cancelAnimationFrame(frame); frame = 0; }
+  return { answer, stop, done, failed, errStatus, paint: (final) => { status = ""; paint(final); } };
+}
+
+// The GM sees a card as plain text, never its JSON (pricing.js cardText).
+const forModel = (t) => {
+  const c = t.role === "assistant" ? parseCard(t.text) : null;
+  return c ? { role: "assistant", text: cardText(c) } : t;
+};
+
+async function sealTurns(who, list) {
+  const sealed = [];
+  for (const [role, t] of list) sealed.push({ role, ...(await seal(who.key, t, aadFor(who.manager, role))) });
+  return sealed;
+}
+
+async function ask(raw) {
+  const text = String(raw || "").trim();
+  if (!text || busy || !me) return;
+  if (today.messages >= today.cap) { note(`That's today's ${today.cap} messages. More after midnight Pacific.`); return; }
+  busy = true;
+  $("ta").value = "";
+  setSend();
+  $("msgs").querySelector(".hello")?.remove();
+  const mine = meEl(text);
+  const bubble = thinkingEl();
+  $("msgs").append(mine, bubble);
+  scrollEnd(true);
+
+  const who = me, open0 = chat;           // the open chat: only its turns go with the question
+  const prior = fitTurns(turns.map(forModel), text, who.manager, who.token);
+  let proposed = null, propEl = null;
+  const r = await stream({ manager: who.manager, token: who.token, turns: prior, message: text }, bubble, {
+    onPropose: (d) => {                   // GP1: the confirm card, under the GM's answer
+      if (proposed) return;
+      proposed = { kind: "propose", pid: d.pid, moves: String(d.moves).slice(0, 400), when: String(d.when || "").slice(0, 120) };
+      propEl = cardEl(proposed);
+      bubble.after(propEl);
+      scrollEnd();
+    } });
+  let failed = r.failed;
+  if (r.errStatus === 401 && me === who) { busy = false; setSend(); return signOut("Your passphrase changed. Sign in again."); }
+  if (r.errStatus === 429 && /today/.test(failed || "")) today.messages = today.cap;
+  const answer = r.answer;
 
   if (failed && !answer.trim()) {
-    mine.remove(); bubble.remove();
+    mine.remove(); bubble.remove(); propEl?.remove();
     note(failed);
     $("ta").value = text;                 // his question back in the box, to send again
   } else {
-    status = "";
-    paint(true);
+    r.paint(true);
     if (failed) bubble.append(el("span", "note", `Cut off: ${failed}`));
-    else if (stop === "max_tokens") bubble.append(el("span", "note", "Cut off: too long. Ask for a shorter answer."));
+    else if (r.stop === "max_tokens") bubble.append(el("span", "note", "Cut off: too long. Ask for a shorter answer."));
     if (!failed && me === who && chat === open0) {   // still the same sign-in (review 12-02) and chat
-      turns.push({ role: "user", text }, { role: "assistant", text: answer });
+      const add = [["user", text], ["assistant", answer]];
+      if (proposed) add.push(["assistant", cardTurn(proposed)]);
+      for (const [role, t] of add) turns.push({ role, text: t });
       try {
-        const sealed = [];
-        for (const [role, t] of [["user", text], ["assistant", answer]]) {
-          sealed.push({ role, ...(await seal(who.key, t, aadFor(who.manager, role))) });
-        }
-        const body = { manager: who.manager, token: who.token, chat_id: open0.id, turns: sealed };
+        const body = { manager: who.manager, token: who.token, chat_id: open0.id, turns: await sealTurns(who, add) };
         // a chat's first store makes it, titled with its first question (sealed here, like the turns)
         const title = open0.stored ? "" : titleOf(turns.find((t) => t.role === "user")?.text || text);
         if (title) body.title = await sealTitle(who.key, who.manager, open0.id, title);
@@ -466,6 +515,237 @@ async function ask(raw) {
   busy = false;
   setSend();
   scrollEnd();
+  if (jobs.some((j) => !live(j))) poll();   // GP1: a pricing came back while he was asking
+}
+
+// ------------------------------------------------------------ pricing (GP1)
+
+const live = (j) => j.state === "pending" || j.state === "running";
+
+function setLeft() {
+  const box = $("pleft");
+  if (!box) return;
+  const known = pricing.left !== null && pricing.left !== undefined && Number.isFinite(Number(pricing.left));
+  const cap = Number(pricing.cap) || 3, left = known ? Math.max(0, Math.min(cap, Number(pricing.left))) : cap;
+  box.hidden = !known;                  // until the Worker has said (a Worker before GP1 says nothing)
+  $("pleftT").textContent = counterText(left, cap);
+  const dots = $("pdots");
+  dots.textContent = "";
+  for (let i = 0; i < cap; i++) dots.append(el("u", i < left ? null : "used"));
+}
+
+function partsEl(moves) {
+  const p = el("p", "mv");
+  for (const x of moveParts(moves)) {
+    if (x.k === "sep") { p.append(document.createTextNode("; ")); continue; }
+    p.append(el("span", x.k === "add" ? "add" : x.k === "drop" ? "drop" : x.k === "il" ? "il" : "w", x.t), document.createTextNode(" "));
+  }
+  return p;
+}
+
+// What became of a proposal: a later card with its pid, or a running pricing.
+function outcomeOf(pid) {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const c = turns[i].role === "assistant" ? parseCard(turns[i].text) : null;
+    if (!c || c.pid !== pid || c.kind === "propose") continue;
+    return { declined: "Not priced.", result: "Priced below.", refused: "Not priced: the engine refused it.",
+      failed: "It didn't come back." }[c.kind];
+  }
+  if (jobs.some((j) => j.pid === pid && live(j))) return "Pricing…";
+  return null;
+}
+
+function footFor(card, box) {
+  box.textContent = "";
+  const done = outcomeOf(card.pid);
+  if (done) { box.append(el("p", "psm", done)); return; }
+  const left = pricing.left === null || pricing.left === undefined ? NaN : Number(pricing.left);
+  if (Number.isFinite(left) && left <= 0) { box.append(el("p", "psm", "No pricings left today. More after midnight Pacific.")); return; }
+  const row = el("div", "pbtns");
+  const no = el("button", "btn sec", "Not now"), go = el("button", "btn", "Price it");
+  no.type = go.type = "button";
+  no.addEventListener("click", () => notNow(card, box));
+  go.addEventListener("click", () => priceIt(card, box));
+  row.append(no, go);
+  box.append(row, el("p", "psm", `Uses 1 of your ${Number(pricing.cap) || 3} today · about a minute`));
+}
+
+const proposeEls = new Map();   // pid -> [card, footer]
+function refreshPropose() { for (const [, [c, f]] of proposeEls) footFor(c, f); }
+
+function cardEl(c) {
+  const wrap = el("div", "gmcard");
+  const box = el("div", "pcard");
+  if (c.kind === "propose") {
+    box.append(el("p", "ph", "Price this move?"), partsEl(c.moves));
+    if (c.when) box.append(el("p", "pwhen", c.when));
+    const foot = el("div", "pfoot");
+    box.append(foot);
+    proposeEls.set(c.pid, [c, foot]);
+    footFor(c, foot);
+  } else if (c.kind === "result") {
+    box.classList.add("pres");
+    const h = el("p", "ph", `${c.head || "Engine price"} · `);
+    h.append(...partsEl(c.moves).childNodes);
+    box.append(h, el("p", "pwhen", c.sub || ""));
+    const tbl = el("table");
+    for (const [label, val, delta, k] of c.rows || []) {
+      const tr = el("tr");
+      const n = el("td", "n", val ? `${val} ` : "");
+      if (delta) n.append(el("span", k === "up" ? "up" : k === "dn" ? "dn" : null, delta));
+      tr.append(el("td", null, label), n);
+      tbl.append(tr);
+    }
+    box.append(tbl);
+    for (const f of c.flags || []) box.append(el("span", "flag", f));
+  } else if (c.kind === "refused") {
+    box.append(el("p", "ph", "Not priced"), partsEl(c.moves), el("p", "preason", c.reason || ""),
+      el("p", "psm", refundText(Number(pricing.cap) || 3)));
+  } else if (c.kind === "failed") {
+    box.append(el("p", "ph", "Not priced"), partsEl(c.moves), el("p", "preason", failedText(Number(pricing.cap) || 3)));
+  } else return document.createDocumentFragment();          // declined: shown on its proposal
+  wrap.append(box);
+  return wrap;
+}
+
+function pendingEl(j) {
+  const wrap = el("div", "gmcard");
+  wrap.dataset.job = j.id;
+  const box = el("div", "pcard pend");
+  const sp = el("span", "spin");
+  sp.setAttribute("aria-hidden", "true");
+  const t = el("div");
+  const h = el("p", "ph", "Pricing ");
+  h.append(...partsEl(j.moves || "").childNodes, document.createTextNode("…"));
+  t.append(h, el("p", "psm", "About a minute. You can keep chatting; the numbers land here."));
+  box.append(sp, t);
+  wrap.append(box);
+  return wrap;
+}
+
+function showPending(j) {
+  if (!live(j) || (j.chat_id && j.chat_id !== chat.id)) return;
+  if ([...$("msgs").querySelectorAll(".gmcard")].some((x) => x.dataset.job === j.id)) return;
+  $("msgs").append(pendingEl(j));
+  scrollEnd();
+}
+
+function removePending(id) {
+  for (const x of $("msgs").querySelectorAll(".gmcard")) if (x.dataset.job === id) x.remove();
+}
+
+async function priceIt(card, foot) {
+  if (!me) return;
+  const who = me;
+  for (const b of foot.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/price", { manager: who.manager, token: who.token, chat_id: chat.id, moves: card.moves, pid: card.pid });
+    if (me !== who) return;
+    if (r.pricings) pricing = r.pricings;
+    setLeft();
+    if (r.job && isChatId(r.job.id)) { jobs.push(r.job); showPending(r.job); }
+    refreshPropose();
+    clearTimeout(pollT);
+    pollT = setTimeout(poll, POLL_MS);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    if (e.status === 429 && /pricings/.test(e.message)) { pricing.left = 0; setLeft(); }
+    footFor(card, foot);
+    foot.append(el("p", "perr", e.message));
+  }
+}
+
+async function notNow(card, foot) {
+  if (!me || busy) return;
+  const who = me, open0 = chat;
+  const d = { kind: "declined", pid: card.pid, moves: card.moves };
+  turns.push({ role: "assistant", text: cardTurn(d) });
+  footFor(card, foot);
+  try {
+    await api("/store", { manager: who.manager, token: who.token, chat_id: open0.id,
+      turns: await sealTurns(who, [["assistant", cardTurn(d)]]) });
+  } catch { /* shown here; the next load shows the proposal again */ }
+}
+
+// A pricing that came back: its card into its chat, the GM's read under it, both stored (encrypted),
+// then acked so the Worker deletes the plain text.
+async function deliver(j) {
+  if (delivering.has(j.id) || busy || !me) return;
+  delivering.add(j.id);
+  const who = me;
+  busy = true;
+  setSend();
+  try {
+    if (j.chat_id && j.chat_id !== chat.id) {          // it was asked in another chat: open that one
+      const l = await api("/chats", { manager: who.manager, token: who.token });
+      if ((l.chats || []).some((c) => c.id === j.chat_id)) { busy = false; await loadChat(j.chat_id, false, true); busy = true; }
+    }
+    if (me !== who) return;
+    removePending(j.id);
+    const moves = String(j.moves || "");
+    const card = j.state === "done" ? resultCard(j.result, moves, j.pid, j.id)
+      : j.state === "refused" ? { kind: "refused", pid: j.pid, job: j.id, moves, reason: refusalReason(j.result?.summary) }
+        : { kind: "failed", pid: j.pid, job: j.id, moves };
+    const target = chat;
+    $("msgs").querySelector(".hello")?.remove();
+    $("msgs").append(cardEl(card));
+    scrollEnd(true);
+    turns.push({ role: "assistant", text: cardTurn(card) });
+    const add = [["assistant", cardTurn(card)]];
+    refreshPropose();
+    if (card.kind !== "failed") {                       // the GM's read: not one of the day's messages
+      const bubble = thinkingEl();
+      $("msgs").append(bubble);
+      scrollEnd(true);
+      const prior = fitTurns(turns.map(forModel), "", who.manager, who.token);
+      const r = await stream({ manager: who.manager, token: who.token, turns: prior, price_read: j.id }, bubble, { count: false });
+      if (r.answer.trim()) {
+        r.paint(true);
+        if (r.failed) bubble.append(el("span", "note", `Cut off: ${r.failed}`));
+        else { turns.push({ role: "assistant", text: r.answer }); add.push(["assistant", r.answer]); }
+      } else bubble.remove();
+    }
+    if (me !== who) return;
+    const body = { manager: who.manager, token: who.token, chat_id: target.id, turns: await sealTurns(who, add) };
+    const title = target.stored ? "" : titleOf(`Price ${moves.replace(/^[^:]*:\s*/, "")}`);
+    if (title) body.title = await sealTitle(who.key, who.manager, target.id, title);
+    await api("/store", body);
+    if (!target.stored) { target.stored = true; target.title = title; if (chat === target) setTitle(); }
+    if (chat === target) lastAt = new Date(now()).toISOString();
+    await api("/price_ack", { manager: who.manager, token: who.token, job: j.id });
+    jobs = jobs.filter((x) => x.id !== j.id);
+  } catch (e) {
+    if (e.status === 401) { busy = false; return signOut("Your passphrase changed. Sign in again."); }
+    note(`A pricing came back but couldn't be saved: ${e.message}`);
+  } finally {
+    busy = false;
+    setSend();
+  }
+}
+
+// His pricings: the counter, the running ones' cards, and any that came back. Every 10 s while one runs;
+// on opening a chat and on coming back to the page.
+async function poll() {
+  clearTimeout(pollT);
+  pollT = null;
+  if (!me) return;
+  const who = me;
+  let r;
+  try { r = await api("/price_status", { manager: who.manager, token: who.token }); } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    pollT = setTimeout(poll, POLL_MS * 3);
+    return;
+  }
+  if (me !== who) return;
+  if (r.pricings) { pricing = r.pricings; setLeft(); }
+  jobs = (Array.isArray(r.jobs) ? r.jobs : []).filter((j) => j && isChatId(j.id) && typeof j.state === "string");
+  for (const j of jobs) if (live(j)) showPending(j);
+  refreshPropose();
+  for (const j of jobs.filter((x) => !live(x))) {
+    if (busy) break;
+    await deliver(j);
+  }
+  if (jobs.some(live)) pollT = setTimeout(poll, POLL_MS);
 }
 
 // ------------------------------------------------------------ the menu and the sheet
@@ -571,6 +851,7 @@ function askDelete(id) {
 // as opening it (reviewer, 12-02: GC1 decision 1).
 function onVisible() {
   if (document.visibilityState !== "visible" || !me || busy || !$("v-chat") || $("v-chat").hidden) return;
+  poll();                       // GP1: a pricing may have come back while he was away
   if (chat.stored && needsFresh(lastAt, now())) startNew(false);
 }
 

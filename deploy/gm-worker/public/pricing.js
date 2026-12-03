@@ -1,0 +1,155 @@
+// GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md; the mock Nick approved 12-03): the pricing cards'
+// pure parts. app.js draws them; test/gp1.test.js tests these.
+//
+// A card lives in the chat as an ASSISTANT turn whose text is CARD + JSON, encrypted like every turn:
+//   propose   the GM's proposal (the confirm card): {pid, moves, when}
+//   declined  he tapped Not now: {pid, moves}
+//   result    the engine's numbers: {pid, job, moves, head, sub, rows, flags, summary}
+//   refused   the engine refused it: {pid, job, moves, reason}
+//   failed    it didn't come back: {pid, job, moves}
+// The model can never write a card: the page drops CARD's first character (\u0001) from every answer it
+// streams. A card goes back to the GM as plain text (cardText), never as its JSON.
+
+export const CARD = "\u0001gm-card:v1\n";
+export const KINDS = ["propose", "declined", "result", "refused", "failed"];
+export const POLL_MS = 10000;                 // while a pricing runs
+// the handoff's words; cap: his daily pricings (3)
+export const failedText = (cap = 3) => `The pricing didn't come back. It didn't use one of your ${cap}.`;
+export const refundText = (cap = 3) => `It didn't use one of your ${cap}.`;
+
+export function cardTurn(card) { return CARD + JSON.stringify(card); }
+
+export function parseCard(text) {
+  if (typeof text !== "string" || !text.startsWith(CARD)) return null;
+  try {
+    const c = JSON.parse(text.slice(CARD.length));
+    return c && typeof c === "object" && KINDS.includes(c.kind) ? c : null;
+  } catch { return null; }
+}
+
+// What the GM sees of a card in the history.
+export function cardText(c) {
+  const mv = String(c.moves || "");
+  switch (c.kind) {
+    case "propose": return `[Proposed a pricing: ${mv}]`;
+    case "declined": return `[He chose not to price: ${mv}]`;
+    case "result": return `[Engine price of ${mv}${c.sub ? `, ${c.sub}` : ""}]\n${String(c.summary || "").slice(0, 6000)}`;
+    case "refused": return `[The engine refused to price ${mv}: ${c.reason || ""}]`;
+    default: return `[The pricing of ${mv} didn't come back; it didn't use one of his pricings]`;
+  }
+}
+
+// The moves as the card shows them: "+ Jalen Okoro" green, "− Marcus Vance" red, the rest plain.
+// "Nick: +A -B; +C to IL claim" -> [{k:"add", t:"+ A"}, {k:"drop", t:"− B"}, {k:"sep"}, {k:"add", t:"+ C"}, {k:"word", t:"to IL"}, ...]
+export function moveParts(moves) {
+  const body = String(moves || "").replace(/^\s*[A-Za-z][A-Za-z .'-]*?\s*:\s*/, "");
+  const out = [];
+  body.split(";").map((s) => s.trim()).filter(Boolean).forEach((seg, i) => {
+    if (i) out.push({ k: "sep", t: ";" });
+    const toks = seg.split(/(?=(?:^|\s)(?:IL[+-]|[+-]))/);
+    for (let tok of toks) {
+      tok = tok.trim();
+      if (!tok) continue;
+      let m;
+      if ((m = /^IL\+\s*(.+)$/i.exec(tok))) out.push(...tail({ k: "il", t: `IL+ ${m[1]}` }));
+      else if ((m = /^IL-\s*(.+)$/i.exec(tok))) out.push(...tail({ k: "il", t: `IL− ${m[1]}` }));
+      else if ((m = /^\+\s*(.+)$/.exec(tok))) out.push(...tail({ k: "add", t: `+ ${m[1]}` }));
+      else if ((m = /^-\s*(.+)$/.exec(tok))) out.push(...tail({ k: "drop", t: `− ${m[1]}` }));
+      else out.push({ k: "word", t: tok });
+    }
+  });
+  return out;
+}
+// "+ C to IL claim" -> "+ C", "to IL", "claim" (the words after a name)
+function tail(p) {
+  const m = /^(.*?)(\s+to IL)?(\s+claim)?$/i.exec(p.t);
+  const out = [{ k: p.k, t: m[1] }];
+  if (m[2]) out.push({ k: "word", t: m[2].trim() });
+  if (m[3]) out.push({ k: "word", t: m[3].trim() });
+  return out;
+}
+
+const MINUS = "−";
+const pct = (x) => `${(100 * x).toFixed(1)}%`;
+const signed = (x, dp = 1, unit = "%") => {
+  const v = (unit === "%" ? 100 * x : x).toFixed(dp);
+  const s = Number(v) > 0 ? `+${v}` : Number(v) < 0 ? `${MINUS}${v.slice(1)}` : v.replace("-", "");
+  return s + (unit === "%" ? "%" : "");
+};
+const cls = (x) => (x > 0.0005 ? "up" : x < -0.0005 ? "dn" : "");
+
+// "7:42 AM" on the league clock
+export function clock(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" }).format(d);
+}
+
+// The result card, from gm_price.public's JSON (the one definition): the whole plan's per-week win
+// chances and points against standing pat, the title (League Champion) and Playoff Champion odds, each
+// drop's keep chance, the adds left, and the warnings (inside the noise; another team's Advice wants him).
+// res: {verdict, summary, result, run, priced_at}. Every number is the engine's, formatted only.
+export function resultCard(res, moves, pid = null, job = null) {
+  const j = res?.result || {};
+  const steps = Array.isArray(j.steps) ? j.steps : [];
+  const total = j.total || {};
+  const hz = j.horizon || {};
+  const claim = hz.kind === "chat" || steps.some((s) => s.kind === "claim");
+  const last = steps[steps.length - 1];
+  const when = claim
+    ? `Chat claim${last?.joins_week ? ` · joins week ${last.joins_week}` : ""}`
+    : `Monday window${hz.first_week ? ` · week ${hz.first_week}` : ""}`;
+  const at = clock(res?.priced_at);
+  const sub = `${when}${at ? ` · priced ${at}` : ""}${res?.run ? ` on ${res.run}` : ""}`;
+  const rows = [];
+  for (const w of total.weeks || []) {
+    if (w.dwp === null || w.dwp === undefined) {
+      rows.push([`Week ${w.week}`, "no matchup", ""]);
+      continue;
+    }
+    rows.push([`Week ${w.week} win chance${w.opponent ? ` vs ${w.opponent}` : ""}`,
+      `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(w.dwp), cls(w.dwp)]);
+    if (typeof w.dpts === "number" && Math.abs(w.dpts) >= 0.05) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
+  }
+  const o = total.odds || {};
+  if (typeof o.title === "number") rows.push(["Title odds", "", signed(o.title), cls(o.title)]);
+  if (typeof o.playoff === "number" && Math.abs(o.playoff) >= 0.0005) rows.push(["Playoff Champion odds", "", signed(o.playoff), cls(o.playoff)]);
+  for (const s of steps) {
+    const d = s.move?.drop;
+    if (d && typeof s.drop_keep === "number") {
+      const k = s.drop_keep > 0 && s.drop_keep < 0.005 ? "under 1%" : `${Math.round(100 * s.drop_keep)}%`;
+      rows.push([`${d}'s keep chance`, "", k, ""]);
+    }
+  }
+  const moving = steps.filter((s) => s.kind !== "hold" && typeof s.adds_left_before === "number");
+  if (moving.length) {
+    const byWeek = new Map();
+    for (const s of moving) {
+      const b = byWeek.get(s.budget_week) || { before: s.adds_left_before, after: s.adds_left_after };
+      b.after = s.adds_left_after;
+      byWeek.set(s.budget_week, b);
+    }
+    for (const [w, b] of byWeek) rows.push([`Week ${w} adds left`, "", `${b.before} → ${b.after}`, ""]);
+  }
+  const flags = [];
+  if (total.noise?.within === true) flags.push("Within the noise: not a real gain");
+  for (const s of steps) {
+    for (const [who] of s.also_wanted_by || []) {
+      const add = s.move?.add;
+      flags.push(`Also in ${who}'s Advice: he may take ${add ? add.split(" ").slice(-1)[0] : "him"} first`);
+    }
+  }
+  return { kind: "result", pid, job, moves, head: "Engine price", sub, rows, flags: [...new Set(flags)].slice(0, 4),
+    summary: String(res?.summary || "") };
+}
+
+// The engine's refusal, its own words without the grammar's list of forms.
+export function refusalReason(summary) {
+  const s = String(summary || "").split(/\n\s*\nAccepted forms:/)[0].trim();
+  return s.replace(/`/g, "").slice(0, 600) || "The engine refused it.";
+}
+
+export function counterText(left, cap) { return `Pricings left today: ${left} of ${cap}`; }
+
+// The model's text never carries a card (a card starts with \u0001).
+export const clean = (s) => String(s || "").replace(/\u0001/g, "");

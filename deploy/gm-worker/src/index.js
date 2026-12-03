@@ -23,6 +23,11 @@
 //                                     (encrypted) to a chat, made on its first store; keeps his newest 30
 //   POST /delete_chat {manager, token, chat_id}          GC1: delete one chat and its turns
 //   POST /clear      {manager, token}                    delete all his chats and turns
+//   POST /price      {manager, token, chat_id, moves, pid?}   GP1: start a pricing (his tap on Price it)
+//   POST /price_status {manager, token}                  GP1: his pricings left today and his undelivered jobs
+//   POST /price_ack  {manager, token, job}               GP1: the page stored the result: its plain text goes
+//   GET  /price_job/<id>    (upload token)               GP1: the runner fetches the job's moves by its id
+//   POST /price_result      (upload token)               GP1: the runner's result {job, verdict, summary, result, run}
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -47,6 +52,17 @@
 
 import { GENERAL, managerBlock, snapshotBlock } from "./prompt.js";
 import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS } from "./tools.js";
+import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
+  whenLabel, dispatchRequest, rateLimited, readMessage } from "./pricing.js";
+
+// GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md): the GM prices moves. The GM proposes (the
+// propose_price tool: the page draws a confirm card; it never starts a pricing itself); his tap POSTs
+// /price, which stores a job in D1 (price_jobs) and starts ask.yml by workflow_dispatch with ONLY the job
+// id; the runner fetches the moves by id (/price_job, the upload token), prices them and posts the result
+// (/price_result). The page polls /price_status, draws the result card, asks the GM for its read (/chat
+// with price_read: not one of the day's messages), stores both encrypted and acks (/price_ack): the plain
+// text is deleted then, or after 24 hours undelivered. DAILY_PRICINGS a manager a day (the league clock); a
+// refusal, a failure or no result in 5 minutes gives the pricing back. One running pricing a manager.
 
 export const LIMITS = {
   snapshotBytes: 400_000,
@@ -54,7 +70,7 @@ export const LIMITS = {
   messageChars: 4_000,
   turnChars: 8_000,
   historyTurns: 20,
-  storeTurns: 2,
+  storeTurns: 3,             // GP1: his question, the answer, and a card (a proposal) at most
   ctChars: 64_000,
   keepTurns: 500,
   keepChats: 30,            // GC1: chats beyond his newest 30 are deleted, with their turns (Nick, 12-02)
@@ -71,6 +87,8 @@ export const LIMITS = {
   searchChars: 400,
   packKeys: 5000,           // the pack's records in all ("done")
   maxRounds: MAX_LOOKUPS + 2,   // Claude calls per question: 5 lookups, the limit's answer, the answer
+  resultBytes: 400_000,     // GP1: a POST /price_result body (the summary and gm_price.public's JSON)
+  summaryChars: 60_000,     // the engine's text (an issue comment's room)
 };
 
 export const PACK_SECTIONS = ["players", "teams", "box", "history", "newsletters", "market", "index"];
@@ -433,6 +451,7 @@ async function handleHistory(env, body, ip) {
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the page works without it */ }
   return { manager: m, chat_id: chatId, chat: chat || null, turns: (r.results || []).reverse(),
     today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) },
+    pricings: await pricingCounter(env, m),
     run: snap?.run?.label || null, starters: starters(snap, m), slots: snap?.league?.slots || null };
 }
 
@@ -548,7 +567,7 @@ async function addUsage(env, m, day, u, usd, lookups = 0) {
       m, day).run();
 }
 
-export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null } = {}) {
+export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null } = {}) {
   return {
     model: env.MODEL,
     max_tokens: LIMITS.maxTokens,
@@ -560,9 +579,9 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     system: [
       { type: "text", text: GENERAL },
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
-      { type: "text", text: managerBlock(m, today) },
+      { type: "text", text: managerBlock(m, today, "Nick", pricingsLeft) },
     ],
-    tools: toolDefs(managers(env)),
+    tools: [...toolDefs(managers(env)), PROPOSE_DEF],   // the same list every call (GP1): it's in the cached prefix
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -673,7 +692,7 @@ export function converse(env, ctx, first, onEnd) {
   const w = writable.getWriter();
   const send = (event, data) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
   const st = { usage: { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 }, wrote: false,
-    thinkingShown: false, lookups: 0, capped: false };
+    thinkingShown: false, lookups: 0, capped: false, proposed: false };
   let snapObj;
   const snapshot = async () => {
     if (snapObj === undefined) {
@@ -694,6 +713,25 @@ export function converse(env, ctx, first, onEnd) {
         if (round >= LIMITS.maxRounds) { failed = "it kept looking things up"; break; }
         const results = [];
         for (const u of r.blocks.filter((b) => b.type === "tool_use")) {
+          if (u.name === PROPOSE) {                 // GP1: a proposal, never a lookup and never a pricing
+            let content, isError = false;
+            try {
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
+              if (st.proposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
+              const p = await proposal(env, ctx.manager, u.input, await snapshot());
+              st.proposed = true;
+              await send("propose", p);
+              content = `The confirm card is on his screen: "${p.moves}" (${p.when || "the next window"}). He taps Price it `
+                + `(it uses 1 of his ${p.left} pricings left today) or Not now. The numbers land in this chat in about a `
+                + "minute, as a card; until then give no number for it. Now say in a sentence or two why it needs pricing.";
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the proposal failed";
+              if (!(e instanceof ToolError)) console.error("gm-worker propose:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (st.lookups >= MAX_LOOKUPS) {
             st.capped = true;
             results.push({ type: "tool_result", tool_use_id: u.id, content: LIMIT_TEXT });
@@ -716,7 +754,7 @@ export function converse(env, ctx, first, onEnd) {
         messages.push({ role: "assistant", content: r.blocks }, { role: "user", content: results });
         moveBreakpoint(messages);
         up = await callAnthropic(env, buildRequest(env, ctx.manager, ctx.snapshotText, messages, ctx.day,
-          { toolChoice: st.capped ? { type: "none" } : null }));
+          { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null }));
         if (!up.ok || !up.body) {
           const kind = await failureKind(up);
           failed = kind === "billing_error" || /credit/i.test(kind) ? "out of credit" : kind;
@@ -740,8 +778,9 @@ export function converse(env, ctx, first, onEnd) {
 
 async function handleChat(request, env, ctx, body, ip) {
   const m = await authenticate(env, body, ip);
-  const message = typeof body.message === "string" ? body.message.trim() : "";
-  if (!message) throw new HttpError(400, "an empty message");
+  const read = body.price_read !== undefined && body.price_read !== null;   // GP1: the GM's read of a pricing
+  let message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!read && !message) throw new HttpError(400, "an empty message");
   if (message.length > LIMITS.messageChars) throw new HttpError(400, `messages are limited to ${LIMITS.messageChars} characters`);
   const turns = cleanTurns(body.turns);
   const snap = await env.KV.get("snapshot");
@@ -754,17 +793,24 @@ async function handleChat(request, env, ctx, body, ip) {
   if ((spent?.usd || 0) >= monthCap) {
     throw new HttpError(429, "you've used this month's GM budget: it resets on the 1st (Pacific)");
   }
-  if (!(await bumpMessages(env, m, day, cap))) {
+  if (read) {
+    // The page's automatic turn when a pricing comes back: built HERE from the stored result (never the
+    // page's text), once per job, and not one of the day's messages (the handoff: it doesn't count).
+    message = await priceReadMessage(env, m, body.price_read);
+    await env.DB.prepare("INSERT OR IGNORE INTO usage (manager, day) VALUES (?, ?)").bind(m, day).run();
+  } else if (!(await bumpMessages(env, m, day, cap))) {
     throw new HttpError(429, `you've used today's ${cap} messages: they reset at midnight Pacific`);
   }
+  const counter = await pricingCounter(env, m);
   const messages = [...turns, { role: "user", content: message }];
-  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day));
+  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left }));
   if (!up.ok || !up.body) {
     const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
-  const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages }, up, async (u, lookups) => {
+  const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages, allowPropose: !read,
+    pricingsLeft: counter.left }, up, async (u, lookups) => {
     const usd = cost(env.MODEL, u);
     await addUsage(env, m, day, u, usd, lookups);
     return usd;
@@ -773,6 +819,197 @@ async function handleChat(request, env, ctx, body, ip) {
   return new Response(readable, { status: 200,
     headers: { "Content-Type": "text/event-stream; charset=utf-8", ...API_HEADERS } });
 }
+
+// ---------------------------------------------------------------- pricing (GP1)
+
+export async function pricingCounter(env, m, day = leagueDay()) {
+  const cap = intVar(env.DAILY_PRICINGS, 3);
+  const u = await env.DB.prepare("SELECT pricings FROM usage WHERE manager = ? AND day = ?").bind(m, day).first();
+  const used = Math.max(0, Number(u?.pricings) || 0);
+  return { used, cap, left: Math.max(0, cap - used) };
+}
+
+function jobIdOf(v) {
+  if (typeof v !== "string" || !JOB_ID_RE.test(v)) throw new HttpError(400, "bad job id");
+  return v;
+}
+
+const LIVE = "('pending', 'running')";
+
+// A job leaves pending/running once: done (counted), refused or failed (the pricing given back). The
+// refund and the state change are one batch, and both are guarded by the job still being live, so a
+// late or repeated result can't refund twice. Returns false when the job wasn't live.
+async function settle(env, id, state, resultText = null, delivered = false) {
+  const row = await env.DB.prepare(`SELECT state FROM price_jobs WHERE id = ? AND state IN ${LIVE}`).bind(id).first();
+  if (!row) return false;
+  const now = nowSec();
+  const stmts = [];
+  if (state !== "done") {
+    stmts.push(env.DB.prepare("UPDATE usage SET pricings = pricings - 1 WHERE pricings > 0 AND EXISTS (SELECT 1 FROM "
+      + `price_jobs j WHERE j.id = ? AND j.counted = 1 AND j.state IN ${LIVE} AND j.manager = usage.manager AND j.day = usage.day)`)
+      .bind(id));
+  }
+  stmts.push(env.DB.prepare("UPDATE price_jobs SET state = ?, finished = ?, result = ?, "
+    + "counted = CASE WHEN ? = 'done' THEN counted ELSE 0 END, delivered = CASE WHEN ? THEN ? ELSE delivered END "
+    + `WHERE id = ? AND state IN ${LIVE}`).bind(state, now, resultText, state, delivered ? 1 : 0, now, id));
+  await env.DB.batch(stmts);
+  return true;
+}
+
+// Pricings with no result 5 minutes after the tap fail (given back); plain text older than 24 hours goes.
+async function sweep(env) {
+  const now = nowSec();
+  const stale = await env.DB.prepare(`SELECT id FROM price_jobs WHERE state IN ${LIVE} AND created < ?`)
+    .bind(now - PRICE_TIMEOUT_S).all();
+  for (const r of stale.results || []) await settle(env, r.id, "failed");
+  await env.DB.prepare("UPDATE price_jobs SET moves = NULL, result = NULL, pid = NULL, chat_id = NULL, "
+    + `delivered = COALESCE(delivered, ?) WHERE state NOT IN ${LIVE} AND COALESCE(finished, created) < ? `
+    + "AND (moves IS NOT NULL OR result IS NOT NULL OR delivered IS NULL)").bind(now, now - RESULT_TTL_S).run();
+}
+
+function jobView(r) {
+  let result = null;
+  if (r.result) { try { result = JSON.parse(r.result); } catch { result = null; } }
+  return { id: r.id, chat_id: r.chat_id || null, pid: r.pid || null, moves: r.moves || null, state: r.state,
+    created: r.created, finished: r.finished || null, result };
+}
+
+// The GM's propose_price, checked lightly: his own moves in the grammar's shape, pricings left, none running.
+async function proposal(env, m, input, snap) {
+  let moves;
+  try { moves = normMoves(managers(env), m, input?.moves); } catch (e) {
+    if (e instanceof MovesRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+  if (typeof input?.why !== "string" || !input.why.trim()) throw new ToolError("Not proposed: say why it needs pricing (why).");
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new ToolError("Not proposed: pricing isn't set up yet. Say so, and reason only from the numbers you have.");
+  const c = await pricingCounter(env, m);
+  if (c.left <= 0) {
+    throw new ToolError(`Not proposed: he has used today's ${c.cap} pricings (they reset at midnight Pacific). Tell him so, `
+      + "and reason only from the numbers you have, labelled as reasoning.");
+  }
+  const run = await env.DB.prepare(`SELECT id FROM price_jobs WHERE manager = ? AND state IN ${LIVE}`).bind(m).first();
+  if (run) throw new ToolError("Not proposed: a pricing is already running for him; its numbers land in this chat soon.");
+  return { pid: newChatId(), moves, when: whenLabel(snap, moves), left: c.left, cap: c.cap,
+    why: input.why.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, WHY_CHARS) };
+}
+
+async function handlePrice(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  let moves;
+  try { moves = normMoves(managers(env), m, body.moves); } catch (e) {
+    if (e instanceof MovesRefused) throw new HttpError(400, e.message);
+    throw e;
+  }
+  const chatId = chatIdOf(body.chat_id);
+  const pid = body.pid === undefined || body.pid === null ? null : jobIdOf(body.pid);
+  await sweep(env);
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "pricing isn't set up yet: ask Nick");
+  const day = leagueDay(), cap = intVar(env.DAILY_PRICINGS, 3), now = nowSec(), id = newChatId();
+  try {
+    await env.DB.prepare("INSERT INTO price_jobs (id, manager, chat_id, pid, moves, state, created, day, counted) "
+      + "VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, 0)").bind(id, m, chatId, pid, moves, now, day).run();
+  } catch (e) {
+    if (/UNIQUE|constraint/i.test(String(e?.message))) throw new HttpError(409, "a pricing is already running: its numbers land here soon");
+    throw e;
+  }
+  // Counted while under the cap, in one statement (as the messages are). Given back below if GitHub
+  // doesn't accept the dispatch, so a pricing counts only once it's accepted.
+  const ok = await env.DB.prepare(
+    "INSERT INTO usage (manager, day, pricings) VALUES (?, ?, 1) ON CONFLICT(manager, day) DO UPDATE SET "
+    + "pricings = pricings + 1 WHERE usage.pricings < ? RETURNING pricings").bind(m, day, cap).first();
+  if (!ok) {
+    await env.DB.prepare("DELETE FROM price_jobs WHERE id = ?").bind(id).run();
+    throw new HttpError(429, `you've used today's ${cap} pricings: they reset at midnight Pacific`);
+  }
+  await env.DB.prepare("UPDATE price_jobs SET counted = 1 WHERE id = ?").bind(id).run();
+  const d = dispatchRequest(env, id);
+  let r = null;
+  try { r = await fetch(d.url, d.init); } catch { r = null; }
+  if (!r || (r.status !== 204 && r.status !== 200)) {
+    await settle(env, id, "failed", null, true);          // given back; the answer below is its delivery
+    if (rateLimited(r)) throw new HttpError(503, "GitHub is busy right now: try again in a few minutes. It didn't use one of your pricings");
+    throw new HttpError(502, `the pricing couldn't start (${r ? `GitHub answered ${r.status}` : "GitHub didn't answer"}). `
+      + "It didn't use one of your pricings");
+  }
+  const row = await env.DB.prepare("SELECT * FROM price_jobs WHERE id = ?").bind(id).first();
+  return { job: jobView(row), pricings: await pricingCounter(env, m, day) };
+}
+
+async function handlePriceStatus(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  await sweep(env);
+  const r = await env.DB.prepare("SELECT id, chat_id, pid, moves, state, created, finished, result FROM price_jobs "
+    + "WHERE manager = ? AND delivered IS NULL ORDER BY created, id").bind(m).all();
+  return { jobs: (r.results || []).map(jobView), pricings: await pricingCounter(env, m) };
+}
+
+async function handlePriceAck(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const id = jobIdOf(body.job);
+  const r = await env.DB.prepare("UPDATE price_jobs SET delivered = ?, moves = NULL, result = NULL, pid = NULL, "
+    + `chat_id = NULL WHERE id = ? AND manager = ? AND state NOT IN ${LIVE} RETURNING id`).bind(nowSec(), id, m).first();
+  return { acked: !!r };
+}
+
+// The runner: the job's manager and moves, by its id (the upload token). Marks it running.
+async function handlePriceJob(request, env, id) {
+  await uploadAuth(request, env);
+  jobIdOf(id);
+  const row = await env.DB.prepare("SELECT id, manager, moves, state, created FROM price_jobs WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "no such job");
+  if (row.state === "pending" || row.state === "running") {
+    if (row.created < nowSec() - PRICE_TIMEOUT_S) {
+      await settle(env, id, "failed");
+      throw new HttpError(409, "the job timed out");
+    }
+  } else throw new HttpError(409, `the job is ${row.state}`);
+  await env.DB.prepare("UPDATE price_jobs SET state = 'running', fetched = COALESCE(fetched, ?) WHERE id = ? AND state IN "
+    + LIVE).bind(nowSec(), id).run();
+  return { id: row.id, manager: row.manager, moves: row.moves };
+}
+
+// The runner's result: answered -> done; refused -> refused (given back); error -> failed (given back).
+// Unknown, finished, failed or timed-out jobs are refused: a late result is dropped.
+async function handlePriceResult(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, LIMITS.resultBytes);
+  const id = jobIdOf(b.job);
+  const verdict = b.verdict;
+  if (!["answered", "refused", "error"].includes(verdict)) throw new HttpError(400, "verdict is answered, refused or error");
+  if (typeof b.summary !== "string" || b.summary.length > LIMITS.summaryChars) throw new HttpError(400, "bad summary");
+  if (b.result !== undefined && b.result !== null && (typeof b.result !== "object" || Array.isArray(b.result))) {
+    throw new HttpError(400, "bad result");
+  }
+  const run = typeof b.run === "string" ? b.run.slice(0, 120) : null;
+  const row = await env.DB.prepare("SELECT state, created FROM price_jobs WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "no such job");
+  if (row.state !== "pending" && row.state !== "running") throw new HttpError(409, `the job is ${row.state}: dropped`);
+  if (row.created < nowSec() - PRICE_TIMEOUT_S) {
+    await settle(env, id, "failed");
+    throw new HttpError(409, "too late: the job timed out (given back)");
+  }
+  const state = verdict === "answered" ? "done" : verdict === "refused" ? "refused" : "failed";
+  const text = state === "failed" ? null : JSON.stringify({ verdict, summary: b.summary,
+    result: verdict === "answered" ? (b.result || null) : null, run, priced_at: new Date().toISOString() });
+  if (!(await settle(env, id, state, text))) throw new HttpError(409, "the job isn't running: dropped");
+  return { stored: state };
+}
+
+// The GM's read: the automatic turn, from the stored result, once per job.
+async function priceReadMessage(env, m, jobId) {
+  const id = jobIdOf(jobId);
+  const job = await env.DB.prepare("SELECT moves, result FROM price_jobs WHERE id = ? AND manager = ? AND state IN "
+    + "('done', 'refused') AND result IS NOT NULL AND delivered IS NULL").bind(id, m).first();
+  if (!job) throw new HttpError(404, "that pricing isn't waiting to be read");
+  const claimed = await env.DB.prepare("UPDATE price_jobs SET read_at = ? WHERE id = ? AND read_at IS NULL RETURNING id")
+    .bind(nowSec(), id).first();
+  if (!claimed) throw new HttpError(409, "the GM already read that pricing");
+  let res = null;
+  try { res = JSON.parse(job.result); } catch { throw new HttpError(500, "the stored result is unreadable"); }
+  return readMessage(job.moves || "", res);
+}
+
 
 // ---------------------------------------------------------------- the router
 
@@ -792,7 +1029,15 @@ export default {
       if (request.method === "GET" && url.pathname === "/config") {
         return json(200, { managers: managers(env), hub: env.HUB_URL || null });
       }
+      if (request.method === "GET" && url.pathname.startsWith("/price_job/")) {   // GP1: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handlePriceJob(request, env, url.pathname.slice("/price_job/".length)));
+      }
       if (request.method !== "POST") throw new HttpError(404, "not found");
+      if (url.pathname === "/price_result") {                                      // GP1: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handlePriceResult(request, env));
+      }
       if (url.pathname === "/snapshot") {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleSnapshot(request, env));
@@ -811,6 +1056,9 @@ export default {
         case "/delete_chat": return json(200, await handleDeleteChat(env, body, ip));
         case "/clear": return json(200, await handleClear(env, body, ip));
         case "/chat": return await handleChat(request, env, ctx, body, ip);
+        case "/price": return json(200, await handlePrice(env, body, ip));
+        case "/price_status": return json(200, await handlePriceStatus(env, body, ip));
+        case "/price_ack": return json(200, await handlePriceAck(env, body, ip));
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

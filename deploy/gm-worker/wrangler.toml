@@ -1,6 +1,7 @@
 # The hub's GM chat (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md). No secret here:
 #   npx wrangler secret put ANTHROPIC_API_KEY
 #   npx wrangler secret put UPLOAD_TOKEN
+#   npx wrangler secret put GITHUB_DISPATCH_TOKEN   (GP1: fine-grained, newsletter-state only, Actions read and write)
 name = "gm-chat"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
@@ -19,6 +20,10 @@ MODEL = "claude-sonnet-5-5"
 EFFORT = "medium"               # how much it thinks first: low | medium | high
 DAILY_MESSAGES = "40"
 MONTHLY_USD_PER_MANAGER = "7"   # each manager's share of the $30 Console limit
+DAILY_PRICINGS = "3"            # GP1: engine pricings a manager a day (the league clock)
+GITHUB_REPO = "nickrolen/newsletter-state"   # GP1: where ask.yml runs (workflow_dispatch)
+GITHUB_WORKFLOW = "ask.yml"
+GITHUB_REF = "main"
 
 [[kv_namespaces]]
 binding = "KV"

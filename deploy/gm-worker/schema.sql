@@ -2,6 +2,7 @@
 --   npx wrangler d1 execute gm-chat --remote --file=schema.sql
 -- An existing database (set up before GT1) runs migrations/0002_pack.sql once instead.
 -- One set up before GC1 (separate chats) runs migrations/0003_chats.sql once.
+-- One set up before GP1 (pricing) runs migrations/0004_pricing.sql once.
 -- No message text is stored in the clear: messages.ct is AES-GCM ciphertext
 -- made in the manager's browser (src/client_crypto.js).
 
@@ -70,8 +71,34 @@ CREATE TABLE IF NOT EXISTS usage (     -- per manager per league day (Pacific); 
   cache_write    INTEGER NOT NULL DEFAULT 0,
   cost_usd       REAL NOT NULL DEFAULT 0,
   lookups        INTEGER NOT NULL DEFAULT 0,   -- GT1: the GM's lookups (tool calls); migrations/0002_pack.sql
+  pricings       INTEGER NOT NULL DEFAULT 0,   -- GP1: engine pricings counted (a refusal or failure is given back)
   PRIMARY KEY (manager, day)
 );
+
+-- GP1 (12-03): the GM's engine pricings (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md). One row a pricing.
+-- moves, result, pid and chat_id are plain text ONLY until the page has stored the result (encrypted) and
+-- acked it, or for 24 hours undelivered; then they're set to NULL and the row keeps only the id, the
+-- manager, the state and the times (the counter and the audit). state: pending (dispatched) | running (the
+-- runner fetched it) | done | refused | failed. counted: 1 while it counts against the day's pricings.
+-- At most one pending or running pricing a manager (the unique index).
+CREATE TABLE IF NOT EXISTS price_jobs (
+  id         TEXT PRIMARY KEY,      -- 16 random bytes, base64url: the only thing ask.yml's dispatch carries
+  manager    TEXT NOT NULL,         -- the session's, never the model's
+  chat_id    TEXT,                  -- the chat the result goes to
+  pid        TEXT,                  -- the proposal (the confirm card) it came from
+  moves      TEXT,                  -- "Nick: +A -B" (gm_price's grammar)
+  state      TEXT NOT NULL,
+  created    INTEGER NOT NULL,      -- unix seconds: the tap (the 5-minute timeout runs from here)
+  fetched    INTEGER,               -- the runner fetched it
+  finished   INTEGER,               -- the result came back, or it failed
+  read_at    INTEGER,               -- the GM's read was asked for (once a job)
+  delivered  INTEGER,               -- the page stored it and acked (or it expired)
+  day        TEXT NOT NULL,         -- the league day it counts on
+  counted    INTEGER NOT NULL DEFAULT 0,
+  result     TEXT                   -- {verdict, summary, result, run, priced_at}
+);
+CREATE UNIQUE INDEX IF NOT EXISTS price_jobs_one_running ON price_jobs (manager) WHERE state IN ('pending', 'running');
+CREATE INDEX IF NOT EXISTS price_jobs_by_manager ON price_jobs (manager, delivered, created);
 
 -- GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.3): the data pack each cloud run
 -- uploads (scripts/gm_pack.py --push, POST /pack): small JSON records the GM's
