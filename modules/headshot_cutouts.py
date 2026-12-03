@@ -44,8 +44,21 @@ REJECT_FILE = "rejected.json"
 EXT = ".webp"
 QUALITY = 82
 ALPHA_QUALITY = 90
+MODEL = "isnet-general-use"       # rembg's model (12-02: under review with `compare`)
 THRESH = 128                      # the soft mask's cut: >= is the figure
+ERODE = 0                         # px pulled in from the edge before the feather (drops a grey fringe)
 FEATHER = 1.2                     # px, the edge's blur (a 1-2 px feather)
+
+# 12-02 (Nick: "guys are missing shoulders a lot of the time", about 1 in 3):
+# `compare` cuts a few named players each of these ways, side by side, so he
+# can pick one; the winner becomes MODEL / THRESH / ERODE above.
+COMPARE = (
+    ("A: now", "isnet-general-use", 128, 0),
+    ("B: looser cut", "isnet-general-use", 64, 1),
+    ("C: people model", "u2net_human_seg", 96, 1),
+    ("D: portrait model", "birefnet-portrait", 96, 1),
+    ("E: general HD model", "birefnet-general", 96, 1),
+)
 
 
 class CutoutError(hs.HeadshotError):
@@ -142,11 +155,12 @@ def _components(binary) -> tuple:
     return lab, sizes
 
 
-def tidy_mask(mask, thresh: int = THRESH, feather: float = FEATHER):
+def tidy_mask(mask, thresh: int = THRESH, feather: float = FEATHER, erode: int = ERODE):
     """A soft mask (uint8 0-255, H x W) -> the cut-out's alpha (uint8): the
     largest figure region only (stray specks dropped), its holes filled (a
     background region that doesn't reach the border), the edge feathered by
-    a Gaussian blur of `feather` px. An empty mask RAISES (no figure)."""
+    a Gaussian blur of `feather` px, after pulling the edge in by `erode` px
+    (drops the photo's grey fringe). An empty mask RAISES (no figure)."""
     import numpy as np
     from PIL import Image, ImageFilter
     m = np.asarray(mask)
@@ -163,6 +177,8 @@ def tidy_mask(mask, thresh: int = THRESH, feather: float = FEATHER):
     holes = (bg_lab > 0) & ~np.isin(bg_lab, list(edge))
     fg = fg | holes
     im = Image.fromarray((fg * 255).astype("uint8"), "L")
+    for _ in range(max(0, int(erode))):
+        im = im.filter(ImageFilter.MinFilter(3))
     if feather > 0:
         im = im.filter(ImageFilter.GaussianBlur(feather))
     return np.asarray(im, dtype="uint8")
@@ -195,13 +211,13 @@ def encode(img, fmt: str = "webp") -> bytes:
 # making them (Nick's desk)
 # =============================================================================
 
-def rembg_remover(model: str = "isnet-general-use") -> Callable:
+def rembg_remover(model: str = MODEL) -> Callable:
     """rembg's soft mask for a Pillow image, as a uint8 array. RAISES with a
     plain message when rembg isn't installed."""
     try:
         import rembg                                          # noqa: F401 -- Nick's desk only
     except ImportError:
-        raise CutoutError("rembg is not installed, and making cut-outs needs it: run  python -m pip install rembg  "
+        raise CutoutError("rembg is not installed, and making cut-outs needs it: run  python -m pip install \"rembg[cpu]\"  "
                           "once (the first run then downloads its model, about 170 MB) and try again") from None
     import numpy as np
     session = rembg.new_session(model)
@@ -212,7 +228,8 @@ def rembg_remover(model: str = "isnet-general-use") -> Callable:
     return remove
 
 
-def make_one(base_path, slug: str, src: Path, remover: Callable, *, force: bool = False) -> str:
+def make_one(base_path, slug: str, src: Path, remover: Callable, *, force: bool = False,
+             thresh: int = THRESH, erode: int = ERODE) -> str:
     """One cut-out: "made", "skipped" (newer than its photo) or raises."""
     from PIL import Image
     out = cut_path(base_path, slug)
@@ -220,7 +237,7 @@ def make_one(base_path, slug: str, src: Path, remover: Callable, *, force: bool 
         return "skipped"
     im = Image.open(src)
     im.load()
-    alpha = tidy_mask(remover(im.convert("RGB")))
+    alpha = tidy_mask(remover(im.convert("RGB")), thresh=thresh, erode=erode)
     data = encode(compose(im, alpha))
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
@@ -229,7 +246,8 @@ def make_one(base_path, slug: str, src: Path, remover: Callable, *, force: bool 
     return "made"
 
 
-def make_all(base_path, remover: Callable = None, *, force: bool = False, only=None) -> list:
+def make_all(base_path, remover: Callable = None, *, force: bool = False, only=None,
+             thresh: int = THRESH, erode: int = ERODE) -> list:
     """make_one for every library photo (or the slugs in `only`): [{"slug",
     "status": made / skipped / failed, "detail", "bytes"}]. The remover is
     rembg's unless given (tests pass a stand-in)."""
@@ -241,7 +259,7 @@ def make_all(base_path, remover: Callable = None, *, force: bool = False, only=N
         if only is not None and slug not in only:
             continue
         try:
-            st = make_one(base_path, slug, src, remover, force=force)
+            st = make_one(base_path, slug, src, remover, force=force, thresh=thresh, erode=erode)
             rows.append({"slug": slug, "status": st, "detail": "", "bytes": cut_path(base_path, slug).stat().st_size})
         except Exception as e:                                # noqa: BLE001 -- one bad photo, named
             rows.append({"slug": slug, "status": "failed", "detail": f"{type(e).__name__}: {e}", "bytes": 0})
@@ -293,3 +311,45 @@ def contact_sheet(base_path, out_html: Path) -> int:
                         f"<h1>Cut-outs: {len(cells)}</h1><p>A wrong one: python scripts\\headshot_cutouts.py "
                         "reject \"Player Name\"</p>" + "".join(cells), encoding="utf-8")
     return len(cells)
+
+
+def compare_sheet(base_path, slugs, out_html: Path, settings=COMPARE, remover_for: Callable = None) -> int:
+    """12-02: each named player cut each of `settings`' ways ((label, model,
+    thresh, erode)), side by side on a team colour and the grey, written to
+    out_html (scratch) only -- nothing in the library changes. remover_for:
+    model -> remover (rembg_remover unless given; one per model). Returns
+    how many players."""
+    from PIL import Image
+    from .hub_v2 import tokens
+    v = tokens.values()
+    lib = hs.library(base_path)
+    remover_for = remover_for or rembg_remover
+    removers, rows = {}, []
+    for slug in slugs:
+        src = lib[slug]
+        im = Image.open(src)
+        im.load()
+        cells = []
+        for label, model, thresh, erode in settings:
+            if model not in removers:
+                removers[model] = remover_for(model)
+            try:
+                img = compose(im, tidy_mask(removers[model](im.convert("RGB")), thresh=thresh, erode=erode))
+                uri = "data:image/webp;base64," + base64.b64encode(encode(img)).decode("ascii")
+                pics = "".join(f'<div class="b" style="background:{v[t]}"><img src="{uri}" alt=""></div>'
+                               for t in ("team-blue", "seq-3"))
+            except Exception as e:                            # noqa: BLE001 -- shown in its cell
+                pics = f'<div class="b">{type(e).__name__}</div>'
+            cells.append(f'<div class="c">{pics}</div>')
+        rows.append(f'<tr><th>{slug}</th>' + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    head = "<tr><th></th>" + "".join(f"<th>{lab}</th>" for lab, *_ in settings) + "</tr>"
+    css = ("body{font:14px system-ui;margin:16px;background:#f3f4f6}table{border-collapse:separate;border-spacing:8px}"
+           "th{text-align:left;vertical-align:middle}.c{display:flex;gap:4px}.b{width:110px;height:110px;"
+           "display:flex;align-items:flex-end;justify-content:center;border-radius:10px;overflow:hidden}"
+           ".b img{width:100%;height:100%;object-fit:contain;object-position:center bottom}")
+    out_html = Path(out_html)
+    out_html.parent.mkdir(parents=True, exist_ok=True)
+    out_html.write_text(f"<!doctype html><meta charset=utf-8><title>Cut-out comparison</title><style>{css}</style>"
+                        "<h1>Cut-out comparison</h1><p>Pick the column that looks right most often.</p>"
+                        f"<table>{head}{''.join(rows)}</table>", encoding="utf-8")
+    return len(rows)

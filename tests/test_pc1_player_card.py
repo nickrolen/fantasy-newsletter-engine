@@ -617,7 +617,7 @@ def test_the_script_rejects_and_allows_by_name_and_makes_the_sheet(tmp_path):
 
 def test_without_rembg_the_script_refuses_plainly(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "rembg", None)                              # import rembg -> ImportError
-    with pytest.raises(hc.CutoutError, match=r"rembg is not installed.*pip install rembg"):
+    with pytest.raises(hc.CutoutError, match=r'rembg is not installed.*pip install "rembg\[cpu\]"'):
         hc.rembg_remover()
     sys.path.insert(0, str(ROOT / "scripts"))
     import headshot_cutouts as script
