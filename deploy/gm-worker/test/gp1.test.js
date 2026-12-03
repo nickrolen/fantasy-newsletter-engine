@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker, { normInvite, sha256, leagueDay } from "../src/index.js";
 import { normMoves, whenLabel, dispatchRequest, readMessage, MovesRefused, PRICE_TIMEOUT_S, RESULT_TTL_S, PROPOSE_DEF } from "../src/pricing.js";
 import { deriveKeys, newSalt } from "../public/client_crypto.js";
-import { CARD, cardTurn, parseCard, cardText, moveParts, resultCard, refusalReason, counterText, clean } from "../public/pricing.js";
+import { CARD, cardTurn, parseCard, cardText, moveParts, partsLine, whenOfResult, resultCard, refusalReason, counterText, clean } from "../public/pricing.js";
 
 const SCHEMA = readFileSync(new URL("../schema.sql", import.meta.url), "utf8");
 const M0004 = readFileSync(new URL("../migrations/0004_pricing.sql", import.meta.url), "utf8");
@@ -550,6 +550,72 @@ test("GENERAL (12-03): players outside the snapshot can be priced; a later windo
   assert.match(GENERAL, /if the engine can't price him, it says why and the pricing is given back/);
   assert.match(GENERAL, /the engine prices it as a claim joining that Monday/);
   assert.match(GENERAL, /the only difference is which week's add it uses/);
-  assert.match(GENERAL, /A move that would join a later Monday .* can't be priced yet/);
+  // LC1: the later claim is priced now ("claim week N"), up to two weeks past the week moves now count from
+  assert.ok(!/can't be priced yet/.test(GENERAL));
+  assert.match(GENERAL, /A claim that joins a later Monday \(a claim posted after a later window closes\) is priced with "claim week N"/);
+  assert.match(GENERAL, /say which Monday it joins and which week's add it uses/);
+  assert.match(GENERAL, /league\.move\.weeks\[0\] \+ 1 or \+ 2\); past that, say it can be priced later and when/);
   assert.match(GENERAL, /Never price the move he can make now in its place without saying so/);
+});
+
+// ------------------------------------------------------------------ LC1: a claim joining a later Monday
+
+test("LC1 normMoves: claim week N is the grammar", () => {
+  assert.equal(normMoves(MGRS, "Marcus", "+Tristan da Silva -Pascal Siakam claim week 9; weeks 9-11"),
+    "Marcus: +Tristan da Silva -Pascal Siakam claim week 9; weeks 9-11");
+  assert.equal(normMoves(MGRS, "Marcus", "Marcus: +A -B; +C -D claim wk 10"), "Marcus: +A -B; +C -D claim wk 10");
+});
+
+test("LC1 whenLabel: claim week N joins week N's Monday and uses a week N-1 add", () => {
+  const chat = { league: { move: { kind: "chat", effective: "2026-12-14", budget_week: 7, weeks: [8, 9] },
+    weeks: { ...SNAP.league.weeks, "10": ["2026-12-28", "2027-01-03"] } } };
+  assert.equal(whenLabel(chat, "Marcus: +A -B claim week 9"), "Chat claim · joins Mon 12-21 · week 8 add");
+  assert.equal(whenLabel(chat, "Marcus: +A -B; +C -D CLAIM WK 10; weeks 8-10"), "Chat claim · joins Mon 12-28 · week 9 add");
+  // a week the snapshot doesn't list: the week, no date
+  assert.equal(whenLabel(chat, "Marcus: +A -B claim week 11"), "Chat claim · joins week 11 · week 10 add");
+  // on the Monday horizon too, and a plain claim is unchanged
+  assert.equal(whenLabel(SNAP, "Marcus: +A -B claim week 9"), "Chat claim · joins Mon 12-21 · week 8 add");
+  assert.equal(whenLabel(chat, "Marcus: +A -B claim"), "Chat claim · joins Mon 12-14 · week 7 add");
+});
+
+test("LC1 the tokenizer keeps claim week N together, and the cards' separator has no space before it", () => {
+  assert.deepEqual(moveParts("Marcus: +Tristan da Silva -Pascal Siakam claim week 9; weeks 9-11").map((x) => [x.k, x.t]),
+    [["add", "+ Tristan da Silva"], ["drop", "− Pascal Siakam"], ["word", "claim week 9"], ["sep", ";"], ["word", "weeks 9-11"]]);
+  assert.deepEqual(moveParts("Marcus: +Sam Free to IL claim wk 10").map((x) => [x.k, x.t]),
+    [["add", "+ Sam Free"], ["word", "to IL"], ["word", "claim wk 10"]]);
+  // 12-03 live: "claim ; weeks 8-10"
+  assert.equal(partsLine("Marcus: +Tristan da Silva -Pascal Siakam claim; weeks 8-10"),
+    "+ Tristan da Silva − Pascal Siakam claim; weeks 8-10");
+  assert.equal(partsLine("Marcus: +A -B; +C -D claim week 9"), "+ A − B; + C − D claim week 9");
+  const js = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(js, /for \(const x of partsLayout\(moves\)\)/);
+  assert.ok(!/createTextNode\("; "\)/.test(js));
+});
+
+test("LC1 the result card says when as the confirm card does, with the date", () => {
+  const snapChat = { league: { move: { kind: "chat", effective: "2026-12-14", budget_week: 7, weeks: [8, 9] }, weeks: SNAP.league.weeks } };
+  const step = (o) => ({ ...PUB.steps[0], also_wanted_by: [], ...o });
+  // 12-03 live: the plain chat claim (confirm "joins Mon 12-14", the result said "joins week 8")
+  const plain = { ...PUB, horizon: { kind: "chat", first_week: 8, budget_week: 7 },
+    steps: [step({ kind: "chat", budget_week: 7, joins_week: 8, joins: "2026-12-14" })] };
+  assert.equal(whenOfResult(plain), whenLabel(snapChat, "Marcus: +A -B claim"));
+  assert.match(resultCard({ result: plain, run: "the 8:20 AM refresh run", priced_at: "2026-12-03T16:45:00.000Z" }, "m").sub,
+    /^Chat claim · joins Mon 12-14 · week 7 add · priced 8:45 AM on the 8:20 AM refresh run$/);
+  // a later claim, alone and after a move made now: the claim's Monday and add
+  const later = { ...plain, horizon: { ...plain.horizon, claim_week: 9, claim_joins: "2026-12-21" },
+    steps: [step({ kind: "claim", budget_week: 8, joins_week: 9, joins: "2026-12-21" })] };
+  assert.equal(whenOfResult(later), whenLabel(snapChat, "Marcus: +A -B claim week 9"));
+  const mixed = { ...later, steps: [plain.steps[0], later.steps[0]] };
+  assert.equal(whenOfResult(mixed), "Chat claim · joins Mon 12-21 · week 8 add");
+  // a Monday move with its date reads like the confirm card's window line
+  const mon = { ...PUB, steps: [step({ joins_week: 8, joins: "2026-12-14" })] };
+  assert.equal(whenOfResult(mon), whenLabel(SNAP, "Marcus: +A -B"));
+  // an engine result from before LC1 (no "joins"): as before
+  assert.equal(whenOfResult(PUB), "Monday window · week 8");
+});
+
+test("LC1 propose_price's description teaches claim week N", () => {
+  const d = PROPOSE_DEF.input_schema.properties.moves.description;
+  assert.match(d, /"claim week N" at a step's end for a chat claim joining week N's Monday, posted during week N-1/);
+  assert.match(d, /league\.move\.weeks\[0\] \+ 1 or \+ 2, one claim week a request/);
 });

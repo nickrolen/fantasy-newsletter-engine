@@ -259,3 +259,254 @@ def test_real_state_price_is_read_only_and_matches_the_engine():
     assert res["steps"][0]["horizon"]["dwp"] == [round(x, 6) for x in p.dwp]
     assert res["grid"]["weeks"]
     assert hash_state.record() == before
+
+
+# =============================================================================
+# LC1: a claim that joins a later Monday (`claim week N`)
+# =============================================================================
+
+from dataclasses import replace as _replace                    # noqa: E402
+from datetime import date as _date, timedelta as _td           # noqa: E402
+
+T4 = {(m, w): 0.5 for m in F.STASH_OPP for w in F.STASH_OPP[m]}
+
+
+def _ledger(left=3, used=()):
+    """The live layer's two ledger readers, made up: his adds left in any budget week, and who used them."""
+    return gp.Checks(adds_left=lambda w: {"Nick": left, "Hayden": 0, "Benton": 0, "Garrett": 0},
+                     used=lambda w: {"Nick": list(used)})
+
+
+@pytest.fixture(scope="module")
+def chat_league():
+    """A chat horizon (Thursday of week 1, after the close): first week 2, weeks 1-4 in the schedule."""
+    return F.injured_stash_inputs(F.injured_stash_fixture())
+
+
+def _chat(inp, text, **kw):
+    return gp.price_request(inp, gp.parse(text, M), opponents=F.STASH_OPP, ties=T4, **kw)
+
+
+@pytest.mark.parametrize("text", [
+    "Nick: +Both Guy -Spare claim week 9",
+    "Nick: +Chet Holmgren to IL claim week 10",
+    "Nick: +Both Guy -Spare; +Wire 0 -Bench 0 claim week 9",
+    "Nick: +Both Guy -Spare claim; +Wire 0 -Bench 0 claim week 9; weeks 9-11",
+    "Nick: +Both Guy -Spare claim week 9; +Wire 0 -Bench 0 claim week 9",
+])
+def test_lc1_claim_week_parses_and_round_trips(text):
+    r = gp.parse(text, M)
+    assert gp.format_request(r) == text
+    assert gp.parse(gp.format_request(r), M) == r
+
+
+def test_lc1_claim_wk_is_the_same_and_plain_claim_keeps_no_week():
+    a = gp.parse("Nick: +Both Guy -Spare CLAIM WK 9", M).steps[0]
+    assert (a.claim, a.claim_week, a.add, a.drop) == (True, 9, "Both Guy", "Spare")
+    b = gp.parse("Nick: +Both Guy -Spare claim", M).steps[0]
+    assert (b.claim, b.claim_week) == (True, None)
+    s = gp.parse("Nick: +Hurt Star to IL claim week 4", M).steps[0]
+    assert (s.stash, s.claim_week, s.add) == (True, 4, "Hurt Star")
+
+
+@pytest.mark.parametrize("text,why", [
+    ("Nick: +A -B claim week 9; +C -D", "comes last"),
+    ("Nick: +A -B claim week 9; +C -D claim", "comes last"),
+    ("Nick: +A -B claim week 9; +C -D claim week 10", "same Monday"),
+])
+def test_lc1_grammar_refusals(text, why):
+    with pytest.raises(gp.PriceRefused) as e:
+        gp.parse(text, M)
+    assert why in str(e.value)
+
+
+class _World:
+    """A schedule of weeks 1-6 (Monday 11-02 on), for the week limits alone."""
+    _weeks = (1, 2, 3, 4, 5, 6)
+
+    def dates(self, w):
+        d0 = _date(2026, 11, 2) + _td(days=7 * (int(w) - 1))
+        return [d0 + _td(days=k) for k in range(7)]
+
+
+CFG5 = {"postseason_format": {"stages": {**F.CFG["postseason_format"]["stages"], "regular_season": {"weeks": [1, 5]}}}}
+
+
+@pytest.mark.parametrize("chat,first,n,ok,why", [
+    # a chat horizon (the window closed): a claim now joins `first`; later ones first + 1 and + 2
+    (True, 2, 3, True, None),
+    (True, 2, 4, True, None),
+    (True, 2, 2, False, "a claim posted now joins week 2 — write `claim` (no week)"),
+    (True, 2, 1, False, "a claim posted now joins week 2"),
+    (True, 2, 5, False, "the engine prices claims up to week 4; week 5 can be priced once week 2's window closes "
+                        "(Mon 11-09)"),
+    (True, 4, 6, False, "claims are priced through the regular season (week 5)"),
+    (True, 2, 7, False, "week 7 is not in the schedule"),
+    # a Monday horizon (the window open): a move now joins `first`; a plain claim first + 1
+    (False, 2, 3, True, None),
+    (False, 2, 4, True, None),
+    (False, 2, 2, False, "a week-2 move is made in Yahoo now (this week's window) — drop `claim`"),
+    (False, 2, 1, False, "week 1's window has passed"),
+    (False, 2, 5, False, "the engine prices claims up to week 4; week 5 can be priced once week 2's window closes"),
+])
+def test_lc1_the_claim_weeks_are_advices_on_both_horizons(chat, first, n, ok, why):
+    req = gp.parse(f"Nick: +A -B claim week {n}", M)
+    if ok:
+        assert gp.claim_week_of(req, first, chat, _World(), CFG5) == n
+        assert ag.CLAIM_WEEKS == 2 and n - first in (1, 2)
+    else:
+        with pytest.raises(gp.PriceRefused) as e:
+            gp.claim_week_of(req, first, chat, _World(), CFG5)
+        assert why in str(e.value)
+
+
+def test_lc1_a_plain_claim_and_a_later_week_on_a_monday_horizon_are_two_mondays():
+    req = gp.parse("Nick: +A -B claim; +C -D claim week 4", M)
+    with pytest.raises(gp.PriceRefused, match="same Monday"):
+        gp.claim_week_of(req, 2, False, _World(), CFG5)
+    # the same week named both ways is one Monday
+    assert gp.claim_week_of(gp.parse("Nick: +A -B claim; +C -D claim week 3", M), 2, False, _World(), CFG5) == 3
+    # on a chat horizon a plain claim is the move made now: a later claim after it is fine
+    assert gp.claim_week_of(gp.parse("Nick: +A -B claim; +C -D claim week 4", M), 2, True, _World(), CFG5) == 4
+
+
+def test_lc1_a_monday_horizon_claim_two_mondays_on_equals_advices_claim_pricing(league):
+    """The fixture: a Monday move in week 1. `claim week 3` (first + 2) is AG3a's week-3 claim:
+    claim_inputs pointed at week 3 on the plan as it stands, his week-2 adds from the ledger, the same pricer."""
+    _fx, inp = league
+    res = _price(inp, "Nick: +Stash Guy -Spare claim week 3", checks=_ledger(3))
+    s = res["steps"][0]
+    assert (s["kind"], s["budget_week"], s["joins_week"]) == ("claim", 2, 3)
+    assert (s["adds_left_before"], s["adds_left_after"]) == (3, 2)
+    assert res["horizon"]["claim_week"] == 3 and res["report_weeks"] == [3]
+    assert s["joins"] == res["horizon"]["claim_joins"] == inp.world.dates(3)[0].isoformat()
+    ci = ag.claim_inputs(inp, "Nick", None, 3, 3, F.OPP, TIES)
+    p = av.price(ci, "Nick", [av.Move("Nick", "add_drop", "Stash Guy", drop="Spare")], av.Settings())[0]
+    assert s["horizon"]["dwp"] == [round(x, 6) for x in p.dwp]
+    assert s["horizon"]["weeks"] == list(ci.horizon)
+    assert s["odds"]["title"] == pytest.approx(p.title_odds(inp.drop_config, True), abs=EPS)
+
+
+def test_lc1_claim_week_next_monday_is_the_plain_claim(league):
+    """On a Monday horizon `claim week first+1` is the plain claim: the same numbers (its default report
+    weeks start at the claim week, which a plain claim's don't)."""
+    _fx, inp = league
+    a = _price(inp, "Nick: +Stash Guy -Spare claim")
+    b = _price(inp, "Nick: +Stash Guy -Spare claim week 2")
+    assert a["steps"][0]["horizon"] == b["steps"][0]["horizon"]
+    assert (a["report_weeks"], b["report_weeks"]) == ([1, 2, 3], [2, 3])
+
+
+def test_lc1_a_chat_horizon_later_claim_equals_advices_claim_pricing(chat_league):
+    """The fixture equality on a chat horizon: `claim week 3` (first + 1, a week-2 add) is claim_inputs
+    pointed at week 3 plus the same pricer, number for number."""
+    inp = chat_league
+    assert inp.kind == av.CHAT and int(inp.horizon[0]) == 2
+    res = _chat(inp, "Nick: +Wire 0 -Spare claim week 3", checks=_ledger(3))
+    s = res["steps"][0]
+    assert (s["kind"], s["budget_week"], s["joins_week"]) == ("claim", 2, 3)
+    assert res["report_weeks"] == [3, 4]
+    ci = ag.claim_inputs(inp, "Nick", None, 3, 3, F.STASH_OPP, T4)
+    p = av.price(ci, "Nick", [av.Move("Nick", "add_drop", "Wire 0", drop="Spare")], av.Settings())[0]
+    assert s["horizon"]["dwp"] == [round(x, 6) for x in p.dwp]
+    assert s["horizon"]["dpts"] == [round(x, 3) for x in p.dpts]
+    # every week before the claim joins is the baseline's
+    res2 = _chat(inp, "Nick: +Wire 0 -Spare claim week 4; weeks 4", checks=_ledger(3))
+    assert res2["steps"][0]["budget_week"] == 3 and res2["steps"][0]["joins_week"] == 4
+
+
+def test_lc1_a_move_now_then_a_later_claim_prices_the_claim_on_the_roster_after_it(chat_league):
+    """"now step; later claim" on a chat horizon: step 1 is the move he can make now (joins week 2, a
+    week-1 add), priced as before; step 2 is the week-3 claim priced on claim_inputs with step 1 as its
+    baseline (Advice's Plan shape, as the Monday branch passes its steps)."""
+    inp = chat_league
+    res = _chat(inp, "Nick: +Wire 0 -Spare; +Wire 1 -Bench 0 claim week 3", checks=_ledger(3))
+    a, b = res["steps"]
+    assert (a["kind"], a["budget_week"], a["joins_week"]) == ("chat", 1, 2)
+    assert (b["kind"], b["budget_week"], b["joins_week"]) == ("claim", 2, 3)
+    assert (a["adds_left_before"], b["adds_left_before"]) == (2, 3)       # two budget weeks, two counts
+    p1 = av.price(inp, "Nick", [av.Move("Nick", "add_drop", "Wire 0", drop="Spare")], av.Settings())[0]
+    assert a["horizon"]["dwp"] == [round(x, 6) for x in p1.dwp]
+    ci = ag.claim_inputs(inp, "Nick", gp._plan_obj("Nick", [p1]), 3, 3, F.STASH_OPP, T4)
+    assert "Spare" not in ci.managers["Nick"].roster() and "Wire 0" in ci.managers["Nick"].roster()
+    p2 = av.price(ci, "Nick", [av.Move("Nick", "add_drop", "Wire 1", drop="Bench 0")], av.Settings())[0]
+    assert b["horizon"]["dwp"] == [round(x, 6) for x in p2.dwp]
+    # a mixed request reports from the move made now; the per-week changes still telescope
+    assert res["report_weeks"] == [2, 3, 4]
+    for w in res["report_weeks"]:
+        total = next(x["dwp"] for x in res["total"]["weeks"] if x["week"] == w)
+        assert total == pytest.approx(sum(next(x["dwp"] for x in s["weeks"] if x["week"] == w) for s in (a, b)),
+                                      abs=1e-5)
+    # the claim can't drop the player step 1 adds
+    with pytest.raises(gp.PriceRefused, match="adds or places him"):
+        _chat(inp, "Nick: +Wire 0 -Spare; +Wire 1 -Wire 0 claim week 3", checks=_ledger(3))
+
+
+def test_lc1_no_adds_left_in_the_claims_budget_week(league, chat_league):
+    _fx, inp = league
+    with pytest.raises(gp.PriceRefused) as e:
+        _price(inp, "Nick: +Stash Guy -Spare claim week 3", checks=_ledger(0, used=("Old Pick", "Other", "Third")))
+    assert ("Nick has no adds left in week 2 for a week-3 claim (Old Pick, Other, Third): a claim posted during "
+            "week 2 counts in that week's budget (rule 7).") in str(e.value)
+    with pytest.raises(gp.PriceRefused, match="no adds left in week 2 for a week-3 claim"):
+        _chat(chat_league, "Nick: +Wire 0 -Spare claim week 3", checks=_ledger(0))
+    # without the ledger's count, refused (never a default)
+    with pytest.raises(gp.PriceRefused, match="ledger's count of week 2's adds is not given"):
+        _price(inp, "Nick: +Stash Guy -Spare claim week 3")
+    # the plain Monday claim still reads the week it shares with the Monday moves
+    with pytest.raises(gp.PriceRefused, match="no adds left in week 1 for a week-2 claim"):
+        _price(F.inputs(F.fixture(), nick_adds=1), "Nick: +Both Guy -Spare; +Stash Guy -Bench 0 claim week 2")
+
+
+def test_lc1_a_ledger_move_at_the_claims_window_or_later_is_refused(league):
+    _fx, inp = league
+    known = {3: {"Nick": {"add": ["Wire 2"], "drop": ["Bench 2"], "il_place": [], "il_activate": []}}}
+    inp2 = _replace(inp, plan=av.PlanSpec({**inp.plan.args, "known": known}))
+    with pytest.raises(gp.PriceRefused, match="ledger already has a move of his at week 3's window"):
+        _price(inp2, "Nick: +Stash Guy -Spare claim week 3", checks=_ledger(3))
+
+
+@pytest.mark.parametrize("text,why", [
+    ("Nick: +Bench 0 -Spare claim week 3", "on Nick's roster as of the week 3 (Mon 11-16) window"),
+    ("Nick: +Stash Guy -Wire 0 claim week 3", "not on Nick's roster as of the week 3 (Mon 11-16) window"),
+    ("Nick: +Stash Guy -Spare claim week 3; weeks 2-3", "a week-3 claim plays from week 3"),
+    ("Nick: +Stash Guy -Spare claim week 4", "week 4 is not in the schedule"),
+    ("Nick: +Both Guy -Spare claim; +Stash Guy -Bench 0 claim week 3", "same Monday"),
+])
+def test_lc1_refusals_on_a_monday_horizon(league, text, why):
+    _fx, inp = league
+    with pytest.raises(gp.PriceRefused) as e:
+        _price(inp, text, checks=_ledger(3))
+    assert why in str(e.value)
+
+
+def test_lc1_past_the_regular_season_is_refused(chat_league):
+    with pytest.raises(gp.PriceRefused, match=r"through the regular season \(week 3\)"):
+        _chat(chat_league, "Nick: +Wire 0 -Spare claim week 4", checks=_ledger(3), league_config=F.CFG)
+
+
+def test_lc1_the_text_names_the_monday_and_the_add(league, chat_league):
+    _fx, inp = league
+    d = inp.world.dates(3)[0]
+    res = _price(inp, "Nick: +Both Guy -Bench 1; +Stash Guy -Spare claim week 3", checks=_ledger(3))
+    txt = gp.summary_text(res)
+    mon = f"{d:%a %m-%d}"
+    assert f"Chat claim · joins {mon} (week 3) · uses a week-2 add." in txt
+    assert f"Step 2: add Stash Guy, drop Spare (chat claim · joins {mon} (week 3) · uses a week-2 add)" in txt
+    assert "Monday move (this week's window); adds count in week 1." in txt
+    # a claim-only request doesn't say the week the moves made now would spend
+    only = gp.summary_text(_chat(chat_league, "Nick: +Wire 0 -Spare claim week 3", checks=_ledger(3)))
+    assert "adds count in week" not in only and "uses a week-2 add" in only
+    # a plain claim on a chat horizon keeps its note; a later claim doesn't trigger it
+    assert any("changes nothing" in n for n in _chat(chat_league, "Nick: +Wire 0 -Spare claim")["notes"])
+    assert not _chat(chat_league, "Nick: +Wire 0 -Spare claim week 3", checks=_ledger(3))["notes"]
+
+
+def test_lc1_a_hold_with_a_later_claim_is_priced_separately():
+    """Out of scope (the handoff s.3): a hold and a later claim in one request are refused, as a hold and a
+    plain claim are."""
+    inp = F.returner_inputs(F.fixture(returner=True))
+    with pytest.raises(gp.PriceRefused) as e:
+        gp.price_request(inp, gp.parse("Nick: hold Hurt Guy; +Wire 0 -Bench 0 claim week 3", M), opponents=F.OPP,
+                         ties=TIES, checks=_ledger(3))
+    assert "alone" in str(e.value) or "separately" in str(e.value)

@@ -26,7 +26,7 @@ import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle
 import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
-import { cardTurn, parseCard, cardText, moveParts, resultCard, refusalReason, counterText, clean, POLL_MS,
+import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText } from "./pricing.js";
 
 const $ = (id) => document.getElementById(id);
@@ -536,10 +536,11 @@ function setLeft() {
 
 function partsEl(moves) {
   const p = el("p", "mv");
-  for (const x of moveParts(moves)) {
-    if (x.k === "sep") { p.append(document.createTextNode("; ")); continue; }
-    p.append(el("span", x.k === "add" ? "add" : x.k === "drop" ? "drop" : x.k === "il" ? "il" : "w", x.t), document.createTextNode(" "));
+  for (const x of partsLayout(moves)) {          // LC1: "claim; weeks 8-10" (no space before the "; ")
+    if (x.gap) p.append(document.createTextNode(x.gap));
+    p.append(el("span", x.k === "add" ? "add" : x.k === "drop" ? "drop" : x.k === "il" ? "il" : "w", x.t));
   }
+  p.append(document.createTextNode(" "));
   return p;
 }
 

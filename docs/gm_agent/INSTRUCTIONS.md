@@ -30,6 +30,7 @@ Every win %, title odds, points or starts number you give comes from the engine,
 Nick: +Immanuel Quickley -Pascal Siakam
 Nick: +Okongwu -Garland; +Quickley -Siakam
 Nick: +Jalen Smith -Miles Bridges claim        (a chat claim: joins next Monday, uses this week's add)
+Nick: +Jalen Smith -Miles Bridges claim week 9   (a chat claim joining week 9's Monday, posted during week 8: a week-8 add; up to two weeks after the week moves now count from; last in the request)
 Nick: +Bane IL+Edwards                          (Edwards into an open IL slot)
 Nick: +Bane -Edwards IL+Haliburton              (drop the IL occupant, Haliburton into his slot)
 Nick: +Chet Holmgren to IL                      (an injured free agent straight into an open IL slot, no drop)

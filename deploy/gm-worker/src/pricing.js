@@ -5,6 +5,7 @@
 //                                  refused (MovesRefused) when the text names another manager, or isn't
 //                                  the grammar's shape. The engine's full check runs in the job.
 //   whenLabel(snap, moves)         "Mon 12-14 window · week 8 add" / "Chat claim · joins Mon 12-14 · week 7 add"
+//                                  (LC1: "claim week 9" -> "Chat claim · joins Mon 12-21 · week 8 add")
 //   dispatchRequest(env, id)       the GitHub workflow_dispatch call: ONLY the job id as input
 //   readMessage(job, result)       the automatic turn that asks the GM for its read of a result
 //   PROPOSE_DEF                    the propose_price tool (constant text: the tools are in the cached prefix)
@@ -65,9 +66,17 @@ function md(iso) {
 
 // When the moves would happen, from the snapshot's league.move (the engine's horizon) and league.weeks.
 // A claim (or any move once the window has closed) joins the next week's Monday and uses this week's add.
+// LC1: "claim week N" joins week N's Monday and uses a week N-1 add (gm_price: one claim week a request).
+export const CLAIM_WEEK_RE = /\bclaim\s+(?:week|wk)\s*(\d{1,2})\b/i;
 export function whenLabel(snap, moves) {
   const mv = snap?.league?.move;
   if (!mv || !Number.isInteger(mv.budget_week)) return "";
+  const later = CLAIM_WEEK_RE.exec(String(moves || ""));
+  if (later) {
+    const n = Number(later[1]);
+    const day = snap?.league?.weeks?.[String(n)]?.[0];
+    return `Chat claim · joins ${day ? md(day) : `week ${n}`} · week ${n - 1} add`;
+  }
   const bw = mv.budget_week;
   const claim = mv.kind === "chat" || /\bclaim\b/i.test(String(moves || ""));
   if (claim) {
@@ -124,7 +133,9 @@ export const PROPOSE_DEF = {
     + "number the snapshot doesn't have. Never for trades. At most one an answer.",
   input_schema: { type: "object", properties: {
     moves: { type: "string", description: "His moves in the price grammar, his name first: \"Nick: +Jalen Okoro -Marcus Vance\". "
-      + "Steps separated by \"; \" and priced in order; \"claim\" at a step's end for a chat claim; \"+X IL+Y\" "
+      + "Steps separated by \"; \" and priced in order; \"claim\" at a step's end for a chat claim; \"claim week N\" "
+      + "at a step's end for a chat claim joining week N's Monday, posted during week N-1 (uses a week N-1 add): N is "
+      + "league.move.weeks[0] + 1 or + 2, one claim week a request, after the moves he can make now; \"+X IL+Y\" "
       + "(Y into an open IL slot); \"+X -Y IL+Z\"; \"+X to IL\" (an injured free agent straight into an open IL slot); "
       + "\"hold X\" first (keep a returner in IL); \"; weeks 8-10\" for the weeks to report." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },

@@ -18,6 +18,12 @@ THE GRAMMAR (one line; steps separated by ";", priced in order):
     Nick: +Okongwu -Garland; +Quickley -Siakam           step 2 priced after step 1
     Nick: +Jalen Smith -Miles Bridges claim              a chat claim: joins next Monday,
                                                          uses this week's add (rule 7)
+    Nick: +Jalen Smith -Miles Bridges claim week 9       LC1: a chat claim joining a later Monday
+                                                         (week 9's), posted during week 8: uses a
+                                                         week-8 add. N = the move's first week + 1
+                                                         or + 2 (Advice's claim weeks); `claim wk 9`
+                                                         too. Every claim in a request joins one
+                                                         Monday, and the later claims come last.
     Nick: +Bane IL+Edwards                               Edwards into an open IL slot, add Bane
     Nick: +Bane -Edwards IL+Haliburton                   drop the IL occupant, Haliburton into his slot
     Nick: +Chet Holmgren to IL                           AR3: an injured free agent straight into an
@@ -62,6 +68,12 @@ HOW IT IS PRICED (one definition each; nothing recounted):
                   with the Monday steps before it as its baseline (AG3a's
                   claim pricing: the claim joins at its window and costs
                   nothing before it), then the same pricer;
+  a later claim   (LC1, `claim week N`) the same branch pointed at week N:
+                  claim_inputs with the moves made now as its baseline (on
+                  a chat horizon too), its adds week N-1's as the ledger
+                  counts them (advice_live.adds_left, pending claims
+                  included; Checks.adds_left) -- or, when week N-1 is the
+                  week the moves made now spend, the adds left after them;
   hold            the roster plan rebuilt with the returner kept in IL at
                   this window ("il_keep" for a mid-week returner, which allows
                   other moves; "il_hold" for one back at the window, which the
@@ -95,12 +107,15 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-GRAMMAR = ("<Manager>: +<add> [-<drop>] [IL+<player>] [claim] | +<add> to IL [claim]; <next step>; ... "
+GRAMMAR = ("<Manager>: +<add> [-<drop>] [IL+<player>] [claim [week N]] | +<add> to IL [claim [week N]]; "
+           "<next step>; ... "
            "[; hold <player>] [; weeks N-M]")
 FORMS = (
     "Nick: +<add> -<drop>",
     "Nick: +<add> -<drop>; +<add> -<drop>   (steps, in order)",
     "Nick: +<add> -<drop> claim   (a chat claim: joins next Monday, uses this week's add)",
+    "Nick: +<add> -<drop> claim week 9   (a chat claim joining week 9's Monday, posted during week 8: a week-8 "
+    "add; the move's first week + 1 or + 2; last in the request)",
     "Nick: +<add> IL+<player>   (into an open IL slot)",
     "Nick: +<add> -<IL occupant> IL+<player>",
     "Nick: +<add> to IL   (an injured free agent straight into an open IL slot, no drop; add `claim` for a chat claim)",
@@ -110,7 +125,7 @@ FORMS = (
 HEAD_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s*:\s*(?P<rest>.*)$")
 WEEKS_RE = re.compile(r"^weeks?\s+(?P<a>\d{1,2})(?:\s*[-\u2013]\s*(?P<b>\d{1,2}))?$", re.I)
 HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*)$", re.I)
-CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim$", re.I)
+CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim(?:\s+(?:week|wk)\s*(?P<wk>\d{1,2}))?$", re.I)   # LC1: claim week N
 from .move_ledger import TO_IL_RE                     # AR3: "+X to IL" (S5: the ledger's one pattern)
 SELF_IL_RE = re.compile(r"^\+\s*(?P<a>\S.*?)\s+IL\+\s*(?P<b>\S.*?)$", re.I)
 REPORT_WEEKS = 3                  # the default: the next 3 weeks, AR1's grid
@@ -143,6 +158,7 @@ class StepSpec:
     hold: tuple = ()
     text: str = ""
     stash: bool = False           # AR3: "+X to IL" (add X straight into an open IL slot, no drop)
+    claim_week: Optional[int] = None  # LC1: "claim week N" (joins week N's Monday); None: plain claim or none
 
 
 @dataclass(frozen=True)
@@ -194,9 +210,10 @@ def parse(text: str, managers) -> Request:
             continue
         c = CLAIM_RE.match(seg)
         body, claim = (c["body"], True) if c else (seg, False)
+        cw = int(c["wk"]) if c and c["wk"] else None    # LC1
         t = TO_IL_RE.match(body.strip())
         if t:                                           # AR3: the honest stash
-            steps.append(StepSpec("move", add=t["add"].strip(), claim=claim, text=seg, stash=True))
+            steps.append(StepSpec("move", add=t["add"].strip(), claim=claim, text=seg, stash=True, claim_week=cw))
             continue
         try:
             p = ml.parse(f"{mgr} move: {body}", managers)
@@ -213,7 +230,7 @@ def parse(text: str, managers) -> Request:
             raise _refuse(f"{seg!r}: every step adds a player (the engine prices adds; a drop or an IL "
                           "placement alone is not priced).", forms=True)
         steps.append(StepSpec("move", add=p["add"][0], drop=(p["drop"] or [None])[0],
-                              to_il=(p["il_place"] or [None])[0], claim=claim, text=seg))
+                              to_il=(p["il_place"] or [None])[0], claim=claim, text=seg, claim_week=cw))
     if not steps:
         raise _refuse(f"{text.strip()!r}: nothing to price (no move and no hold).", forms=True)
     holds = [k for k, s in enumerate(steps) if s.kind == "hold"]
@@ -221,15 +238,25 @@ def parse(text: str, managers) -> Request:
         raise _refuse("One hold per request (name every returner in it: `hold A, B`).", forms=True)
     if holds and holds[0] != 0:
         raise _refuse("A hold is decided at the window before any move: put it first.", forms=True)
-    seen_claim = False
+    seen_claim = seen_week = False
+    named = set()
     for s in steps:
         if s.kind != "move":
             continue
+        if s.claim_week is not None:
+            seen_week = True
+            named.add(int(s.claim_week))
+        elif seen_week:
+            raise _refuse("A claim for a later Monday (`claim week N`) comes last: put the moves made now, and "
+                          "any plain `claim`, before it.", forms=True)
         if s.claim:
             seen_claim = True
         elif seen_claim:
             raise _refuse("A Monday move cannot follow a claim (the claim joins next Monday): put the Monday "
                           "moves first.", forms=True)
+    if len(named) > 1:
+        raise _refuse(f"Every claim in one request joins the same Monday (weeks {', '.join(map(str, sorted(named)))} "
+                      "named): price them separately.", forms=True)
     return Request(mgr, tuple(steps), weeks, text.strip())
 
 
@@ -240,11 +267,12 @@ def format_request(req: Request) -> str:
         if s.kind == "hold":
             parts.append("hold " + ", ".join(s.hold))
             continue
+        cl = (" claim" + (f" week {s.claim_week}" if s.claim_week is not None else "")) if s.claim else ""
         if s.stash:
-            parts.append(f"+{s.add} to IL" + (" claim" if s.claim else ""))
+            parts.append(f"+{s.add} to IL" + cl)
             continue
         x = [f"+{s.add}"] + ([f"-{s.drop}"] if s.drop else []) + ([f"IL+{s.to_il}"] if s.to_il else [])
-        parts.append(" ".join(x) + (" claim" if s.claim else ""))
+        parts.append(" ".join(x) + cl)
     if req.weeks:
         a, b = req.weeks
         parts.append(f"weeks {a}" if a == b else f"weeks {a}-{b}")
@@ -263,11 +291,15 @@ class Checks:
     reason a resolved name is not in the pool (reserved by whose claim, whose
     roster, not in PLAYERLIST), or None; used(week) -> {manager: [players]}
     for the budget week (move_ledger.adds_used); also_wanted(manager, add) ->
-    [(manager, where)] from the latest Advice."""
+    [(manager, where)] from the latest Advice; adds_left(week) -> {manager:
+    adds left in budget week `week` as things stand} (LC1: the ledger's one
+    counter, advice_live.adds_left, pending claims included) -- needed for a
+    later claim whose budget week is not the week the moves made now spend."""
     universe: Optional[Sequence[str]] = None
     why_not: Optional[Callable] = None
     used: Optional[Callable] = None
     also_wanted: Optional[Callable] = None
+    adds_left: Optional[Callable] = None
 
 
 def _resolve(typed: str, names, where: str) -> str:
@@ -432,20 +464,113 @@ def _r(x, k=6):
     return None if x is None else round(float(x), k)
 
 
-def report_weeks(first_week: int, typed: Optional[tuple], world_weeks) -> list:
+def report_weeks(first_week: int, typed: Optional[tuple], world_weeks, claim_week: Optional[int] = None) -> list:
     """The weeks to report: typed (each from the move's first week on, in the
-    schedule), else the next REPORT_WEEKS from the move's first week."""
+    schedule), else the next REPORT_WEEKS from the move's first week. LC1:
+    claim_week K (a request that is only claims joining week K, named with
+    `claim week K`: report_from) reports from K instead."""
     have = {int(w) for w in world_weeks}
+    start = int(claim_week) if claim_week is not None else int(first_week)
     if typed is None:
-        return [w for w in range(int(first_week), int(first_week) + REPORT_WEEKS) if w in have]
+        return [w for w in range(start, start + REPORT_WEEKS) if w in have]
     a, b = typed
-    if a < int(first_week):
+    if a < start:
+        if claim_week is not None:
+            raise _refuse(f"weeks {a}-{b}: a week-{start} claim plays from week {start}; the weeks before it "
+                          "cannot change.")
         raise _refuse(f"weeks {a}-{b}: a move made now plays from week {first_week}; the weeks before it "
                       "cannot change.")
     missing = [w for w in range(a, b + 1) if w not in have]
     if missing:
         raise _refuse(f"weeks {missing} are not in the schedule.")
     return list(range(a, b + 1))
+
+
+def join_week(spec: StepSpec, first: int, chat: bool) -> Optional[int]:
+    """The week a step's player joins (None for a hold): `claim week N` joins
+    week N; a plain `claim` on a Monday horizon joins next Monday (first + 1);
+    every other move -- and every move without a week on a chat horizon,
+    where a move now IS a claim -- joins `first`."""
+    if spec.kind != "move":
+        return None
+    if spec.claim_week is not None:
+        return int(spec.claim_week)
+    return int(first) + 1 if spec.claim and not chat else int(first)
+
+
+def last_regular_week(league_config: dict = None) -> int:
+    """The last regular-season week (config postseason_format.stages: the
+    ranges' own reader, as advice_goals.goals_for limits its claim weeks)."""
+    from .hub_v2 import ranges as rg
+    return int(rg.stage_weeks_cfg(league_config)["ros"][1])
+
+
+def _monday(world, w: int) -> Optional[str]:
+    """Week w's first day (its Monday), ISO; None when w is not in the schedule."""
+    if int(w) not in {int(x) for x in world._weeks}:
+        return None
+    return world.dates(int(w))[0].isoformat()
+
+
+def _window_of(world, w: int) -> str:
+    d = _monday(world, w)
+    return f"week {w}" + (f" ({_md(d)})" if d else "")
+
+
+def claim_week_of(req: Request, first: int, chat: bool, world, league_config: dict = None) -> Optional[int]:
+    """LC1: the one later Monday the request's claims join (a week after
+    `first`), or None when every move joins `first`. Each `claim week N` is
+    checked against Advice's claim weeks (advice_goals.goals_for: first + 1
+    through first + advice_goals.CLAIM_WEEKS, in the schedule, in the regular
+    season). RAISES PriceRefused with the reason."""
+    from . import advice_goals as ag
+    have = {int(x) for x in world._weeks}
+    first = int(first)
+    last_reg = None
+    for s in req.steps:
+        if s.kind != "move" or s.claim_week is None:
+            continue
+        n = int(s.claim_week)
+        if n <= first:
+            if chat:
+                why = f"a claim posted now joins week {first} \u2014 write `claim` (no week)."
+            elif n == first:
+                why = f"a week-{first} move is made in Yahoo now (this week's window) \u2014 drop `claim`."
+            else:
+                why = (f"week {n}'s window has passed: a move made now plays from week {first}, and a plain "
+                       f"`claim` joins week {first + 1}.")
+            raise _refuse(f"{s.text!r}: {why}")
+        if n not in have:
+            raise _refuse(f"{s.text!r}: week {n} is not in the schedule.")
+        if last_reg is None:
+            last_reg = last_regular_week(league_config)
+        if n > last_reg:
+            raise _refuse(f"{s.text!r}: claims are priced through the regular season (week {last_reg}), as "
+                          f"Advice's claim weeks are; week {n} is past it.")
+        if n > first + ag.CLAIM_WEEKS:
+            # week n is first + 1 or + 2 once the move's first week is n - 2: once week n - 3's window closes
+            k = n - ag.CLAIM_WEEKS - 1
+            d = _monday(world, k)
+            raise _refuse(f"{s.text!r}: the engine prices claims up to week {first + ag.CLAIM_WEEKS}; week {n} "
+                          f"can be priced once week {k}'s window closes" + (f" ({_md(d)})" if d else "") + ".")
+    later = sorted({j for j in (join_week(s, first, chat) for s in req.steps) if j is not None and j > first})
+    if len(later) > 1:
+        raise _refuse(f"Every claim in one request joins the same Monday (here weeks {', '.join(map(str, later))}; "
+                      f"a plain `claim` joins week {first + 1} while this week's window is open): price them "
+                      "separately.")
+    return later[0] if later else None
+
+
+def report_from(req: Request, first: int, chat: bool, claim_week: Optional[int]) -> Optional[int]:
+    """The claim week the default report starts from (report_weeks'
+    claim_week): K when the request is only moves joining week K and at least
+    one names it (`claim week K`); else None (from the move's first week, as
+    before LC1: a plain claim keeps its report weeks)."""
+    if claim_week is None:
+        return None
+    if any(s.kind != "move" or join_week(s, first, chat) != claim_week for s in req.steps):
+        return None
+    return int(claim_week) if any(s.claim_week is not None for s in req.steps) else None
 
 
 def _odds(inputs, r: dict, regular_season: bool) -> dict:
@@ -496,13 +621,14 @@ def _plan_obj(manager: str, priced: Sequence):
 
 def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ties: Mapping,
                   rules=None, checks: Checks = None, regular_season: bool = True,
-                  window_label: str = None) -> dict:
+                  window_label: str = None, league_config: dict = None) -> dict:
     """The request priced on `inputs` (advice_live.build's, or a fixture's).
     opponents: {manager: {week: opponent or None}} and ties {(manager, week):
     tie value} over every reported week and the claim weeks (advice_live.
     opponents_for). rules: advice_goals.NoiseRules (None: the bar is not
     reported). Returns the JSON-able result (numbers only; summary_text makes
-    the text). Raises PriceRefused."""
+    the text). league_config: only for a later claim's regular-season limit
+    (default the loaded config). Raises PriceRefused."""
     from . import advice_goals as ag, advice_v2 as av
     settings = settings or av.Settings()
     checks = checks or Checks()
@@ -512,26 +638,28 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     w1, w2 = inputs.horizon
     chat = inputs.kind == av.CHAT
     first = int(w1)
-    weeks = report_weeks(first, req.weeks, inputs.world._weeks)
+    K_req = claim_week_of(req, first, chat, inputs.world, league_config)      # LC1
+    weeks = report_weeks(first, req.weeks, inputs.world._weeks, report_from(req, first, chat, K_req))
     if not weeks:
         raise _refuse("No week left to report.")
     opp_m = {int(w): opponents[m][int(w)] for w in weeks}
     tie_m = {int(w): float(ties.get((m, int(w)), 0.5)) for w in weeks}
     label = window_label or f"week {first}"
     notes = []
-    if chat and any(s.claim for s in req.steps):
+    if chat and any(s.kind == "move" and s.claim and s.claim_week is None for s in req.steps):
         notes.append(f"The window has closed: every move now is a chat claim joining week {first}'s Monday "
                      "(\"claim\" changes nothing).")
     base0 = ag.plan_weeks(inputs, m, av._plan(inputs), weeks, settings, opp_m, tie_m)
     cur, done, out_steps, monday_priced = inputs, [], [], []
     t0 = time.perf_counter()
-    claims = [s for s in req.steps if s.kind == "move" and s.claim and not chat]
-    for k, spec in enumerate([s for s in req.steps if not (s.kind == "move" and s.claim and not chat)], 1):
+    later = lambda s: s.kind == "move" and join_week(s, first, chat) > first      # a claim joining a later Monday
+    claims = [s for s in req.steps if later(s)]
+    for k, spec in enumerate([s for s in req.steps if not later(s)], 1):
         ts = time.perf_counter()
         if spec.kind == "hold":
             out_steps.append(_hold_step(cur, m, spec, weeks, settings, opp_m, tie_m, rules, regular_season,
-                                        has_moves=any(s.kind == "move" and not (s.claim and not chat)
-                                                      for s in req.steps), has_claims=bool(claims)))
+                                        has_moves=any(s.kind == "move" and not later(s) for s in req.steps),
+                                        has_claims=bool(claims)))
             if out_steps[-1]["known"] is not None:
                 cur = replace(cur, prior={**cur.prior, m: av.merge_known(cur.prior.get(m) or {},
                                                                          out_steps[-1]["known"])})
@@ -552,6 +680,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                      "describe": mo.describe()},
             "activation": step, "followup_drop": p.followup_drop, "followup_standin": bool(p.followup_standin),
             "budget_week": int(w1) - (1 if chat else 0), "joins_week": first,
+            "joins": _monday(inputs.world, first),
             "adds_left_before": int(st.adds_left), "adds_left_after": int(st.adds_left) - 1,
             "horizon": {"weeks": [w1, w2], "dwp": [_r(x) for x in p.dwp],
                         "wp_base": [_r(x) for x in p.wp_base], "dpts": [_r(x, 3) for x in p.dpts],
@@ -576,16 +705,28 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
             raise _refuse("A hold and a claim in one request are not priced yet (the claim's baseline is "
                           "Advice's plan shape, which carries a hold only as Advice decides it). Price them "
                           "separately.")
-        K = first + 1
+        K = int(K_req)                                  # first + 1 for a plain claim; LC1: `claim week K`
         if K not in inputs.world._weeks:
             raise _refuse(f"A claim now would join week {K}, which is not in the schedule.")
         claim_week = K
-        left = int(cur.managers[m].adds_left)
+        if K - 1 == first - (1 if chat else 0):
+            # the week the moves made now spend: his adds left after them (the inputs' own count)
+            left, spent = int(cur.managers[m].adds_left), [d["add"] for d in done if d.get("add")]
+        else:
+            # LC1: a later budget week -- the ledger's one counter, as Advice's claim weeks read it
+            if checks.adds_left is None:
+                raise _refuse(f"A week-{K} claim uses a week-{K - 1} add, and the ledger's count of week "
+                              f"{K - 1}'s adds is not given here.")
+            counts = checks.adds_left(K - 1) or {}
+            if m not in counts:
+                raise _refuse(f"The ledger's count of week {K - 1}'s adds has no row for {m}.")
+            left, spent = int(counts[m]), []
         if left <= 0:
-            used = (checks.used(first) or {}).get(m, []) if checks.used else []
-            raise _refuse(f"{m} has no adds left in week {first} for a claim"
-                          + (f" ({', '.join(list(used) + [d['add'] for d in done])})" if used or done else "")
-                          + ": a claim posted now counts in this week's budget (rule 7).")
+            used = (checks.used(K - 1) or {}).get(m, []) if checks.used else []
+            names = list(used) + spent
+            raise _refuse(f"{m} has no adds left in week {K - 1} for a week-{K} claim"
+                          + (f" ({', '.join(names)})" if names else "")
+                          + f": a claim posted during week {K - 1} counts in that week's budget (rule 7).")
         cw = sorted({K, K + 1} & set(inputs.world._weeks))
         missing = [mm for mm in inputs.managers if any(w not in (opponents.get(mm) or {}) for w in cw)]
         if missing:
@@ -598,8 +739,8 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
         ccur = ci
         for spec in claims:
             ts = time.perf_counter()
-            mo, n = resolve_move(ccur, m, spec, done, checks, budget_week=first,
-                                 window=f"week {K}", chat=True, settings=settings)
+            mo, n = resolve_move(ccur, m, spec, done, checks, budget_week=K - 1,
+                                 window=_window_of(inputs.world, K), chat=True, settings=settings)
             p = av.price(ccur, m, [mo], settings)[0]
             step = av.activation_step(ccur, m)
             P = av._plan(ccur, av.known_for(mo, K, p.followup_drop, ccur.horizon[1], step=step))
@@ -611,7 +752,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                 "move": {"kind": mo.kind, "add": mo.add, "drop": mo.drop, "to_il": mo.to_il,
                          "describe": mo.describe()},
                 "activation": step, "followup_drop": p.followup_drop, "followup_standin": bool(p.followup_standin),
-                "budget_week": first, "joins_week": K,
+                "budget_week": K - 1, "joins_week": K, "joins": _monday(inputs.world, K),
                 "adds_left_before": int(st.adds_left), "adds_left_after": int(st.adds_left) - 1,
                 "horizon": {"weeks": list(ccur.horizon), "dwp": [_r(x) for x in p.dwp],
                             "wp_base": [_r(x) for x in p.wp_base], "dpts": [_r(x, 3) for x in p.dpts],
@@ -651,7 +792,8 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
         acts.append({"back": list(v.get("activated") or []), "drops": list(v.get("activation_drops") or [])})
     return {"manager": m, "request": format_request(req), "horizon": {
                 "kind": "chat" if chat else "monday", "weeks": [w1, w2], "first_week": first,
-                "budget_week": first - (1 if chat else 0), "claim_week": claim_week},
+                "budget_week": first - (1 if chat else 0), "claim_week": claim_week,
+                "claim_joins": _monday(inputs.world, claim_week) if claim_week else None},
             "report_weeks": weeks, "steps": [{k: v for k, v in s.items() if k != "known"} for s in out_steps],
             "total": total, "notes": notes, "pricing_seconds": round(time.perf_counter() - t0, 2),
             "settings": {"seed": settings.seed, "price_sims": settings.price_sims,
@@ -858,12 +1000,18 @@ def price_live(base_path=".", text: str = "", now: datetime = None, ctx=None, wi
     req = parse(text, ctx.managers)
     inp, hz = ctx.inputs, ctx.hz
     first = int(hz.weeks[0])
-    weeks = report_weeks(first, req.weeks, inp.world._weeks)
-    ow = sorted(set(weeks) | {w for w in (first + 1, first + 2) if w in inp.world._weeks})
+    chat = getattr(hz, "kind", None) == "chat"
+    K = claim_week_of(req, first, chat, inp.world)                         # LC1 (refused here, before loading more)
+    weeks = report_weeks(first, req.weeks, inp.world._weeks, report_from(req, first, chat, K))
+    sched = {int(w) for w in inp.world._weeks}
+    ow = sorted(set(weeks) | ({first + 1, first + 2} & sched) | ({K, K + 1} & sched if K else set()))
     opp, ties = ctx.opponents(ow)
     latest = ctx.advice_latest()
+    from . import move_ledger as ml
+    budget = ml.roster_shape()[2]
     checks = Checks(universe=list(ctx.world.universe), why_not=_why_not_fn(ctx), used=ctx.adds_used,
-                    also_wanted=_also_wanted_fn(latest))
+                    also_wanted=_also_wanted_fn(latest),
+                    adds_left=lambda w: al.adds_left(ctx.world, ctx.rows, ctx.states, int(w), budget, ctx.managers))
     regular = al.phase_of(first) == "regular_season"
     try:
         rules = ag.NoiseRules.from_config()
@@ -916,6 +1064,11 @@ def _md(iso: str) -> str:
     return f"{d:%a} {d:%m-%d}"
 
 
+def _joins(iso: Optional[str], week: int) -> str:
+    """"Mon 12-21 (week 9)", or "week 9's Monday" without a date."""
+    return f"{_md(iso)} (week {week})" if iso else f"week {week}'s Monday"
+
+
 def _week_lines(xs: list) -> list:
     out = []
     for x in xs:
@@ -957,7 +1110,12 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             else f"chat claim (joins week {h['first_week']}'s Monday)")
     src = res.get("sources") or {}
     L.append(f"**Price:** `{res['request']}`")
-    L.append(f"{kind}; adds count in week {h['budget_week']}. Priced {res.get('as_of', '')[:16].replace('T', ' ')} "
+    now = any(s["kind"] in ("monday", "chat", "hold") for s in res["steps"])
+    K = h.get("claim_week")
+    head = f"{kind}; adds count in week {h['budget_week']}." if now else ""
+    if K:                                                   # LC1: the claim's Monday and add, said once
+        head += (" " if head else "") + f"Chat claim \u00b7 joins {_joins(h.get('claim_joins'), K)} \u00b7 uses a week-{K - 1} add."
+    L.append(f"{head} Priced {res.get('as_of', '')[:16].replace('T', ' ')} "
              f"Pacific on the tags and stakes of run {src.get('tags_run', '?')}.")
     for n in res.get("notes") or []:
         L.append(n)
@@ -976,7 +1134,8 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
         mo = s["move"]
         what = f"Step {s['step']}: {mo['describe']}"
         if s["kind"] == "claim":
-            what += f" (chat claim: joins week {s['joins_week']}'s Monday, uses a week-{s['budget_week']} add)"
+            what += (f" (chat claim \u00b7 joins {_joins(s.get('joins'), s['joins_week'])} \u00b7 uses a "
+                     f"week-{s['budget_week']} add)")
         L.append(what + f"; week {s['budget_week']} adds left {s['adds_left_before']} \u2192 {s['adds_left_after']}")
         if s.get("activation"):
             a = s["activation"]

@@ -60,9 +60,23 @@ export function moveParts(moves) {
   });
   return out;
 }
-// "+ C to IL claim" -> "+ C", "to IL", "claim" (the words after a name)
+// The parts as the cards draw them: each with the text before it ("" first, "; " after a step's end,
+// else " "). 12-03 live: the cards read "claim ; weeks 8-10"; now "claim; weeks 8-10".
+export function partsLayout(moves) {
+  const out = [];
+  let gap = "";
+  for (const x of moveParts(moves)) {
+    if (x.k === "sep") { gap = "; "; continue; }
+    out.push({ ...x, gap: out.length ? (gap || " ") : "" });
+    gap = "";
+  }
+  return out;
+}
+export const partsLine = (moves) => partsLayout(moves).map((x) => x.gap + x.t).join("");
+
+// "+ C to IL claim" -> "+ C", "to IL", "claim" (the words after a name); LC1: "claim week 9" stays one word
 function tail(p) {
-  const m = /^(.*?)(\s+to IL)?(\s+claim)?$/i.exec(p.t);
+  const m = /^(.*?)(\s+to IL)?(\s+claim(?:\s+(?:week|wk)\s*\d{1,2})?)?$/i.exec(p.t);
   const out = [{ k: p.k, t: m[1] }];
   if (m[2]) out.push({ k: "word", t: m[2].trim() });
   if (m[3]) out.push({ k: "word", t: m[3].trim() });
@@ -77,6 +91,34 @@ const signed = (x, dp = 1, unit = "%") => {
   return s + (unit === "%" ? "%" : "");
 };
 const cls = (x) => (x > 0.0005 ? "up" : x < -0.0005 ? "dn" : "");
+
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// "Mon 12-21" from an ISO day (the Worker's src/pricing.js md: the confirm card and the result card read alike)
+export function md(iso) {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(iso || ""));
+  if (!m) return "";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return `${DOW[d.getUTCDay()]} ${m[2]}-${m[3]}`;
+}
+
+// When, as the confirm card says it (whenLabel), from the result: the claim step's Monday and add week
+// (LC1: a later claim's), else the move made now's ("Mon 12-14 window · week 8 add"). A result from an
+// engine before LC1 has no "joins": "joins week 9" / "Monday window · week 8".
+export function whenOfResult(j) {
+  const steps = Array.isArray(j?.steps) ? j.steps : [];
+  const hz = j?.horizon || {};
+  const lastOf = (f) => [...steps].reverse().find(f);
+  const claim = lastOf((s) => s.kind === "claim");
+  const add = (s) => (Number.isInteger(s?.budget_week) ? ` · week ${s.budget_week} add` : "");
+  if (claim || hz.kind === "chat") {
+    const s = claim || lastOf((x) => x.kind === "chat");
+    const joins = s?.joins ? md(s.joins) : s?.joins_week ? `week ${s.joins_week}` : "";
+    return `Chat claim${joins ? ` · joins ${joins}` : ""}${add(s)}`;
+  }
+  const s = lastOf((x) => x.kind === "monday");
+  if (s?.joins) return `${md(s.joins)} window${add(s)}`;
+  return `Monday window${hz.first_week ? ` · week ${hz.first_week}` : ""}`;
+}
 
 // "7:42 AM" on the league clock
 export function clock(iso) {
@@ -93,12 +135,7 @@ export function resultCard(res, moves, pid = null, job = null) {
   const j = res?.result || {};
   const steps = Array.isArray(j.steps) ? j.steps : [];
   const total = j.total || {};
-  const hz = j.horizon || {};
-  const claim = hz.kind === "chat" || steps.some((s) => s.kind === "claim");
-  const last = steps[steps.length - 1];
-  const when = claim
-    ? `Chat claim${last?.joins_week ? ` · joins week ${last.joins_week}` : ""}`
-    : `Monday window${hz.first_week ? ` · week ${hz.first_week}` : ""}`;
+  const when = whenOfResult(j);
   const at = clock(res?.priced_at);
   const sub = `${when}${at ? ` · priced ${at}` : ""}${res?.run ? ` on ${res.run}` : ""}`;
   const rows = [];
