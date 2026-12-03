@@ -621,8 +621,12 @@ def test_the_page_shows_min_and_min_delta_in_form(synm):
     for k in ("min", "mind"):
         assert re.search(rf'<th class="v2-dc v2-g-form v2-g-all" data-k="d_{k}"><button type="button" class="v2-tap" '
                          rf'data-sort="d_{k}" data-colh="roster\|{k}"', h)          # 5d1 s.5: + its definition
-    assert "<b>MIN</b>: Minutes per game in his NBA games this season." in h
-    assert "<b>MIN \u0394</b>: His minutes per game over the last 14 days minus his season" in h
+    # 5d1 s.5: the definitions are the page's one copy (#v2-coldefs), read by the header popovers
+    defs = json.loads(re.search(r'<script type="application/json" id="v2-coldefs">(.*?)</script>', h, re.S)
+                      .group(1).replace("<\\/", "</"))
+    assert defs["roster|min"] == ["MIN", "Minutes per game in his NBA games this season."]
+    assert defs["roster|mind"][0] == "MIN \u0394" and \
+        defs["roster|mind"][1].startswith("His minutes per game over the last 14 days minus his season")
 
 
 def test_compares_min_row_more_is_better(synm):

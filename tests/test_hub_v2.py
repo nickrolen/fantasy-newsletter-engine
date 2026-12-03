@@ -976,7 +976,9 @@ def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
         assert f"teams/{m}" in routes
     for href in set(re.findall(r'href="#/([^"]*)"', h)):
         assert dyn_route(href) in routes
-    assert "http://" not in h and "https://" not in h and "lore:" not in h
+    gm = v2data.gm_chat_url()                      # 12-02: the GM chat's own address, the one external link
+    ext = h.replace(f'href="{gm}"', "") if gm else h
+    assert "http://" not in ext and "https://" not in ext and "lore:" not in h
     assert not tap_violations(h)
     for a in [a for a in re.findall(r"<svg\b([^>]*)>", h) if re.search(r'class="lh-(chart|spark)', a)]:
         assert re.search(r'aria-label="[^"]{10,}"', a), a

@@ -317,9 +317,11 @@ def test_real_the_same_range_gives_the_same_numbers_everywhere():
     sched = v2["sched"]
     # Next week's startable is Team > Schedule's for that week
     nw = v2["next_week"]
-    if nw and nw["cards"]:
+    cards = (nw or {}).get("cards") or po["moved"].get("next_week.cards") or []   # S4: the cards ride in the side file
+    if nw:
+        assert cards, "next week has a week but no matchup cards"
         i = [w["w"] for w in sched["weeks"]].index(nw["week"])
-        for c in nw["cards"]:
+        for c in cards:
             for s in (c["a"], c["b"]):
                 assert s["starts"] == sched_t[s["m"]]["ov"][i]["starts"]
     # Market's range games are the Players' Schedule columns for the same free agent

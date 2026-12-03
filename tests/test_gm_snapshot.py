@@ -221,6 +221,7 @@ def test_the_rules_digest_names_the_champion_and_rule_16():
     assert "League Champion" in t and "carries to the next window" in t and "pick is traded only for a pick" in t
 
 
+@pytest.mark.slow                                  # 12-03: ~8 s on Nick's laptop (the fast tier's 8 s limit)
 @pytest.mark.real
 def test_the_real_snapshot_has_every_team_and_fits():
     snap = gs.build_live(ROOT)
