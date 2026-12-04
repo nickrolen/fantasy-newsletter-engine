@@ -60,9 +60,11 @@ from . import front_office as pfo
 # row-min) of height. tests/test_hub_v2.py checks both halves. Chart tap
 # strips (lh-c-hit) are the design's per-point hit areas: full plot height,
 # keyboard-reachable, as wide as the point's share of the axis.
+# HF1 (12-03, reviewer): "v2-fe-b", the flags' Copy buttons (min-height: --tap-min)
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
-               "v2-oddslink", "v2-rank-team", "v2-tc-link", "v2-mc-link") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
+               "v2-oddslink", "v2-rank-team", "v2-tc-link", "v2-mc-link",
+               "v2-fe-b") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
     + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES + pfo.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
