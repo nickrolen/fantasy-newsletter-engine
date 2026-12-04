@@ -43,6 +43,15 @@ while the pattern holds (the passed-return flow dedupes by title and closes an
 issue tonight's run no longer lists: an entry set, or the pattern faded).
 NEVER applied without Nick's entry.
 
+"NO ENTRY" (HF1, 12-03): Nick's `Rest: <player> no entry` (config/
+INJURY_OVERRIDES.json "rest_no_entry", scripts/overrides.py) says he looked
+at the flag and wants no rest entry. scan leaves the player out while it
+HOLDS, and flags him again (if the flag's rule still holds) once it is
+STRENGTHENED: he sat another second night after a played first night ON OR
+AFTER the day of the "no entry" (the flag Nick answered counted through the
+day before). no_entry_holds is the one definition; the hub's "still open"
+filter (modules/open_flags) calls it. A rest entry for him replaces it.
+
 THE NBA REPORT'S REASON is context only (IA2 C): a second night he sat that a
 stored report listed him for shows its reason ("the report gave Rest on
 11-24"). It never sets or decides anything.
@@ -155,17 +164,45 @@ def flagged(c: Counts, cfg: dict) -> bool:
     return sum(1 for _d, s in last if s) >= int(cfg["sat_at_least"])
 
 
+def no_entry_on(entry: dict) -> date:
+    """A "no entry"'s day (its "on", YYYY-MM-DD). Missing RAISES."""
+    v = entry.get("on")
+    try:
+        return date.fromisoformat(str(v).strip()[:10])
+    except ValueError:
+        raise ValueError(f"the \"no entry\" for {entry.get('player_name')} has no \"on\" date "
+                         f"(config/INJURY_OVERRIDES.json rest_no_entry): {v!r}") from None
+
+
+def no_entry_holds(on: date, recent) -> bool:
+    """THE definition (HF1): a "no entry" made on `on` holds until he sits a
+    back-to-back second night after a played first night on or after `on`
+    (strengthened). recent: [(second night, sat)] as Counts.recent, dates or
+    ISO strings; None (a flag row from before HF1): it holds."""
+    for d, sat in recent or ():
+        d = d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
+        if sat and d >= on:
+            return False
+    return True
+
+
+def last_count(c: Counts, cfg: dict) -> tuple:
+    """(sat, of) over his last `last_second_nights` second nights after a
+    played first night: the flag's own count ("2 of his last 4")."""
+    last = c.recent[-int(cfg["last_second_nights"]):]
+    return sum(1 for _d, s in last if s), len(last)
+
+
 def title(name: str) -> str:
     """Stable while the pattern holds (the passed-return flow dedupes by title)."""
     return f"{name} keeps sitting back-to-back second nights: a rest entry?"
 
 
 def body(name: str, c: Counts, past: Dict[str, Counts], reasons: List[str], cfg: dict) -> str:
-    last = c.recent[-int(cfg["last_second_nights"]):]
-    k = sum(1 for _d, s in last if s)
+    k, n_last = last_count(c, cfg)
     seasons = [f"{s}: {x.text()}" for s, x in sorted(past.items(), reverse=True) if x.after_played][:3]
     lines = [f"{name} sat {c.text()} back-to-back second nights this season (the second nights after he "
-             f"played the first; {k} of his last {len(last)})"
+             f"played the first; {k} of his last {n_last})"
              + (f" ({'; '.join(seasons)}, the nights a league manager rostered him)" if seasons else "")
              + ".",
              "",
@@ -174,12 +211,13 @@ def body(name: str, c: Counts, past: Dict[str, Counts], reasons: List[str], cfg:
              f"{c.one_game_misses}. The logs can't tell a rest day from a one-game knock."]
     if reasons:
         lines.append("The NBA report: " + "; ".join(reasons) + ".")
-    lines += ["",
-              f"To treat it as a pattern: `Rest: {name} b2b` (he sits every second night; add "
-              f"` review MM/DD` for a review date other than the default). For a maintenance day "
-              f"now and then instead: `Rest: {name} 1 in 4`.",
-              "Nothing changes until you enter one. This issue closes by itself once an entry is set "
-              "or the pattern fades."]
+    from .open_flags import entries_md                   # HF1: the entries' one definition
+    lines += ["", entries_md({"kind": "rest-flag", "player": name}),
+              "(A rest entry takes ` review MM/DD` at the end for a review date other than the default.)",
+              "",
+              "Nothing changes until you enter one. This issue closes by itself once an entry is set, "
+              "you answer `no entry` (it stays closed unless he sits another second night), or the "
+              "pattern fades."]
     return "\n".join(lines)
 
 
@@ -202,13 +240,17 @@ def report_reasons(report_rows: Iterable[dict], name: str, nights: Iterable[date
 
 
 def scan(data, actuals: dict, through: date, rest_entries: Iterable[str], cfg: dict,
-         report_rows: Iterable[dict] = (), history: Optional[list] = None) -> dict:
+         report_rows: Iterable[dict] = (), history: Optional[list] = None,
+         no_entries: Optional[dict] = None) -> dict:
     """Every rostered player's counts this season, and the flags.
 
     {"players": {name: {"manager", "team", "second_nights", "after_played",
-    "sat", "one_game_misses", "recent", "has_entry"}}, "flags": [{"player",
-    "title", "body", "counts"}], "missing": [names with no actuals or team]}.
-    rest_entries: the players with a rest entry (never flagged). history: the
+    "sat", "one_game_misses", "recent", "has_entry", "no_entry"}}, "flags":
+    [{"player", "title", "body", "counts", "last": [sat, of], "recent":
+    [[YYYY-MM-DD, sat]]}], "missing": [names with no actuals or team]}.
+    rest_entries: the players with a rest entry (never flagged). no_entries
+    (HF1): {player: the day of his "no entry"}; he is flagged only once it no
+    longer holds (no_entry_holds). history: the
     HISTORICAL_PLAYERLOG rows (default data.historical_playerlog), read only
     for the flagged players."""
     from .data_loader import PlayerIndex
@@ -218,6 +260,7 @@ def scan(data, actuals: dict, through: date, rest_entries: Iterable[str], cfg: d
                          for r in data.playerlist.to_dict("records") if r.get("player_nba_team")})
     dates = team_season_dates(data)
     have = PlayerIndex({n: True for n in rest_entries})
+    nope = PlayerIndex(dict(no_entries or {}))
     out = {"players": {}, "flags": [], "missing": []}
     hits = []
     for m, names in sorted(data.get_current_rosters().items()):
@@ -229,12 +272,13 @@ def scan(data, actuals: dict, through: date, rest_entries: Iterable[str], cfg: d
                 continue
             c = season_counts(days, dates[team], through)
             entry = have.get(n) is not None
+            ne = nope.get(n)
             out["players"][n] = {"manager": m, "team": team, "second_nights": c.second_nights,
                                  "after_played": c.after_played, "sat": c.sat,
                                  "one_game_misses": c.one_game_misses, "off_schedule": c.off_schedule,
                                  "recent": [[d.isoformat(), s] for d, s in c.recent],
-                                 "has_entry": entry}
-            if not entry and flagged(c, cfg):
+                                 "has_entry": entry, "no_entry": ne.isoformat() if ne else None}
+            if not entry and flagged(c, cfg) and (ne is None or not no_entry_holds(ne, c.recent)):
                 hits.append((n, c))
     if hits:
         past = history_index(history if history is not None else (data.historical_playerlog or []),
@@ -244,7 +288,8 @@ def scan(data, actuals: dict, through: date, rest_entries: Iterable[str], cfg: d
             sat_nights = [d for d, s in c.recent if s]
             out["flags"].append({"player": n, "title": title(n),
                                  "body": body(n, c, past.get(n) or {}, report_reasons(rows, n, sat_nights), cfg),
-                                 "counts": c.text()})
+                                 "counts": c.text(), "last": list(last_count(c, cfg)),
+                                 "recent": [[d.isoformat(), s] for d, s in c.recent]})
     return out
 
 

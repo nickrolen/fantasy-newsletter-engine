@@ -38,7 +38,8 @@ apply  reads the event (the issue that fired the workflow, its author, the
        (this week's win % and the title odds before anything was applied, for
        the effect), and under the workflow applied=true|false, cause=... and
        facts_only=true|false to $GITHUB_OUTPUT. facts_only is true when every
-       entry applied is a trade-block entry: it changes no price, so the
+       entry applied is a trade-block entry, a journal entry or (HF1) a rest
+       flag's "no entry": it changes no price, so the
        refresh is `nightly.py --refresh --facts-only` (the hub's facts
        rebuilt, the line and title odds not re-priced). A refusal exits 0: it
        is not a failed run.
@@ -194,6 +195,8 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
             ch = ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue)
         elif f == "rest-remove":
             ch = ov.remove_rest_change(base, p["name"], now=now, by=by, issue=issue)
+        elif f == "rest-no-entry":                       # HF1: changes no price
+            ch = ov.rest_no_entry_change(base, p["name"], now=now, by=by, issue=issue)
         else:
             ch = ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
         ov.apply(base, ch)
@@ -218,6 +221,9 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
         comment = (f"**Applied:** {ch.get('action')} {ch.get('player')} (`config/INJURY_OVERRIDES.json`)."
                    f"\n\n(The full comment could not be written: {type(e).__name__}: {e}.) The hub "
                    f"refreshes now ({cause}); its effect follows in a second comment.")
+    if ch["action"] == "rest-no-entry":                   # HF1: nothing to price, the hub's flags only
+        return {"verdict": "applied", "cause": cause, "comment": comment, "facts_only": True,
+                "no_entry": True}
     return {"verdict": "applied", "cause": cause, "comment": comment, "facts_only": False}
 
 
@@ -291,6 +297,7 @@ def snapshot(base: Path, now: datetime) -> dict:
 
 FACTS_ONLY_OK = "No prices change; the hub's trade block is updated."
 JOURNAL_OK = "No prices change; the journal entry is saved (the hub does not show the journal)."   # G1
+NO_ENTRY_OK = "No prices change; the hub's flags are updated."                                     # HF1
 
 
 def effect_text(before: dict, after: dict, run_row) -> str:
@@ -430,6 +437,8 @@ def cmd_apply(a) -> int:
                 act["facts_only"] = bool(res["facts_only"])
                 if res.get("journal"):
                     act["journal"] = True                # G1: the effect comment says so
+                if res.get("no_entry"):
+                    act["no_entry"] = True               # HF1: the effect comment says so
                 causes.append(res["cause"])
             else:
                 act["label"] = REFUSED_LABEL
@@ -473,6 +482,8 @@ def cmd_effect(a) -> int:
                if x.get("verdict") == "applied"]
     if text == FACTS_ONLY_OK and applied and all(x.get("journal") for x in applied):
         text = JOURNAL_OK
+    elif text == FACTS_ONLY_OK and applied and all(x.get("no_entry") for x in applied):
+        text = NO_ENTRY_OK
     (out / "effect.md").write_text(text + "\n", encoding="utf-8")
     print(text)
     return 0

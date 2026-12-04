@@ -524,7 +524,9 @@ def fa_value_view(tv: dict, prices: tuple, managers: list, fa: list) -> dict:
 
 def home_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
     """5e: v2["home"] = {"nightly": Last night . Tonight, "window": Moves
-    window} (modules/hub_v2/home.py), each SOFT ON ITS OWN: a failure leaves
+    window, "flags": HF1's open flags (modules/open_flags.hub_view; shown to
+    the commissioner's "I'm..." only)} (modules/hub_v2/home.py), each SOFT ON
+    ITS OWN: a failure leaves
     {"error"} (the card says "Couldn't update", the run row names it:
     soft_notes) and never v2_error. Pops v2["_swing"]. Returns v2["home"]."""
     from . import home
@@ -544,7 +546,8 @@ def home_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         return k
     c = dict(ctx, card_of=card_of, swing_raw=raw)
     out = {}
-    for k, fn, label in (("nightly", home.nightly, "LAST NIGHT \u00b7 TONIGHT"), ("window", home.window, "MOVES WINDOW")):
+    for k, fn, label in (("nightly", home.nightly, "LAST NIGHT \u00b7 TONIGHT"), ("window", home.window, "MOVES WINDOW"),
+                         ("flags", home.flags, "FLAGS")):
         try:
             out[k] = fn(c)
         except Exception as e:                   # noqa: BLE001 -- a Home card fails softly (5e)
@@ -567,7 +570,7 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
         lg = v2.get("league") or {}
         return lg[k] if k in lg else moved.get(f"league.{k}")
     out = []
-    for k, label in (("nightly", "Last night \u00b7 Tonight"), ("window", "Moves window")):
+    for k, label in (("nightly", "Last night \u00b7 Tonight"), ("window", "Moves window"), ("flags", "Flags")):
         e = ((v2.get("home") or {}).get(k) or {}).get("error")
         if e:
             out.append(f"{label} couldn't update: {e}")

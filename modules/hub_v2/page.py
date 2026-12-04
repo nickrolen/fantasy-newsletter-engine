@@ -306,6 +306,27 @@ button.v2-dchip[aria-selected="true"]{background:var(--dark);color:var(--ink-on-
  .v2-cols .lh-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 """
+# HF1: Home's flags line (shown only to the commissioner's "I'm...": flags_css)
+LAYOUT_CSS += (
+    ".v2-flags{display:none;background:var(--status-q-tint);border-radius:var(--radius-14);overflow:hidden}"
+    ".v2-fl-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-10);"
+    "min-height:var(--tap-min);padding:0 var(--space-16);color:var(--status-q);cursor:pointer;list-style:none}"
+    ".v2-fl-head::-webkit-details-marker{display:none}"
+    ".v2-flags[open] .v2-fl-chev{transform:rotate(90deg)}"
+    ".v2-fl-body{background:var(--surface)}"
+    ".v2-fl,.v2-fl-err{padding:var(--space-10) var(--space-16);border-top:var(--hairline) solid var(--line)}"
+    ".v2-fl-w{display:block;color:var(--ink-2)}"
+    ".v2-fe{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);"
+    "background:var(--surface-sunken);border-radius:var(--radius-9);padding:var(--space-6) var(--space-10);"
+    "margin-top:var(--space-6)}"
+    ".v2-fe i{display:block;font-style:normal;font-size:var(--type-label-size);color:var(--ink-3)}"
+    ".v2-fe code{font:inherit;font-weight:600}"
+    ".v2-fe-b{border:0;border-radius:var(--radius-6);background:var(--accent);color:var(--ink-on-dark);"
+    "font:inherit;font-weight:700;padding:0 var(--space-16);min-height:var(--tap-min)}"
+    ".v2-fl-err{margin:0;color:var(--status-out);font-weight:700}"
+    ".v2-fl-gh{display:flex;justify-content:space-between;align-items:center;min-height:var(--tap-min);"
+    "padding:0 var(--space-16);border-top:var(--hairline) solid var(--line);font-weight:700}"
+)
 LAYOUT_CSS += ps.CSS                       # 5d2: Team > Schedule, Matchups > Next week
 LAYOUT_CSS += tones.CSS                    # S7: the week colours (every screen that tones a week)
 # 4c2: one rule per Detailed chip group: the table shows a column when its
@@ -633,6 +654,44 @@ def _me_sheet(vm: dict, ids: _Ids) -> str:
                  f'<span class="lh-sub">{clean(t["manager"])}</span></span></button>')
     o.append('</div><button type="button" class="v2-me-none v2-tap" data-me-pick="" aria-pressed="true">'
              'Nobody: show the hub the same for everyone</button></div>')
+    return "".join(o)
+
+
+def flags_css(vm: dict) -> str:
+    """HF1: the flags line shows only for the commissioner's "I'm..." (the
+    viewer, home.flags), client side like the picker itself."""
+    f = (vm.get("home") or {}).get("flags") or {}
+    v = f.get("viewer")
+    if not v or not ("error" in f or f.get("rows") or f.get("check_failed")):
+        return ""                            # nothing to show (_flags draws nothing either)
+    return f'#hub[data-viewer="{clean(v)}"] .v2-flags{{display:block}}'
+
+
+def _flags(vm: dict) -> str:
+    """HF1: the open flags, at the top of Home: one amber line (the count),
+    a tap opens one row per flag with its exact entries and a Copy button
+    each, and the new-issue link. Nothing when nothing is open."""
+    f = (vm.get("home") or {}).get("flags")
+    if not f:
+        return ""
+    if "error" in f:                         # soft: the commissioner sees it couldn't update
+        return '<div class="v2-flags"><p class="v2-fl-err">Flags couldn\u2019t update on this run.</p></div>'
+    if not f["rows"] and not f["check_failed"]:
+        return ""
+    head, *rest = f["summary"].split(" \u00b7 ")
+    o = ['<details class="v2-flags" data-section="flags"><summary class="v2-fl-head"><span>'
+         f'<b>{clean(head)}</b>' + "".join(f" &middot; {clean(x)}" for x in rest)
+         + '</span><span class="v2-fl-chev" aria-hidden="true">&rsaquo;</span></summary><div class="v2-fl-body">']
+    if f["check_failed"]:
+        o.append(f'<p class="v2-fl-err">{clean(f["check_failed"])}</p>')
+    for r in f["rows"]:
+        o.append(f'<div class="v2-fl"><b>{clean(r["player"])}</b>'
+                 f'<span class="v2-fl-w">{clean(r["why"])}</span>'
+                 + "".join(f'<div class="v2-fe"><span class="v2-minw"><i>{clean(lab)}</i><code>{clean(e)}</code></span>'
+                           '<button type="button" class="v2-fe-b" data-copy>Copy</button></div>'
+                           for lab, e in r["entries"]) + "</div>")
+    o.append(f'<a class="v2-fl-gh lh-link" href="{clean(f["new_issue"])}" target="_blank" rel="noopener">'
+             'New issue in newsletter-state<span aria-hidden="true">&rsaquo;</span></a></div></details>')
     return "".join(o)
 
 
@@ -1163,7 +1222,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
     o = ["<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width,initial-scale=1">', '<meta name="robots" content="noindex">',
          f"<title>{clean(vm['title'])}</title>",
-         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + pbx.CSS + pfo.PAGE_CSS + viewer_css([t['manager'] for t in vm['teams']]))}"
+         f"<style>{tokens.css(LAYOUT_CSS + pp.CSS + pm.CSS + pl.CSS + pmg.MGR_LINK_CSS + pst.CSS + pbx.CSS + pfo.PAGE_CSS + viewer_css([t['manager'] for t in vm['teams']]) + flags_css(vm))}"
          "</style>",
          _pictures_style(vm.get("pictures") or []) + "</head><body>",
          f'<div class="v2-app" id="hub" data-epoch="{vm["epoch"]}" data-stale-hours="{vm["stale_hours"]}">']
@@ -1202,6 +1261,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
 
     # ---------------------------------------------------------------- home
     o.append('<section class="v2-screen" data-route="home">')
+    o.append(_flags(vm))                     # HF1: the open flags, for the commissioner's "I'm..." only
     if vm["issue"]:
         k, v = vm["issue"]["attr"]
         o.append(f'<div class="v2-issuerow"><button type="button" class="lh-issuebar" {k}="{clean(v)}"><span class="v2-ib">{DOC}'
@@ -1330,7 +1390,20 @@ def script() -> str:
     tail = "route();check130();\n})();\n"
     if not PAGE_JS.endswith(tail):
         raise ValueError("PAGE_JS no longer ends with its first route() call")
-    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + pfo.JS + tail
+    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + pfo.JS + FLAGS_JS + tail
+
+
+# HF1: a flag's Copy button copies its entry (the <code> beside it), then says
+# "Copied" for a moment. The clipboard API where the page may use it, else a
+# selected text area (older phones); either failing leaves the entry on screen.
+FLAGS_JS = r"""
+document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-copy]');if(!b){return;}
+var t=b.parentNode.querySelector('code').textContent;
+function ok(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1500);}
+function old(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();
+try{if(document.execCommand('copy')){ok();}}catch(x){}document.body.removeChild(a);}
+try{navigator.clipboard.writeText(t).then(ok,old);}catch(x){old();}});
+"""
 
 
 PAGE_JS = r"""

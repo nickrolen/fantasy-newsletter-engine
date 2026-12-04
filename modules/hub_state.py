@@ -1212,7 +1212,7 @@ def roster_size_text(n_rostered: int, n_in_il: int, active_cap: int, il_cap: int
 def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismatch: bool = False,
           previous_engine_ok: bool = False,
           archive_index: dict = None, echo=print, night: str = "build", night_out: dict = None,
-          nba_report: dict = None, cards_out: dict = None, ratings_out: dict = None,
+          nba_report: dict = None, returns: dict = None, cards_out: dict = None, ratings_out: dict = None,
           players_out: dict = None, awards_out: dict = None, mvp_odds_blob: dict = None) -> dict:
     """The hub's payload. night (Step 3a): "build" builds the matchup
     paragraph (the nightly run, and a desk build); "reuse" shows the nightly
@@ -1220,6 +1220,10 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     {"night": the built paragraphs} for the nightly run to store.
     nba_report (step 3b): the run's "nba_report" block (nightly.step_nba_report);
     a desk build reads the latest run row that carries one.
+    returns (HF1): the run's "returns" block (nightly.step_returns, the flags
+    it raised as issues); any other build reads the latest run row that
+    carries one. Home's flags line is its flags still open against
+    INJURY_OVERRIDES as it stands now (modules/open_flags).
     cards_out (task 40), when given, gets {"keeper_watch", "data"} so the
     run's player cards are built from this build's own keepability.
     ratings_out (4c1), when given, gets the ratings step's record
@@ -1240,7 +1244,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                               free_agents as dl_free_agents, add_budget_for, CURRENT_SEASON,
                               _LEAGUE_CONFIG)
     from . import week_state as ws, price_lock, live_lines_page as llp, player_actuals as pa
-    from . import nba_top_night
+    from . import nba_top_night, open_flags
+    from .data_loader import load_injury_overrides
     from . import keepability_v3 as kv3
     from .report_builder import build_current_team_health
     from .simulator_betting import schedule_week_dates
@@ -1766,7 +1771,10 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "ledger": lv, "il_slots": il_slots, "tags": tags,
             # LN1: Last night's top games across the NBA (modules/nba_top_night's file,
             # read softly), and the fallback's inputs: the actuals cache, the NBA teams
-            "nba_top": nba_top_night.read(base), "actuals": actuals, "player_info": player_info}, echo=echo)
+            "nba_top": nba_top_night.read(base), "actuals": actuals, "player_info": player_info,
+            # HF1: the open flags (this run's returns block, else the latest run row's)
+            "returns": returns if returns is not None else open_flags.latest_block(base),
+            "overrides_raw": load_injury_overrides(base / "config" / "INJURY_OVERRIDES.json")}, echo=echo)
     # 4c4: the League tab (modules/hub_v2/league.py): standings, the title-odds
     # chart, power history, awards, the archive; History goes to the side file
     if payload["v2"] is not None:

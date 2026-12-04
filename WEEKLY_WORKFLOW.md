@@ -566,6 +566,20 @@ it. The nightly also opens an issue when a rostered player with no entry sits
 2 of his last 4 back-to-back second nights (`absence_rest_entry.flag`), with
 the exact entry to accept it; nothing changes until you enter one.
 
+**Not a pattern: `Rest: <player> no entry` (HF1, 12-03).** Answers a rest flag
+with no rest entry: the flag (and its issue) goes away and stays away until he
+sits another back-to-back second night, after playing the first, on or after
+that day. It changes no price (the refresh is facts only). From the desk:
+`python scripts\overrides.py no-entry "Rudy Gobert"`. A rest entry for him
+later replaces it.
+
+**The flags on the hub (HF1).** Pick "I'm Nick": an amber line at the top of
+Home counts the open flags (a passed return date, a rest pattern, a rest entry
+to review). Tap it for each flag's entries, each with a Copy button, and "New
+issue in newsletter-state" (paste the entry as the title). An answered flag
+leaves the line at the next hub build (the entry's own refresh), not the next
+night.
+
 **Then set `"last_updated": "YYYY-MM-DD"` to today**, even if nothing changed.
 It is the review stamp: an empty `players` list can be correct, an empty
 `last_updated` means nobody looked. This file is the engine's only

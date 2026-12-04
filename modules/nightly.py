@@ -549,7 +549,7 @@ class Run:
         -> an issue for Nick, one per player while it is open
         (scripts/returns_issue.py dedupes by title)."""
         import overrides as ov
-        from . import move_ledger as ml
+        from . import move_ledger as ml, open_flags
         from .absence import parse_return_date
         from .data_loader import PlayerIndex, load_all_data
         tags = self.ctx["tags"]
@@ -586,10 +586,12 @@ class Run:
                 title = f"{name}'s return date {md} has passed; his Yahoo tag is unknown"
             else:
                 title = f"{name}'s return date {md} has passed; he is still tagged {tag}"
-            issues.append({"player": name, "return_date": rd.isoformat(), "tag": tag, "title": title,
-                           "body": f"{title}. Push the date (`Injury: {name} back MM/DD`) or remove him "
-                                   f"(`Injury remove: {name}`). This issue closes by itself the night "
-                                   "after it is answered."})
+            # HF1: the entries from their one definition (modules/open_flags), as the hub shows them
+            iss = {"player": name, "kind": "return-passed", "return_date": rd.isoformat(), "tag": tag,
+                   "title": title}
+            iss["body"] = (f"{title}.\n\n{open_flags.entries_md(iss)}\n\nThis issue closes by itself "
+                           "the night after it is answered.")
+            issues.append(iss)
         # IA1: plays entries the report step judged expired this run are dropped,
         # recorded in the history (action plays-remove) and in this block
         expired = []
@@ -621,27 +623,29 @@ class Run:
         closed the night a title is no longer listed). None when there are
         none. A failure to count the flags never stops the run: it is named
         (rest_flags_error) and the flags are left out."""
-        from . import absence
+        from . import open_flags
         rest = (self.ctx.get("nba_report") or {}).get("rest") or {}
         out = []
         for x in rest.get("due") or []:
             p, rv = x["player"], date.fromisoformat(x["review_on"])
             title = f"Rest entry for {p} is due for review ({rv.month:02d}-{rv.day:02d}): keep, change or remove"
-            out.append({"player": p, "kind": "rest-review", "title": title,
-                        "body": (f"Your rest entry for {p} ({x['text']}) reached its review date, "
-                                 f"{rv:%a %m-%d}. It keeps applying until you answer. To keep it, enter it "
-                                 f"again with a new date: `Rest: {p} {x['form']} review MM/DD`. To change "
-                                 f"it, enter the new shape (`Rest: {p} 1 in 4`). To stop it: "
-                                 f"`Rest remove: {p}`. This issue closes by itself the night after you "
-                                 "answer.")})
+            iss = {"player": p, "kind": "rest-review", "title": title, "form": x["form"],
+                   "review_on": x["review_on"]}
+            # HF1: the entries from their one definition (modules/open_flags), as the hub shows them
+            iss["body"] = (f"Your rest entry for {p} ({x['text']}) reached its review date, {rv:%a %m-%d}. "
+                           "It keeps applying until you answer: keep it with a new review date, change "
+                           f"its shape, or stop it.\n\n{open_flags.entries_md(iss)}\n\nThis issue closes "
+                           "by itself the night after you answer.")
+            out.append(iss)
         for x in rest.get("ofs") or []:
             p = x["player"]
-            out.append({"player": p, "kind": "rest-ofs",
-                        "title": f"Rest entry for {p}: Yahoo tags him out for the season",
-                        "body": (f"Your rest entry for {p} ({x['text']}) is not applied while Yahoo tags "
-                                 f"him OFS (out for season decides every game). If the season is over for "
-                                 f"him, remove it: `Rest remove: {p}`. This issue closes by itself once "
-                                 "it's removed or the tag clears.")})
+            iss = {"player": p, "kind": "rest-ofs",
+                   "title": f"Rest entry for {p}: Yahoo tags him out for the season"}
+            iss["body"] = (f"Your rest entry for {p} ({x['text']}) is not applied while Yahoo tags him OFS "
+                           "(out for season decides every game). If the season is over for him, remove "
+                           f"it.\n\n{open_flags.entries_md(iss)}\n\nThis issue closes by itself once it's "
+                           "removed or the tag clears.")
+            out.append(iss)
         err = None
         try:
             out += self._rest_flags()
@@ -656,19 +660,24 @@ class Run:
 
     def _rest_flags(self) -> list:
         """IA2 B: modules/rest_patterns.scan over every rostered player, through
-        yesterday (the league clock), the players with a rest entry left out."""
+        yesterday (the league clock), the players with a rest entry left out,
+        and (HF1) those whose "no entry" still holds. Each flag carries its
+        count ("last": [sat, of]) and its second nights ("recent") for the
+        hub (modules/open_flags)."""
         from . import absence, nba_injury_report as nr, player_actuals as pa, rest_patterns as rp
         from .data_loader import load_all_data, load_injury_overrides
         cfg = absence.rest_config()["flag"]
         blob = load_injury_overrides(self.base / "config" / "INJURY_OVERRIDES.json")
         have = [str(e.get("player_name")) for e in blob.get("rest") or []]
+        nope = {str(e.get("player_name")): rp.no_entry_on(e) for e in blob.get("rest_no_entry") or []}
         actuals = pa.load(self.base, required=False)
         if actuals is None:
             return []                   # no actuals file: the actuals step names it, and nothing to count
         data = load_all_data(self.base, current_week=None)
-        res = rp.scan(data, actuals, self.today - timedelta(days=1), have, cfg, nr.read_rows(self.base))
-        return [{"player": f["player"], "kind": "rest-flag", "title": f["title"], "body": f["body"]}
-                for f in res["flags"]]
+        res = rp.scan(data, actuals, self.today - timedelta(days=1), have, cfg, nr.read_rows(self.base),
+                      no_entries=nope)
+        return [{"player": f["player"], "kind": "rest-flag", "title": f["title"], "body": f["body"],
+                 "last": f["last"], "recent": f["recent"]} for f in res["flags"]]
 
     # -- 2
     def step_logs(self):
@@ -1385,6 +1394,7 @@ class Run:
                                   echo=lambda *a: None,
                                   night="build" if self.mode == "nightly" else "reuse",
                                   night_out=night_out, nba_report=self.ctx.get("nba_report"),
+                                  returns=self.ctx.get("returns"),       # HF1: this run's flags
                                   cards_out=cards_out, ratings_out=ratings_out, players_out=players_out,
                                   awards_out=awards_out)
         # 5a: config hub.version. Under "v2" the new hub is the hub, so its

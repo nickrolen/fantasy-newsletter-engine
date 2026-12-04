@@ -11,7 +11,7 @@ removal, decision 13b):
 
     {"schema": 1, "at": <league clock, with offset>, "action": "add" |
      "set-return" | "set-notes" | "remove" | "plays" | "plays-remove" (IA1) |
-     "rest" | "rest-remove" (IA2),
+     "rest" | "rest-remove" (IA2) | "rest-no-entry" (HF1),
      "player": <the entry's name>,
      "before": <the entry, or null for an add>, "after": <the entry, or null
      for a remove>, ("replace": the desk's add --replace, before and after), "last_updated_before", "last_updated_after", "by": who
@@ -39,7 +39,7 @@ from pathlib import Path
 SCHEMA = 1
 HISTORY_FILE = Path("output") / "override_history.jsonl"
 ACTIONS = ("add", "replace", "set-return", "set-notes", "remove", "plays", "plays-remove", "rest",
-           "rest-remove")
+           "rest-remove", "rest-no-entry")
 # IA1: a "plays" entry lives in the file's "plays" list, not "players"; its rows
 # are history like any other, and as_of (the closing line's overrides at the
 # tip, which only reads "players") passes over them. "plays": set (before: the
@@ -49,7 +49,9 @@ PLAYS_ACTIONS = ("plays", "plays-remove")
 # the same way ("rest": set, before = the entry it replaces or null;
 # "rest-remove": removed). The closing line's rest entries come from the
 # pre-tip tag record (Tags.decided["rest"]), as its plays entries do.
-REST_ACTIONS = ("rest", "rest-remove")
+# HF1: a "no entry" lives in the file's "rest_no_entry" list ("rest-no-entry":
+# set, before = the one it replaces or null), passed over the same way.
+REST_ACTIONS = ("rest", "rest-remove", "rest-no-entry")
 SIDE_LIST_ACTIONS = PLAYS_ACTIONS + REST_ACTIONS
 ROW_KEYS = ("schema", "at", "action", "player", "before", "after", "last_updated_before",
             "last_updated_after", "by", "issue")
@@ -88,6 +90,8 @@ def check_row(row: dict, where: str) -> None:
         raise OverrideHistoryError(f"{where}: a rest entry has an after")
     if row["action"] == "rest-remove" and (row["before"] is None or row["after"] is not None):
         raise OverrideHistoryError(f"{where}: a rest-remove has a before and no after")
+    if row["action"] == "rest-no-entry" and row["after"] is None:
+        raise OverrideHistoryError(f"{where}: a rest-no-entry has an after")
     if row["action"] == "add" and (row["before"] is not None or row["after"] is None):
         raise OverrideHistoryError(f"{where}: an add has no before and an after")
     if row["action"] == "remove" and (row["before"] is None or row["after"] is not None):

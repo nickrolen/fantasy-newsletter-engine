@@ -19,6 +19,10 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Rest: <player> 1 in N [review MM/DD]       each game he sits with         or absence_rest_entry.
                                              probability 1/N (N >= 2)       review_after_days)
   Rest remove: <player>                      remove his rest entry        (remove-rest)
+  Rest: <player> no entry                    the rest flag answered: no   (overrides.py no-entry;
+                                             rest entry; it stays away      HF1)
+                                             until he sits another second
+                                             night (rest_patterns)
 
   <Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]
   <Manager> move: +<add> to IL               a stash: the add straight into an open
@@ -37,7 +41,7 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
                                              watch or note (optional)
 
 - Keywords ("Injury", "Rest", "remove", "back", "notes", "out for season",
-  "b2b", "in", "review") are matched
+  "b2b", "in", "review", "no entry") are matched
   without regard to case; the canonical spelling is the one above, and
   format_title(parse_title(t)) == t for every canonical title (tested).
 - MM/DD is the next such day inside the current fantasy season: outside the
@@ -73,6 +77,7 @@ FORMS = (
     "Rest: <player> b2b  (optional: review MM/DD)",
     "Rest: <player> 1 in N  (N 2 or more; optional: review MM/DD)",
     "Rest remove: <player>",
+    "Rest: <player> no entry  (a rest flag answered: no rest entry)",
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
     "<Manager> move: +<add> to IL  (a stash: no drop, into an open IL slot; nothing else in the entry)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
@@ -97,6 +102,7 @@ RE_INJURY_ANY = re.compile(r"^\s*injury\b", re.I)
 RE_REST_REMOVE = re.compile(r"^\s*rest\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
 RE_REST = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?:(?P<b2b>b2b)|1\s+in\s+(?P<n>\d+))"
                      r"(?:\s+review\s+(?P<rm>\d{1,2})/(?P<rd>\d{1,2}))?\s*$", re.I)
+RE_REST_NO = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+no\s+entry\s*$", re.I)     # HF1
 RE_REST_ANY = re.compile(r"^\s*rest\b", re.I)
 RE_BLOCK = re.compile(r"^\s*block\s*:\s*(?P<rest>\S.*?)\s*$", re.I)
 RE_BLOCK_ANY = re.compile(r"^\s*block\b", re.I)
@@ -158,6 +164,9 @@ def parse_title(title: str, managers=None) -> dict:
     m = RE_REST_REMOVE.match(t)
     if m:
         return {"kind": "injury", "form": "rest-remove", "name": m["name"]}
+    m = RE_REST_NO.match(t)
+    if m:
+        return {"kind": "injury", "form": "rest-no-entry", "name": m["name"]}
     m = RE_REST.match(t)
     if m:
         if m["b2b"]:
@@ -256,6 +265,8 @@ def format_title(p: dict) -> str:
     f = p["form"]
     if f == "rest-remove":
         return f"Rest remove: {p['name']}"
+    if f == "rest-no-entry":
+        return f"Rest: {p['name']} no entry"
     if f == "rest":
         s = p["spec"]
         what = "b2b" if s["kind"] == "b2b" else f"1 in {s['n']}"
@@ -363,4 +374,6 @@ def cause_of(action: str, player: str, after: Optional[dict]) -> str:
         return f"commissioner's call: {player} {rest_text(shape)}"
     if action == "rest-remove":
         return f"rest entry removed: {player}"
+    if action == "rest-no-entry":
+        return f"rest flag answered: {player}, no rest entry"
     raise ValueError(f"unknown action {action!r}")

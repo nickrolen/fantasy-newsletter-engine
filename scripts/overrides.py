@@ -78,6 +78,17 @@ rest        b2b: he sits the second night of every back-to-back; --one-in N:
             keeps applying and the nightly asks (keep, change or remove). A second
             rest entry for him replaces the first. See rest_change for refusals.
 
+HF1 (Nick, 12-03), "no entry" -- a rest flag answered with no rest entry:
+
+    python scripts/overrides.py no-entry "Rudy Gobert"
+
+no-entry    stored in the file's "rest_no_entry" list ({"player_name", "on",
+            "set_at", "set_by"}; "on" the league clock's day). The data's rest
+            flag (modules/rest_patterns) leaves him out until he sits another
+            back-to-back second night, after a played first night, on or after
+            that day. A new one replaces the old; a rest entry for him replaces
+            it; one while he has a rest entry refuses (`Rest remove:` stops that).
+
 NAMES: a full name as PlayerIndex matches it (accents, suffixes, initials),
 else a UNIQUE last name ("Tatum"); two or more refuse listing the candidates,
 none refuses with the nearest names (modules/move_ledger.resolve_name, the
@@ -627,8 +638,57 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
     else:
         rest.append(entry)
     new = dict(blob, rest=rest, last_updated=today.isoformat())
+    # HF1: a rest entry replaces his "no entry" (the answer changed)
+    nope = list(blob.get("rest_no_entry") or [])
+    keep = [e for e in nope if PlayerIndex({str(e.get("player_name")): True}).get(name) is None]
+    if len(keep) != len(nope):
+        new["rest_no_entry"] = keep
+        shown.append(f"REPLACES his \"no entry\" ({next(e for e in nope if e not in keep).get('on')})")
     row = change_row(blob, new, "rest", name, before, entry, now=now, by=by, issue=issue)
     return {"action": "rest", "player": name, "before": before, "after": entry, "new": new,
+            "row": row, "shown": shown}
+
+
+NO_ENTRY_KEYS = ("player_name", "on", "set_at", "set_by")
+
+
+def rest_no_entry_change(base: Path, name: str, *, now: datetime = None, by: str, issue=None,
+                         reference=None) -> dict:
+    """HF1: "Rest: <player> no entry" -- Nick looked at the rest flag and wants
+    no rest entry. Stored in "rest_no_entry" (one per player; a new one
+    replaces the old). Refused for a player with a rest entry (that is an
+    answer already: `Rest remove:` stops it) or who matches no NBA player.
+    Returns the change (apply() writes)."""
+    from modules import absence
+    now = now or league_now()
+    today = now.date()
+    ref = reference or nr.Reference(base)
+    name = resolve_player(name, ref)
+    blob = _read(base, OVERRIDES)
+    has = next((e for e in blob.get("rest") or []
+                if PlayerIndex({str(e.get("player_name")): True}).get(name) is not None), None)
+    if has is not None:
+        shape = absence.rest_text({k: has[k] for k in ("kind", "n") if k in has})
+        raise ie.EntryRefused(f"{name} has a rest entry ({shape}), so there is no flag to answer. To stop "
+                              f"the entry: `Rest remove: {name}`.")
+    entry = {"player_name": name, "on": today.isoformat(), "set_at": now.isoformat(timespec="seconds"),
+             "set_by": str(by)}
+    nope = list(blob.get("rest_no_entry") or [])
+    idx = PlayerIndex({str(e.get("player_name")): i for i, e in enumerate(nope)})
+    hit = idx.canonical(name)
+    shown = [f"No rest entry for {name}: his rest flag closes, and stays closed until he sits another "
+             f"back-to-back second night (after playing the first) from {today:%a %m-%d} on. "
+             "Nothing is priced differently."]
+    before = None
+    if hit is not None:
+        before = nope[dict.__getitem__(idx, hit)]
+        nope[dict.__getitem__(idx, hit)] = entry
+        shown.append(f"REPLACES his \"no entry\" of {before.get('on')}")
+    else:
+        nope.append(entry)
+    new = dict(blob, rest_no_entry=nope, last_updated=today.isoformat())
+    row = change_row(blob, new, "rest-no-entry", name, before, entry, now=now, by=by, issue=issue)
+    return {"action": "rest-no-entry", "player": name, "before": before, "after": entry, "new": new,
             "row": row, "shown": shown}
 
 
@@ -703,6 +763,8 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
                              now=now, by="overrides.py (desk)")
         elif a.cmd == "remove-rest":
             ch = remove_rest_change(base, a.name, now=now, by="overrides.py (desk)")
+        elif a.cmd == "no-entry":                       # HF1
+            ch = rest_no_entry_change(base, a.name, now=now, by="overrides.py (desk)")
         else:
             ch = remove_change(base, a.name, now=now, by="overrides.py (desk)")
     except (ie.EntryRefused, nr.ReferenceMissing) as e:
@@ -880,11 +942,14 @@ def main(argv=None) -> int:
     rr = sub.add_parser("remove-rest", help="IA2: remove one rest entry")
     rr.add_argument("name")
     rr.add_argument("--yes", action="store_true")
+    ne = sub.add_parser("no-entry", help="HF1: a rest flag answered with no rest entry")
+    ne.add_argument("name")
+    ne.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     base = Path(a.base_path)
     if a.cmd == "add":
         return cmd_add(a, base)
-    if a.cmd in ("plays", "remove-plays", "rest", "remove-rest"):
+    if a.cmd in ("plays", "remove-plays", "rest", "remove-rest", "no-entry"):
         return cmd_edit(a, base)
     if a.cmd in ("set-return", "set-notes", "remove"):
         return cmd_edit(a, base)

@@ -54,6 +54,11 @@ MOVES WINDOW ("window")
   longer makes him IL-eligible (move_ledger.tag_il_eligible, the rule's one
   definition), named.
 
+FLAGS ("flags", HF1, Nick 12-03): the flags the nightly raised as GitHub
+issues that are still unanswered (modules/open_flags.hub_view: the run's
+returns block, filtered against INJURY_OVERRIDES as it stands), for the line
+at the top of Home that only the commissioner's "I'm..." shows.
+
 No rule numbers in any string (Nick, 11-22). Both cards build SOFTLY
 (data.home_soft): a failure leaves {"error"} and the card says "Couldn't
 update".
@@ -325,6 +330,17 @@ def _pts_of(raw: list) -> list:
 # =============================================================================
 # Moves window
 # =============================================================================
+
+def flags(ctx: dict) -> dict:
+    """HF1: the open flags (modules/open_flags.hub_view) and who sees them
+    (the commissioner: the issues and the entries are his)."""
+    from .. import open_flags
+    from ..data_loader import COMMISSIONER
+    if not COMMISSIONER:
+        raise HomeError("config/league_config.json names no commissioner: nobody to show the flags to")
+    return dict(open_flags.hub_view(ctx.get("returns"), ctx.get("overrides_raw") or {}, ctx["today"]),
+                viewer=str(COMMISSIONER))
+
 
 def window(ctx: dict) -> dict:
     """The card's model (the module docstring). ctx: "now", "today", "week",

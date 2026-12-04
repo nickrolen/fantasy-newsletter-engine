@@ -509,7 +509,7 @@ def home_view(h: Optional[dict], teams: dict, payload: dict) -> dict:
         return f"#/players/{key}" if key and key in reg else ""
     if h is None:
         miss = {"error": "this run's payload predates the card"}
-        return {"nightly": miss, "window": miss}
+        return {"nightly": miss, "window": miss, "flags": None}
     out = {}
     n = h.get("nightly") or {"error": "not built"}
     if "error" not in n:
@@ -527,6 +527,11 @@ def home_view(h: Optional[dict], teams: dict, payload: dict) -> dict:
                  moves=[dict(x, team=teams[x["m"]], href=href(x["card"])) for x in w["moves"]],
                  blocked=[dict(x, team=teams[x["m"]], href=href(x["card"])) for x in w["blocked"]])
     out["window"] = w
+    fl = h.get("flags")                    # HF1: None (a payload from before HF1): nothing shown
+    if fl and "error" in fl:               # a soft failure: still only the commissioner sees it
+        from ..data_loader import COMMISSIONER
+        fl = dict(fl, viewer=str(COMMISSIONER))
+    out["flags"] = fl
     return out
 
 
