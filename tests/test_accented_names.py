@@ -215,14 +215,45 @@ def test_a_single_word_name_does_not_match_everything():
     assert index.get("Gilgeous-Alexander") is None
 
 
+_SUFFIX = r"\s+(?:Jr\.?|Sr\.?|II|III|IV)$"
+
+
+def test_the_lookup_resolves_both_spellings():
+    """The two renames that went unnoticed (Yahoo's "S. Gilgeous-Alexander"
+    and "Bobby Portis Jr.", 2026-10-05; every other file spells them "Shai
+    Gilgeous-Alexander" and "Bobby Portis") on FantasyData's own lookup. A
+    made-up list, so a player leaving Yahoo's list can't break it (S8: Portis
+    left, 12-03)."""
+    from modules.data_loader import FantasyData
+    pl = pd.DataFrame({"player_name": ["S. Gilgeous-Alexander", "Bobby Portis Jr.", "Nikola Joki\u0107"],
+                       "projectedFPPG": [46.12, 21.5, 55.0]})
+    data = FantasyData(playerlist=pl)
+    assert data.get_player_projection("Shai Gilgeous-Alexander") == 46.12
+    assert data.get_player_projection("Bobby Portis") == 21.5
+    assert data.get_player_projection("Nikola Jokic") == 55.0
+    assert data.get_player_projection("Nobody At All") is None
+
+
 def test_the_live_lookup_resolves_both_spellings():
+    """The same on the real spreadsheet, the cases taken from it: every name
+    Yahoo lists with a generational suffix resolves from the form without it,
+    to his own row (S8: the hard-coded "Bobby Portis" broke when he left
+    Yahoo's list)."""
+    import re
     from modules.data_loader import FantasyData, load_playerlist
     if not PLAYERLIST.is_file():
         pytest.skip("PLAYERLIST.xlsx not present")
-    data = FantasyData(playerlist=load_playerlist(PLAYERLIST))
-    for old_form in ("Shai Gilgeous-Alexander", "Bobby Portis"):
-        assert data.get_player_projection(old_form) is not None, (
-            f"{old_form} is how every other file in the project spells him")
+    pl = load_playerlist(PLAYERLIST)
+    data = FantasyData(playerlist=pl)
+    suffixed = [str(n) for n in pl["player_name"] if re.search(_SUFFIX, str(n))]
+    if not suffixed:
+        pytest.skip("no suffixed name in Yahoo's list today (the made-up list above still pins it)")
+    for full in suffixed:
+        bare = re.sub(_SUFFIX, "", full)
+        want = data.get_player_projection(full)
+        assert want is not None
+        assert data.get_player_projection(bare) == want, (
+            f"{bare} is how every other file in the project spells {full}")
     assert data.get_player_projection("Nobody At All") is None
 
 

@@ -46,6 +46,7 @@ export function moveParts(moves) {
   const out = [];
   body.split(";").map((s) => s.trim()).filter(Boolean).forEach((seg, i) => {
     if (i) out.push({ k: "sep", t: ";" });
+    if (/^hold\b/i.test(seg)) { out.push({ k: "word", t: seg }); return; }   // S8: "hold X week 9" is one part
     const toks = seg.split(/(?=(?:^|\s)(?:IL[+-]|[+-]))/);
     for (let tok of toks) {
       tok = tok.trim();
@@ -157,6 +158,11 @@ export function resultCard(res, moves, pid = null, job = null) {
       const k = s.drop_keep > 0 && s.drop_keep < 0.005 ? "under 1%" : `${Math.round(100 * s.drop_keep)}%`;
       rows.push([`${d}'s keep chance`, "", k, ""]);
     }
+  }
+  // S8: each hold that changes the plan, with its window ("Paolo Banchero held in IL · Mon 12-21")
+  for (const s of steps) {
+    if (s.kind !== "hold" || !Array.isArray(s.hold) || !s.weeks) continue;
+    rows.push([`${s.hold.join(", ")} held in IL`, s.joins ? md(s.joins) : "this window", "", ""]);
   }
   const moving = steps.filter((s) => s.kind !== "hold" && typeof s.adds_left_before === "number");
   if (moving.length) {

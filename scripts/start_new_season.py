@@ -175,6 +175,7 @@ def get_archive_files() -> list[Path]:
         "config/LAST_WEEK_RECAP.md",                # final week's reporter's-notebook entry
         "config/.leaguehistory_applied_weeks.json", # per-season applied-weeks ledger
         "config/LORE_USAGE.json",                   # which lore ran, this season (Nick, 11-17)
+        "config/GM_JOURNAL.md",                     # the GM's strategy journal, this season (Nick, 12-03)
     ]
 
     files = []
@@ -565,6 +566,27 @@ def reset_lore_usage(execute: bool) -> None:
         print(f"    {rel(path)} -> empty ledger")
 
 
+def reset_gm_journal(execute: bool) -> None:
+    """Reset the GM agent's strategy journal (modules/gm_journal) to an empty
+    one: its header, no entries. Per-season (Nick, 12-03: "archive and reset
+    it each season"): archived in Phase 1, emptied here through the journal's
+    one writer (gm_journal.write_change) with its own render, so the reset
+    file is exactly what the Journal: entries read and add to."""
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from modules import gm_journal
+    path = PROJECT_ROOT / gm_journal.JOURNAL
+    if not path.exists():
+        print(f"    SKIP {rel(path)} -- file not found")
+        return
+    if execute:
+        gm_journal.write_change(PROJECT_ROOT, {"before": path.read_text(encoding="utf-8"),
+                                               "after": gm_journal.render([]), "entry": None,
+                                               "cause": "season reset"})
+        print(f"    OK  {rel(path)}")
+    else:
+        print(f"    {rel(path)} -> empty journal (its header)")
+
+
 def reset_excel(filename: str, headers: list[str], execute: bool) -> None:
     """Clear data rows from an Excel file, keeping only the header row."""
     path = PROJECT_ROOT / "data" / filename
@@ -605,6 +627,7 @@ def reset_phase(execute: bool, upcoming_draft_year: int = None) -> None:
     reset_last_week_recap(execute)
     reset_applied_weeks_ledger(execute)
     reset_lore_usage(execute)
+    reset_gm_journal(execute)
 
     playerlog_headers = [
         "season_year", "week", "date", "manager", "fantasy_team",

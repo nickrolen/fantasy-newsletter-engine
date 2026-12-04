@@ -35,6 +35,7 @@ Nick: +Bane IL+Edwards                          (Edwards into an open IL slot)
 Nick: +Bane -Edwards IL+Haliburton              (drop the IL occupant, Haliburton into his slot)
 Nick: +Chet Holmgren to IL                      (an injured free agent straight into an open IL slot, no drop)
 Nick: hold Banchero                             (keep a returner in IL at this window; first)
+Nick: hold Banchero week 9; +Tristan da Silva -Nickeil Alexander-Walker claim week 9   (keep a returner in IL at the later claim's window, the claim priced on that; first; only with a claim joining that week, and only for a returner still out that Monday: one back by then would block every move there, rule 3)
 Nick: +Quickley -Siakam; weeks 7-9              (the weeks to report)
 ```
 A refusal says why (an unknown or ambiguous name, a player who isn't a free agent or is reserved by a chat claim, a drop not on the roster, no adds left in the week, an IL move the rules don't allow). Fix the line and ask again; never work around a refusal by guessing numbers.

@@ -137,7 +137,9 @@ export const PROPOSE_DEF = {
       + "at a step's end for a chat claim joining week N's Monday, posted during week N-1 (uses a week N-1 add): N is "
       + "league.move.weeks[0] + 1 or + 2, one claim week a request, after the moves he can make now; \"+X IL+Y\" "
       + "(Y into an open IL slot); \"+X -Y IL+Z\"; \"+X to IL\" (an injured free agent straight into an open IL slot); "
-      + "\"hold X\" first (keep a returner in IL); \"; weeks 8-10\" for the weeks to report." },
+      + "\"hold X\" first (keep a returner in IL at this window); \"hold X week N\" first with a claim joining week N "
+      + "(keep a returner still out that Monday in IL at that later window, the claim priced on that); "
+      + "\"; weeks 8-10\" for the weeks to report." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
   required: ["moves", "why"] },
 };

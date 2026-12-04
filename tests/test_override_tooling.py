@@ -229,7 +229,10 @@ def test_nicks_entries_recompute_exactly():
     mismatches = []
     for e in blob["players"]:
         assert e.get("nba_team"), f"{e['player_name']}: no nba_team (backfilled 10-28)"
-        out = ie.week_bounds(SCHEDULE, e["out_weeks"][0])[0]
+        # S8: an empty out_weeks is a legitimate entry -- out and back in the same fantasy week
+        # (Powell, entered 12-02, back 12-03, both week 7): compute's range(out week, return week)
+        ow = e["out_weeks"]
+        out = ie.week_bounds(SCHEDULE, ow[0] if ow else e["return_week"])[0]
         got, _ = ie.compute(e["player_name"], e["nba_team"], out,
                             date.fromisoformat(e["return_date"]), False, SCHEDULE, games)
         for k in ("out_weeks", "return_week", "return_games", "total_week_games"):
@@ -237,6 +240,20 @@ def test_nicks_entries_recompute_exactly():
                 mismatches.append(f"{e['player_name']} {k}: file {e[k]}, computed {got[k]}")
     assert len(blob["players"]) >= 14
     assert not mismatches, mismatches
+
+
+def test_out_and_back_in_the_same_week_is_an_entry_with_no_out_weeks():
+    """S8 (Powell, 12-02): out and back inside one fantasy week -- out_weeks is
+    empty by construction (every week from the out week through the week
+    before the return week), and the entry's shape is sound."""
+    games = ie.team_games(json.loads((ROOT / "data" / "nba_schedule_2026-27.json").read_text()))
+    start, end = ie.week_bounds(SCHEDULE, 7)
+    back = start + timedelta(days=3)
+    team = next(t for t, g in sorted(games.items()) if ie.games_in(g, start, end, back) > 0)
+    e, _ = ie.compute("Same Week", team, start + timedelta(days=2), back, False, SCHEDULE, games)
+    assert e["out_weeks"] == [] and e["return_week"] == 7 and e["return_date"] == back.isoformat()
+    fail, _warn = ie.shape_problems(e, SCHEDULE, games, today=start)
+    assert fail == []
 
 
 # 5 -- check: four lists, read-only, exit codes

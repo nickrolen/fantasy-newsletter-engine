@@ -67,6 +67,10 @@ PER_SEASON_CONFIG = {
     # Which lore entries ran, by week (modules/lore_usage): per-season (Nick,
     # 11-17, STATUS item 17): archived, then emptied.
     "config/LORE_USAGE.json",
+    # The GM agent's strategy journal (modules/gm_journal): Nick's decisions
+    # this season (Nick, 12-03: "archive and reset it each season"): archived,
+    # then reset to its header.
+    "config/GM_JOURNAL.md",
 }
 
 # Files under config/ that deliberately carry across seasons.
@@ -166,6 +170,33 @@ def test_applied_weeks_ledger_reset_is_empty(sns, tmp_path):
     ledger.write_text(json.dumps({"2025-26": {"applied_weeks": [1, 2, 3]}}))
     sns.reset_applied_weeks_ledger(execute=True)
     assert json.loads(ledger.read_text()) == {}
+
+
+def test_gm_journal_reset_is_its_header_and_the_journal_still_works(sns, tmp_path):
+    """S8: the reset journal is gm_journal's own empty render; it reads as no
+    entries, and a Journal: entry adds to it as to any journal."""
+    import sys
+    from datetime import datetime, timezone
+    sys.path.insert(0, str(PROJECT_ROOT))
+    from modules import gm_journal as gj
+    p = tmp_path / "config" / "GM_JOURNAL.md"
+    e = {"at": "2026-11-30 15:00", "tag": "decision", "who": "Nick", "text": "Hold the last add", "issue": 46}
+    p.write_text(gj.render([e]), encoding="utf-8", newline="\n")
+    assert "config/GM_JOURNAL.md" in {sns.rel(f) for f in sns.get_archive_files()}
+    sns.reset_gm_journal(execute=False)
+    assert gj.read(tmp_path) == [e]                       # a dry run writes nothing
+    sns.reset_gm_journal(execute=True)
+    assert p.read_text(encoding="utf-8") == gj.render([]) and gj.read(tmp_path) == []
+    assert p.read_text(encoding="utf-8").startswith(gj.TITLE + "\n")
+    ch = gj.add_change(tmp_path, gj.parse("Journal: [goal] Win the League Championship"),
+                       at=datetime(2027, 10, 20, 18, 0, tzinfo=timezone.utc), issue=101)
+    gj.write_change(tmp_path, ch)
+    assert [x["issue"] for x in gj.read(tmp_path)] == [101]
+
+
+def test_gm_journal_reset_skips_when_absent(sns, tmp_path):
+    sns.reset_gm_journal(execute=True)
+    assert not (tmp_path / "config" / "GM_JOURNAL.md").exists()
 
 
 def test_applied_weeks_ledger_reset_skips_when_absent(sns, tmp_path):

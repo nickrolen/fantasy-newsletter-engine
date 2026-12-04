@@ -125,13 +125,14 @@ def test_the_effect_comment_for_a_journal_entry_says_so(tmp_path):
 
 def test_the_journal_has_one_writer():
     """gm_journal.write_change is the one writer of config/GM_JOURNAL.md, and
-    apply_entry (the phone entry) its one caller."""
+    apply_entry (the phone entry) and the season reset (start_new_season,
+    S8: Nick, 12-03, archive and reset it each season) its only callers."""
     callers = []
     for p in list((ROOT / "modules").glob("*.py")) + list((ROOT / "scripts").glob("*.py")):
         src = p.read_text(encoding="utf-8")
         if p.name != "gm_journal.py" and "write_change(" in src and "gm_journal" in src:
             callers.append(p.name)
-    assert callers == ["apply_entry.py"]
+    assert sorted(callers) == ["apply_entry.py", "start_new_season.py"]
     body = (ROOT / "modules" / "gm_journal.py").read_text(encoding="utf-8")
     assert body.count(".write_text(") == 1 and "def write_change" in body
 

@@ -619,3 +619,48 @@ test("LC1 propose_price's description teaches claim week N", () => {
   assert.match(d, /"claim week N" at a step's end for a chat claim joining week N's Monday, posted during week N-1/);
   assert.match(d, /league\.move\.weeks\[0\] \+ 1 or \+ 2, one claim week a request/);
 });
+
+// ------------------------------------------------------------------ S8: a hold at a later claim's window
+
+test("S8 normMoves and whenLabel: hold X week N with a claim joining week N", () => {
+  const t = "Marcus: hold Paolo Banchero week 9; +Tristan da Silva -Pascal Siakam claim week 9";
+  assert.equal(normMoves(MGRS, "Marcus", t), t);
+  const chat = { league: { move: { kind: "chat", effective: "2026-12-14", budget_week: 7, weeks: [8, 9] }, weeks: SNAP.league.weeks } };
+  // the claim's Monday and add, not the hold's "week 9" read as a claim week
+  assert.equal(whenLabel(chat, t), "Chat claim · joins Mon 12-21 · week 8 add");
+  assert.equal(whenLabel(SNAP, "Marcus: hold Theo Banks week 9; +A -B claim"), "Chat claim · joins Mon 12-21 · week 8 add");
+});
+
+test("S8 the tokenizer keeps week N with the hold, hyphenated names included", () => {
+  assert.deepEqual(moveParts("Marcus: hold Paolo Banchero week 9; +Tristan da Silva -Pascal Siakam claim week 9").map((x) => [x.k, x.t]),
+    [["word", "hold Paolo Banchero week 9"], ["sep", ";"], ["add", "+ Tristan da Silva"], ["drop", "− Pascal Siakam"],
+      ["word", "claim week 9"]]);
+  assert.deepEqual(moveParts("Marcus: hold Nickeil Alexander-Walker, Karl-Anthony Towns wk 10; +A -B claim wk 10").map((x) => x.t),
+    ["hold Nickeil Alexander-Walker, Karl-Anthony Towns wk 10", ";", "+ A", "− B", "claim wk 10"]);
+  assert.equal(partsLine("Marcus: hold Paolo Banchero week 9; +A -B claim week 9"), "hold Paolo Banchero week 9; + A − B claim week 9");
+});
+
+test("S8 the result card shows the hold step with its window", () => {
+  const step = (o) => ({ ...PUB.steps[0], also_wanted_by: [], ...o });
+  const res = { ...PUB, horizon: { kind: "chat", first_week: 8, budget_week: 7, claim_week: 9, claim_joins: "2026-12-21" },
+    steps: [{ step: 1, kind: "hold", hold: ["Paolo Banchero"], hold_week: 9, joins: "2026-12-21", weeks: [{ week: 9, dwp: -0.01 }],
+      notes: [] }, step({ step: 2, kind: "claim", budget_week: 8, joins_week: 9, joins: "2026-12-21" })] };
+  const card = resultCard({ result: res, run: "r", priced_at: "2026-12-03T16:45:00.000Z" }, "m");
+  assert.deepEqual(card.rows.find((r) => /held in IL/.test(r[0])), ["Paolo Banchero held in IL", "Mon 12-21", "", ""]);
+  assert.match(card.sub, /^Chat claim · joins Mon 12-21 · week 8 add/);
+  // a hold that changes nothing (no weeks) shows no row; a hold at this window says so
+  const none = { ...res, steps: [{ ...res.steps[0], weeks: null }, res.steps[1]] };
+  assert.ok(!resultCard({ result: none }, "m").rows.some((r) => /held in IL/.test(r[0])));
+  const now = { ...res, steps: [{ ...res.steps[0], hold_week: undefined, joins: undefined }] };
+  assert.deepEqual(resultCard({ result: now }, "m").rows.find((r) => /held in IL/.test(r[0])),
+    ["Paolo Banchero held in IL", "this window", "", ""]);
+  // the hold uses no add
+  assert.equal(card.rows.filter((r) => /adds left/.test(r[0])).length, 1);
+});
+
+test("S8 propose_price and the GM's instructions teach hold X week N", async () => {
+  const d = PROPOSE_DEF.input_schema.properties.moves.description;
+  assert.match(d, /"hold X week N" first with a claim joining week N/);
+  const { GENERAL } = await import("../src/prompt.js");
+  assert.match(GENERAL, /put "hold X week N" first \(N the claim's week\); the engine refuses it when he is back by then/);
+});

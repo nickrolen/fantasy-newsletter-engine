@@ -510,3 +510,153 @@ def test_lc1_a_hold_with_a_later_claim_is_priced_separately():
         gp.price_request(inp, gp.parse("Nick: hold Hurt Guy; +Wire 0 -Bench 0 claim week 3", M), opponents=F.OPP,
                          ties=TIES, checks=_ledger(3))
     assert "alone" in str(e.value) or "separately" in str(e.value)
+
+
+# =============================================================================
+# S8: a hold at a later claim's window (`hold X week N` with `claim week N`)
+# =============================================================================
+
+def _late_wk3():
+    """The flip fixture with Late back on week 3's Saturday (a mid-week returner at week 3's window). A chat
+    horizon (Thursday of week 1): first week 2, so `claim week 3` joins week 3. At week 2's window the plan
+    keeps Late in IL; at week 3's it activates him early, dropping Streak X (no game after week 2): the
+    activation a week-3 claim is priced after, as Nick's Banchero / Siakam case on 12-03."""
+    import advice_v2_scenarios as S
+    fx = F.flip_fixture()
+    p = fx.proj["Late"]
+    p.return_date = S.day(3, 5).isoformat()
+    p.return_week = 3
+    return F.flip_inputs(fx)
+
+
+@pytest.fixture(scope="module")
+def late_league():
+    return _late_wk3()
+
+
+@pytest.mark.parametrize("text", [
+    "Nick: hold Late week 3; +Wire 0 -Streak X claim week 3",
+    "Nick: hold Late, Other Guy week 9; +Both Guy -Spare claim week 9",
+    "Nick: hold Late week 3; +Wire 1 -Bench 0; +Wire 0 -Streak X claim week 3",
+    "Nick: hold Late week 2; +Wire 0 -Spare claim; weeks 2-3",
+])
+def test_s8_a_later_hold_parses_and_round_trips(text):
+    r = gp.parse(text, M)
+    assert gp.format_request(r) == text
+    assert gp.parse(gp.format_request(r), M) == r
+
+
+def test_s8_week_stays_with_the_hold_and_a_plain_hold_has_none():
+    r = gp.parse("Nick: hold Late wk 3; +Wire 0 -Streak X claim week 3", M)
+    h = r.steps[0]
+    assert (h.kind, h.hold, h.hold_week) == ("hold", ("Late",), 3)
+    assert gp.format_request(r) == "Nick: hold Late week 3; +Wire 0 -Streak X claim week 3"
+    assert gp.parse("Nick: hold Hurt Guy", M).steps[0].hold_week is None
+    assert gp.parse("Nick: hold Hurt Guy, Late", M).steps[0].hold == ("Hurt Guy", "Late")
+
+
+@pytest.mark.parametrize("text,why", [
+    ("Nick: hold Late week 9", "A hold at week 9's window is priced with a claim for that week"),
+    ("Nick: hold Late week 9; +Both Guy -Spare", "A hold at week 9's window is priced with a claim for that week"),
+    ("Nick: hold Late week 9; +Both Guy -Spare claim week 10", "the claim joins week 10"),
+    ("Nick: +Both Guy -Spare claim week 9; hold Late week 9", "put it first"),
+])
+def test_s8_grammar_refusals(text, why):
+    with pytest.raises(gp.PriceRefused) as e:
+        gp.parse(text, M)
+    assert why in str(e.value)
+
+
+def test_s8_the_hold_changes_the_claims_baseline_and_equals_the_engine_by_hand(late_league):
+    """Without the hold, the week-3 claim's drop is the plan's activation drop (refused); with Late held in IL
+    at week 3's window (il_keep: he is still out that Monday), the activation and its drop are gone and the
+    claim is priced on that roster. The hold step is _hold_step on claim_inputs pointed at week 3; the claim is
+    the same pricer on those inputs with the hold as their prior; the steps telescope to the whole plan."""
+    inp = late_league
+    assert inp.kind == av.CHAT and int(inp.horizon[0]) == 2
+    with pytest.raises(gp.PriceRefused, match="activation step drops him at this window already"):
+        _chat(inp, "Nick: +Wire 0 -Streak X claim week 3", checks=_ledger(3))
+    res = _chat(inp, "Nick: hold Late week 3; +Wire 0 -Streak X claim week 3", checks=_ledger(3))
+    h, c = res["steps"]
+    assert (h["step"], h["kind"], h["how"], h["hold"], h["hold_week"]) == (1, "hold", "il_keep", ["Late"], 3)
+    assert h["joins"] == inp.world.dates(3)[0].isoformat()
+    assert h["activation"]["drops"] == ["Streak X"]                 # the plan's, before the hold
+    assert (c["step"], c["kind"], c["budget_week"], c["joins_week"]) == (2, "claim", 2, 3)
+    assert c["activation"] is None                                  # the hold took the activation away
+    assert res["report_weeks"] == [3, 4] and res["horizon"]["claim_week"] == 3
+    # by hand: the same functions
+    ci = ag.claim_inputs(inp, "Nick", None, 3, 3, F.STASH_OPP, T4)
+    act = av.activation_step(ci, "Nick")
+    assert act["back"] == ["Late"] and act["drops"] == ["Streak X"]
+    known = {3: {"Nick": {"il_place": [], "drop": [], "add": [], "il_activate": [], "il_keep": ["Late"]}}}
+    S0 = av.Settings()
+    r = av._measure(ci, "Nick", S0, av._price_base(ci, "Nick", S0), av._plan(ci, known))
+    assert h["horizon"]["dwp"] == [round(x, 6) for x in r["dwp"]]
+    held = _replace(ci, prior={"Nick": known})
+    p = av.price(held, "Nick", [av.Move("Nick", "add_drop", "Wire 0", drop="Streak X")], S0)[0]
+    assert c["horizon"]["dwp"] == [round(x, 6) for x in p.dwp]
+    assert c["horizon"]["dpts"] == [round(x, 3) for x in p.dpts]
+    # telescoping: hold + claim = the whole plan, week by week
+    for w in res["report_weeks"]:
+        total = next(x["dwp"] for x in res["total"]["weeks"] if x["week"] == w)
+        assert total == pytest.approx(sum(next(x["dwp"] for x in s["weeks"] if x["week"] == w) for s in (h, c)),
+                                      abs=1e-5)
+    # the whole plan carries the hold: Late stays in IL at week 3's window
+    P_all = av._plan(inp, res["_known"]["claim"])
+    assert "Late" in P_all[3]["Nick"]["il"] and not P_all[3]["Nick"]["activated"]
+
+
+def test_s8_a_move_now_then_a_later_hold_and_claim_telescope(late_league):
+    inp = late_league
+    res = _chat(inp, "Nick: hold Late week 3; +Wire 1 -Bench 0; +Wire 0 -Streak X claim week 3", checks=_ledger(3))
+    a, h, c = res["steps"]
+    assert [s["kind"] for s in (a, h, c)] == ["chat", "hold", "claim"]
+    assert [s["step"] for s in (a, h, c)] == [1, 2, 3]
+    assert res["report_weeks"] == [2, 3, 4]
+    for w in res["report_weeks"]:
+        total = next(x["dwp"] for x in res["total"]["weeks"] if x["week"] == w)
+        assert total == pytest.approx(sum(next(x["dwp"] for x in s["weeks"] if x["week"] == w)
+                                          for s in (a, h, c)), abs=1e-5)
+    assert next(x for x in h["weeks"] if x["week"] == 2)["changes"] is False      # before week 3: unchanged
+
+
+def test_s8_a_returner_back_by_the_window_is_refused_rule_3():
+    """Late back on week 2's Saturday (the flip fixture): at week 3's window he is healthy, so holding him in
+    IL there blocks every move of Nick's at that window (rule 3) -- the week-3 claim would carry (rule 16)."""
+    inp = F.flip_inputs(F.flip_fixture())
+    with pytest.raises(gp.PriceRefused) as e:
+        _chat(inp, "Nick: hold Late week 3; +Wire 0 -P2 claim week 3", checks=_ledger(3))
+    msg = str(e.value)
+    assert "Late: back by week 3's window" in msg and "(rule 3)" in msg and "(rule 16)" in msg
+    assert "dropping Streak X, so the claim needs another drop" in msg
+
+
+@pytest.mark.parametrize("text,why", [
+    ("Nick: hold Streak X week 3; +Wire 0 -P2 claim week 3", "IL slots at week 3's window"),
+    ("Nick: hold Late week 3; +Wire 0 -P2 claim", "has no claim joining a later Monday"),
+])
+def test_s8_refusals_on_a_chat_horizon(late_league, text, why):
+    with pytest.raises(gp.PriceRefused) as e:
+        _chat(late_league, text, checks=_ledger(3))
+    assert why in str(e.value)
+
+
+def test_s8_a_player_not_back_by_the_window_has_nothing_to_hold(chat_league):
+    with pytest.raises(gp.PriceRefused, match="does not activate him at week 3's window, so there is nothing to hold"):
+        _chat(chat_league, "Nick: hold Long A week 3; +Wire 0 -Spare claim week 3", checks=_ledger(3))
+
+
+def test_s8_a_hold_week_that_is_this_window_is_refused_on_a_monday_horizon(league):
+    _fx, inp = league
+    with pytest.raises(gp.PriceRefused, match="week 1's window is this one: write `hold Late`"):
+        _price(inp, "Nick: hold Late week 1; +Stash Guy -Spare claim", checks=_ledger(3))
+
+
+def test_s8_the_text_names_the_holds_monday(late_league):
+    inp = late_league
+    res = _chat(inp, "Nick: hold Late week 3; +Wire 0 -Streak X claim week 3", checks=_ledger(3))
+    txt = gp.summary_text(res)
+    mon = f"{inp.world.dates(3)[0]:%a %m-%d}"
+    assert f"Step 1: hold Late in IL at {mon} (week 3)" in txt
+    assert "adds count in week" not in txt and "uses a week-2 add" in txt
+    assert "The whole plan, against standing pat:" in txt

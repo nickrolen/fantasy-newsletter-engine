@@ -31,6 +31,10 @@ THE GRAMMAR (one line; steps separated by ";", priced in order):
     Nick: +Chet Holmgren to IL claim                     the same as a chat claim (eligible on the
                                                          joining Monday: rule 2)
     Nick: hold Banchero                                  keep a returner in IL at this window
+    Nick: hold Banchero week 9; +da Silva -Siakam claim week 9
+                                                         S8: keep him in IL at week 9's window (the
+                                                         request's later claim week), the claim priced
+                                                         on that; only with a claim joining that week
     Nick: +Quickley -Siakam; weeks 7-9                   the weeks to report (default: the next 3)
 
 A step's parts are the move ledger's (+add, -drop, IL+player), parsed by
@@ -79,6 +83,15 @@ HOW IT IS PRICED (one definition each; nothing recounted):
                   other moves; "il_hold" for one back at the window, which the
                   engine prices as no move at all there), measured like a move
                   (advice_v2._price_base / _measure);
+  a later hold    (S8, `hold X week K` with a claim joining week K) the same
+                  _hold_step on the claim's inputs (claim_inputs pointed at
+                  week K, whose first window IS week K's): "il_keep" for a
+                  returner still out at week K's Monday (back mid-week K; the
+                  claims are then priced on that roster, its activation drop
+                  gone). One back by week K's window is refused: a healthy
+                  player left in an IL slot blocks every move of his there
+                  (rule 3), so the week-K claims could not be applied and would
+                  carry to the next window (rule 16);
   the whole plan  every step's known moves at once, against standing pat:
                   the steps' per-week changes sum to it (telescoping, H53).
   THE NOISE: the nightly's rules, both reported, never a gain inside them:
@@ -109,7 +122,7 @@ from typing import Callable, Mapping, Optional, Sequence
 
 GRAMMAR = ("<Manager>: +<add> [-<drop>] [IL+<player>] [claim [week N]] | +<add> to IL [claim [week N]]; "
            "<next step>; ... "
-           "[; hold <player>] [; weeks N-M]")
+           "[; hold <player> [week N]] [; weeks N-M]")
 FORMS = (
     "Nick: +<add> -<drop>",
     "Nick: +<add> -<drop>; +<add> -<drop>   (steps, in order)",
@@ -120,11 +133,13 @@ FORMS = (
     "Nick: +<add> -<IL occupant> IL+<player>",
     "Nick: +<add> to IL   (an injured free agent straight into an open IL slot, no drop; add `claim` for a chat claim)",
     "Nick: hold <player>   (keep a returner in IL at this window; first)",
+    "Nick: hold <player> week 9; +<add> -<drop> claim week 9   (keep a returner in IL at the later claim's "
+    "window, the claim priced on that; first, and only with a claim joining that week)",
     "Nick: <steps>; weeks 7-9   (the weeks to report; default the next 3)",
 )
 HEAD_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s*:\s*(?P<rest>.*)$")
 WEEKS_RE = re.compile(r"^weeks?\s+(?P<a>\d{1,2})(?:\s*[-\u2013]\s*(?P<b>\d{1,2}))?$", re.I)
-HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*)$", re.I)
+HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*?)(?:\s+(?:week|wk)\s*(?P<wk>\d{1,2}))?$", re.I)   # S8: hold X week N
 CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim(?:\s+(?:week|wk)\s*(?P<wk>\d{1,2}))?$", re.I)   # LC1: claim week N
 from .move_ledger import TO_IL_RE                     # AR3: "+X to IL" (S5: the ledger's one pattern)
 SELF_IL_RE = re.compile(r"^\+\s*(?P<a>\S.*?)\s+IL\+\s*(?P<b>\S.*?)$", re.I)
@@ -159,6 +174,7 @@ class StepSpec:
     text: str = ""
     stash: bool = False           # AR3: "+X to IL" (add X straight into an open IL slot, no drop)
     claim_week: Optional[int] = None  # LC1: "claim week N" (joins week N's Monday); None: plain claim or none
+    hold_week: Optional[int] = None   # S8: "hold X week N" (in IL at the later claim week N's window); None: this window
 
 
 @dataclass(frozen=True)
@@ -206,7 +222,8 @@ def parse(text: str, managers) -> Request:
             names = tuple(x.strip() for x in h["names"].split(",") if x.strip())
             if not names:
                 raise _refuse(f"{seg!r} names no player.", forms=True)
-            steps.append(StepSpec("hold", hold=names, text=seg))
+            steps.append(StepSpec("hold", hold=names, text=seg,
+                                  hold_week=int(h["wk"]) if h["wk"] else None))
             continue
         c = CLAIM_RE.match(seg)
         body, claim = (c["body"], True) if c else (seg, False)
@@ -238,6 +255,16 @@ def parse(text: str, managers) -> Request:
         raise _refuse("One hold per request (name every returner in it: `hold A, B`).", forms=True)
     if holds and holds[0] != 0:
         raise _refuse("A hold is decided at the window before any move: put it first.", forms=True)
+    hw = steps[holds[0]].hold_week if holds else None
+    if hw is not None:                                  # S8: a hold at a later claim's window
+        if not any(s.kind == "move" and s.claim for s in steps):
+            raise _refuse(f"A hold at week {hw}'s window is priced with a claim for that week "
+                          f"(`hold <player> week {hw}; +<add> -<drop> claim week {hw}`); for this window write "
+                          "`hold <player>`.", forms=True)
+        other = sorted({int(s.claim_week) for s in steps if s.kind == "move" and s.claim_week is not None} - {hw})
+        if other:
+            raise _refuse(f"The hold is at week {hw}'s window and the claim joins week {other[0]}: a hold is "
+                          f"priced at its claim's window (`hold <player> week {other[0]}`).", forms=True)
     seen_claim = seen_week = False
     named = set()
     for s in steps:
@@ -265,7 +292,7 @@ def format_request(req: Request) -> str:
     parts = []
     for s in req.steps:
         if s.kind == "hold":
-            parts.append("hold " + ", ".join(s.hold))
+            parts.append("hold " + ", ".join(s.hold) + (f" week {s.hold_week}" if s.hold_week is not None else ""))
             continue
         cl = (" claim" + (f" week {s.claim_week}" if s.claim_week is not None else "")) if s.claim else ""
         if s.stash:
@@ -568,9 +595,35 @@ def report_from(req: Request, first: int, chat: bool, claim_week: Optional[int])
     before LC1: a plain claim keeps its report weeks)."""
     if claim_week is None:
         return None
-    if any(s.kind != "move" or join_week(s, first, chat) != claim_week for s in req.steps):
+    if any((s.kind != "move" and not later_hold(s)) or (s.kind == "move" and join_week(s, first, chat) != claim_week)
+           for s in req.steps):
         return None
     return int(claim_week) if any(s.claim_week is not None for s in req.steps) else None
+
+
+def later_hold(spec: StepSpec) -> bool:
+    """S8: a hold at a later claim's window (`hold X week N`)."""
+    return spec.kind == "hold" and spec.hold_week is not None
+
+
+def hold_week_of(req: Request, first: int, claim_week: Optional[int]) -> Optional[int]:
+    """S8: the week of the request's later hold (`hold X week N`), checked:
+    N must be the request's later claim week (claim_week_of's K). None
+    without one. RAISES PriceRefused with the reason."""
+    h = next((s for s in req.steps if later_hold(s)), None)
+    if h is None:
+        return None
+    n, names = int(h.hold_week), ", ".join(h.hold)
+    if claim_week is None:
+        raise _refuse(f"{h.text!r}: a hold at week {n}'s window is priced with a claim for that week "
+                      f"(`hold {names} week {n}; +<add> -<drop> claim week {n}`), and this request has no claim "
+                      f"joining a later Monday. For this window write `hold {names}`.")
+    if n != int(claim_week):
+        why = (f"week {first}'s window is this one: write `hold {names}`" if n == first else
+               f"its claims join week {claim_week}: a hold is priced at its claim's window "
+               f"(`hold {names} week {claim_week}`)")
+        raise _refuse(f"{h.text!r}: {why}.")
+    return n
 
 
 def _odds(inputs, r: dict, regular_season: bool) -> dict:
@@ -639,6 +692,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     chat = inputs.kind == av.CHAT
     first = int(w1)
     K_req = claim_week_of(req, first, chat, inputs.world, league_config)      # LC1
+    H_req = hold_week_of(req, first, K_req)                                     # S8
     weeks = report_weeks(first, req.weeks, inputs.world._weeks, report_from(req, first, chat, K_req))
     if not weeks:
         raise _refuse("No week left to report.")
@@ -654,7 +708,8 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     t0 = time.perf_counter()
     later = lambda s: s.kind == "move" and join_week(s, first, chat) > first      # a claim joining a later Monday
     claims = [s for s in req.steps if later(s)]
-    for k, spec in enumerate([s for s in req.steps if not later(s)], 1):
+    hold_k = next((s for s in req.steps if later_hold(s)), None)                # S8: priced with the claims
+    for k, spec in enumerate([s for s in req.steps if not later(s) and not later_hold(s)], 1):
         ts = time.perf_counter()
         if spec.kind == "hold":
             out_steps.append(_hold_step(cur, m, spec, weeks, settings, opp_m, tie_m, rules, regular_season,
@@ -737,6 +792,22 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
         except ag.GoalError as e:
             raise _refuse(f"The claim cannot be priced: {e}") from None
         ccur = ci
+        if hold_k is not None:
+            # S8: the hold at week K's window -- _hold_step on the claim's inputs, whose first window is
+            # week K's (the same function as this window's hold; il_keep only: rule 3, in _hold_step)
+            ts = time.perf_counter()
+            hs = _hold_step(ci, m, hold_k, weeks, settings, opp_m, tie_m, rules, regular_season,
+                            has_moves=False, has_claims=True, later_week=K, report_first=first)
+            hs["step"] = len(out_steps) + 1
+            if hs["known"] is not None:
+                ccur = replace(ci, prior={**ci.prior, m: av.merge_known(ci.prior.get(m) or {}, hs["known"])})
+                still = list(((av._plan(ccur).get(K) or {}).get(m) or {}).get("activated") or [])
+                if still:
+                    raise _refuse(f"With {', '.join(hs['hold'])} held, the plan still brings back "
+                                  f"{', '.join(still)} at week {K}'s window: hold them together "
+                                  f"(`hold {', '.join(list(hs['hold']) + still)} week {K}`).")
+            hs["seconds"] = round(time.perf_counter() - ts, 2)
+            out_steps.append(hs)
         for spec in claims:
             ts = time.perf_counter()
             mo, n = resolve_move(ccur, m, spec, done, checks, budget_week=K - 1,
@@ -804,16 +875,26 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
 
 
 def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules, regular_season: bool,
-               *, has_moves: bool, has_claims: bool) -> dict:
+               *, has_moves: bool, has_claims: bool, later_week: Optional[int] = None,
+               report_first: Optional[int] = None) -> dict:
     """A hold: the returners kept in IL at this window, against the plan as it
-    stands. "known" is None when the plan already keeps them (nothing changes)."""
+    stands. "known" is None when the plan already keeps them (nothing changes).
+    S8: later_week K -- `cur` is the claim's inputs (advice_goals.claim_inputs
+    pointed at week K: their first window is week K's), and report_first the
+    request's first week; the week-K claims are made at that window, so a
+    returner back by it (il_hold: rule 3 blocks every move there) is refused."""
     from . import advice_goals as ag, advice_v2 as av
     st = cur.managers[m]
-    names = [_resolve(n, list(st.il), f"(hold, {m}'s IL slots)") for n in spec.hold]
     w1 = int(cur.horizon[0])
+    if later_week is not None and int(later_week) != w1:
+        raise ValueError(f"a hold at week {later_week}'s window on inputs whose first window is week {w1}'s")
+    where = f"(hold, {m}'s IL slots" + (f" at week {w1}'s window)" if later_week is not None else ")")
+    names = [_resolve(n, list(st.il), where) for n in spec.hold]
     kept = set(av.midweek_kept(cur, m))
     base_step = {"step": 1, "kind": "hold", "text": spec.text, "hold": names, "known": None,
                  "weeks": None, "noise": None, "odds": None, "notes": [], "seconds": None}
+    if later_week is not None:
+        base_step.update({"hold_week": w1, "joins": _monday(cur.world, w1)})
     if all(n in kept for n in names):
         base_step["notes"].append(f"The plan as it stands already keeps {', '.join(names)} in IL at week {w1}'s "
                                   "window: holding changes nothing (no numbers to show).")
@@ -831,6 +912,17 @@ def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules
         known = {w1: {m: {"il_place": [], "drop": [], "add": [], "il_activate": [],
                           "il_keep": [n for n in names if n not in kept]}}}
         how = "il_keep"
+    elif later_week is not None:
+        # S8: back by week K's window -- held there, a healthy player sits in an IL slot and no move of his
+        # can be made at that window (rule 3); the week-K claims would wait for the next one (rule 16)
+        bk = [n for n in names if n not in early and n not in kept]
+        drops = list((act or {}).get("drops") or [])
+        raise _refuse(f"{', '.join(bk)}: back by week {w1}'s window ({_md(_monday(cur.world, w1))}) as the plan "
+                      f"has it, so held there he is a healthy player in an IL slot, and while he sits there {m} "
+                      f"can make no roster move at all (rule 3): the week-{w1} claim could not be applied at "
+                      f"that window and would carry to the next one (rule 16). Price the claim without the hold: "
+                      f"the plan activates him there" + (f", dropping {', '.join(drops)}, so the claim needs "
+                                                         f"another drop" if drops else "") + ".")
     else:
         if set(names) != set(back):
             raise _refuse(f"The plan brings back {', '.join(back)} at week {w1}'s window; the engine holds them "
@@ -844,13 +936,16 @@ def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules
     after = ag.plan_weeks(cur, m, P, weeks, settings, opp_m, tie_m)
     base = ag.plan_weeks(cur, m, P0, weeks, settings, opp_m, tie_m)
     r = av._measure(cur, m, settings, av._price_base(cur, m, settings), P)
+    kinds = {w: int(w) >= w1 for w in weeks} if later_week is not None else {}
+    nw = ([w for w in weeks if int(w) >= w1] or list(weeks)) if later_week is not None else weeks
     base_step.update({"known": known, "how": how, "activation": act,
                       "horizon": {"weeks": list(cur.horizon), "dwp": [_r(x) for x in r["dwp"]],
                                   "dpts": [_r(x, 3) for x in r["dpts"]],
                                   "flat": bool(abs(r["dwp"][0]) + abs(r["dwp"][1]) < av.FLAT_WIN),
                                   "dpts_later": _r(r["dpts_later"], 3)},
-                      "weeks": _weeks_block(cur, m, after, base, opp_m, {}),
-                      "noise": _noise(rules, w1, weeks, after, base, near=True),
+                      "weeks": _weeks_block(cur, m, after, base, opp_m, kinds),
+                      "noise": _noise(rules, int(report_first) if later_week is not None else w1, nw, after,
+                                      base, near=later_week is None),
                       "odds": _odds(cur, r, regular_season)})
     return base_step
 
@@ -1002,6 +1097,7 @@ def price_live(base_path=".", text: str = "", now: datetime = None, ctx=None, wi
     first = int(hz.weeks[0])
     chat = getattr(hz, "kind", None) == "chat"
     K = claim_week_of(req, first, chat, inp.world)                         # LC1 (refused here, before loading more)
+    hold_week_of(req, first, K)                                             # S8: likewise
     weeks = report_weeks(first, req.weeks, inp.world._weeks, report_from(req, first, chat, K))
     sched = {int(w) for w in inp.world._weeks}
     ow = sorted(set(weeks) | ({first + 1, first + 2} & sched) | ({K, K + 1} & sched if K else set()))
@@ -1110,7 +1206,8 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             else f"chat claim (joins week {h['first_week']}'s Monday)")
     src = res.get("sources") or {}
     L.append(f"**Price:** `{res['request']}`")
-    now = any(s["kind"] in ("monday", "chat", "hold") for s in res["steps"])
+    now = any(s["kind"] in ("monday", "chat") or (s["kind"] == "hold" and not s.get("hold_week"))
+              for s in res["steps"])
     K = h.get("claim_week")
     head = f"{kind}; adds count in week {h['budget_week']}." if now else ""
     if K:                                                   # LC1: the claim's Monday and add, said once
@@ -1122,7 +1219,8 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
     for s in res["steps"]:
         L.append("")
         if s["kind"] == "hold":
-            L.append(f"Step {s['step']}: hold {', '.join(s['hold'])} in IL at this window")
+            at = (f"at {_joins(s.get('joins'), s['hold_week'])}" if s.get("hold_week") else "at this window")
+            L.append(f"Step {s['step']}: hold {', '.join(s['hold'])} in IL {at}")
             for n in s.get("notes") or []:
                 L.append(f"  {n}")
             if s.get("weeks"):
