@@ -94,6 +94,10 @@ HOW IT IS PRICED (one definition each; nothing recounted):
                   carry to the next window (rule 16);
   the whole plan  every step's known moves at once, against standing pat:
                   the steps' per-week changes sum to it (telescoping, H53).
+                  With a claim joining a later Monday, its title and Playoff
+                  Champion odds are the steps' sum (steps_odds; S8 job 3, 12-04),
+                  each step by its own pricer; the run-horizon measure stays as
+                  total.odds_run_horizon.
   THE NOISE: the nightly's rules, both reported, never a gain inside them:
   advice_v2.FLAT_WIN (the horizon's two weeks' |change| under 0.5%: Advice
   ranks it on points) and the goals' bar (advice_goals.NoiseRules: z x the
@@ -638,6 +642,18 @@ def _odds(inputs, r: dict, regular_season: bool) -> dict:
     return {"title": _r(title), "playoff": _r(po)}
 
 
+def steps_odds(steps: Sequence[dict]) -> dict:
+    """{title, playoff}: the sum of the steps' own odds changes (they telescope: each step is
+    priced after the one before). A hold that changes nothing (odds None: the plan already keeps
+    him) adds nothing. None for a prize any other step has no number for."""
+    out = {}
+    moving = [s for s in steps if not (s.get("kind") == "hold" and s.get("odds") is None)]
+    for k in ("title", "playoff"):
+        vals = [(s.get("odds") or {}).get(k) for s in moving]
+        out[k] = _r(sum(vals)) if vals and all(v is not None for v in vals) else None
+    return out
+
+
 def _weeks_block(inputs, manager, after: dict, base: dict, opps: Mapping, kinds: Mapping) -> list:
     out = []
     for w in sorted(after):
@@ -849,6 +865,14 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
              "noise": _noise(rules, first, weeks, after_all, base0, near=not claims),
              "odds": _odds(inputs, meas, regular_season),
              "horizon_dwp": [_r(x) for x in meas["dwp"]], "dpts_later": _r(meas["dpts_later"], 3)}
+    if claims:
+        # S8 job 3 (12-04, Nick: yes): with a claim joining a later Monday, the whole plan's odds are
+        # the sum of its steps' -- each step priced by its own pricer (moves now on the run's inputs;
+        # a later claim and its hold on the claim's inputs, which simulate the claim's weeks, as
+        # Advice's claim goals do: advice_goals.compare_claim). The run-horizon measure values those
+        # weeks by a linear point value past its horizon and can disagree; it stays as a diagnostic.
+        total["odds_run_horizon"] = total["odds"]
+        total["odds"] = steps_odds(out_steps)
     sums = {}
     for s in out_steps:
         for x in s.get("weeks") or []:

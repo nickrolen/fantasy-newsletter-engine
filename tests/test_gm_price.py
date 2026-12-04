@@ -660,3 +660,45 @@ def test_s8_the_text_names_the_holds_monday(late_league):
     assert f"Step 1: hold Late in IL at {mon} (week 3)" in txt
     assert "adds count in week" not in txt and "uses a week-2 add" in txt
     assert "The whole plan, against standing pat:" in txt
+
+
+# ---------------------------------------------------------------- S8 job 3 (12-04): the card's odds = the steps' sum
+
+def test_s8j3_a_later_claims_card_odds_are_its_steps_and_advices(league):
+    """A claim joining a later Monday: the whole plan's title odds are the claim step's own (claim_inputs'
+    simulated weeks, Advice's claim number); the run-horizon measure stays as a diagnostic."""
+    _fx, inp = league
+    res = _price(inp, "Nick: +Stash Guy -Spare claim week 3", checks=_ledger(3))
+    s, t = res["steps"][0], res["total"]
+    assert t["odds"] == gp.steps_odds(res["steps"]) == {k: s["odds"][k] for k in ("title", "playoff")}
+    assert "odds_run_horizon" in t
+    ci = ag.claim_inputs(inp, "Nick", None, 3, 3, F.OPP, TIES)
+    p = av.price(ci, "Nick", [av.Move("Nick", "add_drop", "Stash Guy", drop="Spare")], av.Settings())[0]
+    assert t["odds"]["title"] == pytest.approx(p.title_odds(inp.drop_config, True), abs=EPS)
+
+
+def test_s8j3_a_mixed_requests_card_odds_add_up(league):
+    """A move now and a later claim: the card's title and Playoff Champion odds are the sum of the steps'."""
+    _fx, inp = league
+    res = _price(inp, "Nick: +Both Guy -Bench 1; +Stash Guy -Spare claim week 3", checks=_ledger(3))
+    a, b = res["steps"]
+    for k in ("title", "playoff"):
+        if a["odds"][k] is None:
+            assert res["total"]["odds"][k] is None
+        else:
+            assert res["total"]["odds"][k] == pytest.approx(a["odds"][k] + b["odds"][k], abs=2e-6)
+
+
+def test_s8j3_a_move_now_only_request_is_unchanged(league):
+    """No later claim: the total is the run-horizon measure, as before (no odds_run_horizon key)."""
+    _fx, inp = league
+    res = _price(inp, "Nick: +Both Guy -Bench 1")
+    assert "odds_run_horizon" not in res["total"]
+
+
+def test_s8j3_steps_odds_skips_a_hold_that_changes_nothing_and_keeps_none():
+    hold0 = {"kind": "hold", "odds": None}
+    a = {"kind": "monday", "odds": {"title": 0.01, "playoff": -0.002}}
+    b = {"kind": "claim", "odds": {"title": 0.02, "playoff": None}}
+    assert gp.steps_odds([hold0, a]) == {"title": 0.01, "playoff": -0.002}
+    assert gp.steps_odds([a, b]) == {"title": 0.03, "playoff": None}
