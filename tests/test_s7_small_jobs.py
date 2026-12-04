@@ -103,7 +103,7 @@ def test_front_office_chips_carry_the_tone_arrow_and_label(syn):
     p, _vm, parts, _h = syn
     h = parts["Marcus"]
     wk = p["v2"]["front"]["teams"]["Marcus"]["weeks"][0]
-    assert f'{wk["empty_n"]} empty · {wk["empty"]}' in h                 # "3 empty · G×2 · C×1"
+    assert f'>{wk["empty_n"]} empty<' in h and f'<li class="v2-fo-seats">{wk["empty"]}</li>' in h   # FO2's tile: "3 empty", "G×2 · C×1"
     for k, t in wk["tones"].items():
         assert f'v2-tone--{t["tone"]}" aria-label="{t["aria"]}"' in h, k
     assert h.count('data-tone-legend="1"') == 1                         # once on this screen
@@ -185,7 +185,7 @@ def test_the_front_office_ranks_starts_per_week_from_team_stats(syn):
         rows = {r["key"]: r for r in p["v2"]["front"]["teams"][m]["ranks"]["rows"]}
         src = tsr[m]["starts_per_week"]
         assert (rows["starts_per_week"]["value"], rows["starts_per_week"]["rank"]) == (src["value"], src["rank"])
-        assert parts[m].count('class="lh-kpi"') == 7                    # seven tiles: Keeper Core not shipped
+        assert parts[m].count('class="v2-fo-rk"') == 7                  # seven tiles (FO2's ladders): Keeper Core not shipped
 
 
 # ---------------------------------------------------------------- Keeper Core (the module; not shipped)

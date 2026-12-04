@@ -1,7 +1,10 @@
 """FO1: Teams > <team> > Front office (claude/HANDOFF_FO1_FRONT_OFFICE_2026-12-01.md).
 Synthetic (the made-up league: tests/hub_v2_front_fixture.py): every card's
 numbers equal their source, the chart's finding follows the data, any team
-renders, the "I'm..." link, the audits, the parts and the first load."""
+renders, the "I'm..." link, the audits, the parts and the first load.
+FO2 (12-03): the same numbers in the new layout; the status sentence is now
+the races card's pills (status_parts); tests/test_fo2_front_office.py has
+FO2's own (order, Next move, the GM link, tiles, the footer, text, taps)."""
 
 import html as _html
 import json
@@ -30,45 +33,46 @@ def _model(p, m="Marcus"):
 
 # ---------------------------------------------------------------- the cards' numbers = their sources
 
-def test_status_reads_the_standings_the_series_and_the_odds(syn):
+def test_the_pills_read_the_standings_and_the_series(syn):
     p, _vm, _ = syn
     rows = p["v2"]["league"]["standings"]["rows"]
     inp = FF.inputs(p)
     for i, r in enumerate(rows):
         m = r["m"]
-        s = _model(p, m)["status"]
-        assert s.startswith(fo.ORD[int(r["rank"])]), s
+        pills = _model(p, m)["pills"]
+        assert pills[0] == {"k": "rank", "t": fo.ORD[int(r["rank"])]}
         other = rows[i - 1]["m"] if i else rows[1]["m"]
-        assert other in s
-        o = inp["odds"][m]
-        assert f"Title odds {o['title']:.1f}%" in s
-        ch = o["change"]["title"]
-        if ch is None:
-            assert "this week" not in s
-        elif abs(ch) < 0.05:
-            assert "unchanged this week" in s
-        else:
-            assert f"{'up' if ch > 0 else 'down'} {abs(ch):.1f} this week" in s
+        assert other in pills[1]["t"] and pills[1]["k"] == "gb"
         rec = inp["series"][m][other]
         if rec:
             w, l = (int(x) for x in rec.split("-")[:2])
+            assert pills[2]["k"] == "series" and other in pills[2]["t"]
             if w != l:
-                assert f"{max(w, l)}-{min(w, l)}" in s
+                assert f"{max(w, l)}-{min(w, l)}" in pills[2]["t"]
+        assert not any("Title odds" in x["t"] for x in pills)        # the odds are the races' big number
     # the made-up standings: Marcus 5-3 over Tyler 4-3-1 is half a game
-    assert _model(p)["status"].startswith("1st, half a game ahead of Tyler.")
+    assert [x["t"] for x in _model(p)["pills"]][:2] == ["1st", "Half a game ahead of Tyler"]
 
 
-def test_status_phrasing_by_the_record_parser():
+def test_status_parts_by_the_record_parser():
     inp = {"standings": [{"rank": "1", "m": "A", "record": "6-2"}, {"rank": "2", "m": "B", "record": "4-4"},
                          {"rank": "3", "m": "C", "record": "4-4"}],
            "odds": {m: {"title": 10.0, "change": {"title": None}} for m in "ABC"},
            "series": {"A": {"B": "1-1", "C": None}, "B": {"A": "1-1", "C": "0-2"}, "C": {"B": "2-0", "A": None}}}
-    assert fo.status(inp, "A") == ("1st, 2 games ahead of B. Title odds 10.0%. Your season series with B is "
-                                   "level at 1-1.")
-    assert fo.status(inp, "C") == "3rd, level with B on record. Title odds 10.0%. You lead your season series with B 2-0."
-    assert fo.status(inp, "B") == "2nd, 2 games behind A. Title odds 10.0%. Your season series with A is level at 1-1."
+    # FO1's sentences, part by part ("1st, 2 games ahead of B. ... Your season series with B is level at 1-1.")
+    assert fo.status_parts(inp, "A") == {"rank": "1st", "gb": "2 games ahead of B", "other": "B",
+                                         "series": "Your season series with B is level at 1-1"}
+    assert fo.status_parts(inp, "C") == {"rank": "3rd", "gb": "level with B on record", "other": "B",
+                                         "series": "You lead your season series with B 2-0"}
+    assert fo.status_parts(inp, "B") == {"rank": "2nd", "gb": "2 games behind A", "other": "A",
+                                         "series": "Your season series with A is level at 1-1"}
     inp["series"]["B"]["A"] = None
-    assert fo.status(inp, "B").endswith("You haven\u2019t played A yet.")
+    assert fo.status_parts(inp, "B")["series"] == "You haven\u2019t played A yet"
+    assert [x["t"] for x in fo.pills(inp, "B")] == ["2nd", "2 games behind A", "You haven\u2019t played A yet"]
+    assert [x["t"] for x in fo.pills(inp, "C")] == ["3rd", "Level with B on record",
+                                                    "You lead your season series with B 2-0"]
+    inp["standings"] = [dict(r, record="0-0") for r in inp["standings"]]
+    assert fo.pills(dict(inp, series=None), "A") == [{"k": "rank", "t": "1st"}]   # nobody has played
 
 
 def test_the_title_chart_is_the_stakes_runs_leverage_and_win_chance(syn):
@@ -134,6 +138,15 @@ def test_the_races_are_the_odds_their_change_and_the_seed(syn):
             assert rs[k]["delta"] == fo._delta(o["change"][k])[0]
             assert rs[k]["spark"] is not None
         assert rs["cup"]["sub"] == f"{inp['seeds'][m]} now"
+        for k in ("title", "playoff", "cup"):                                 # FO2: "▲ 1.2 this week"
+            assert rs[k]["change"] == ("" if rs[k]["dir"] == "none" else rs[k]["delta"] + " this week")
+        tr = _model(p, m)["trend"]                                            # FO2: the same six rows
+        rows = [h for h in o["by_week"] if h.get("title") is not None]
+        vals = [h["title"] for h in rows]
+        lo, hi = min(vals) - fo.TREND_PAD, max(vals) + fo.TREND_PAD
+        assert tr["spark"] == view.spark([v - lo for v in vals], hi - lo)
+        assert (tr["from"], tr["to"]) == (f"Wk {rows[0]['week']}", f"Wk {rows[-1]['week']}")
+        assert tr["aria"] == rs["title"]["aria"]
 
 
 def test_moves_are_market_advices_header_and_the_pending_lines(syn):
@@ -160,6 +173,7 @@ def test_next_three_weeks_are_the_grid_summarys(syn):
             assert r["starts"] == fo._rng(w["starts"]) and r["light"] == str(w["light_days"])
             assert r["over"] == str(w["over_days"])
             assert r["empty"] == (" · ".join(f"{k}×{v}" for k, v in list(w["empty_seats"].items())[:fo.EMPTY_TOP]) or "none")
+            assert r["long"] == (len(r["starts"]) > fo.TILE_LONG)
 
 
 def test_advice_is_market_advices_rows_balanced_and_the_goals_that_differ(syn):
@@ -197,6 +211,7 @@ def test_ranks_are_team_stats_own_strings(syn):
             src = ts[m][r["key"]]
             assert (r["label"], r["value"], r["rank"], r["tone"]) == (src["label"], src["value"], src["rank"],
                                                                      src["tone"] or "")
+            assert r["pos"] == fo._ladder_pos(src["rank"], 4)
 
 
 def test_keepers_cut_at_next_seasons_count_from_the_rule(syn):
@@ -231,6 +246,9 @@ def test_trades_by_partner_and_no_won_by_value(syn):
             assert r["n"] == str(src[r["partner"]]["trades"])
             assert r["last"] == datetime.strptime(src[r["partner"]]["last"], "%Y-%m-%d").strftime("%b %Y")
         assert "won by value" not in parts[m].lower()
+        tr = _model(p, m)["trades"]
+        assert tr["line"] == " · ".join(f"{o} {src[o]['trades']}" for o in sorted(src, key=lambda o: (-src[o]["trades"], o)))
+        assert tr["last"] == datetime.strptime(max(v["last"] for v in src.values()), "%Y-%m-%d").strftime("%b %Y")
 
 
 # ---------------------------------------------------------------- gather's readers
@@ -283,13 +301,14 @@ def test_any_team_renders_the_same_cards_in_decision_ones_order(syn):
     p, vm, parts = syn
     for m in FF.MGRS:
         h = parts[m]
-        assert re.findall(r'data-fo-card="(\w+)"', h) == ["chart", "races", "moves", "weeks", "advice", "ranks",
-                                                         "keepers", "trades", "gm", "others"]
-        assert h.index("v2-fo-status") < h.index('data-fo-card="chart"')            # the status line first
+        assert re.findall(r'data-fo-card="(\w+)"', h) == ["races", "ranks", "chart", "next", "moves_advice",
+                                                         "weeks", "keepers", "trades", "others"]     # FO2's order
+        assert "v2-fo-status" not in h                                              # the old status sentence went
         others = re.findall(r'href="#/teams/([^"/]+)/front"', h)
         assert sorted(others) == sorted(x for x in FF.MGRS if x != m)              # the switcher: the other three
-        # the GM chat (12-02): the last card, a plain link to its own address (config hub.gm_chat_url)
-        assert re.findall(r'<a class="v2-fo-gmgo v2-tap" href="([^"]+)"', h) == [vm["gm_url"]]
+        # the GM chat (FO2): a link in Moves & Advice to its own address (config hub.gm_chat_url), no card
+        assert re.findall(r'<a class="v2-fo-ask v2-tap" data-m="[^"]+" href="([^"]+)"', h) == [vm["gm_url"]]
+        assert 'data-fo-card="gm"' not in h and "Your GM" not in PC.visible_text(h)
         assert vm["gm_url"] == v2data.gm_chat_url() and vm["gm_url"].startswith("https://")
 
 
@@ -297,7 +316,7 @@ def test_no_gm_address_no_gm_card_and_no_home_row(syn):
     p, vm, _ = syn
     bare = dict(vm, gm_url=None)
     for m, h in fo.parts_html(bare).items():
-        assert 'data-fo-card="gm"' not in h and "Your GM" not in PC.visible_text(h)
+        assert "v2-fo-ask" not in h.split("</style>", 1)[1] and "data-viewer" not in h
     home = page.render(bare).split('data-route="home"', 1)[1].split('data-route="matchups"', 1)[0]
     assert "v2-gmbar" not in home
     home = page.render(vm).split('data-route="home"', 1)[1].split('data-route="matchups"', 1)[0]
@@ -324,7 +343,7 @@ def test_the_team_page_has_the_segment_last_and_the_pane_opens_its_part(syn):
         seg = re.search(r'data-seg="team">(.*?)</div>', scr).group(1)
         assert re.findall(r'data-pane="(\w+)"', seg)[-1] == "front" and ">Front office<" in seg
         pane = re.search(r'data-pane-of="front".*', scr, re.S).group(0)
-        assert f'data-fo="v2-fo-{m}"' in pane and "v2-fo-status" not in pane      # a template ref, nothing inline
+        assert f'data-fo="v2-fo-{m}"' in pane and "data-fo-card" not in pane      # a template ref, nothing inline
         assert f'<template id="v2-fo-{m}">' in h
     # the "I'm..." default: one link on Teams, pointed at the viewer's team by the script
     assert h.count('id="fo-mine"') == 1
@@ -408,7 +427,7 @@ def test_published_one_part_a_team_and_the_first_load_barely_grows(tmp_path, mon
                                                              (out / "index.html").read_text(encoding="utf-8"),
                                                              re.S).group(1)))
     pg = inner["page"]
-    assert "v2-fo-status" not in pg and "data-fo-card" not in pg                 # nothing of it on the first load
+    assert "v2-fo-ask" not in pg and "data-fo-card" not in pg                    # nothing of it on the first load
     opened = 0
     for raw in re.findall(r"data-screen-part='([^']*)'", pg):
         scr = PC.open_part(out, json.loads(_html.unescape(raw)))["html"]

@@ -754,6 +754,9 @@ def test_no_text_under_10px():
             assert float(v.replace("px", "")) >= 10, (m, v)
         elif m.startswith("calc(var(--s)"):
             pass                                        # the monogram: 0.36 x its size (>= 28px)
+        elif re.fullmatch(r"calc\(var\(--[a-z0-9-]+\) \* [0-9.]+\)", m):     # FO2: a token scaled (the hero number)
+            t, k = re.fullmatch(r"calc\(var\(--([a-z0-9-]+)\) \* ([0-9.]+)\)", m).groups()
+            assert float(vals[t].replace("px", "")) * float(k) >= 10, (m, vals[t])
         else:
             assert m in ("inherit",), m
 
@@ -978,6 +981,8 @@ def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
         assert dyn_route(href) in routes
     gm = v2data.gm_chat_url()                      # 12-02: the GM chat's own address, the one external link
     ext = h.replace(f'href="{gm}"', "") if gm else h
+    from modules.open_flags import NEW_ISSUE_URL   # HF1: the flags' "New issue" link, the other known one
+    ext = ext.replace(f'href="{NEW_ISSUE_URL}"', "")
     assert "http://" not in ext and "https://" not in ext and "lore:" not in h
     assert not tap_violations(h)
     for a in [a for a in re.findall(r"<svg\b([^>]*)>", h) if re.search(r'class="lh-(chart|spark)', a)]:
