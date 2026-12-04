@@ -208,24 +208,31 @@ class Builder:
 
     def days(self, m: str, earlier: list, mv, from_day: date) -> Optional[Dict[int, list]]:
         """move_days over the grid's days, a zero row for each day before the
-        move joins (from_day): the same roster both ways. None when his games
-        can't be counted (an add not in the free agents' schedule)."""
+        move joins (from_day): the same roster both ways -- the earlier steps
+        applied from their own day (self.eff, BN1 decision 2: a claim's grid
+        shows the plan's activation on the days before the claim joins), the
+        roster as it is before that. None when his games can't be counted (an
+        add not in the free agents' schedule)."""
         from . import ranges
         out = {}
         try:
             for wk in self.weeks:
                 live = [d for d in wk["days"] if d >= from_day]
                 xs = ranges.move_days(self.src, self.fa_av, m, earlier, mv, live, self.memo) if live else []
+                pre = [d for d in wk["days"] if self.eff <= d < from_day] if earlier else []
+                ys = ranges.move_days(self.src, self.fa_av, m, [], list(earlier), pre, self.memo) if pre else []
+                early = {y["d"]: y["day_after"] for y in ys}
                 rows = []
                 it = iter(xs)
                 for d in wk["days"]:
                     if d >= from_day:
                         rows.append(next(it))
                     else:
-                        x = self.src.day(m, d)
+                        x = early.get(d) or self.src.day(m, d)
                         rows.append({"d": d, "nba": x.nba, "n": x.count[0], "s": x.starts[0], "delta": 0,
                                      "pts": 0.0, "ins": [], "outs": [], "lost": x.lost, "seats": list(x.seats),
-                                     "lost_after": x.lost, "seats_after": list(x.seats), "plays": list(x.sure)})
+                                     "lost_after": x.lost, "seats_after": list(x.seats), "plays": list(x.sure),
+                                     "day_before": x, "day_after": x})          # BN1: no change from this move
                 out[int(wk["w"])] = rows
         except ranges.RangeError:
             return None
@@ -262,7 +269,7 @@ class Builder:
             out["tiles"] = al.day_tiles(None, win, title)
             xs_all, delta = [], {}
         else:
-            mvw = gd.moved_view(base, by, self.positions)
+            mvw = gd.moved_view(base, by, self.positions, lambda d: self.src.day(m, d))
             out["grid"], out["notes"] = mvw["weeks"], mvw["notes"]
             xs_all = [x for w in self.weeks for x in by[int(w["w"])]]
             out["tiles"] = al.day_tiles(_pts3(d, self.weeks, xs_all), win, title)

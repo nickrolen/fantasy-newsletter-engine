@@ -16,14 +16,22 @@ today on) and the next two, with
               "9-10", the low end first; the tap says who
     off       no NBA games: blank
 
-and, with a move open, each changed day's before -> after ("9->10"), its tag
-("+1 fills C", "-1"), each week's total and change, and the one-line
-explanation of each positional day the move changes. Numbers come from
-ranges (day_fill, move_days); every string is made here; the page prints.
+and, with a move open (BN1, Nick 12-04: "Priority one is that ALL THE NUMBERS
+ARE ACCURATE"), every day's cell WITH THE MOVE: the same cell (day_cell) built
+from the move's own after-fill (move_days' day_after), never the base cell
+and never "before -> after" text; a border says what the move changed that
+day (move_border: "up" a start gained, "dn" a start lost, "bn" only the bench
+changed); each week's total with the move and its net change; and the one-line
+explanation of each positional day the move changes. Numbers come from ranges
+(day_fill, move_days); every string is made here; the page prints.
 
     days_of(weeks)              the grid's weeks: [{"w", "label", "sub", "days"}]
     week_view(src, m, wk, ...)  one team's weeks, cells and totals
     moved_view(base, xs, ...)   the same weeks with a move applied (move_days)
+    day_cell(x, today, dd)      ONE day's cell from its Day (the base grid's and
+                                the with-the-move grid's, one definition)
+    bench_count(x)              the "+N": players with a game left on the bench
+    move_border(a, b)           "up" / "dn" / "bn" / "": what a move changed on a day
 """
 
 from __future__ import annotations
@@ -34,7 +42,6 @@ from typing import Callable, Dict, List, Optional, Sequence
 from .ranges import rng, SEATS
 
 DOT = "·"
-ARROW = "→"
 MINUS = "−"
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -99,22 +106,42 @@ def _lead(ds: Sequence[date]) -> int:
     return ds[0].weekday() if ds else 0
 
 
+def bench_count(x) -> int:
+    """THE "+N" (Nick, 11-30): players with a game who sit -- the high end of
+    the Day's idle (ranges.Day.idle). One definition: the cell's mark, the move
+    grid's bench border and the GM's bench_before / bench_after read it."""
+    return int(x.idle[1])
+
+
+def mark_text(x) -> str:
+    """The small mark under a day's starts: a positional day's "11 play . C
+    empty", else the bench's "+N", else "" (and "" on a day without NBA games)."""
+    if not x.nba:
+        return ""
+    if x.lost:
+        return f"{rng(*x.count)} play {DOT} {seat_names(x.seats)} empty"
+    return f"+{bench_count(x)}" if bench_count(x) else ""
+
+
 def cell(src, m: str, d: date, today: date, dd: dict = None) -> dict:
-    """One day's cell (the base grid): its starts and marks; dd: the tap's
-    detail ({"head", "lines"}: Team > Schedule's own strip_day lines), with
-    who plays and the empty seats added."""
-    x = src.day(m, d)
+    """One day's cell (the base grid): day_cell on the range source's Day."""
+    return day_cell(src.day(m, d), today, dd)
+
+
+def day_cell(x, today: date, dd: dict = None) -> dict:
+    """One day's cell from its Day (ranges.day_fill's): its starts and marks;
+    dd: the tap's detail ({"head", "lines"}: Team > Schedule's own strip_day
+    lines), with who plays and the empty seats added. BN1: the with-the-move
+    grid builds its cells here too, from the move's after-fill."""
+    d = x.d
     c = {"iso": d.isoformat(), "dow": DOW[d.weekday()][0], "d": str(d.day), "today": d == today,
          "off": not x.nba, "kind": x.kind, "hole": bool(x.lost), "n": "", "em": "", "lo": x.starts[0]}
     if x.nba:
         c["n"] = rng(*x.starts)
-        if x.lost:
-            c["em"] = f"{rng(*x.count)} play {DOT} {seat_names(x.seats)} empty"
-        elif x.idle[1]:
-            c["em"] = f"+{x.idle[1]}"
+        c["em"] = mark_text(x)
     aria = (f"{dmd(d)}: no NBA games" if not x.nba else
             f"{dmd(d)}: {c['n']} start"
-            + ((f", {x.idle[1]} more with a game on the bench" if c["em"].startswith("+") else f", {c['em']}")
+            + ((f", {bench_count(x)} more with a game on the bench" if c["em"].startswith("+") else f", {c['em']}")
                if c["em"] else "")
             + (", light day" if x.light else ""))
     c["aria"] = aria
@@ -225,45 +252,97 @@ def merged_notes(xs: Sequence[dict], positions: Callable[[str], Sequence[str]]) 
     return [f"{_and(days[r])}: {r}" for r in order]
 
 
-def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callable) -> dict:
+BORDER_ARIA = {"up": "start gained", "dn": "start lost", "bn": "bench changed"}
+
+
+def move_border(a, b) -> str:
+    """BN1: what a move changed on one day, from the two Days (move_days'
+    day_before and day_after), as the cell's one border:
+        "up"  starts gained (the after starts above the before; a Q range
+              compares its low end, then its high end)
+        "dn"  starts lost
+        "bn"  starts equal, but the bench changed: the cell's mark differs
+              (the "+N" count, or a positional day's "N play . C empty")
+        ""    nothing the cell shows changed.
+    Starts and bench both changed: the start's colour."""
+    sa, sb = tuple(a.starts), tuple(b.starts)
+    if sa != sb:
+        if sb[0] != sa[0]:
+            return "up" if sb[0] > sa[0] else "dn"
+        return "up" if sb[1] > sa[1] else "dn"
+    if mark_text(a) != mark_text(b):
+        return "bn"
+    return ""
+
+
+def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callable,
+               base_day: Optional[Callable] = None) -> dict:
     """The base grid with a move applied: by_week {week: move_days rows for
-    that week's grid days} (the same days, in order). Returns {"weeks": [{"w",
-    "label", "lead", "total", "change", "dir", "cells"}], "notes": [the
-    explanation lines], "delta": {week: net starts}, "lo": {week: total after}}.
-    A day the move doesn't change keeps the base cell; a changed one shows
-    before -> after and its tag, "up" or "dn"."""
+    that week's grid days} (the same days, in order; each row carries its
+    day_after Day). Returns {"weeks": [{"w", "label", "lead", "total",
+    "change", "dir", "cells"}], "notes": [the explanation lines], "delta":
+    {week: net starts}, "lo": {week: the sure starts with the move}}.
+
+    BN1 (Nick, 12-04): EVERY cell is the with-the-move cell, day_cell on the
+    row's day_after (its starts, its "+N", its fill, its hole): the base cell
+    is never reused for a day the move reaches, and no cell shows before ->
+    after. "mv" is move_border's ("up" / "dn" / "bn" / ""). A cell's tap
+    detail is the with-the-move one; when it is the base cell's own, it is
+    left out (the page shows the base grid's: one copy). The week's total is
+    the with-the-move starts.
+
+    BN1 decision 1 (Nick, 12-04): base_day(d) -> the base grid's own Day (the
+    roster as it is: what "no move" shows). Given, every border and the week's
+    change compare against it, so every cell that differs from the base grid
+    is bordered and the change is exactly the with-the-move total minus the
+    base total (a plan's activation included). Not given: against the row's
+    day_before (the earlier steps). "delta" is always the move's own net
+    starts (move_days' delta, against the earlier steps): the compare table's."""
     weeks, changed, delta, lo = [], [], {}, {}
     for wk in base:
         xs = by_week.get(int(wk["w"]))
         if xs is None or len(xs) != len(wk["cells"]):
             raise GridError(f"week {wk['w']}: the move's days do not match the grid's")
-        cells, net = [], 0
+        cells, net, s0, s1, r0 = [], 0, 0, 0, 0
         for c, x in zip(wk["cells"], xs):
             if x["d"].isoformat() != c["iso"]:
                 raise GridError(f"week {wk['w']}: the move's day {x['d']} is not the grid's {c['iso']}")
+            a, b = x.get("day_before"), x.get("day_after")
+            if a is None or b is None:
+                raise GridError(f"week {wk['w']}: the move's day {x['d']} carries no day_before / day_after "
+                                "(ranges.move_days'): its cell cannot be counted")
+            if b.d != x["d"] or a.d != x["d"]:
+                raise GridError(f"week {wk['w']}: the move's day {x['d']} carries another day's fill")
+            ref = base_day(x["d"]) if base_day is not None else a
+            if ref.d != x["d"]:
+                raise GridError(f"week {wk['w']}: the base day for {x['d']} is another day's fill")
             dl = int(x["delta"])
+            if dl != b.starts[0] - a.starts[0]:
+                raise GridError(f"week {wk['w']}: the move's day {x['d']}: delta {dl} is not its fills' "
+                                f"{b.starts[0] - a.starts[0]}")
             net += dl
-            if not dl:
-                # an unchanged day: the base cell, its detail left to the base grid's (one copy)
-                cells.append({k: v for k, v in c.items() if k != "dd"})
-                continue
-            s0 = int(x["s"])
-            n = dict(c)
-            n.update({"n": f"{s0}{ARROW}{s0 + dl}", "em": moved_tag(x), "mv": "up" if dl > 0 else "dn",
-                      "aria": f"{dmd(x['d'])}: {s0} to {s0 + dl} starts ({moved_tag(x)})"})
-            lines = [["Start before", str(s0), ", ".join(x.get("started") or []) or "\u2014"],
-                     ["Start with the move", str(s0 + dl), ", ".join(x.get("started_after") or []) or "\u2014"]]
-            if x.get("lost_after"):
-                lines.append(["Empty seats after", str(len(x.get("seats_after") or [])),
-                              seat_names(x.get("seats_after") or [])])
-            n["dd"] = {"head": (c.get("dd") or {}).get("head") or dmd(x["d"]), "lines": lines}
+            s0, s1, r0 = s0 + b.starts[0], s1 + b.starts[1], r0 + ref.starts[0]
+            n = day_cell(b, None)
+            n["today"] = bool(c.get("today"))         # the base cell's own today
+            mv = move_border(ref, b)
+            if mv:
+                n["mv"] = mv
+                n["aria"] = f"{n['aria']} ({BORDER_ARIA[mv]})"
+            if n.get("dd") == c.get("dd"):
+                n.pop("dd", None)               # the base grid's own detail (one copy in the page)
+            elif n.get("dd"):
+                n["dd"]["head"] = f"{n['dd']['head']} {DOT} with the move"
             cells.append(n)
-            changed.append(x)
+            if dl:
+                changed.append(x)
         delta[int(wk["w"])] = net
-        lo[int(wk["w"])] = int(wk["lo"]) + net
+        lo[int(wk["w"])] = s0
+        if base_day is not None and "lo" in wk and r0 != int(wk["lo"]):
+            raise GridError(f"week {wk['w']}: the base days' starts {r0} are not the base grid's {wk['lo']}")
+        ch = s0 - r0 if base_day is not None else net     # decision 1: against the grid shown
         weeks.append({"w": wk["w"], "label": wk["label"], "lead": wk["lead"],
-                      "total": f"{wk['lo'] + net} starts", "change": f"{_signed(net)} starts",
-                      "dir": "up" if net > 0 else "down" if net < 0 else "", "cells": cells})
+                      "total": f"{rng(s0, s1)} starts", "change": f"{_signed(ch)} starts",
+                      "dir": "up" if ch > 0 else "down" if ch < 0 else "", "cells": cells})
     return {"weeks": weeks, "notes": merged_notes(changed, positions), "delta": delta, "lo": lo}
 
 

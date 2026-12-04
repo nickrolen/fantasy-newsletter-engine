@@ -524,7 +524,10 @@ def move_days(src: "Source", fa_av, m: str, earlier: Sequence[dict], move,
          ("drop_names": the dropped ones, without an IL placement),
          "full": no start changes while 10 or more of his already play and a
          player the move brings in plays (no room: his game adds no start;
-         "pts" says whether he starts over someone)}
+         "pts" says whether he starts over someone),
+         "day_before" / "day_after": the two Days themselves (BN1: the grid's
+         with-the-move cell is grid.day_cell(day_after), the base grid's own
+         cell function; never JSON, never in the payload)}
     memo: a dict shared across calls (one hub build) so a step priced under
     several goals is filled once per day."""
     memo = {} if memo is None else memo
@@ -561,7 +564,8 @@ def move_days(src: "Source", fa_av, m: str, earlier: Sequence[dict], move,
              "n_after": b.count[0], "started": list(a.sure_started), "started_after": list(b.sure_started),
              "plays": list(a.sure),
              "pts": round(b.pts[0] - a.pts[0], 3), "ins": ins_p, "outs": outs_p,
-             "in_names": list(ins), "drop_names": list(drops), "out_names": list(outs), "full": bool(full)}
+             "in_names": list(ins), "drop_names": list(drops), "out_names": list(outs), "full": bool(full),
+             "day_before": a, "day_after": b}
         memo[key] = x
         out.append(x)
     return out

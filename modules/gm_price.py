@@ -1016,7 +1016,10 @@ def grid(g, manager: str, result: dict) -> dict:
     move's first day, Team > Schedule's fill before (standing pat: the plan's
     activation at this window, if any) and after (the plan's activation with
     the request -- a hold keeps a returner out of it -- and every step in
-    effect that day: a claim from its window). g: gm_context.Grid."""
+    effect that day: a claim from its window). g: gm_context.Grid. Each day
+    row carries the starts and (BN1) the bench both ways -- the hub cell's
+    "+N" -- and "changed": starts or bench differ."""
+    from .hub_v2 import grid as gd
     src, fa_av = g.src, g.fa_av
     kw = result["_known"]
     base = _act_steps(kw.get("act_before"))
@@ -1045,9 +1048,13 @@ def grid(g, manager: str, result: dict) -> dict:
                 tot["over"][i] += int(x.over)
                 for k, v in e.items():
                     tot["empty"][i][k] = tot["empty"][i].get(k, 0) + v
+            # BN1: the bench both ways, the hub cell's own "+N" (grid.bench_count, one definition)
+            bb, ba = gd.bench_count(a), gd.bench_count(b)
             rows.append({"d": d.isoformat(), "nba": a.nba, "before": a.starts[0], "after": b.starts[0],
                          "delta": b.starts[0] - a.starts[0], "kind_before": a.kind, "kind_after": b.kind,
-                         "empty_before": ea, "empty_after": eb, "maybe": [len(a.maybe), len(b.maybe)]})
+                         "empty_before": ea, "empty_after": eb, "maybe": [len(a.maybe), len(b.maybe)],
+                         "bench_before": bb, "bench_after": ba,
+                         "changed": bool(b.starts[0] != a.starts[0] or bb != ba)})
         weeks.append({"week": int(w), "days": rows, "starts": tot["starts"], "light_days": tot["light"],
                       "over_days": tot["over"], "empty_seats": tot["empty"]})
     return {"weeks": weeks, "counts": "Team > Schedule's: the sure players' exact fill (a Q's game not counted)"}
@@ -1221,6 +1228,31 @@ def _odds_line(o: Optional[dict]) -> Optional[str]:
     return s
 
 
+def _day_changed(d: dict) -> bool:
+    """A grid day the text lists (BN1): its starts or its bench changed. A row
+    from before BN1 (no bench) counts its starts only."""
+    if "changed" in d:
+        return bool(d["changed"])
+    return bool(d["delta"])
+
+
+def day_change_text(d: dict) -> str:
+    """BN1: one changed day. "Tue 12-15: +1 start (1 \u2192 2)"; "Wed 12-16:
+    10 starts; bench 1 \u2192 0" (the starts didn't move); "Thu 12-17: +1 start
+    (9 \u2192 10); bench 1 \u2192 0"."""
+    head = f"{_md(d['d'])}: "
+    dl = int(d["delta"])
+    if dl:
+        sign = "+" if dl > 0 else "\u2212"
+        s = f"{head}{sign}{abs(dl)} start{'' if abs(dl) == 1 else 's'} ({d['before']} \u2192 {d['after']})"
+    else:
+        s = f"{head}{d['after']} start{'' if int(d['after']) == 1 else 's'}"
+    bb, ba = d.get("bench_before"), d.get("bench_after")
+    if bb is not None and ba is not None and bb != ba:
+        s += f"; bench {bb} \u2192 {ba}"
+    return s
+
+
 def summary_text(res: dict, *, max_days: int = 12) -> str:
     """The short text: what each step does, the whole plan, the grid's
     changed days, the noise, the sources. Plain text (an issue comment)."""
@@ -1297,7 +1329,8 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
     gr = res.get("grid")
     if gr:
         L.append("")
-        L.append("Starts by day (Team \u203a Schedule's count, before \u2192 after):")
+        L.append("Starts and bench by day (Team \u203a Schedule's count, before \u2192 after; "
+                 "bench: players with a game left on the bench):")
         shown = 0
         for w in gr["weeks"]:
             b, a = w["starts"]
@@ -1308,11 +1341,10 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
                      f"{w['over_days'][1]}; empty seat-days {_seats(w['empty_seats'][0])} \u2192 "
                      f"{_seats(w['empty_seats'][1])}")
             for d in w["days"]:
-                if d["delta"] and shown < max_days:
-                    sign = "+" if d["delta"] > 0 else "\u2212"
-                    L.append(f"    {_md(d['d'])}: {d['before']} \u2192 {d['after']} ({sign}{abs(d['delta'])})")
+                if _day_changed(d) and shown < max_days:
+                    L.append(f"    {day_change_text(d)}")
                     shown += 1
-        more = sum(1 for w in gr["weeks"] for d in w["days"] if d["delta"]) - shown
+        more = sum(1 for w in gr["weeks"] for d in w["days"] if _day_changed(d)) - shown
         if more > 0:
             L.append(f"    (and {more} more changed days in the JSON)")
     sec = res.get("seconds") or {}

@@ -229,7 +229,8 @@ def test_the_12_14_case_c_empty_and_a_c_fills_it():
     assert "only Towns can fill a C seat, so 9 start" in line and "Duren fills it: 10" in line
     mvw = gd.moved_view(gd.week_view(src, "Marcus", [{"w": 8, "label": "Wk 8", "days": [d]}], d), {8: xs},
                         lambda n: [])
-    assert mvw["weeks"][0]["cells"][0]["n"] == "9→10" and mvw["delta"] == {8: 1}
+    c1 = mvw["weeks"][0]["cells"][0]               # BN1: the with-the-move cell, its border; no "9→10"
+    assert c1["n"] == "10" and c1["em"] == "+1" and c1["mv"] == "up" and mvw["delta"] == {8: 1}
     assert gd.why_line(xs, noise=False) == "fills an empty C seat once"
 
 
@@ -307,7 +308,9 @@ def test_one_grid_for_every_chip_and_the_identities(payload):
             continue
         for base, w in zip(tv["grid"], mv["grid"]):
             net = int(w["change"].replace("−", "-").split()[0])
-            assert int(w["total"].split()[0]) == base["lo"] + net            # change = the sum of its days
+            low = int(w["total"].split()[0].split("–")[0])
+            assert low == sum(int(c["lo"]) for c in w["cells"])              # BN1: the total = its with-the-move days
+            assert w["dir"] == ("up" if net > 0 else "down" if net < 0 else "")
         rows = [r for p in tv["panes"].values() for r in p["rows"]]
         assert any(r["id"] == mid or (r.get("then") or {}).get("id") == mid for r in rows)
     for p in tv["panes"].values():
@@ -425,6 +428,11 @@ def test_chip_order_claim_line_and_availability():
     assert "Dana’s advice names him too" in r["risk"]
     mv = tv["moves"][r["id"]]
     assert mv["roster"] == "claim:9" and any("week-8 add" in c for c in mv["cost"])
-    for w in mv["grid"] or []:                                           # nothing changes before it joins
-        if w["w"] < 9:
-            assert w["change"] == "+0 starts"
+    # the claim itself changes nothing before it joins (its own starts, the compare row); the grid's
+    # week line there may move: BN1 decisions 1-2 (12-04), the plan's earlier steps show from their own
+    # day and the line is against "no move" (tests/test_bn1_move_grid.py recounts it)
+    own = dict(zip([int(w["w"]) for w in mv["grid"] or []],
+                   next(x for x in mv["cmp"]["rows"] if x["k"] == "starts")["text"].split(" / ")))
+    for w, t in own.items():
+        if w < 9:
+            assert t == "+0", (w, t)

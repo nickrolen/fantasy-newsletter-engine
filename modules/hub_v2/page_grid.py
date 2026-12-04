@@ -33,9 +33,8 @@ button.gd-c{all:unset;box-sizing:border-box;display:flex;flex-direction:column;a
 .gd-c.gd-hole{border-color:var(--status-q);box-shadow:inset 0 0 0 var(--hairline) var(--status-q)}
 .gd-c.gd-hole em{color:var(--status-q)}
 .gd-c.gd-mup{border-color:var(--up);box-shadow:inset 0 0 0 var(--hairline) var(--up)}
-.gd-c.gd-mup em{color:var(--up)}
 .gd-c.gd-mdn{border-color:var(--down);box-shadow:inset 0 0 0 var(--hairline) var(--down)}
-.gd-c.gd-mdn em{color:var(--down)}
+.gd-c.gd-mbn{border-color:var(--accent);box-shadow:inset 0 0 0 var(--hairline) var(--accent)}
 .gd-c.gd-today i{color:var(--ink);font-weight:800}
 .gd-c[aria-pressed="true"]{outline:var(--space-2) solid var(--ink);outline-offset:calc(-1 * var(--space-2))}
 .gd-c .gd-b{display:inline-block;min-width:var(--space-12);border-radius:var(--radius-3);background:var(--accent);color:var(--ink-on-dark);font-size:var(--type-small-size);font-weight:800;line-height:1.3;margin-top:var(--space-2)}
@@ -46,6 +45,7 @@ button.gd-c{all:unset;box-sizing:border-box;display:flex;flex-direction:column;a
 .gd-leg .gd-k-hole{border-color:var(--status-q);box-shadow:inset 0 0 0 var(--hairline) var(--status-q)}
 .gd-leg .gd-k-up{border-color:var(--up);box-shadow:inset 0 0 0 var(--hairline) var(--up)}
 .gd-leg .gd-k-dn{border-color:var(--down);box-shadow:inset 0 0 0 var(--hairline) var(--down)}
+.gd-leg .gd-k-bn{border-color:var(--accent);box-shadow:inset 0 0 0 var(--hairline) var(--accent)}
 .gd-dd{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-10);font-size:var(--type-body-size);margin-top:var(--space-6)}
 .gd-dd h4{margin:0 0 var(--space-4);font-size:var(--type-body-size)}
 .gd-dd p{margin:var(--space-2) 0;color:var(--ink-2)}
@@ -63,7 +63,7 @@ document.addEventListener('click',function(e){
   var ds=g.querySelectorAll('[data-gdd],[data-gdd-x]');for(var j=0;j<ds.length;j++){ds[j].hidden=true;}
   if(on){c.setAttribute('aria-pressed','true');var iso=c.getAttribute('data-gday');
     var x=g.querySelector('[data-gdd="'+iso+'"]');if(x){x.hidden=false;return;}
-    // a day a move leaves unchanged: the base grid's own detail (one copy in the page)
+    // a day whose detail is the base grid's own (BN1: the same players either way): one copy in the page
     var t=g.closest('[data-ar-team]'),b=t?t.querySelector('[data-ar-g="base"] [data-gdd="'+iso+'"]'):null,
       y=g.querySelector('[data-gdd-x]');if(b&&y){y.innerHTML=b.innerHTML;y.hidden=false;}}
 });
@@ -72,9 +72,10 @@ document.addEventListener('click',function(e){
 LEGEND_BASE = ('<div class="gd-leg"><span><i class="gd-k-light"></i>light (4 or fewer play)</span>'
                '<span><i class="gd-k-over"></i>+2: two more with a game, on the bench</span>'
                '<span><i class="gd-k-hole"></i>a seat empty (positions)</span></div>')
-LEGEND_MOVE = ('<div class="gd-leg"><span><i class="gd-k-up"></i>a start gained</span>'
-               '<span><i class="gd-k-dn"></i>a start lost</span>'
-               '<span><i class="gd-k-hole"></i>a seat empty (positions)</span></div>')
+# BN1 (Nick, 12-04; mock v4): the with-the-move grid's one line, the three borders
+LEGEND_MOVE = ('<div class="gd-leg"><span><i class="gd-k-up"></i>start gained</span>'
+               '<span><i class="gd-k-dn"></i>start lost</span>'
+               '<span><i class="gd-k-bn"></i>bench changed</span></div>')
 DOW1 = ("M", "T", "W", "T", "F", "S", "S")
 
 
@@ -92,6 +93,8 @@ def _cls(c: dict) -> str:
         k.append("gd-mup")
     elif c.get("mv") == "dn":
         k.append("gd-mdn")
+    elif c.get("mv") == "bn":
+        k.append("gd-mbn")
     if c.get("today"):
         k.append("gd-today")
     return " ".join(k)
