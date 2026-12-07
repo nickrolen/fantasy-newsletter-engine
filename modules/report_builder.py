@@ -3847,6 +3847,9 @@ def build_stats_report(
                 "type": u.record_type,
                 "description": u.description,
                 "value": u.current_value,
+                # NL1: the mark it beat (None for a first mark); the record
+                # being this season's, not the all-time book's
+                "previous": u.previous_value,
             }
             for u in record_updates
         ],
@@ -3923,7 +3926,15 @@ def build_stats_report(
             "round_weeks": cup_odds.round_weeks,
             "keeper_stakes": cup_odds.keeper_stakes,
         }
-    
+
+    # NL1 (claude/HANDOFF_NL1_NEWSLETTER_REDESIGN_2026-12-07.md s.4): the
+    # newsletter's figures (every candidate, the picks and what each draws),
+    # the week-at-a-glance tiles, and whether this issue may carry a pull
+    # quote (not when the previous published issue had one). Step 9 draws
+    # exactly these picks. A malformed newsletter.figures config raises.
+    from . import nl_figures as _nl_figures
+    stats_report.update(_nl_figures.build(stats_report, base=data.base_path, data=data))
+
     return stats_report
 
 

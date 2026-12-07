@@ -843,5 +843,25 @@
         "grade_cutoffs": [["A+", 0.20], ["A", 0.10], ["B+", 0.05], ["B", 0.0], ["C+", -0.05], ["C", -0.10], ["D", -0.20]],
         "_grade_cutoffs": "Highest first: [grade, the lowest ratio to projection that earns it] (+0.20 = 20% over his projection). Below the last: F. Fewer than 1 game: no grade. The reviewer's proposal in the handoff (11-29); Nick to confirm or move them (BX1_RESULT reports this season's distribution).",
         "grade_below": "F"
+    },
+    "newsletter": {
+        "_comment": "NL1 (claude/HANDOFF_NL1_NEWSLETTER_REDESIGN_2026-12-07.md s.4; Nick, 12-06: \"I would love for it to have a bunch of visuals that it COULD include, and then decide which one is the most interesting TO include every week\"). modules/nl_figures reads it; every key is required and a missing or malformed one raises.",
+        "figures": {
+            "max_per_issue": 7,
+            "_max_per_issue": "At most this many figures in an issue. Over it, the weakest non-matchup figure goes first; a matchup's figure goes only once no other is left.",
+            "repeat_if_strength": 2.0,
+            "_repeat_if_strength": "A figure that ran in the previous published issue runs again only at this strength or more (strength = its measure / its trigger). The interim 'extreme': double the trigger; NL1b brings percentiles against league history.",
+            "library": {
+                "_library": "One entry per figure, in the library's tie-break order (nl_figures.LIBRARY). enabled: false keeps a figure out of every issue. Each threshold is the trigger: the figure is eligible at it (injury_cost: above it).",
+                "game_flow": {"enabled": true, "lead_changes_min": 3, "comeback_min": 100},
+                "daily_margins": {"enabled": true, "loser_day_share_min": 0.5},
+                "win_pct_path": {"enabled": true, "swing_min": 40},
+                "starts_vs_rate": {"enabled": true, "starts_gap_min": 8},
+                "injury_cost": {"enabled": true, "cost_to_margin_min": 1.0},
+                "bench_points": {"enabled": true},
+                "record_falls": {"enabled": true, "records_min": 1},
+                "title_odds_path": {"enabled": true, "move_min": 10}
+            }
+        }
     }
 }

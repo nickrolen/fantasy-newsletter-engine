@@ -202,10 +202,9 @@ def test_the_newsletter_reads_the_report_weeks_nba_numbers(tmp_path):
                                  [{"player_name": "Cy Short"}], tmp_path)
     with pytest.raises(ValueError, match="date_range"):
         g.keeper_watch_nba_lines({"metadata": {}}, [{"player_name": "Ann Arbor"}], tmp_path)
-    src = (ROOT / "scripts" / "newsletter_html_generator.py").read_text(encoding="utf-8")
-    i = src.index("_nba = keeper_watch_nba_lines(")
-    assert i < src.index("_player_cards = build_player_cards(") and "nba=_nba" in src
-    assert i < src.index("try:", i) < src.index("_player_cards = build_player_cards(")   # outside the try: loud
+    # NL1 (12-07): the issue builds no player cards at all (they opened only
+    # from the Keeper Watch panel, cut by 4d); keeper_watch_nba_lines stays for
+    # the day the panel comes back (test_4d_newsletter pins the cut)
 
 
 # =============================================================================

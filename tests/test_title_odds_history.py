@@ -107,8 +107,12 @@ def test_nothing_that_scores_probabilities_reaches_the_history():
     # The closing line (step 1c) writes its own row, marked kind "closing".
     # hub_charts (hub polish 3, 48d) draws the rows hub_state reads: the season's
     # title-odds line chart, display only.
-    assert users == ["closing_line.py", "generate_stats_report.py", "hub_charts.py", "hub_state.py",
-                     "title_odds_history.py", "title_odds_run.py"], users
+    # nl_figures (NL1) reads each week's weekly-build row for the newsletter's
+    # title-odds figure: display only, like hub_charts.
+    # gm_scout (G1) reads the rows for a manager's odds trend in the GM's
+    # scout: display only (the reviewer, 12-07: the pin predated G1).
+    assert users == ["closing_line.py", "generate_stats_report.py", "gm_scout.py", "hub_charts.py",
+                     "hub_state.py", "nl_figures.py", "title_odds_history.py", "title_odds_run.py"], users
     for scorer in ("calibration_log.py", "backtest_metrics.py"):
         src = (ROOT / "modules" / scorer).read_text(encoding="utf-8")
         assert "title_odds_history" not in src, scorer
@@ -131,14 +135,18 @@ def test_nothing_that_scores_reads_the_latest_file_or_the_stakes():
     # injured-drop inputs (task 18b: modules/drop_inputs)
     srcs = {p.name: p.read_text(encoding="utf-8")
             for p in [*(ROOT / "modules").glob("*.py"), *(ROOT / "scripts").glob("*.py")]}
-    assert {n for n, s in srcs.items() if "load_latest(" in s} == {"hub_state.py", "title_odds_run.py"}
+    # G1: the GM's scout reads the latest odds for display (12-07 pin update)
+    assert {n for n, s in srcs.items() if "load_latest(" in s} == {"gm_scout.py", "hub_state.py",
+                                                                    "title_odds_run.py"}
     # (the weekly build names it in a comment and a print, and writes it
     # through title_odds_run.record). H52: closing_line keeps the pre-tip copy
     # and places a file by its as_of (capture_pretip_stakes, stakes_at_tip);
     # the plan still reads the stakes only through drop_inputs.read_stakes
+    # gm_snapshot (the hub GM chat, 12-01) carries the stakes to the GM: display only
     assert {n for n, s in srcs.items() if "stakes.json" in s} <= {"title_odds_run.py",
                                                                   "generate_stats_report.py",
-                                                                  "drop_inputs.py", "closing_line.py"}
+                                                                  "drop_inputs.py", "closing_line.py",
+                                                                  "gm_snapshot.py"}
     assert "read_stakes" not in srcs["closing_line.py"]
     assert {n for n, s in srcs.items() if "STAKES_FILE" in s} <= {"title_odds_run.py",
                                                                   "generate_stats_report.py",

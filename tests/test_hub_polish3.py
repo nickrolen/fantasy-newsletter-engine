@@ -269,7 +269,10 @@ def test_nothing_scores_the_win_pct_history():
     assert names == {"modules/winprob_history.py", "modules/hub_matchups.py", "modules/hub_state.py",
                      "modules/hub_charts.py", "scripts/refresh_lines.py", "scripts/backfill_winprob.py",
                      # S7: TS1's Team > Stats shows it (time ahead, comebacks, collapses); it never scores it
-                     "modules/team_stats.py"}
+                     "modules/team_stats.py",
+                     # NL1: the newsletter's win-% figure draws it; the picker reads its swing to
+                     # choose a chart, never to score a forecast
+                     "modules/nl_figures.py"}
     for scorer in ("modules/calibration_log.py", "modules/backtest_metrics.py", "modules/title_odds_run.py",
                    "modules/closing_line.py"):
         if (ROOT / scorer).exists():

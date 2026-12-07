@@ -3091,8 +3091,14 @@ def format_stats_report(data: dict, predictions: Optional[dict] = None, prev_gra
         angles_block = angles_block.rstrip("\n") + "\n\n---\n\n"
     if award_moves_block:
         award_moves_block = award_moves_block.rstrip("\n") + "\n\n---\n\n"
+    # NL1: the figures the page draws this week, and the pull-quote line
+    # (modules/nl_figures; Step 6 picked them, Step 9 draws them)
+    from modules.nl_figures import figures_markdown
+    figures_block = figures_markdown(data)
+    if figures_block:
+        figures_block = figures_block.rstrip("\n") + "\n\n---\n\n"
     return (header + storylines_section + angles_block + award_moves_block + commissioner_section
-            + "\n".join(sections))
+            + figures_block + "\n".join(sections))
 
 
 def main():

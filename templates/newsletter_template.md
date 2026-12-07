@@ -143,6 +143,8 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 
 **Season [YYYY-YY] | Week [X] ([Start Date] to [End Date])**
 
+**Dek:** [one sentence: the issue's summary, written last]
+
 ---
 
 ### **1. Matchup Summaries**
@@ -157,6 +159,12 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 
 **End of Week [X] Newsletter**
 ```
+
+**Dek (from issue 7; NL1):** one line, `**Dek:** <one sentence>`, directly under the two title lines. It is the issue's one-sentence summary, printed under the masthead. **Write it last**, once every section is done. Plain: no lore tag, no nickname the numbers can't back, at most 30 words, one sentence ending in a full stop. Every number in it must be in the stats report (the claim check reads it like any other line). The HTML build refuses a draft without one.
+
+**Pull quote (optional, rare; NL1):** one line, `**Pull quote:** <sentence>`, in Section 1, directly after the paragraph it quotes. The sentence must appear **word for word** in that matchup's paragraphs: never new writing. Use it only for a line worth repeating, at most one in an issue, and **not at all** when the stats report's FIGURES block says `PULL QUOTE: not allowed` (the previous issue had one). The build refuses any other use.
+
+**Figures (NL1):** the stats report's FIGURES block lists the charts the page will draw this week, each with its section and, in Section 1, its matchup. A Section 1 figure sits right after that matchup's **first paragraph**; a figure in another section after its first paragraph. You may write toward a figure ("the chart below...") using its finding's numbers; never describe a figure the block doesn't list, and write nothing about figures in a week that has none.
 
 **Formatting:**
 - Use `- ` (standard markdown bullet) for bullets
@@ -220,7 +228,11 @@ SCORING TRENDS (from scoring_trends, for both managers in matchup):
 *Season series: [X-X] | All-time: [Leader] leads [W-L]*
 
 [3-4 paragraphs of flowing narrative that weaves together the story of the matchup. Don't write in rigid blocks -> let the narrative breathe and connect naturally. Include stakes, key performers with EXACT FP totals, positional battles, and closing implications. Write like a sportswriter, not a data reporter.]
+
+[optional, rare: **Pull quote:** <a sentence from this matchup's paragraphs, word for word>]
 ```
+
+**The page (NL1):** the scoreboard line becomes a score card (each team's score and record, from the report). If the FIGURES block lists a figure for this matchup, the page puts it after your **first paragraph**: make that paragraph the setup the chart illustrates. The italic stat lines print as they are, in small type.
 
 ### KEY RULES
 - **SCOREBOARD FORMAT IS EXACT -- DO NOT DEVIATE:** The matchup header MUST be formatted as: `**[Winner Team] [Winner Score] def. [Loser Team] [Loser Score]**`. The winning team always comes first, followed by their score, then "def.", then the losing team and their score. No arrows, no dashes, no "vs" -- always `def.` Examples:

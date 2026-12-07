@@ -831,6 +831,7 @@ python scripts\format_stats_report.py --week WEEK
 - Section 3: 2-key-player rotation with injury filtering + Current Team Health
 - Section 4: POTW career history and season leaderboard
 - Section 9: Injury timelines + structured trade blocks with grade instructions
+- **FIGURES (NL1):** near the top, the figures the page will draw this week (Step 6 scores the library and picks the unusual ones: `config\league_config.json` `newsletter.figures`), each with its section, matchup, one-line finding and caption, and the line `PULL QUOTE: allowed this week` or `not allowed: issue N-1 had one`. A `FIGURE DATA PROBLEM` line means a figure's data didn't add up to the report (it is not drawn): tell the reviewer.
 
 ---
 
@@ -900,6 +901,8 @@ Fill in the `[FILL IN: ...]` placeholders in the prompts and resolve the `[IF ..
 - The **template** provides permanent rules (formatting, extraction workflow, injury glossary, trade grading)
 - The prompts say "Read `newsletter_template.md` thoroughly" and defer all rule details to it
 - Parts 2 and 3 run in the same chat -- no need to re-upload files
+
+**The dek and the pull quote (NL1, from issue 7).** Part 3 ends by writing the **dek**: one plain sentence, at most 30 words, no lore, the issue's summary; it goes as the line `**Dek:** <sentence>` directly under the two title lines when you combine the parts (Step 9 refuses a week-7-or-later draft without one; the claim check checks its numbers). A **pull quote** is optional and rare: `**Pull quote:** <sentence>` in Section 1, after the paragraph it quotes, the sentence word for word from that matchup's paragraphs; at most one an issue, and never when the FIGURES block says `not allowed`.
 
 **Output:** Save each part's downloaded file, then combine into `assets\WEEK{N}_DRAFT.md`
 ---
@@ -974,16 +977,18 @@ P2 (format), and ends with a publish/fix verdict.
 **After the pre-tip window has opened, run `python scripts\state.py pull` first.** Step 9 writes `data\calibration\published_lines.json`, which the pre-tip run writes too; pull first so your push merges.
 
 ```cmd
-python scripts\newsletter_html_generator.py --input assets\WEEKN_DRAFT.md --output output\WEEKN_NEWSLETTER.html --helmet assets\helmet.png --podium assets\podium.png --stats-report output\stats_report_weekN.json
+python scripts\newsletter_html_generator.py --input assets\WEEKN_DRAFT.md --output output\WEEKN_NEWSLETTER.html --helmet assets\helmet.png --stats-report output\stats_report_weekN.json
 ```
 
-**Player of the Week photo:** the page uses the headshot library's `assets\headshots\<winner-slug>.webp`, the slug taken from the stats report's winner (Tyrese Maxey -> `tyrese-maxey`). The library is the one the hub's player cards and Keeper Watch use (task 40a, 11-12); `assets\potw\` is retired. To add this week's winner: `python scripts\headshots.py add <file> "<Winner Name>"`, then `python scripts\state.py push`. No photo for this week's winner: the podium alone, and the build prints one line saying so. `--potw <path>` still works, but only for a file named for the winner; anything else refuses.
+**Player of the Week photo:** the page uses the headshot library's `assets\headshots\<winner-slug>.webp`, the slug taken from the stats report's winner (Tyrese Maxey -> `tyrese-maxey`). The library is the one the hub's player cards and Keeper Watch use (task 40a, 11-12); `assets\potw\` is retired. To add this week's winner: `python scripts\headshots.py add <file> "<Winner Name>"`, then `python scripts\state.py push`. No photo for this week's winner: his initials in the circle, and the build prints one line saying so. `--potw <path>` still works, but only for a file named for the winner; anything else refuses.
 
 **Keeper Watch cards' numbers (11-12; not built since 4d, while the panel is out of the issue):** each card's season FPPG, GP and total are the player's NBA numbers (every game he played, from `data\player_actuals.json`) through the report week's last day, the same numbers the hub's roster table shows; the league-roster figure appears under them as one line ("On a league roster: 15.5 FPPG in 2 games") only where it differs. The build reads `data\player_actuals.json` from the state you pulled; if it lacks a day for a Keeper Watch player the build stops with `ActualsStale` naming him: `python scripts\fetch_player_actuals.py`, `python scripts\state.py push`, then build again.
 
-**What's new:** The `--stats-report` flag loads the JSON stats report and injects interactive Stats Corner visualizations (Positional Breakdown, Draft Value Tracker, Waiver ROI, Record Book; Keeper Watch is out since 4d) into Section 8. If omitted, the newsletter renders normally without visualizations.
+**The page (NL1, from issue 7; `modules/newsletter_page.py`).** The issue is in the hub's design: a dark masthead ("CHS Alumni Weekly Newsletter" between the two helmets, the kicker "Issue N · <the publishing Monday>", the dek, a chip per section), three week-at-a-glance tiles, then the ten sections in one reading column, and a one-line footer. Fonts and colours are the hub's own, embedded: the page makes no request and needs no script. Its figures are the ones Step 6 picked (the FIGURES block of `stats_report_weekN.md`): each a static chart drawn from the report, placed after its matchup's or section's first paragraph. **There is no podium** (Nick, 12-07: the old podium option now refuses) and no Stats Corner panel: Stats Corner is its three week tables. Without `--stats-report` there are no figures, tiles or score cards.
 
-**Output:** A single self-contained HTML file with embedded images, visualizations, professional styling, and responsive design.
+**The dek and the pull quote refuse (from issue 7).** The build refuses a draft with **no dek** (`**Dek:** <one sentence>` under the title lines), a dek over 30 words, more than one sentence, or with a lore tag. It refuses a **pull quote** that sits outside Section 1, isn't word for word in a paragraph of its matchup, appears twice, or runs when the report says it may not (the previous issue had one). Fix the draft, or delete the `**Pull quote:**` line: it is optional.
+
+**Output:** A single self-contained HTML file (about 250 KB): embedded fonts, helmet and headshot, no script.
 
 **This step publishes the betting lines.** Once the page is written it appends
 the lines in the stats report's `metadata.published_lines` (built by Step 6) to
@@ -1118,7 +1123,7 @@ python scripts\prepare_prompts.py --week N
 :: Step 8: Verify draft with VERIFICATION_TEMPLATE.md
 
 :: Step 9 (after the pre-tip window opened: python scripts\state.py pull first): Generate HTML -- this publishes the week's betting lines to data\calibration\published_lines.json and the keepability snapshot to data\keepability\ (--no-log for a preview)
-python scripts\newsletter_html_generator.py --input assets\WEEKN_DRAFT.md --output output\WEEKN_NEWSLETTER.html --helmet assets\helmet.png --podium assets\podium.png --stats-report output\stats_report_weekN.json
+python scripts\newsletter_html_generator.py --input assets\WEEKN_DRAFT.md --output output\WEEKN_NEWSLETTER.html --helmet assets\helmet.png --stats-report output\stats_report_weekN.json
 
 :: Push before first tip - 45 min, league time, on a Monday (the pre-tip run): python scripts\run_guard.py pretip shows the window
 python scripts\state.py push
@@ -1183,7 +1188,7 @@ Make sure you're using the updated `sync_transactions.py` (Feb 2, 2026 fix) that
 | WEEKN_DRAFT.md | `assets\` | Newsletter markdown draft |
 | helmet.png | `assets\` | Newsletter header image |
 | headshots\<player-slug>.webp | `assets\headshots\` | The headshot library (task 40a): one photo per player, used by the Player of the Week, Keeper Watch's cards and the hub's cards. You supply every photo, through `python scripts\headshots.py add` / `add-folder` (it crops, resizes to 320 px and saves WebP); `missing` lists who has none. No photo: no image and no frame; never another player's photo. Private state (`state.py push` after adding) |
-| podium.png | `assets\` | Podium/standings image |
+| podium.png | `assets\` | Not used since NL1 (12-07): the issue has no podium |
 | newsletter_template.md | `templates\` | Newsletter content structure & formatting rules |
 | NEWSLETTER_PROMPTS.md | `templates\` | Reusable 3-part drafting prompts (fill in weekly) |
 | VERIFICATION_TEMPLATE.md | `templates\` | Draft fact-checking template |

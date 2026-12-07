@@ -79,7 +79,7 @@ There is no awards section. Mention an award race only for a move listed above, 
 
 ### YOUR TASK -- SECTIONS 1-4 ONLY
 Write Sections 1-4 of the newsletter following the template's instructions for each section:
-1. Matchup Summaries
+1. Matchup Summaries -- the stats report's FIGURES block lists any chart the page draws after a matchup's first paragraph (template, "Figures"). A pull quote is optional and rare (template, "Pull quote"); follow the block's PULL QUOTE line.
 2. Report Cards (ordered by `overall_score` descending, ties by `weekly_fp` -- the order `report_cards` arrives in; NOT by letter grade. Template, Section 2)
 3. Betting Lines -- the issue's whole look-ahead: per matchup, the line block, then 2 or 3 sentences on what decides it, then the template's "On the hub:" line exactly (template, Section 3). No position-by-position paragraph.
 4. Player of the Week
@@ -175,7 +175,15 @@ Use the rumor_mill data from the stats report. Cover trade ideas, hot streaks an
 ---
 **End of Week [FILL IN: N] Newsletter**
 
-Same rules as Parts 1-2: cleaned prose only, every number from the stats report. Present sections 9-10 as a downloadable file.
+### Last: the dek
+
+Now that every section is written, write the **dek**: the issue's one-sentence summary, printed under the masthead. One plain sentence, at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report. Give it on its own line, exactly in this form, after the closing line:
+
+**Dek:** <your sentence>
+
+(Nick moves it directly under the two title lines when he combines the parts.)
+
+Same rules as Parts 1-2: cleaned prose only, every number from the stats report. Present sections 9-10 and the dek as a downloadable file.
 ```
 
 ---

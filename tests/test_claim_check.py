@@ -273,7 +273,10 @@ def test_no_lore_reference_can_reach_published_html(tmp_path):
           "<!--LORE:y-->\n")
     out = tmp_path / "o.html"
     gen.build_newsletter_html(md, str(out))
-    assert "lore" not in out.read_text(encoding="utf-8").lower()
+    # NL1: the page embeds the hub's fonts as base64, whose random letters may
+    # spell anything ("lORE" does, at 12-07); the check is on everything else
+    page = re.sub(r"data:[a-z0-9/+.-]+;base64,[A-Za-z0-9+/=]+", "", out.read_text(encoding="utf-8"))
+    assert "lore" not in page.lower()
 
 
 def test_archived_drafts_lose_their_lore_tags():

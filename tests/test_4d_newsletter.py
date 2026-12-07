@@ -373,10 +373,12 @@ def test_no_keeper_watch_panel_and_no_cards_in_the_issue():
     assert shape.KEEPER_WATCH_IN_ISSUE is False
     assert "sc-kw3" in viz({"keeper_watch": _kw()})                         # the panel still exists
     assert viz({"keeper_watch": _kw()}, include_keeper_watch=False) == ""
-    src = (ROOT / "scripts" / "newsletter_html_generator.py").read_text(encoding="utf-8")
-    assert "include_keeper_watch=_shape.KEEPER_WATCH_IN_ISSUE" in src
-    assert "if kw_players and _shape.KEEPER_WATCH_IN_ISSUE and data_dir" in src
-    assert "render_money_html" not in src and ">Keeper Watch</a>" not in src
+    # NL1 (Nick, 12-07): the issue renders no Stats Corner panel at all, and
+    # builds no player cards; the module stays for whatever else imports it
+    for f in (ROOT / "scripts" / "newsletter_html_generator.py", ROOT / "modules" / "newsletter_page.py"):
+        src = f.read_text(encoding="utf-8")
+        assert "render_stats_corner_visualizations" not in src and "build_player_cards" not in src
+        assert "render_money_html" not in src and ">Keeper Watch</a>" not in src
 
 
 # =============================================================================
