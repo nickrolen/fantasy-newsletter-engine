@@ -15,7 +15,8 @@
       "reason": "Yahoo's rest-of-season view gave Banchero 0 GP and 0.00 FP on 11-29 while he is tagged O with an injury entry returning 12-01 (no news of a setback found), the Mobley 11-16 pattern. check_playerlist refused the 11-29 forced nightly (below 5.0 FPPG). His absence is the tags' and injury entries' job, not the projection's.",
       "source": "11-29 PLAYERLIST (the overnight nightly's fetch): projectedFPPG 34.13, 60.4 GP; 11-29 10:25 AM forced nightly fetch and Yahoo's page (Nick's screenshot): 0 GP, 0.00 FP",
       "added": "2026-11-29",
-      "review_by": "2026-12-06"
+      "reviewed": "2026-12-07: the 12-07 12:05 AM nightly's fetch still matched 'replaces' (Yahoo 0 GP, 0.00 FP); his injury entry now returns 12-18 (Nick, 12-03). Review again once he is back.",
+      "review_by": "2026-12-21"
     }
   ],
   "_retired": [
