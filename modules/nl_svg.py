@@ -274,7 +274,7 @@ def injury_cost(pick: dict, slot: Dict[str, str], mono: Dict[str, str], team: Di
     for m in d["managers"]:
         p = d["per"][m]
         rows.append((team[m], p["total"], slot[m], pts(p["total"]),
-                     f"{p['games']} missed game{'s' if p['games'] != 1 else ''}"))
+                     f"{p['games']} start{'s' if p['games'] != 1 else ''} lost"))
     return _hbars(rows, pick["aria"], ref=d["margin"], ref_label=f"the margin, {pts(d['margin'])}")
 
 

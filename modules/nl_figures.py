@@ -35,13 +35,15 @@ ACCURATE"). Every series comes from the report's own sources, never retyped:
                                toward the team that lost); the climb to 100% as
                                the week resolves never counts.
     starts_vs_rate             report team_stats (starts, points_per_start).
-    injury_cost                the report's missed_breakdown, each missed game
-                               at the player's FPPG before the week: his NBA
-                               season through the day before the week starts,
-                               from data/player_actuals.json (player_actuals.
-                               card_lines, the hub's one FPPG). A missed player
-                               with no game before the week is unvalued: the
-                               candidate is not drawn and the report says so.
+    injury_cost                TS1's POINTS LOST for the week (Nick, 12-07:
+                               "yes, switch to 'points lost'"): team_stats.
+                               counts over the week's days, the hub's Team >
+                               Stats number and the box score's -- the best
+                               lineup with the missed players back minus the
+                               one without them, each valued at his average
+                               before that day (team_stats.value_function).
+                               Only misses that would have started count.
+                               Per player: team_stats.who_it_cost.
     bench_points               report what_if.manager_analysis
                                (total_potential_gain, would_flip_matchup).
     record_falls               the report's record book: an ALL-TIME record
@@ -481,72 +483,64 @@ def starts_vs_rate(mu, cfg, report, team) -> dict:
 
 
 # =============================================================================
-# missed games (injury_cost)
+# missed games (injury_cost): TS1's points lost (Nick, 12-07)
 # =============================================================================
 
-def fppg_before(actuals: Optional[dict], names: list, first_day: date) -> dict:
-    """{name: (points, games) over his NBA season through the day before the
-    week}, from data/player_actuals.json (card_lines: the hub's numbers).
-    A name the cache can't cover maps to None."""
-    from . import player_actuals as pa
-    through = first_day - timedelta(days=1)
-    lines = pa.card_lines(actuals, names, through)["lines"] if names else {}
+def points_lost(data, week: int, days: list, managers: list, base=None) -> dict:
+    """{manager: {"points_lost", "starts_lost", "missed", "unvalued", "players":
+    [{"player", "starts_lost", "points"}]}} for the week: team_stats.counts
+    (the one definition; values on) and team_stats.who_it_cost. RAISES when
+    the season can't be loaded (the caller records it)."""
+    from . import team_stats as ts
+    from .data_loader import CURRENT_SEASON
+    S = ts.load_season(CURRENT_SEASON, base if base is not None else ts.ROOT, data=data, values=True)
+    got = ts.counts(S, weeks=[int(week)], managers=list(managers), starts_lost=True, swaps=False,
+                    keep_days=True)
+    by = S.by_day()["by"]
     out = {}
-    for n in names:
-        ln = lines.get(n)
-        if ln is None:
-            out[n] = None
-            continue
-        p = round(sum(float(x[1]) for x in ln), 2)
-        g = int(sum(int(x[2]) for x in ln))
-        out[n] = (p, g)
+    for m in managers:
+        x = got.get(m)
+        if x is None or int(week) not in x["weeks"]:
+            raise ValueError(f"team stats has no week {week} for {m}")
+        c = x["weeks"][int(week)]
+        cost = ts.who_it_cost(x["days"], {d: by[(m, d)] for d, _c, _det in x["days"]})
+        players = sorted(({"player": n, "starts_lost": int(v["starts_lost"]), "points": _r2(v["points"])}
+                          for n, v in cost.items() if v["starts_lost"] > 0),
+                         key=lambda r: (-r["points"], r["player"]))
+        out[m] = {"points_lost": _r2(c.points_lost), "starts_lost": int(c.starts_lost),
+                  "missed": int(c.missed_games), "unvalued": int(c.unvalued_missed), "players": players}
     return out
 
 
-def injury_cost(mu, cfg, report, team, actuals, days) -> dict:
+def injury_cost(mu, cfg, team, lost) -> dict:
     fid = "injury_cost"
     a, b, w, lo = mu["a"], mu["b"], mu["winner"], mu["loser"]
-    m = mu["raw"]
-    if any("missed_breakdown" not in (m.get(k) or {}) for k in ("stats_a", "stats_b")):
-        return _unavailable(fid, mu, "the report has no missed_breakdown")
-    if actuals is None:
-        return _unavailable(fid, mu, "data/player_actuals.json is not available")
+    if lost is None:
+        return _unavailable(fid, mu, "no day-by-day logs passed (Step 6 passes them)")
+    if isinstance(lost, str):
+        return _unavailable(fid, mu, lost)
     if w is None:
         return _cand(fid, mu, why="a tie: no margin")
-    rows = {a: m["stats_a"]["missed_breakdown"], b: m["stats_b"]["missed_breakdown"]}
-    names = sorted({r["player"] for rs in rows.values() for r in rs})
-    fb = fppg_before(actuals, names, days[0])
-    unvalued = [n for n in names if fb.get(n) is None or fb[n][1] == 0]
-    if unvalued:
-        return _unavailable(fid, mu, f"no NBA games before the week for {', '.join(unvalued)}: "
-                                     "his missed games can't be valued")
-    per = {}
-    for t in (a, b):
-        items = []
-        for r in rows[t]:
-            p, g = fb[r["player"]]
-            fppg = p / g
-            items.append({"player": r["player"], "games": int(r["games"]), "fppg_before": _r2(fppg),
-                          "points": _r2(int(r["games"]) * fppg)})
-        per[t] = {"rows": items, "total": _r2(sum(int(r["games"]) * (fb[r["player"]][0] / fb[r["player"]][1])
-                                                  for r in rows[t])),
-                  "games": sum(int(r["games"]) for r in rows[t])}
+    if a not in lost or b not in lost:
+        return _unavailable(fid, mu, "team stats' points lost has no row for this matchup")
+    per = {t: {"total": lost[t]["points_lost"], "games": lost[t]["starts_lost"],
+               "missed": lost[t]["missed"], "unvalued": lost[t]["unvalued"],
+               "players": lost[t]["players"][:3]} for t in (a, b)}
     margin = mu["margin"]
     ratio = cfg["cost_to_margin_min"]
     est = per[lo]["total"]
     eligible = margin > 0 and est > margin * ratio
     strength = est / (margin * ratio) if margin > 0 else 0.0
-    finding = (f"{poss(team[lo])} {per[lo]['games']} missed games were worth {pts(est)} at those players' "
-               f"FPPG before the week, more than the {pts(margin)} margin.")
-    aria = (f"Points the missed games would have scored at each player's FPPG before the week: "
-            f"{team[a]} {pts(per[a]['total'])} ({per[a]['games']} games), {team[b]} {pts(per[b]['total'])} "
-            f"({per[b]['games']} games); the margin was {pts(margin)}")
+    finding = (f"{poss(team[lo])} injuries cost {pts(est)} points ({per[lo]['games']} starts lost), "
+               f"more than the {pts(margin)} margin.")
+    aria = (f"Points lost to missed games, the starts they would have filled: {team[a]} {pts(per[a]['total'])} "
+            f"({per[a]['games']} starts), {team[b]} {pts(per[b]['total'])} ({per[b]['games']} starts); "
+            f"the margin was {pts(margin)}")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
-                 measure={"loser_estimate": est, "margin": _r2(margin)},
-                 why=f"the loser's missed games worth {pts(est)} against a {pts(margin)} margin "
+                 measure={"loser_points_lost": est, "margin": _r2(margin)},
+                 why=f"the loser's points lost {pts(est)} against a {pts(margin)} margin "
                      f"(trigger: more than {p1(ratio)} times the margin)",
-                 caption=(f"What the missed games cost {DOT} each missed game at the player's FPPG "
-                          "before the week"),
+                 caption=f"What the injuries cost {DOT} points lost: the starts missed players would have filled",
                  finding=finding if eligible else "", aria=aria,
                  data={"managers": [a, b], "per": per, "margin": _r2(margin), "loser": lo})
 
@@ -736,7 +730,7 @@ def title_odds_path(cfg, report, team, tp) -> dict:
 # =============================================================================
 
 def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = None,
-               actuals: dict = None, title: dict = None, winprob=None, tz=None) -> list:
+               lost=None, title: dict = None, winprob=None, tz=None, actuals=None) -> list:
     """Every candidate, in library order then matchup order. Data sources not
     passed are read: daily from `data` (week_state), actuals and the title
     history from `base`, win % from `base`. A source that can't be had makes
@@ -756,12 +750,11 @@ def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = N
             daily = daily_points(data, week, days)
         except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
             daily = f"the logs: {e}"
-    if actuals is None and base is not None:
-        from . import player_actuals as pa
+    if lost is None and data is not None:
         try:
-            actuals = pa.load(base, required=False)
-        except Exception:                                        # noqa: BLE001
-            actuals = None
+            lost = points_lost(data, week, days, list(team), base)
+        except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
+            lost = f"team stats' points lost: {type(e).__name__}: {e}"
     if title is None and base is not None:
         try:
             title = title_points(base, report)
@@ -790,7 +783,7 @@ def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = N
             "win_pct_path": lambda: (_unavailable("win_pct_path", mu, wp) if isinstance(wp, str)
                                      else win_pct_path(mu, lib["win_pct_path"], days, wp, team, tz)),
             "starts_vs_rate": lambda: starts_vs_rate(mu, lib["starts_vs_rate"], report, team),
-            "injury_cost": lambda: injury_cost(mu, lib["injury_cost"], report, team, actuals, days),
+            "injury_cost": lambda: injury_cost(mu, lib["injury_cost"], team, lost),
         }
         for fid in MATCHUP_FIGURES:
             out.append(per[fid]())

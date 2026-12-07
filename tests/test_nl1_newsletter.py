@@ -94,9 +94,19 @@ def _actuals(fppg=None):
     return {"first_day": first.isoformat(), "players": players, "roster_names": names}
 
 
+def _lost():
+    """team_stats' points lost per manager for the week (nl_figures.points_lost's shape)."""
+    def one(p, st, missed, players):
+        return {"points_lost": p, "starts_lost": st, "missed": missed, "unvalued": 0, "players": players}
+    return {"Nick": one(45.0, 2, 2, [{"player": "Ann Arbor", "starts_lost": 2, "points": 45.0}]),
+            "Hayden": one(20.0, 1, 4, [{"player": "Bo Brook", "starts_lost": 1, "points": 20.0}]),
+            "Benton": one(60.0, 2, 2, [{"player": "Ann Arbor", "starts_lost": 2, "points": 60.0}]),
+            "Garrett": one(0.0, 0, 4, [])}
+
+
 def _cands(report=None, **kw):
     rep = report or _report()
-    src = dict(daily=_daily(), actuals=_actuals(), title={"weeks": [], "series": {}}, winprob=lambda a, b: None,
+    src = dict(daily=_daily(), lost=_lost(), title={"weeks": [], "series": {}}, winprob=lambda a, b: None,
                tz=None)
     src.update(kw)
     from modules.league_clock import league_tz
@@ -188,32 +198,44 @@ def test_win_pct_path_is_the_jsonl_rows(tmp_path):
     assert nf.win_points(tmp_path, 3, "Nick", "Hayden") is None                 # no file: not eligible
 
 
-def test_injury_cost_is_games_times_fppg_before_the_week():
-    rep = _report()
-    blob = _actuals()
+def test_injury_cost_is_team_stats_points_lost():
+    """Nick, 12-07: the figure draws TS1's points lost (lineup-aware), not games x FPPG."""
+    rep, lost = _report(), _lost()
     for i, mu in enumerate(rep["matchup_summaries"]):
-        c = _one(_cands(rep, actuals=blob), "injury_cost", i)
-        for side, m in (("stats_a", mu["manager_a"]), ("stats_b", mu["manager_b"])):
-            want = 0.0
-            for r in mu[side]["missed_breakdown"]:                          # recomputed independently
-                pts_, gp = 0.0, 0
-                for _d, (p, g) in sorted(_find(blob, r["player"]).items()):
-                    if _d < DAYS[0].isoformat():
-                        pts_ += p
-                        gp += g
-                want += r["games"] * pts_ / gp
-            assert c["data"]["per"][m]["total"] == pytest.approx(want, abs=0.01)
-    assert "FPPG before the week" in c["caption"]
+        c = _one(_cands(rep), "injury_cost", i)
+        for m in (mu["manager_a"], mu["manager_b"]):
+            assert c["data"]["per"][m]["total"] == lost[m]["points_lost"]
+            assert c["data"]["per"][m]["games"] == lost[m]["starts_lost"]
+            assert c["data"]["per"][m]["players"] == lost[m]["players"][:3]
+    assert "points lost" in c["caption"] and "FPPG" not in c["caption"]
 
 
-def _find(blob, name):
-    return blob["players"][str(blob["roster_names"][name])]["days"]
+def test_injury_cost_without_points_lost_is_unavailable():
+    c = _one(_cands(lost="team stats' points lost: ValueError: no week"), "injury_cost", 1)
+    assert not c["available"] and "no week" in c["why"]
+    c = _one(_cands(lost=None), "injury_cost", 1)
+    assert not c["available"]
+    part = {m: v for m, v in _lost().items() if m != "Garrett"}
+    assert not _one(_cands(lost=part), "injury_cost", 1)["available"]
 
 
-def test_injury_cost_refuses_an_unvalued_player():
-    blob = _actuals({"Ann Arbor": (300.0, 10), "Bo Brook": (0.0, 0), "Cy Cole": (99.0, 3)})
-    c = _one(_cands(actuals=blob), "injury_cost", 1)
-    assert not c["available"] and "Bo Brook" in c["why"]
+@pytest.mark.slow
+def test_points_lost_on_the_real_week_6_is_team_stats_own():
+    """Read-only: nl_figures.points_lost is team_stats.counts' week (the one definition)."""
+    from modules import team_stats as ts
+    from modules.data_loader import CURRENT_SEASON, MANAGERS, load_all_data
+    import json as _json
+    rp = ROOT / "output" / "stats_report_week6.json"
+    if not rp.is_file():
+        pytest.skip("no real week-6 report here")
+    rep = _json.loads(rp.read_text(encoding="utf-8"))
+    data = load_all_data(ROOT)
+    got = nf.points_lost(data, 6, nf.week_days(rep), list(MANAGERS), ROOT)
+    S = ts.load_season(CURRENT_SEASON, ROOT, data=data, values=True)
+    want = ts.counts(S, weeks=[6], managers=list(MANAGERS), starts_lost=True, swaps=False)
+    for m in MANAGERS:
+        assert got[m]["points_lost"] == pytest.approx(want[m]["weeks"][6].points_lost, abs=0.01)
+        assert 0 <= got[m]["starts_lost"] <= got[m]["missed"]
 
 
 def test_bench_points_is_what_if():
