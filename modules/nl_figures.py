@@ -871,13 +871,20 @@ def previous_issue(base, week: int) -> dict:
     p = hub_archive.archive_dir(base) / entry[0]["plain"]
     if not p.is_file():
         raise FileNotFoundError(f"{p} is missing: the archive lists issue {pw}")
-    text = p.read_text(encoding="utf-8")
+    return previous_from_html(pw, p.read_text(encoding="utf-8"))
+
+
+def previous_from_html(pw: int, text: str) -> dict:
+    """previous_issue's record for issue `pw` from its HTML: the figure ids it
+    carried (data-figure) and whether it had a pull quote. The one reading:
+    previous_issue (the archive's plaintext) and NL1c's re-render run (the
+    issue it re-rendered just before) both use it."""
     figs = []
     for f in FIG_ATTR.findall(text):
         if f not in figs:
             figs.append(f)
-    return {"week": pw, "found": True, "figures": figs, "pull_quote": bool(PULL_CLASS.search(text)),
-            "note": f"issue {pw} carried {', '.join(figs) if figs else 'no figure'}"
+    return {"week": int(pw), "found": True, "figures": figs, "pull_quote": bool(PULL_CLASS.search(text)),
+            "note": f"issue {int(pw)} carried {', '.join(figs) if figs else 'no figure'}"
                     f"{' and a pull quote' if PULL_CLASS.search(text) else ''}"}
 
 

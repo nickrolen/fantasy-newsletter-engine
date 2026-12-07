@@ -223,19 +223,29 @@ def drop_cut_blocks(content: str) -> tuple:
     (NL1c; Nick, 12-07: "drop those sections from the re-renders too, since the
     hub covers them now"). A block runs from its bold heading to the next bold
     heading line or the section's end."""
-    out, dropped, skip = [], [], False
+    kept, blocks = cut_blocks(content)
+    return kept, [h for h, _body in blocks]
+
+
+def cut_blocks(content: str) -> tuple:
+    """(content without the 4d cut blocks, [(heading, the block's text)]):
+    drop_cut_blocks' one reading, with each dropped block's text kept (NL1c
+    checks that every paragraph a re-render lacks came from one)."""
+    out, blocks, skip = [], [], False
     for ln in content.split("\n"):
         s = ln.strip()
         m = CUT_HEAD.match(s)
         if m:
             skip = True
-            dropped.append(s.strip("*: ").strip())
+            blocks.append([s.strip("*: ").strip(), []])
             continue
         if skip and BOLD_LINE.match(s):
             skip = False
-        if not skip:
+        if skip:
+            blocks[-1][1].append(ln)
+        else:
             out.append(ln)
-    return "\n".join(out), dropped
+    return "\n".join(out), [(h, "\n".join(ls)) for h, ls in blocks]
 
 
 # =============================================================================
@@ -787,7 +797,8 @@ def render_page(title: str, secs: list, *, report: Optional[dict], week, dek: Op
 
 def render_issue(draft_text: str, report: Optional[dict], *, week: Optional[int], legacy: bool,
                  dek: Optional[str] = None, helmet_uri: Optional[str] = None, potw_uri: Optional[str] = None,
-                 base=None, schedule: Optional[dict] = None, info: Optional[dict] = None) -> str:
+                 base=None, schedule: Optional[dict] = None, info: Optional[dict] = None,
+                 data=None, previous: Optional[dict] = None) -> str:
     """The issue's HTML from a draft and its stats report (s.7). No side
     effects: nothing logged, no snapshot, no archive write.
 
@@ -795,8 +806,15 @@ def render_issue(draft_text: str, report: Optional[dict], *, week: Optional[int]
     renderer where it has no special one, the 4d cut blocks DROPPED (listed in
     info["dropped"]), no dek required (pass the approved one as `dek`), and the
     picker run on the data that week has when the report has no figures block.
-    `info` (a dict, optional) receives {"dropped", "figures", "dek"}."""
+    NL1c passes `data` (load_all_data's logs, so the day-by-day figures can be
+    drawn) and `previous` (nl_figures.previous_issue's record of the issue
+    re-rendered before this one, so the variety rule runs issue 1 to 6);
+    without `previous` the previous issue is not read. Both are used only by
+    that legacy picker run.
+    `info` (a dict, optional) receives {"dropped", "figures", "picks", "dek"}."""
     info = info if info is not None else {}
+    if previous is not None and (week is None or int(previous.get("week", -1)) != int(week) - 1):
+        raise IssueError(f"issue {week}'s previous issue is week {previous.get('week')}, not the week before")
     text = re.sub(r"<!--[\s\S]*?-->", "", draft_text)
     text = text.replace("—", "--").replace("–", "--")
     d = dek if dek is not None else dek_of(text)
@@ -814,9 +832,11 @@ def render_issue(draft_text: str, report: Optional[dict], *, week: Optional[int]
         secs = kept
     report = dict(report or {})
     if legacy and report.get("matchup_summaries") and "figures" not in report and week is not None:
-        got = nf.build(report, base=base or Path(__file__).resolve().parent.parent,
-                       previous={"week": int(week) - 1, "found": False, "figures": [], "pull_quote": False,
-                                 "note": "a re-render: the previous issue is not read"})
+        if previous is None:
+            previous = {"week": int(week) - 1, "found": False, "figures": [], "pull_quote": False,
+                        "note": "a re-render: the previous issue is not read"}
+        got = nf.build(report, base=base or Path(__file__).resolve().parent.parent, data=data,
+                       previous=previous)
         report["figures"] = got["figures"]
         report.setdefault("glance", got["glance"])
     g = report.get("glance")
@@ -828,8 +848,10 @@ def render_issue(draft_text: str, report: Optional[dict], *, week: Optional[int]
         g = nf.glance(report, prev)
     title = _title()
     pub = publish_date(week, schedule if schedule is not None else load_schedule(base))
-    info.update({"dropped": dropped, "dek": d,
-                 "figures": [p["id"] for p in ((report.get("figures") or {}).get("picks") or [])]})
+    picks = (report.get("figures") or {}).get("picks") or []
+    info.update({"dropped": dropped, "dek": d, "figures": [p["id"] for p in picks],
+                 "picks": [{"id": p["id"], "matchup": p.get("matchup"), "strength": p.get("strength")}
+                           for p in picks]})
     return render_page(title, secs, report=report or None, week=week, dek=d, helmet_uri=helmet_uri,
                        potw_uri=potw_uri, pub=pub, glance=g)
 

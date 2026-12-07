@@ -83,6 +83,8 @@ output/player_card_preview.html
 # Assets - Weekly Drafts
 # --------------------------------------------
 assets/WEEK*_DRAFT.md
+# The approved deks of the re-rendered issues 1-6 (NL1c, scripts/rerender_archive.py): league state.
+assets/ARCHIVE_DEKS.json
 # Player of the Week photos (assets/potw/<player-slug>.png), supplied by Nick each
 # week. Public repo: the photos are not ours to publish.
 assets/potw/
