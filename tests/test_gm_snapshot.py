@@ -234,7 +234,57 @@ def test_the_real_snapshot_has_every_team_and_fits():
     # GT1: the always-on core's budget (the handoff's 140,000 characters)
     assert snap["core_chars"] < gs.BUDGET_CHARS, snap["core_chars"]
     assert set(snap["season_weeks"]) == set(MANAGERS) and snap["league"]["slots"] and len(snap["league"]["weeks"]) >= 3
+    assert snap["draft_picks"]["drafts"] and all(set(d["by_manager"]) == set(MANAGERS)
+                                                 for d in snap["draft_picks"]["drafts"].values())
     print(f"the core: {snap['core_chars']:,} characters")
+
+
+# =============================================================================
+# 12-07: who owns which pick (the GM said it couldn't see it)
+# =============================================================================
+
+def _trades(tmp_path, own):
+    (tmp_path / "config").mkdir(exist_ok=True)
+    (tmp_path / "config" / "TRADES.json").write_text(json.dumps({"trades": [], "draft_pick_ownership": own}),
+                                                     encoding="utf-8")
+
+
+def test_draft_picks_lists_every_draft_after_this_seasons_with_both_sides(tmp_path):
+    _trades(tmp_path, {"_note": "x", "2026": {"1_Marcus": "Tyler"},
+                       "2027": {"2_Dana": "Tyler", "1_Marcus": "Dana"}, "2028": {}})
+    d = gs.draft_picks(tmp_path, ["Marcus", "Tyler", "Dana"], "2026-27")
+    assert list(d["drafts"]) == ["2027", "2028"]                      # this season's 2026 draft is history
+    x = d["drafts"]["2027"]
+    assert x["draft"] == "the 2027 draft (2027-28 season)"
+    assert [(p["round"], p["from"], p["owner"]) for p in x["changed_hands"]] == [(1, "Marcus", "Dana"), (2, "Dana", "Tyler")]
+    assert x["by_manager"]["Dana"] == {"holds_others": ["Marcus's 2027 1st"],
+                                       "own_held_by_others": ["Dana's 2027 2nd (held by Tyler)"]}
+    assert x["by_manager"]["Marcus"]["own_held_by_others"] == ["Marcus's 2027 1st (held by Dana)"]
+    assert d["drafts"]["2028"]["changed_hands"] == [] and "original team" in d["note"]
+
+
+@pytest.mark.parametrize("own, msg", [
+    ({"2027": {"first_Marcus": "Tyler"}}, "not round_manager"),
+    ({"2027": {"1_Zed": "Tyler"}}, "not round_manager"),
+    ({"2027": {"1_Marcus": "Marcus"}}, "its own team"),
+    ({"next": {}}, "not a year"),
+])
+def test_draft_picks_refuses_a_malformed_tracker(tmp_path, own, msg):
+    _trades(tmp_path, own)
+    with pytest.raises(gs.SnapshotError, match=msg):
+        gs.draft_picks(tmp_path, ["Marcus", "Tyler"], "2026-27")
+
+
+def test_draft_picks_is_a_snapshot_part_named_when_it_fails(tmp_path, monkeypatch):
+    from modules import gm_scout
+    monkeypatch.setattr(gm_scout, "scout", lambda ctx, m: {"manager": m, "as_of": "x", "roster": {}})
+    ctx = _ctx(tmp_path)
+    snap = gs.build(ctx)                                              # no config/TRADES.json here
+    assert "draft_picks" not in snap and "draft_picks" in snap["missing"]
+    _trades(tmp_path, {"2027": {"3_Tyler": "Marcus"}})
+    monkeypatch.setattr(gs, "_season", lambda: "2026-27")
+    snap = gs.build(ctx)
+    assert snap["draft_picks"]["drafts"]["2027"]["by_manager"]["Marcus"]["holds_others"] == ["Tyler's 2027 3rd"]
 
 
 # =============================================================================

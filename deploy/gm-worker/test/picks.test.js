@@ -8,3 +8,9 @@ test("GENERAL: picks are one for one, equal counts, players may ride along", () 
   assert.match(GENERAL, /players can ride along with an equal pick swap/);
   assert.match(GENERAL, /keeper rounds can't be traded/);
 });
+
+test("GENERAL: pick ownership comes from the snapshot's draft_picks (12-07)", () => {
+  assert.match(GENERAL, /Who owns which draft pick is in the snapshot's draft_picks/);
+  assert.match(GENERAL, /A pick not listed belongs to its original team/);
+  assert.match(GENERAL, /never say you can't see pick ownership/);
+});

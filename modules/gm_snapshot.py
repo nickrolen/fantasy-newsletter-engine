@@ -22,6 +22,12 @@ recounted here:
                  (ranges.Source.player_games on the free agents' Availability:
                  Team > Schedule's count), and whose Advice lists him;
   trade_block    config/TRADE_BLOCK.json (trade_block.load);
+  draft_picks    who owns which pick in the drafts still to come (12-07: the GM
+                 told Nick it couldn't see pick ownership): config/TRADES.json's
+                 draft_pick_ownership for every draft after this season's
+                 ("2027" = the 2027-28 draft). Only picks that changed hands are
+                 listed; every other pick is its original team's. Each manager's
+                 view: the picks he holds of others', and his own held by others;
   rules          docs/gm_agent/RULES_DIGEST.md (the league's rules, short);
 GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
   season_weeks   each team's games and starts in every remaining regular-
@@ -93,6 +99,59 @@ UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Ch
 
 class SnapshotError(RuntimeError):
     """The snapshot cannot be built or pushed; the reason is named."""
+
+
+TRADES_FILE = Path("config") / "TRADES.json"
+_ORD = {1: "1st", 2: "2nd", 3: "3rd"}
+
+
+def _round_name(r: int) -> str:
+    return _ORD.get(r, f"{r}th")
+
+
+def draft_picks(base, managers, season: str) -> dict:
+    """Pick ownership for every draft after `season`'s (config/TRADES.json,
+    draft_pick_ownership: {"<year>": {"<round>_<original owner>": "<owner>"}}).
+    RAISES on a malformed key, an unknown manager, or a pick listed as owned by
+    its original team (the file lists changed hands only)."""
+    doc = json.loads((Path(base) / TRADES_FILE).read_text(encoding="utf-8"))
+    own = doc.get("draft_pick_ownership")
+    if not isinstance(own, dict):
+        raise SnapshotError(f"{TRADES_FILE} has no draft_pick_ownership")
+    try:
+        first = int(str(season)[:4]) + 1          # 2026-27 -> the 2027 draft is the next one
+    except ValueError:
+        raise SnapshotError(f"season {season!r} is not YYYY-YY")
+    mgrs = list(managers)
+    drafts = {}
+    for year in sorted(k for k in own if not k.startswith("_")):
+        if not year.isdigit():
+            raise SnapshotError(f"{TRADES_FILE}: draft {year!r} is not a year")
+        if int(year) < first:
+            continue
+        moved = []
+        for key, to in sorted((own[year] or {}).items()):
+            r, _, frm = key.partition("_")
+            if not r.isdigit() or frm not in mgrs or to not in mgrs:
+                raise SnapshotError(f"{TRADES_FILE} {year}: {key!r} -> {to!r} is not round_manager -> manager")
+            if frm == to:
+                raise SnapshotError(f"{TRADES_FILE} {year}: {key!r} is listed as owned by its own team")
+            moved.append({"round": int(r), "pick": f"{frm}'s {year} {_round_name(int(r))}", "from": frm, "owner": to})
+        moved.sort(key=lambda x: (x["round"], x["from"]))
+        drafts[year] = {
+            "draft": f"the {year} draft ({year}-{str(int(year) + 1)[2:]} season)",
+            "changed_hands": moved,
+            "by_manager": {m: {"holds_others": [x["pick"] for x in moved if x["owner"] == m],
+                               "own_held_by_others": [f"{x['pick']} (held by {x['owner']})" for x in moved
+                                                      if x["from"] == m]} for m in mgrs}}
+    return {"note": "Every pick not listed under changed_hands belongs to its original team. Only live-round "
+                    "picks trade (keeper rounds can't). Source: the league's pick tracker, updated after each trade.",
+            "drafts": drafts}
+
+
+def _season() -> str:
+    from .data_loader import CURRENT_SEASON
+    return CURRENT_SEASON
 
 
 def _r(x, k=1):
@@ -317,6 +376,7 @@ def build(ctx, hub_state=None) -> dict:
     parts = {"stakes": lambda: _stakes(base, g.week, getattr(ctx, "opponents", None)),
              "free_agents": lambda: _free_agents(ctx, latest),
              "trade_block": lambda: (trade_block.load(base) or {}).get("teams") or {},
+             "draft_picks": lambda: draft_picks(base, ctx.managers, _season()),
              "rules": lambda: (base / RULES_FILE).read_text(encoding="utf-8"),
              "season_weeks": lambda: season_weeks(ctx, list(snap["teams"])),          # GT1
              "ratings": lambda: roster_ratings(base, snap["teams"], hub_state),                  # GT1: in the roster rows
