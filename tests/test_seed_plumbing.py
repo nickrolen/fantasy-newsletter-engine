@@ -10,6 +10,7 @@ import importlib.util
 import inspect
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import il_state
@@ -145,6 +146,7 @@ def runs():
             recs = rl.calibration_records(p, res, 200, key, source="weekly_build", as_of="2026-10-20")
             sp = tor.run_pass(data, seed=seed, sims=20, statuses=Tags.none())
             out.append({"payload": payload, "records": recs, "odds": tor.readouts(sp),
+                        "margins": {w: np.asarray(m, float).copy() for w, m in sp.week_margins.items()},
                         "got": list(got), "seed": seed})
     finally:
         mp.undo()
@@ -176,8 +178,20 @@ def test_the_same_seed_gives_the_same_lines_and_odds(runs):
 @pytest.mark.slow
 @pytest.mark.real
 def test_a_different_seed_gives_different_numbers(runs):
+    """EP1 (12-07): the season pass is compared on its per-iteration week margins,
+    not on its title odds. At 20 sims the odds move in steps of 5%, so two seeds can
+    give the same odds by chance -- more often the more lopsided the race (Garrett
+    ~72% in late November). That is the one way the old check could fail with the
+    plumbing right, and it was the brief's known failure (it passes on 12-07's state,
+    so the cause is inferred, not caught). The margins are continuous: two seeds
+    that drew the same numbers would agree on every one."""
     assert _numbers(runs[0])[0] != _numbers(runs[2])[0]
-    assert _numbers(runs[0])[1] != _numbers(runs[2])[1]
+    m0, m2 = runs[0]["margins"], runs[2]["margins"]
+    drawn = [w for w in m0 if np.isfinite(m0[w]).any()]      # a decided week is all NaN
+    assert drawn and set(m0) == set(m2)
+    assert not any(np.array_equal(m0[w], m2[w], equal_nan=True) for w in drawn)
+    # and the same seed drew the same margins, iteration for iteration
+    assert all(np.array_equal(m0[w], runs[1]["margins"][w], equal_nan=True) for w in m0)
 
 
 @pytest.mark.slow

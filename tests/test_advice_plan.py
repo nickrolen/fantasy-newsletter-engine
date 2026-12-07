@@ -122,19 +122,36 @@ def test_the_plan_stops_when_nothing_beats_standing_pat():
 
 @pytest.mark.slow
 def test_the_add_that_spends_the_last_one_clears_the_bar_or_is_not_taken():
+    """EP1 (12-07): the bar this test applies is set from the marginal move's
+    own measured score, not the default 0.01. The scenario was built for the
+    marginal move to land under 0.01, and it did by one simulation: at 600
+    sims a score moves in steps of 1/600 (0.0017), the bar is 6/600 and the
+    move read 7/600 (0.0117) from some engine change after H53 (11-18) on --
+    inside its own Monte Carlo noise (about +/-0.004 at 600 sims). The rule
+    under test is unchanged and exact: the step that would spend the last add
+    must clear the bar; a step that leaves an add needs no bar."""
     _i, three = plan(S.scenario_plan_last_add(), adds=NO_OTHERS)
-    _i, two = plan(S.scenario_plan_last_add(), adds=dict(NO_OTHERS, Nick=2))
-    assert moves(three)[0][0] == moves(two)[0][0] == "FA Good"
     # with three adds the marginal second move leaves one add: no bar, it is taken
+    assert moves(three)[0][0] == "FA Good"
     assert len(three.steps) >= 2 and three.steps[1].priced.move.add == "FA Marginal"
-    assert 0 < three.steps[1].score < FAST.last_add_bar
-    # with two it would be the last add: below the bar, not taken
+    marginal = three.steps[1].score
+    assert 0 < marginal
+    step = 1.0 / FAST.price_sims
+    above = replace(FAST, last_add_bar=marginal + step)      # the bar just above the marginal move
+    below = replace(FAST, last_add_bar=marginal - step)      # ... and just below it
+    _i, two = plan(S.scenario_plan_last_add(), adds=dict(NO_OTHERS, Nick=2), settings=above)
+    _i, two_b = plan(S.scenario_plan_last_add(), adds=dict(NO_OTHERS, Nick=2), settings=below)
+    assert moves(two)[0][0] == moves(two_b)[0][0] == "FA Good"
+    # with two adds it would be the last add: under the bar, not taken ...
     assert len(two.steps) == 1 and two.stop == "bar"
-    # and every step that did spend a last add cleared the bar
-    for pl, adds in ((three, 3), (two, 2)):
+    # ... over it, taken: the same move at the same score, so only the bar decided
+    assert len(two_b.steps) == 2 and two_b.steps[1].priced.move.add == "FA Marginal"
+    assert two_b.steps[1].score == pytest.approx(marginal)
+    # and every step that did spend a last add cleared its bar
+    for pl, adds, st in ((three, 3, FAST), (two, 2, above), (two_b, 2, below)):
         for k, s in enumerate(pl.steps):
             if adds - k == 1:
-                assert s.score > FAST.last_add_bar
+                assert s.score > st.last_add_bar
 
 
 # =============================================================================

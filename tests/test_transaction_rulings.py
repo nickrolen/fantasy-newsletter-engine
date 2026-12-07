@@ -154,6 +154,7 @@ def test_a_ruling_outside_the_sync_window_is_not_asked_to_match(tmp_path):
     assert kept == [] and applied == []
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_synced_file_records_the_ruling_and_reads_clean(tmp_path):
     import sync_transactions as st
     world(tmp_path, [GARRETT])

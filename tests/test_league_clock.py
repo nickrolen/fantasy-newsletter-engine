@@ -105,12 +105,14 @@ def _sync_transactions():
     return mod
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_sync_dates_transactions_on_the_league_clock(machine_clock):
     st = _sync_transactions()
     ts = _ts(datetime(2026, 11, 2, 0, 30, tzinfo=PHX))
     assert st.parse_transaction_date(ts) == date(2026, 11, 1)
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_sync_refuses_an_unparseable_date_instead_of_calling_it_today():
     st = _sync_transactions()
     with pytest.raises(ValueError):

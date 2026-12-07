@@ -47,10 +47,11 @@ Config: league_config.json keeper_core, every key required (missing raises).
 from __future__ import annotations
 
 import math
-import random
 import statistics
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_KEYS = ("_comment", "late_rounds", "statistic", "anchors", "trend_rising", "trend_aging")
@@ -343,15 +344,16 @@ def backtest_stats(rows: list, seed: int, n_boot: int) -> dict:
     """rows: [{"decision", "manager", "core", "simple", "outcome"}]. The
     pre-registered statistics: the centred pooled Spearman of each score,
     a decision-cluster bootstrap (n_boot resamples of the decisions, with
-    replacement, random.Random(seed)) for each and their paired difference;
+    replacement, numpy's default_rng(seed); EP1: the project draws only from
+    numpy, test_title_odds) for each and their paired difference;
     the same without the newest decision; the uncentred pooled rho."""
     decs = sorted({r["decision"] for r in rows})
     by = {d: [r for r in rows if r["decision"] == d] for d in decs}
     core, simple = _rhos(rows)
-    rng = random.Random(seed)
+    rng = np.random.default_rng(seed)
     bc, bs, bd = [], [], []
     for _ in range(int(n_boot)):
-        pick = [rng.choice(decs) for _ in decs]
+        pick = [decs[int(i)] for i in rng.integers(0, len(decs), size=len(decs))]
         rs = []
         for i, d in enumerate(pick):                     # each draw its own cluster (a repeat is a new one)
             rs += [dict(r, decision=f"{d}#{i}") for r in by[d]]

@@ -110,15 +110,14 @@ _PATH = re.compile(r'(/\s*["\']all_drafts\.json["\']|["\'][^"\']*/all_drafts\.js
 
 
 def test_no_reader_opens_all_drafts_json_except_the_accessor():
+    # EP1: the sources read once per process (tests/shared_build.py): the scan alone took
+    # 10.3 s in the VM's fast tier under -n 3, over the 8 s limit
+    import shared_build
     found = []
-    for d in ("modules", "scripts"):
-        for f in sorted((ROOT / d).rglob("*.py")):
-            rel = f.relative_to(ROOT).as_posix()
-            if "__pycache__" in rel:
-                continue
-            for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-                if _PATH.search(line) and rel not in _ALLOWED:
-                    found.append(f"{rel}:{i}: {line.strip()}")
+    for rel, text in shared_build.source_texts(ROOT).items():
+        for i, line in enumerate(text.splitlines(), 1):
+            if _PATH.search(line) and rel not in _ALLOWED:
+                found.append(f"{rel}:{i}: {line.strip()}")
     assert found == [], found
 
 

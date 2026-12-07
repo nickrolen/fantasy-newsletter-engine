@@ -260,9 +260,14 @@ def test_the_real_midweek_pass_prices_its_week_as_the_live_line_does_with_tags()
     p = rl.prepare(ROOT, w, as_of, seed=int(state["seed"]), statuses=tags, dry_run=True)
     assert {k: v for k, v in p.anchors.items()} == {k: v[1] for k, v in tor.line_anchors(ROOT)(w).items()
                                                      if absence.chain_tag(v[0])}
+    # EP1 (12-07): the line's own arguments, as refresh_lines.compute passes them. IA1 (11-28) added
+    # decided (the NBA report's verdicts and the plays entries): prepare() turns the tags into a plain
+    # dict, so the line passes decided explicitly, and the season pass reads it from the tags. This
+    # replica left it out, and failed on any day the report decided a game (12-07: Nick v Benton).
     rem = sb.simulate_week_remainder(p.data, p.teams, p.entry, p.state, p.seed, n, p.live or None,
                                      p.anchors, il_mask=p.il_mask or None,
-                                     **({"nba_outs": p.nba_outs} if p.nba_outs else {}))
+                                     nba_outs=getattr(p, "nba_outs", None) or {},
+                                     decided=getattr(p, "decided", None) or {})
     for mu in p.entry["matchups"]:
         a, b = mu["manager_a"], mu["manager_b"]
         line = (p.state.banked[a] + rem.remaining[a]["score"]) - (p.state.banked[b] + rem.remaining[b]["score"])

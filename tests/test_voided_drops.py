@@ -199,6 +199,7 @@ def _sync_txs():
             t("add", "Kevin Durant", 1, 43, "k143"), t("drop", "Dyson Daniels", 1, 43, "k143")]
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_sync_takes_the_voided_drop_out_of_its_list_and_rosters_are_unchanged():
     from datetime import date
     sync = _sync_mod()

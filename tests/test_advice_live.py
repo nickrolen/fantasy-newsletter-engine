@@ -292,6 +292,10 @@ REAL = [ROOT / "output" / "tag_records.jsonl", ROOT / "output" / "stakes.json", 
 @pytest.mark.slow
 @pytest.mark.skipif(not all(p.is_file() for p in REAL), reason="needs the league's real state")
 @pytest.mark.real
+# EP1 (12-07): the cloud's. Every Nightly runs this same step on the same state (in about 3-4 min,
+# and a failure opens a "Nightly run failed" issue); on Nick's machine it ran 17+ min (11-29) and in
+# a builder's VM over 162 s. Run it by name: python -m pytest -m cloud_covered
+@pytest.mark.cloud_covered
 def test_a_nightly_runs_advice_step_on_the_real_state_writes_both_outputs(tmp_path, monkeypatch):
     """The real step, nothing stubbed in it: nightly.Run.step_advice ->
     advice_live.run_step -> build (the live files, read in place) ->

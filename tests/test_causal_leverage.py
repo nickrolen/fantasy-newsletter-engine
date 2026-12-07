@@ -21,6 +21,26 @@ ROOT = Path(__file__).resolve().parents[1]
 RULES = {"band": 25, "wider": [50, 75], "min_n": 300, "boot": 200}
 
 
+def _code_only(src: str) -> str:
+    """src without its comments and docstrings (EP1): a source pin on code."""
+    import ast
+    import io
+    import tokenize
+    doc_lines = set()
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) \
+                and node.body and isinstance(node.body[0], ast.Expr) \
+                and isinstance(getattr(node.body[0], "value", None), ast.Constant) \
+                and isinstance(node.body[0].value.value, str):
+            doc_lines.update(range(node.body[0].lineno, node.body[0].end_lineno + 1))
+    lines = src.splitlines()
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type == tokenize.COMMENT:
+            row, col = tok.start
+            lines[row - 1] = lines[row - 1][:col]
+    return "\n".join("" if i in doc_lines else l for i, l in enumerate(lines, start=1))
+
+
 def _confounded(n=60000, seed=3, effect=0.0):
     """A season-long strength s drives both the week's margin and the title;
     the week itself moves the title by `effect` (0: not at all). The
@@ -200,9 +220,24 @@ def test_point_value_is_the_only_place_a_point_or_a_win_is_priced():
     maps the file) and title_odds_run (which writes it), no module reads a
     leverage or a margin density, or defines a price of its own."""
     allowed = {"injured_drop.py", "drop_inputs.py", "title_odds_run.py"}
+    # EP1 (12-07): the pin reads code, not prose -- advice_v2's docstring names
+    # rs_leverage_causal to say where its price comes from. And gm_snapshot
+    # (the hub GM's league snapshot, 14ae1a9, 12-01) copies each week's
+    # rs_leverage_causal into the snapshot as a number for the GM to read; it
+    # prices nothing (no density, no point or win value). Both made this slow
+    # test fail from 12-01 on, unseen because the slow tier rarely ran.
+    shown_not_priced = {"gm_snapshot.py": ('"leverage": _r(r.get("rs_leverage_causal"), 3)',)}
     pat = re.compile(r"rs_leverage|playoff_leverage|\.density\(|def point_value|def win_value")
-    hits = {p.name for p in (ROOT / "modules").glob("*.py")
-            if pat.search(p.read_text(encoding="utf-8")) and p.name not in allowed}
+    hits = set()
+    for p in (ROOT / "modules").glob("*.py"):
+        if p.name in allowed:
+            continue
+        code = _code_only(p.read_text(encoding="utf-8"))
+        for line in shown_not_priced.get(p.name, ()):
+            assert line in code, f"{p.name}: the shown-not-priced line changed: {line}"
+            code = code.replace(line, "")
+        if pat.search(code):
+            hits.add(p.name)
     assert hits == set(), hits
     src = (ROOT / "modules" / "advice_v2.py").read_text(encoding="utf-8")
     assert "injured_drop.win_value_parts(" in src and "injured_drop.point_value_parts(" in src

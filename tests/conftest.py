@@ -142,6 +142,8 @@ def _guard_live_ledger():
 def pytest_runtest_setup(item):
     _CURRENT_TEST["item"] = item
     item._tier_shared0 = _shared_spent()
+    if item.get_closest_marker("needs_yahoo_oauth") is not None and _yahoo_oauth_missing():
+        pytest.skip(YAHOO_SKIP)
 
 
 def _shared_spent() -> float:
@@ -164,3 +166,75 @@ def pytest_sessionstart(session):
         "markers", "real: reads the league's real state on purpose (the live move ledger and "
                    "the like; 5f item 4)")
     _guard_live_ledger()
+
+
+# ---------------------------------------------------------------------------
+# EP1 (12-07): markers that keep a test out of both tiers unless the run's -m
+# names them. Each is listed in pytest.ini with what it is and how to run it.
+#   data_check     today's league against a band measured from history (the
+#                  baseline hazard's ppg band): a report on the data, not a
+#                  test of the code. python -m pytest -m data_check -s
+#   cloud_covered  a real-state test whose work the cloud's own runs do every
+#                  night (the advice pass on the real state). Left out on
+#                  Nick's machine; python -m pytest -m cloud_covered runs it.
+# A test with either marker is DESELECTED (counted as "deselected") from any
+# run whose -m expression doesn't mention the marker's name.
+# needs_yahoo_oauth: the test imports scripts/sync_transactions.py, which
+# imports yahoo_oauth at the top; skipped where the package isn't installed
+# (the builders' VM), run everywhere else. No test calls Yahoo.
+# ---------------------------------------------------------------------------
+import importlib.util  # noqa: E402
+import re  # noqa: E402
+
+OPT_IN = {
+    "data_check": "today's league against a band from history; a report on the data, not a code test "
+                  "(python -m pytest -m data_check -s)",
+    "cloud_covered": "a real-state test whose work the cloud's runs already do every night "
+                     "(python -m pytest -m cloud_covered)",
+}
+YAHOO_SKIP = ("yahoo_oauth is not installed here (the builders' VM): this test imports "
+              "scripts/sync_transactions.py. It runs on Nick's machine and in the cloud.")
+
+
+def opted_out(item, markexpr):
+    """The OPT_IN marker that keeps `item` out of a run with this -m expression, or None."""
+    expr = str(markexpr or "")
+    for name in OPT_IN:
+        if item.get_closest_marker(name) is not None and not re.search(rf"\b{name}\b", expr):
+            return name
+    return None
+
+
+# "Before a push" (EP1): the fast tier without the hub page's synthetic render and publish
+# suites, whose files took 505 of the fast tier's 860 test-seconds in the VM (12-07, junit,
+# -n 3). The files are marked hub_heavy here, at collection, so no test file changes. Run the
+# whole fast tier instead when the push touches the hub (modules/hub_v2/, hub_*.py).
+HUB_HEAVY_FILES = (
+    "test_hub_v2_league.py", "test_5b.py", "test_hub_switch.py", "test_hub_v2_players.py",
+    "test_ar1_advice_redesign.py", "test_pc1_player_card.py", "test_mv1_money_view.py",
+    "test_4c7_awards_ext.py", "test_ts2_stats_pages.py", "test_hub_v2.py", "test_bx1_box_score.py",
+    "test_hub_v2_market.py", "test_pf1_positional_fit.py", "test_5e.py", "test_4a4_ovr.py",
+    "test_ln1_last_night.py", "test_5d1_page.py", "test_fo2_front_office.py", "test_5d2_page.py",
+    "test_5c_page.py", "test_fo1_front_office.py", "test_ag3a_fonts.py", "test_s4_payload.py",
+    "test_hf1_flags.py", "test_mc1_matchup_card.py",
+)
+
+
+def pytest_collection_modifyitems(config, items):
+    keep, out = [], []
+    for item in items:
+        if Path(str(item.fspath)).name in HUB_HEAVY_FILES:
+            item.add_marker(pytest.mark.hub_heavy)
+        (out if opted_out(item, config.option.markexpr) else keep).append(item)
+    if out:
+        config.hook.pytest_deselected(items=out)
+        items[:] = keep
+
+
+def pytest_report_header(config):
+    return ("EP1: data_check and cloud_covered tests run only when -m names them "
+            "(pytest.ini); needs_yahoo_oauth skips without yahoo_oauth")
+
+
+def _yahoo_oauth_missing():
+    return importlib.util.find_spec("yahoo_oauth") is None

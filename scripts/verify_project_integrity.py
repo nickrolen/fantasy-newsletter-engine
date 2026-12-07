@@ -9,6 +9,10 @@ encoding corruption, and engine-output regressions.
 USAGE:
     python scripts/verify_project_integrity.py                  # all checks except golden master
     python scripts/verify_project_integrity.py --baseline       # update file-size baseline after success
+    python scripts/verify_project_integrity.py --update-baselines   # EP1: by hand, after a deliberate
+                                                # change: prints every size change, flags any shrink
+                                                # over 30%, then writes (size failures included)
+    python scripts/verify_project_integrity.py --show-changes   # the same list, nothing written
     python scripts/verify_project_integrity.py --compare-golden # also run golden master check
     python scripts/verify_project_integrity.py --verbose        # show every file checked
 
@@ -100,6 +104,9 @@ def _baseline_skipped(rel):
 
 # Shrink threshold (fraction). 0.20 means flag if file dropped by >20%.
 SHRINK_THRESHOLD = 0.20
+# --update-baselines prints every change, and marks a shrink over this for review (EP1)
+REVIEW_SHRINK = 0.30
+UPDATE_COMMAND = "python scripts\\verify_project_integrity.py --update-baselines"
 
 # Threshold for "suspiciously small" Python files (bytes)
 SMALL_PY_BYTES = 100
@@ -109,11 +116,13 @@ SMALL_PY_BYTES = 100
 # Helpers
 # ----------------------------------------------------------------------------
 
-def _walk_files(root, extensions=None):
-    """Yield Path objects for files under root, skipping junk dirs."""
+def _walk_files(root, extensions=None, skip_top=()):
+    """Yield Path objects for files under root, skipping junk dirs (and, at the
+    root only, the top-level folders in skip_top)."""
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS
-                       and not d.startswith(".")]
+                       and not d.startswith(".")
+                       and not (dirpath == str(root) and d in skip_top)]
         for fname in filenames:
             p = Path(dirpath) / fname
             if extensions is None or p.suffix.lower() in extensions:
@@ -208,7 +217,9 @@ def load_baseline():
 def collect_current_sizes():
     """Collect {rel_path: size} for all baseline-eligible files."""
     sizes = {}
-    for fpath in _walk_files(PROJECT_ROOT, BASELINE_EXTENSIONS):
+    # EP1: scratch is pruned, not walked and then dropped -- _to_delete\ holds the builders'
+    # pytest and logs, and walking it was most of this check's 80 s in a builder's VM
+    for fpath in _walk_files(PROJECT_ROOT, BASELINE_EXTENSIONS, skip_top=BASELINE_SKIP_TOP):
         # Skip the baseline file itself
         if fpath.resolve() == BASELINE_FILE.resolve():
             continue
@@ -290,6 +301,10 @@ def check_file_baselines(verbose=False):
             for n in new_files:
                 info.append(f"  NEW: {n}")
 
+    if failures:
+        # EP1: say how to accept a deliberate change -- every run until then repeats these
+        info.append(f"If these files changed or went away on purpose, refresh the baseline by hand: "
+                    f"{UPDATE_COMMAND} (it prints every change first; never in a run)")
     status_bits = [f"{checked - len(shrunk) - len(disappeared)}/{checked} OK"]
     if warnings:
         status_bits.append(f"{len(warnings)} warning(s)")
@@ -318,6 +333,63 @@ def write_baseline(current_sizes):
     }
     with open(BASELINE_FILE, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2, sort_keys=True)
+
+
+def baseline_changes(old_sizes, current):
+    """Every difference between a baseline's sizes and today's (EP1): {"gone": [rel],
+    "shrunk": [(rel, old, new, pct)], "grown": [...], "new": [(rel, new)]}, each sorted.
+    Scratch paths (BASELINE_SKIP_TOP) are left out on both sides."""
+    old = {r: n for r, n in (old_sizes or {}).items() if not _baseline_skipped(r)}
+    cur = {r: n for r, n in current.items() if not _baseline_skipped(r)}
+    out = {"gone": sorted(r for r in old if r not in cur), "shrunk": [], "grown": [],
+           "new": sorted((r, cur[r]) for r in cur if r not in old)}
+    for r in sorted(old):
+        if r not in cur or cur[r] == old[r]:
+            continue
+        pct = (cur[r] - old[r]) / old[r] if old[r] > 0 else float("inf")
+        out["shrunk" if cur[r] < old[r] else "grown"].append((r, old[r], cur[r], pct))
+    return out
+
+
+def print_baseline_changes(changes, echo=print):
+    """The --update-baselines / --show-changes list. Returns the shrinks over REVIEW_SHRINK."""
+    review = [c for c in changes["shrunk"] if c[3] <= -REVIEW_SHRINK]
+    echo(f"Size changes against the baseline: {len(changes['gone'])} gone, {len(changes['shrunk'])} "
+         f"shrunk, {len(changes['grown'])} grown, {len(changes['new'])} new.")
+    for r in changes["gone"]:
+        echo(f"  GONE    {r}")
+    for r, a, b, pct in changes["shrunk"]:
+        flag = "  *** REVIEW: shrank over 30% ***" if pct <= -REVIEW_SHRINK else ""
+        echo(f"  SHRUNK  {r}: {a:,} -> {b:,} ({pct * 100:+.1f}%){flag}")
+    for r, a, b, pct in changes["grown"]:
+        echo(f"  GREW    {r}: {a:,} -> {b:,} ({pct * 100:+.1f}%)")
+    for r, b in changes["new"]:
+        echo(f"  NEW     {r}: {b:,}")
+    if review:
+        echo(f"{len(review)} file(s) shrank by over 30%: check each is a deliberate rewrite, not a "
+             f"truncation, before trusting the new baseline.")
+    return review
+
+
+def update_baselines(all_failures, current_sizes, environ=None, echo=print):
+    """--update-baselines (EP1): by hand only. Prints every change against the old
+    baseline, then writes today's sizes -- size failures are what it is for, so they
+    don't stop it; any other failure does (a truncated file usually breaks syntax or
+    an import too). Refuses inside a GitHub Actions run. Returns the exit code."""
+    env = os.environ if environ is None else environ
+    if env.get("GITHUB_ACTIONS") or env.get("CI"):
+        echo("--update-baselines runs only by hand, never in a run (GITHUB_ACTIONS/CI is set). "
+             "Nothing written.")
+        return 1
+    other = [f for f in all_failures if not f.startswith("[SIZE]")]
+    if other:
+        echo(f"\nBaseline NOT updated: {len(other)} failure(s) that are not size checks. Fix them first.")
+        return 1
+    old = load_baseline()
+    print_baseline_changes(baseline_changes((old or {}).get("sizes", {}), current_sizes), echo)
+    write_baseline(current_sizes)
+    echo(f"\nBaseline updated: {_rel(BASELINE_FILE)} ({len(current_sizes)} files recorded)")
+    return 0
 
 
 # ----------------------------------------------------------------------------
@@ -1115,7 +1187,10 @@ def _check_override_entries(blob, warnings, today, base=None):
              if ref.resolve(str(e.get("player_name"))) is not None
              and not ref.in_league_files(str(e.get("player_name")))]
     if inert:
-        warnings.append(f"[INJURY] {len(inert)} override(s) for players on no roster and not in "
+        # EP1 (12-07): an info line, not a warning: nothing is wrong (STATUS_2026-10-28's policy), and
+        # a warning on every run that needs no action hid the ones that do. check_config_integrity
+        # moves INFO_PREFIX lines from warnings to its info.
+        warnings.append(f"{INFO_PREFIX}[INJURY] {len(inert)} override(s) for players on no roster and not in "
                         f"PLAYERLIST ({', '.join(inert)}): inert until they reappear -- as "
                         "intended (overrides describe injuries, not rosters; 10-28).")
     try:
@@ -1129,6 +1204,9 @@ def _check_override_entries(blob, warnings, today, base=None):
         failures += [f"[INJURY] INJURY_OVERRIDES.json {x}" for x in fail]
         warnings += [f"[INJURY] INJURY_OVERRIDES.json {x}" for x in warn]
     return failures
+
+
+INFO_PREFIX = "[INFO] "     # a line a check reports with no action needed (EP1)
 
 
 PLAYS_ENTRY_KEYS = ("player_name", "nba_team", "plays_from", "tag_at_entry", "set_at", "set_by")
@@ -1551,12 +1629,13 @@ def check_config_integrity(verbose=False, no_league_state=False):
         status = "ALL CHECKS PASSED"
     if skipped:
         status += f" ({len(skipped)} league-state check(s) skipped)"
+    info = [w[len(INFO_PREFIX):] for w in warnings if w.startswith(INFO_PREFIX)]
     return {
         "label": "[4/6] Config Integrity",
         "status": status,
         "failures": failures,
-        "warnings": warnings,
-        "info": skipped,
+        "warnings": [w for w in warnings if not w.startswith(INFO_PREFIX)],
+        "info": skipped + info,
     }
 
 
@@ -1729,6 +1808,16 @@ def main():
              "failures ARE the stale baseline. Review the list first."
     )
     parser.add_argument(
+        "--update-baselines", action="store_true",
+        help="By hand, after a deliberate change (EP1): print every size change against the "
+             "baseline (a shrink over 30%% marked for review), then write today's sizes. Size "
+             "failures don't stop it; any other failure does. Refuses in a GitHub Actions run."
+    )
+    parser.add_argument(
+        "--show-changes", action="store_true",
+        help="Print the same list as --update-baselines and write nothing."
+    )
+    parser.add_argument(
         "--compare-golden", action="store_true",
         help="Also run the golden master comparison."
     )
@@ -1791,6 +1880,17 @@ def main():
     print()
     print(f"RESULT: {len(all_warnings)} WARNING(S), {len(all_failures)} FAILURE(S)")
 
+    size_check = next((r for r in results if r["label"].startswith("[2/6]")), None)
+    if args.show_changes or args.update_baselines:
+        current = (size_check or {}).get("current_sizes") or collect_current_sizes()
+        print()
+        if args.show_changes:
+            print_baseline_changes(baseline_changes((load_baseline() or {}).get("sizes", {}), current))
+            print("(--show-changes: nothing written)")
+        if args.update_baselines:
+            return update_baselines(all_failures, current)
+        return 1 if all_failures else 0
+
     # Baseline update happens AFTER all checks, only if no failures
     if args.baseline:
         size_only = all(f.startswith("[SIZE]") for f in all_failures)
@@ -1802,7 +1902,7 @@ def main():
                 print("after scripts/start_new_season.py, every deleted output file and")
                 print("every emptied config file reports here -- review the list above,")
                 print("confirm nothing unexpected is in it, then re-run with:")
-                print("    python scripts/verify_project_integrity.py --baseline --force")
+                print(f"    {UPDATE_COMMAND}")
             return 1
         if all_failures:
             print(f"\n--force: rewriting the baseline over {len(all_failures)} "

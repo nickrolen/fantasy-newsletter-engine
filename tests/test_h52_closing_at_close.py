@@ -358,6 +358,7 @@ def test_the_il_slots_are_kept_as_at_the_close_and_a_tuesday_change_does_not_lea
     assert "not 6" in cl.capture_il_at_close(tmp_path / "w7", 6, CLOSE)
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_closing_run_keeps_the_il_after_its_sync(tmp_path, monkeypatch):
     import sync_transactions as st
     monkeypatch.setattr(st, "nightly_sync", lambda base, **k: {"week": 6, "log": {"appended": 0, "total": 1},

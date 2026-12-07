@@ -246,6 +246,7 @@ LIVE = {"Nick": {"players": ["Miles Bridges"], "il": []},
         "Garrett": {"players": ["A Guard"], "il": ["A Guard"]}}
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_nightly_sync_never_rewrites_a_finished_weeks_adds_file(tmp_path, monkeypatch):
     import sync_transactions as st
     monkeypatch.setattr(st, "manager_for_team", lambda n, k=None: TEAMS[n])
@@ -264,6 +265,7 @@ def test_the_nightly_sync_never_rewrites_a_finished_weeks_adds_file(tmp_path, mo
     assert len(tlog.read(tmp_path)) == 3
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_nightly_sync_refuses_a_roster_yahoo_does_not_have(tmp_path, monkeypatch):
     import sync_transactions as st
     monkeypatch.setattr(st, "manager_for_team", lambda n, k=None: TEAMS[n])
@@ -279,6 +281,7 @@ def test_the_nightly_sync_refuses_a_roster_yahoo_does_not_have(tmp_path, monkeyp
     assert not (tmp_path / "data" / "IL_SLOTS.json").exists()
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_roster_counts_print_active_and_il_apart():
     import sync_transactions as st
     assert st.roster_count_lines({"Benton": [f"p{i}" for i in range(16)]}, {"Benton": ["p3"]}) == \

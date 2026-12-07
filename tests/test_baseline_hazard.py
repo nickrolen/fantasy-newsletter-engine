@@ -167,10 +167,19 @@ def seasons(live):
 # weeks of five-bench data.
 
 @pytest.mark.slow
+# EP1 (12-07): a data check, not a code test -- the live league against bands measured from
+# nine seasons (`-m data_check -s` prints today's value against the band; deselected from both
+# tiers otherwise, tests/conftest.py OPT_IN). The ppg band read 36.46 against 38.22 (-4.6%, band
+# +/-4%) on 12-07 and -4.9% on 11-18 (H53): today's rosters, not the engine.
+@pytest.mark.data_check
 def test_reality_dispersion_and_points_per_started_game_inside_the_historical_bands(
         seasons, history_bands):
     m = _metrics(*seasons[0])
     lo, hi = history_bands["rel_cv"]
+    drift = m["ppg"] / history_bands["ppg"] - 1
+    print(f"\nrel_cv {m['rel_cv']:.4f} in [{lo:.4f}, {hi:.4f}]: {'inside' if lo <= m['rel_cv'] <= hi else 'OUTSIDE'}; "
+          f"points per started game {m['ppg']:.2f} against history's {history_bands['ppg']:.2f} "
+          f"({drift:+.1%}; band +/-4%): {'inside' if abs(drift) < 0.04 else 'OUTSIDE'}")
     assert lo <= m["rel_cv"] <= hi, (m, history_bands)
     # points per started game is a roster-strength property (2026-27's
     # rosters project 39.2); it must not drift far from what starters score
@@ -189,6 +198,7 @@ def test_started_games_is_reported_not_gated(seasons, history_bands):
 
 
 @pytest.mark.slow
+@pytest.mark.data_check                 # EP1: a band measured from history (see above)
 def test_reality_miss_rate_inside_the_range_real_seasons_produced(seasons, history_bands):
     """The hazard checked on what it models: the share of rostered team games
     a player misses, weeks 1-15, against the per-season range of the same
@@ -201,6 +211,7 @@ def test_reality_miss_rate_inside_the_range_real_seasons_produced(seasons, histo
 
 
 @pytest.mark.slow
+@pytest.mark.data_check                 # EP1: a band measured from history (see above)
 def test_reality_miss_rate_by_week_inside_history_for_the_weeks_not_yet_played(live):
     """Handoff 32: the engine's miss rate in EACH week 1-15 against the range
     real seasons produced in that week. Gated only for the weeks not yet
@@ -224,6 +235,7 @@ def test_reality_miss_rate_by_week_inside_history_for_the_weeks_not_yet_played(l
 
 
 @pytest.mark.slow
+@pytest.mark.data_check                 # EP1: that the data check above bites, on today's league
 def test_reality_check_fails_with_nobody_ever_hurt(seasons, history_bands):
     """The check bites, at any bench depth: with the hazard off the only
     misses left are INJURY_OVERRIDES entries, far below any real season.

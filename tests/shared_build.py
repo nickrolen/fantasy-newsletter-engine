@@ -21,3 +21,31 @@ def timed():
 
 def spent() -> float:
     return SPENT[0]
+
+
+# EP1 (12-07): the project's Python sources, read once per test process. Source
+# pins scan modules/ and scripts/ (about 285 files); on the VM's shared folder a
+# scan took 4.5-6 s warm and 10 s under -n 3, so a pin failed the fast tier's 8 s
+# on the reading alone. rglob also walked every __pycache__; this prunes them.
+_SOURCES = {}
+
+
+def source_texts(root, dirs=("modules", "scripts")) -> dict:
+    """{relative posix path: text} for every .py under root/<dir> (recursive,
+    __pycache__ skipped), sorted by path. Cached per process; timed as shared."""
+    import os
+    from pathlib import Path
+    root = Path(root)
+    key = (str(root.resolve()), tuple(dirs))
+    if key not in _SOURCES:
+        with timed():
+            out = {}
+            for d in dirs:
+                for dirpath, dirnames, files in os.walk(root / d):
+                    dirnames[:] = sorted(x for x in dirnames if x != "__pycache__")
+                    for f in files:
+                        if f.endswith(".py"):
+                            q = Path(dirpath) / f
+                            out[q.relative_to(root).as_posix()] = q.read_text(encoding="utf-8")
+            _SOURCES[key] = dict(sorted(out.items()))
+    return _SOURCES[key]

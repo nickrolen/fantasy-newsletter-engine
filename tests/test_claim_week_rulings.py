@@ -405,6 +405,7 @@ def _sync_files(tmp_path, rulings_src=None):
     return tmp_path
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_the_sync_lists_claims_in_their_yahoo_week_marked(tmp_path, capsys):
     base = _sync_files(tmp_path)
     w1 = (base / "data" / "waivers_week1.txt").read_text("utf-8")
@@ -427,6 +428,7 @@ def test_the_sync_lists_claims_in_their_yahoo_week_marked(tmp_path, capsys):
         tr.waiver_lines(base / "data" / f"waivers_week{wk}.txt", base, wk, SCHEDULE)
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_counted_in_the_claim_week_even_though_listed_in_the_next(tmp_path):
     counts = tr.adds_by_budget_week(_sync_files(tmp_path), SCHEDULE)
     assert {w: {m: len(v) for m, v in by.items()} for w, by in counts.items()} == {
@@ -435,6 +437,7 @@ def test_counted_in_the_claim_week_even_though_listed_in_the_next(tmp_path):
     assert tr.over_budget(counts, 3) == []
 
 
+@pytest.mark.needs_yahoo_oauth       # EP1: imports scripts/sync_transactions (yahoo_oauth)
 def test_week_2_adds_left_before_and_after_the_rulings(tmp_path, monkeypatch):
     """Before: the 10-26 file counted every claim in week 2 (Hayden, Benton
     and Nick 0 left). After: 3, 1, 3, 3 (LaVine is a week 1 add: Nick, 11-01)."""

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.12", "3.14"]
 
     steps:
       - uses: actions/checkout@v6
@@ -54,3 +54,29 @@ jobs:
           python scripts/backtest_extract.py --help > /dev/null
           python scripts/backtest_report.py --help > /dev/null
           echo "All CLI entry points respond"
+
+  actionlint:
+    # EP1 (12-07): lint the private state repo's workflows (deploy/state-repo/.github/workflows/,
+    # installed there by `state.py install-workflows`) and this one, with shellcheck over every
+    # run: block (shellcheck is on GitHub's Ubuntu runners). actionlint has no official
+    # `uses:` action; this is its documented download script (docs/usage.md). It runs from
+    # deploy/state-repo so a `uses: ./.github/workflows/run.yml` resolves to the state repo's own.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download actionlint
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          echo "ACTIONLINT=$RUNNER_TEMP/actionlint" >> "$GITHUB_ENV"
+
+      - name: actionlint over the state repo's workflows
+        shell: bash
+        working-directory: deploy/state-repo
+        run: '"$ACTIONLINT" -color .github/workflows/*.yml'
+
+      - name: actionlint over this repo's CI
+        shell: bash
+        run: '"$ACTIONLINT" -color .github/workflows/ci.yml'
