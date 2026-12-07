@@ -602,6 +602,8 @@
             "far_public": false,
             "claim_weeks_public": true,
             "_claim_weeks_public": "true or false, required (advice_goals.claim_weeks_public). AG3a (Nick, 11-28: \"I should be able to select for JUST week 8, or JUST week 9\"): the two single weeks after the move's first week are CHAT-CLAIM PLANS -- the claim to post in the chat during the week before, joining that week's Monday (so it costs nothing before it) and using one of the week before's adds -- and this shows their chips (Wk 8, Wk 9 while the move's first week is 7). Apart from far_public, which still hides Wk 10 and later (a move made now for a far week).",
+            "postseason_public": false,
+            "_postseason_public": "true or false, required (advice_goals.postseason_public). AB1 (claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md s.4): the Semifinals, Finals and Cup chips, each a plan for its first week (16, 19, 22), shown only when in reach (that week's window, or a chat claim for the move's first week + 1 or + 2). Shipped false: priced and kept in output/advice_latest.json when in reach, hidden until Nick reads a real output (the earliest: the Semifinals from week 13's close, Mon 2027-01-18).",
             "ros_public": true,
             "_ros_public": "true or false, required (advice_goals.ros_public). Rest of season's chip alone: Nick, 11-26 (claude/ADVICE_GOALS_FAR_DECISION_2026-11-26.md), after reading the 11-26 outputs, turned Rest of season on and kept far_public (now the single weeks, and Semifinals, Finals and Cup once priced) false: a single week's move made now costs the weeks before it, and is to be redesigned as a plan for that week's own window.",
             "on": true,

@@ -79,13 +79,15 @@ def test_the_config_has_nicks_numbers_and_far_goals_start_hidden():
     r = ag.NoiseRules.from_config(cfg)
     assert (r.z, r.floor, r.per_week, r.title_floor) == (2.0, 0.01, 0.01, 0.005)   # Nick, 11-25
     assert ag.far_public(cfg) is False and ag.ros_public(cfg) is True               # Nick, 11-26
+    assert ag.postseason_public(cfg) is False                                       # AB1: ships off
     wk = _league_weeks()
     shown = {g.key for g in ag.goals_for(7, wk) if ag.public(g, cfg)}
     # Nick, 11-28 (AG3a): Wk 8 and Wk 9, the chat-claim weeks, are shown; Wk 10 and later stay hidden
     assert shown == {"balanced", "next", "next2", "next3", "ros", "week:8", "week:9"}
     # the switches are apart: Rest of season alone, or the single weeks alone
     goals = ag.goals_for(7, wk)
-    only_weeks = {"advice": {"goals": {"far_public": True, "ros_public": False, "claim_weeks_public": False}}}
+    only_weeks = {"advice": {"goals": {"far_public": True, "ros_public": False, "claim_weeks_public": False,
+                                       "postseason_public": False}}}       # AB1: required beside them
     shown_w = {g.key for g in goals if ag.public(g, only_weeks)}
     assert "week:8" not in shown_w and "week:10" in shown_w
     assert "ros" not in shown_w and any(k.startswith("week:") for k in shown_w)

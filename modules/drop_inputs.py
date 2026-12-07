@@ -164,6 +164,42 @@ def team_stakes(blob: dict, manager: str, window: int, *, last_regular: int, bra
                           weeks=weeks, last_week=int(bracket[-1]))
 
 
+BRACKET_RACES = {"semifinal": ("semifinal", "semifinal_leverage_causal"),
+                 "playoff_title": ("playoffs", "playoff_leverage_causal"),
+                 "cup": ("cup", "cup_leverage_causal")}
+
+
+def bracket_stakes(blob: dict, managers, path="stakes.json") -> dict:
+    """AB1 (the Semifinals, Finals and Cup goals): {manager: {target: {week:
+    (causal leverage or None, margin_mean, margin_sd)}}} for "semifinal" (P(he
+    wins his semifinal series)), "playoff_title" (P(Playoff Champion), the
+    bracket's weeks) and "cup" (P(Cup winner)), off the stakes file's
+    "semifinal", "playoffs" and "cup" rows (title_odds_run.stakes). A race the
+    file does not carry (a file from before AB1, a pass not through the Cup)
+    is left out: its goal is then not priced (advice_goals raises), never a
+    stand-in. A row without its causal leverage or margins RAISES."""
+    out = {}
+    for m in managers:
+        team = (blob.get("teams") or {}).get(m) or {}
+        by = {}
+        for target, (race, key) in BRACKET_RACES.items():
+            rows = team.get(race)
+            if not isinstance(rows, dict) or not rows:
+                continue
+            wk = {}
+            for w, r in rows.items():
+                if key not in r or r.get("margin_mean") is None or r.get("margin_sd") is None:
+                    raise StakesFileError(f"{path}: {m} {race} week {w} has no {key} or margins")
+                lev = r[key]
+                if lev is not None and not (-1.0 <= float(lev) <= 1.0):
+                    raise StakesFileError(f"{path}: {m} {race} week {w}: {key} {lev!r} is not a difference "
+                                          "of probabilities")
+                wk[int(w)] = (None if lev is None else float(lev), float(r["margin_mean"]), float(r["margin_sd"]))
+            by[target] = wk
+        out[m] = by
+    return out
+
+
 def keep_chances(data, base_path, week: int) -> dict:
     """{manager: {name: keep chance (K = 5)}} from the live keeper watch.
     Cached on `data` by (base path, week): one run's plans (the line's, the

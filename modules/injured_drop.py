@@ -211,6 +211,17 @@ def point_value_parts(ws: WeekStake, config: Config) -> tuple:
     return rs * d, po * d
 
 
+def race_point_value(week: int, leverage: Optional[float], margin_mean: float, margin_sd: float) -> float:
+    """AB1 (the postseason goals): one expected point's worth in `week` to a
+    race's probability (P(he wins his semifinal), P(Playoff Champion), P(Cup
+    winner)): the race's causal leverage (None: worth 0) x the margin's
+    density at zero -- this module's one price of a point (WeekStake.density),
+    in probability units (no stake weight)."""
+    if leverage is None:
+        return 0.0
+    return float(leverage) * WeekStake(int(week), None, None, float(margin_mean), float(margin_sd)).density()
+
+
 def point_value(ws: WeekStake, config: Config) -> float:
     """s_w: stake units per point scored in this week."""
     return sum(point_value_parts(ws, config))

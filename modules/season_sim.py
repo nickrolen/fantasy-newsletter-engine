@@ -398,7 +398,7 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         SEMIFINAL_ROUND, _decided_weeks, _seeded_pairs, bracket_rounds, bracket_weeks,
         resolve_completed_week, simulate_playoff_bracket,
     )
-    from .simulator_cup_odds import CUP_SEMIFINAL_ROUND, cup_rounds, cup_weeks, simulate_cup
+    from .simulator_cup_odds import CUP_FINAL_ROUND, CUP_SEMIFINAL_ROUND, cup_rounds, cup_weeks, simulate_cup
     from .simulator_betting import simulate_week_remainder
 
     if seed is None:
@@ -605,6 +605,25 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
             continue
         cpairs = _seeded_pairs(cseeds, cup_seed_pairs)
         cr = simulate_cup(cpairs, cseeds, ws, decided=decided_cup)
+        # AB1 (the Cup goal): each undecided Cup week's result and margin per manager, as the
+        # bracket weeks record theirs -- read off the same game, never drawn (stakes' Cup leverage)
+        crn = cup_rounds(season)
+        games = {crn[CUP_SEMIFINAL_ROUND][0]: list(zip(cr.semi_winners, cr.semi_losers)),
+                 crn[CUP_FINAL_ROUND][0]: [(cr.finish_order[0], cr.finish_order[1]),
+                                           (cr.finish_order[2], cr.finish_order[3])]}
+        for wk, pairs_w in games.items():
+            if wk in decided_cup:
+                continue
+            arr = week_results.get(wk)
+            if arr is None:
+                arr = week_results[wk] = np.full((n, len(managers)), np.nan)
+                week_margins[wk] = np.full((n, len(managers)), np.nan)
+            sc = cr.scores_by_week[wk]
+            for won, lost in pairs_w:
+                arr[i, idx[won]] = 1.0
+                arr[i, idx[lost]] = 0.0
+                week_margins[wk][i, idx[won]] = float(sc[won]) - float(sc[lost])
+                week_margins[wk][i, idx[lost]] = float(sc[lost]) - float(sc[won])
         for m in managers:
             j = idx[m]
             out["cup_seeds"][i, j] = cseeds[m]

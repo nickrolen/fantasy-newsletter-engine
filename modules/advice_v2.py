@@ -192,6 +192,27 @@ manager has a known (ledger) move at this window (a held healthy player
 would block his own claim), or when the plan would not activate every held
 returner at the next window.
 
+THE HOLD THAT BLOCKS NOTHING, AND EARLY ACTIVATION (H55, AB1;
+claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md s.1-2):
+  C's fix   a hold BLOCKS a window only when a held returner is healthy there
+            (roster_plan._hold_blocks: at the open window, today's tag is not
+            IL-eligible; at a later window, the plan has him back). At a
+            blocking hold the manager's pending ledger claims are not applied:
+            they carry to the next window (rule 16), so C no longer adds a
+            claimed player while the returner sits in IL (H54 decision 5).
+  K         the fourth option, beside A, B and C: on a MONDAY move, when every
+            returner is still tagged IL-eligible today (O, OFS, Q, D), keep
+            him in IL and STILL make the plan's steps (keep_known: il_stay +
+            the steps' moves, no activation). Priced against C like B
+            (price_keep); choose_il takes K or B only above hold_bar over A,
+            the higher score when both clear it. B's "blocks" is False then
+            too (it makes no move by choice, not by rule).
+  early     a mid-week returner the plan keeps in IL at the advised window
+            (44b s.4, held fixed since 11-25) is offered activated NOW instead
+            (price_early: roster_plan's il_early, the one rule's drop), priced
+            against the plan as it stands on the step scale (option_key);
+            recommended only above hold_bar. It costs no add.
+
 CONTESTED PLAYERS (decision 4): advise_all prices every manager's plan, then
 marks "also wanted by" on every step's add (another manager whose PLAN adds
 the same player, in any step) and picks each manager's BACKUP for step 1: his
@@ -527,6 +548,11 @@ class MondayInputs:
     # their fetch date and their games counted from it, as the far goals' weeks always were;
     # check() then skips only its "tags too old" rule. False for every live horizon.
     far: bool = False
+    # AB1 (the Semifinals, Finals and Cup goals): {manager: {target: {week: (causal leverage
+    # or None, margin_mean, margin_sd)}}} for "semifinal" (P(he wins his semifinal series)),
+    # "playoff_title" (P(Playoff Champion), the bracket's weeks) and "cup" (P(Cup winner)), read
+    # off the stakes file (drop_inputs.bracket_stakes); {} when not given
+    bracket_stakes: dict = field(default_factory=dict)
     _standins: dict = field(default_factory=dict, repr=False)
     _sims: dict = field(default_factory=dict, repr=False)
     _ctx: dict = field(default_factory=dict, repr=False)
@@ -754,6 +780,9 @@ def merge_known(*parts) -> dict:
                     t["il_keep"] = list(dict.fromkeys(list(t.get("il_keep") or []) + list(e["il_keep"])))
                 if e.get("add_il"):                        # AR3: a stash, straight into an open IL slot
                     t["add_il"] = list(t.get("add_il") or []) + list(e["add_il"])
+                for key in ("il_stay", "il_early"):        # H55: the fourth option; early activation
+                    if e.get(key):
+                        t[key] = list(dict.fromkeys(list(t.get(key) or []) + list(e[key])))
     return out
 
 
@@ -1425,7 +1454,7 @@ def _hold_midweek(inputs: MondayInputs, extra: dict) -> dict:
         if not kept:
             continue
         e = (extra.get(w1) or {}).get(m) or {}
-        gone = set(e.get("drop") or []) | set(e.get("il_activate") or [])
+        gone = set(e.get("drop") or []) | set(e.get("il_activate") or []) | set(e.get("il_early") or [])
         keep = [n for n in kept if n not in gone]
         if keep:
             add.setdefault(w1, {})[m] = {"il_place": [], "drop": [], "add": [], "il_activate": [],
@@ -1880,6 +1909,9 @@ class HoldPriced:
     dT_po: float = 0.0
     dpts_later_by_week: tuple = ()
     next_standins: tuple = ()      # next_drops that are plan stand-ins
+    # H55: whether keeping them blocks his moves this window (rule 3): False when every
+    # returner is still IL-eligible today (a Monday move), roster_plan's "blocks"
+    blocks: bool = True
 
     def title_odds(self, config, regular_season: bool):
         return Priced.title_odds(self, config, regular_season)
@@ -1922,9 +1954,183 @@ def price_hold(inputs: MondayInputs, manager: str, settings: Settings) -> tuple:
     stand = PlanSpec.standins(P)
     b = _price_base(inputs, manager, settings, base_plan=_hold_plan(inputs, manager, step))
     r = _measure(inputs, manager, settings, b, P)
+    blocks = bool((P.get(int(inputs.horizon[0])) or {}).get(manager, {}).get("blocks", True))
     return HoldPriced(step, w2, window_day(inputs.plan, w2), drops, r["dwp"], b["wp_base"], r["dpts"],
                       r["dstarts"], r["dT_horizon"], r["dT_later"], r["dpts_later"], b["lbar"], r["dT_rs"],
-                      r["dT_po"], r["by_week"], tuple(n for n in drops if n in stand)), ""
+                      r["dT_po"], r["by_week"], tuple(n for n in drops if n in stand), blocks), ""
+
+
+# =============================================================================
+# H55: the fourth option (keep him in IL, the window still open) and early activation
+# =============================================================================
+
+def il_eligible_today(inputs: MondayInputs, name: str) -> bool:
+    """Rule 2 on today's tag (move_ledger.tag_il_eligible, the one definition,
+    with the roster plan's own il_eligible_tags -- the set roster_plan.build
+    checks il_stay against): keeping him in an IL slot at an OPEN Monday
+    window blocks nothing."""
+    from .move_ledger import tag_il_eligible
+    return tag_il_eligible(inputs.statuses.get(name, "HEALTHY"), inputs.plan.args["rules"]["il_eligible_tags"])
+
+
+def keep_offer(inputs: MondayInputs, manager: str, step: Optional[dict]) -> str:
+    """Why the fourth option (K) is NOT offered, or "" when it is (H55): a
+    Monday move only (the window's tag is today's, known); every returner
+    still tagged IL-eligible today (rule 2: O, OFS, Q or D), so keeping him
+    blocks no move (rule 3)."""
+    if not step:
+        return "no returner at this window"
+    if inputs.kind != MONDAY:
+        return "a chat move: the window's tags are not known yet"
+    w1 = int(inputs.horizon[0])
+    if inputs.plan.args.get("open_day") is None or int(inputs.plan.args.get("start_week")) != w1:
+        return "the window is not open today"
+    healthy = [n for n in step["back"] if not il_eligible_today(inputs, n)]
+    if healthy:
+        tags = ", ".join(f"{n} ({inputs.statuses.get(n, 'healthy')})" for n in healthy)
+        return f"not IL-eligible today: {tags}; keeping him blocks every move (rule 3)"
+    return ""
+
+
+def keep_known(inputs: MondayInputs, manager: str, step: dict, plan_steps: Sequence["PlanStep"]) -> dict:
+    """K as known moves: the returners stay in IL at the horizon's first
+    window (roster_plan's "il_stay"), and the plan's steps are made there as
+    A makes them (their moves and follow-up drops), without the activation."""
+    w1, w2 = inputs.horizon
+    if int(step["week"]) != int(w1):
+        raise ValueError(f"{manager}: the activation step is week {step['week']}'s, the horizon starts at {w1}")
+    stay = {int(w1): {manager: {"il_place": [], "drop": [], "add": [], "il_activate": [],
+                                "il_stay": list(step["back"])}}}
+    return merge_known(stay, *[known_for(s.priced.move, w1, s.priced.followup_drop, w2) for s in plan_steps])
+
+
+@dataclass(frozen=True)
+class KeepPriced:
+    """K priced (H55): the returners kept in IL at this window (IL-eligible
+    today, so the window stays open) and the plan's steps made, against doing
+    nothing (C). next_*: the plan's own activation of them at the next window."""
+    step: dict
+    tags: dict                     # {returner: today's tag}
+    steps: tuple                   # the moves made with it (A's steps' Move)
+    next_week: Optional[int]
+    next_day: Optional[date]
+    next_drops: tuple
+    dwp: tuple
+    wp_base: tuple
+    dpts: tuple
+    dstarts: tuple
+    dT_horizon: float
+    dT_later: float
+    dpts_later: float
+    lbar: float
+    dT_rs: float = 0.0
+    dT_po: float = 0.0
+    dpts_later_by_week: tuple = ()
+    next_standins: tuple = ()
+
+    def title_odds(self, config, regular_season: bool):
+        return Priced.title_odds(self, config, regular_season)
+
+
+def price_keep(inputs: MondayInputs, manager: str, settings: Settings,
+               plan_steps: Sequence["PlanStep"]) -> tuple:
+    """(KeepPriced or None, why not): K against doing nothing (C), the same
+    opponents, stakes, seed and CRN as A and B. Not offered (keep_offer), or
+    when a step would put a player in an IL slot the kept returner fills."""
+    step = activation_step(inputs, manager)
+    why = keep_offer(inputs, manager, step)
+    if why:
+        return None, why
+    st = inputs.managers[manager]
+    placing = sum(1 for s in plan_steps if il_player(s.priced.move))
+    if len(st.il) + placing > st.il_capacity:
+        return None, "a step puts a player in the IL slot the returner would keep"
+    P = _plan(inputs, keep_known(inputs, manager, step, plan_steps))
+    w1, w2 = inputs.horizon
+    if w2 is not None and int(w2) in P and manager in P[int(w2)]:
+        v = P[int(w2)][manager]
+        drops = tuple(v.get("activation_drops") or ()) if any(n in (v.get("activated") or [])
+                                                             for n in step["back"]) else ()
+        nday = window_day(inputs.plan, int(w2))
+    else:
+        drops, nday = (), None
+    stand = PlanSpec.standins(P)
+    b = _price_base(inputs, manager, settings, base_plan=_hold_plan(inputs, manager, step))
+    r = _measure(inputs, manager, settings, b, P)
+    return KeepPriced(step, {n: inputs.statuses.get(n, "HEALTHY") for n in step["back"]},
+                      tuple(s.priced.move for s in plan_steps), None if w2 is None else int(w2), nday, drops,
+                      r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
+                      r["dpts_later"], b["lbar"], r["dT_rs"], r["dT_po"], r["by_week"],
+                      tuple(n for n in drops if n in stand)), ""
+
+
+@dataclass(frozen=True)
+class EarlyPriced:
+    """Early activation priced (H55; ADVICE_GOALS_RESULT_2026-11-25 decision
+    2): a mid-week returner the plan keeps in IL at the advised window (44b
+    s.4), activated at it instead -- the one activation rule dropping for him
+    -- against the plan as it stands (he waits to the next window). It costs
+    no add. Scored like a step (option_key); recommended only above hold_bar
+    (the plan's own keep is the default action)."""
+    player: str
+    week: int
+    return_date: Optional[str]
+    drops: tuple                   # whom the one rule drops for him now
+    score: float
+    recommended: bool
+    dwp: tuple
+    wp_base: tuple
+    dpts: tuple
+    dstarts: tuple
+    dT_horizon: float
+    dT_later: float
+    dpts_later: float
+    lbar: float
+    dT_rs: float = 0.0
+    dT_po: float = 0.0
+    dpts_later_by_week: tuple = ()
+    standins: tuple = ()
+
+    def title_odds(self, config, regular_season: bool):
+        return Priced.title_odds(self, config, regular_season)
+
+
+def early_known(inputs: MondayInputs, manager: str, name: str) -> dict:
+    """Early activation as known moves: roster_plan's "il_early" at the
+    horizon's first window."""
+    return {int(inputs.horizon[0]): {manager: {"il_place": [], "drop": [], "add": [], "il_activate": [],
+                                               "il_early": [name]}}}
+
+
+def price_early(inputs: MondayInputs, manager: str, settings: Settings,
+                weighting: Weighting = None) -> tuple:
+    """Each mid-week returner the plan keeps in IL at the advised window
+    (midweek_kept), activated now instead, priced against the plan as it
+    stands (no step of the plan applied: the step-0 scale). () with none, and
+    for a later plan step (the plan's earlier steps already carry its roster)."""
+    if inputs.prior.get(manager):
+        return ()
+    weighting = weighting or RECOMMENDED
+    w1 = int(inputs.horizon[0])
+    kept = midweek_kept(inputs, manager)
+    if not kept:
+        return ()
+    b = _price_base(inputs, manager, settings)
+    out = []
+    for n in kept:
+        P = _plan(inputs, early_known(inputs, manager, n))
+        v = P[w1][manager]
+        if n not in (v.get("activated") or []):
+            raise ValueError(f"{manager}: the early activation of {n} did not activate him at week {w1}")
+        drops = tuple(d for d in (v.get("activation_drops") or ()))
+        r = _measure(inputs, manager, settings, b, P)
+        rd = roster_plan._return_date(inputs.plan.args["players"].get(n))
+        x = EarlyPriced(n, w1, None if rd is None else rd.isoformat(), drops, 0.0, False, r["dwp"], b["wp_base"],
+                        r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"], r["dpts_later"], b["lbar"],
+                        r["dT_rs"], r["dT_po"], r["by_week"], tuple(d for d in drops if d in PlanSpec.standins(P)))
+        sc = option_key(weighting, x)[0]
+        out.append(replace(x, score=sc, recommended=sc > settings.hold_bar))
+    return tuple(out)
 
 
 def option_key(weighting: Weighting, x) -> tuple:
@@ -1939,31 +2145,47 @@ def option_key(weighting: Weighting, x) -> tuple:
 
 @dataclass(frozen=True)
 class ILChoice:
-    """Activate now (A) or keep him in IL one week (B) (H54)."""
-    choice: str                    # "activate" | "hold"
+    """Activate now (A), keep him in IL one week making no move (B, H54), or
+    -- H55, when keeping him blocks nothing -- keep him in IL and still make
+    the plan's steps (K, the fourth option)."""
+    choice: str                    # "activate" | "hold" | "keep"
     hold: Optional[HoldPriced]     # B, priced; None when not offered
     why_not: str                   # why B is not offered ("" when it is)
     a_score: float                 # option_key's score: A (activation + steps) against C
     b_score: Optional[float]       # B against C
     bar: float                     # settings.hold_bar
+    keep: Optional["KeepPriced"] = None   # H55: K, priced; None when not offered
+    keep_why_not: str = ""         # why K is not offered ("" when it is)
+    k_score: Optional[float] = None       # K against C
 
     @property
     def margin(self) -> Optional[float]:
         """B's score minus A's (positive: holding scores higher)."""
         return None if self.b_score is None else self.b_score - self.a_score
 
+    @property
+    def keep_margin(self) -> Optional[float]:
+        """K's score minus A's (H55)."""
+        return None if self.k_score is None else self.k_score - self.a_score
+
 
 def choose_il(a, hold: Optional[HoldPriced], why_not: str, settings: Settings,
-              weighting: Weighting) -> ILChoice:
-    """B is the plan only when its score beats A's by more than hold_bar
-    (activation is the default action). a: A's whole option against C --
+              weighting: Weighting, keep: Optional["KeepPriced"] = None, keep_why_not: str = "") -> ILChoice:
+    """B (or K) is the plan only when its score beats A's by more than
+    hold_bar (activation is the default action); when both do, the higher
+    score wins (a tie: B, the H54 option). a: A's whole option against C --
     the plan's total when it has steps, else the activation."""
     a_key = option_key(weighting, a)
-    if hold is None:
-        return ILChoice("activate", None, why_not, a_key[0], None, settings.hold_bar)
-    b_key = option_key(weighting, hold)
-    pick = "hold" if b_key[0] - a_key[0] > settings.hold_bar else "activate"
-    return ILChoice(pick, hold, "", a_key[0], b_key[0], settings.hold_bar)
+    b_score = None if hold is None else option_key(weighting, hold)[0]
+    k_score = None if keep is None else option_key(weighting, keep)[0]
+    cands = [(sc, name) for sc, name in ((b_score, "hold"), (k_score, "keep"))
+             if sc is not None and sc - a_key[0] > settings.hold_bar]
+    pick = "activate"
+    if cands:
+        best = max(sc for sc, _n in cands)
+        pick = next(n for sc, n in cands if sc == best)
+    return ILChoice(pick, hold, "" if hold is not None else why_not, a_key[0], b_score, settings.hold_bar,
+                    keep, "" if keep is not None else keep_why_not, k_score)
 
 
 @dataclass(frozen=True)
@@ -2009,10 +2231,17 @@ class Plan:
     # il.choice is "hold" the plan makes no move this window: steps and total stay A's (the
     # option B beat, for the history and advice_show), and adds/held say it.
     il: Optional[ILChoice] = None
+    # H55: each mid-week returner the plan keeps in IL, activated now instead (EarlyPriced), ()
+    early: tuple = ()
 
     @property
     def held(self) -> bool:
         return self.il is not None and self.il.choice == "hold"
+
+    @property
+    def kept(self) -> bool:
+        """H55: the fourth option won: the returners stay in IL, the steps are still made."""
+        return self.il is not None and self.il.choice == "keep"
 
     @property
     def adds(self) -> list:
@@ -2090,10 +2319,16 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
     if act is not None:                                 # H54: option B, and the choice
         t0 = _time.perf_counter()
         hold, why = price_hold(inputs, manager, settings)
-        il = choose_il(total if total is not None else act, hold, why, settings, weighting)
+        keep, kwhy = price_keep(inputs, manager, settings, steps)      # H55: the fourth option
+        il = choose_il(total if total is not None else act, hold, why, settings, weighting, keep, kwhy)
         if timings is not None:
-            timings.append(("hold", round(_time.perf_counter() - t0, 2) if hold is not None else None))
-    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il)
+            timings.append(("hold", round(_time.perf_counter() - t0, 2)
+                            if (hold is not None or keep is not None) else None))
+    t0 = _time.perf_counter()
+    early = price_early(inputs, manager, settings, weighting)          # H55: early activation
+    if timings is not None and early:
+        timings.append(("early", round(_time.perf_counter() - t0, 2)))
+    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il, early)
 
 
 def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
@@ -2124,11 +2359,14 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
         if timings is not None:
             act_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "activation"), None)
             hold_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "hold"), None)
+            early_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "early"), None)
             tl = [x for x in tl if not isinstance(x, tuple)]
             n = len(plans[m].steps)
             later = tl[:-1] if n else tl
             timings[m] = {"steps": (t.get(m) or [None]) + later, "total": tl[-1] if n else None,
                           "activation": act_s, "hold": hold_s}
+            if early_s is not None:
+                timings[m]["early"] = early_s
     adds = {m: set(pl.adds) for m, pl in plans.items()}
     out = {}
     for m in sorted(recs):

@@ -57,6 +57,10 @@ def priced_text(as_of) -> str:
 
 
 NEAR_TOP = "≈ #1"
+# AB1: a postseason goal's number (its race's chance) and its list's sub line
+BRACKET_LABELS = {"semifinal": "semifinal win %", "playoff_title": "Playoff Champion %", "cup": "Cup %"}
+BRACKET_RANKED = {"semifinal": "your semifinal win chance", "playoff_title": "your Playoff Champion chance",
+                  "cup": "your Cup chance"}
 NDASH = "–"
 
 PICK_LINE = "Pick your team with I’m… at the top."
@@ -73,6 +77,27 @@ CLOSED_TEXT = "This week’s window closed. New advice after the 12:05 AM update
 
 class AdvicePageError(RuntimeError):
     pass
+
+
+def keep_line(k: dict) -> str:
+    """H55, the fourth option's line: "keep Hurt in IL · moves still open
+    (tagged Q)." -- short (the hub text rule); the numbers are advice_show's
+    and the ⓘ's."""
+    back = list(k.get("back") or [])
+    if not back:
+        raise AdvicePageError("the keep option names no returner")
+    who = back[0] if len(back) == 1 else " and ".join(back)
+    tags = sorted({str(t) for t in (k.get("tags") or {}).values()})
+    return f"keep {who} in IL{DOT}moves still open" + (f" (tagged {'/'.join(tags)})." if tags else ".")
+
+
+def early_line(d: dict) -> str:
+    """H55, a recommended early activation: "activate Paolo Banchero now (no
+    add), dropping Pascal Siakam." """
+    s = f"activate {d['player']} now (no add)"
+    if d.get("drops"):
+        s += ", dropping " + " and ".join(d["drops"])
+    return s + "."
 
 
 def _pct(x) -> str:
@@ -159,6 +184,8 @@ def _value(goal: dict, d: dict, show_title: bool) -> tuple:
         w = next(iter(g), None)
         return (_pct(g.get(w)), f"win % Wk {w}") if w else (DASH, "")
     t = d.get("target")
+    if goal["target"] in BRACKET_LABELS:                 # AB1: the postseason goals' own number
+        return _pct(t), BRACKET_LABELS[goal["target"]]
     if goal["target"] == "rs_title":
         if show_title:
             return _pct(t), "title odds"
@@ -330,8 +357,9 @@ class Builder:
         view["chips"] = [{"key": x["key"], "chip": x["chip"]} for x in chips]
         act = e.get("activation")
         held = (e.get("il_choice") or {}).get("choice") == "hold"
+        kept = (e.get("il_choice") or {}).get("choice") == "keep"       # H55: in IL, moves still open
         earlier0 = []
-        if act and not held:
+        if act and not held and not kept:
             earlier0.append({"activate": list(act.get("back") or []), "drop": None})
             earlier0 += [{"drop": n} for n in act.get("drops") or []]
         for x in chips:
@@ -400,9 +428,19 @@ class Builder:
              "sub": "", "vs": "", "rows": [], "stop": "", "asof": "", "adds": "", "near": bool(x.get("near", True)),
              "pre": ""}
         act = e.get("activation")
-        if act and not held and act.get("text") and not x.get("claim"):
+        kept = (e.get("il_choice") or {}).get("choice") == "keep"
+        firsts = []
+        if kept and not x.get("claim"):
+            # H55: the fourth option -- he stays in IL (still IL-eligible today) and the moves stay open
+            firsts.append(keep_line(e.get("keep") or {}))
+        elif act and not held and act.get("text") and not x.get("claim"):
             # 4c3: the plan's activation comes first; every move here is priced after it (44a)
-            p["pre"] = "First: " + act["text"]
+            firsts.append(act["text"])
+        if not held and not x.get("claim"):
+            # H55: a mid-week returner worth activating now rather than at the next window
+            firsts += [early_line(d) for d in e.get("early") or [] if d.get("recommended")]
+        if firsts:
+            p["pre"] = "First: " + " ".join(firsts)
         if key == "balanced":
             src = ((g.get("balanced") or {}).get(m)) if g else None
             opts = (src or {}).get("options") or []
@@ -475,6 +513,9 @@ class Builder:
         if x["target"] == "rs_title":
             return "Ranked by League Championship odds"
         ws = list(x["weeks"])
+        if x["target"] in BRACKET_RANKED:                # AB1: a plan for the stage's first week
+            how = f"Chat claims for week {ws[0]}" if x.get("claim") else f"Moves for week {ws[0]}"
+            return f"{how}, ranked by {BRACKET_RANKED[x['target']]}"
         if x.get("claim"):
             return f"Chat claims for week {ws[0]}, ranked by week {ws[0]} win chance"
         if len(ws) == 1:

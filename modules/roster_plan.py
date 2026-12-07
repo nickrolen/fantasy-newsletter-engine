@@ -930,6 +930,34 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 RAISES. Only advice writes it; the ledger never does. The
                 week's "midweek" record marks each as {"activate": false,
                 "kept": true}.
+                H55 (claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md s.1):
+                an "il_hold" BLOCKS the window (rule 3) only when a held
+                player is healthy there: at the open start window, tagged
+                outside roster_moves.il_eligible_tags today (Yahoo enforces
+                today's tag); at a later window, available on its day by the
+                plan (roster_plan._available_from: back). A held player still
+                IL-eligible there (a Q/D returner at the open window; one out
+                on a later window's day) blocks nothing. At a BLOCKING hold
+                the manager's other known moves at that window (the ledger's
+                pending claims) are NOT applied: they carry to the plan's
+                next window (LEAGUE_RULES rule 16, S6), where they apply
+                first like any known move ("carried" in both weeks' entries;
+                "carried_off" when no window is left). At a hold that
+                blocks nothing they apply as before. Either way nothing
+                else is done for him at a held window (do nothing).
+                "il_stay": [names] (H55, the fourth option): IL occupants
+                kept in their slots at the OPEN start window only, each
+                tagged IL-eligible today, so the window is not blocked: the
+                rest of the window runs as ever (known moves, other
+                activations, placements, stand-ins); only these stay in IL.
+                Anything else RAISES. "stayed" records it.
+                "il_early": [names] (H55, early activation): mid-week
+                returners activated AT this window instead of measured (44b
+                s.4's decision forced to "activate"), the one activation
+                rule dropping for them. Each must be a mid-week returner in
+                an IL slot there; otherwise RAISES. The "midweek" record
+                marks each {"activate": true, "forced": true}. Only advice
+                writes il_stay and il_early.
     open_day:   44b s.2 -- the start week's window day when that window is
                 still OPEN (the window day itself, before price_lock.window_close;
                 for_run decides). The start week is then a window like any later
@@ -972,14 +1000,15 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             raise ValueError(f"{m} has {len(il)} players in IL slots, more than {rules['il_slots']}")
         state[m] = {"active": active, "il": il, "standins": set(), "open_count": 0, "joined": set()}
     known = {int(w): v for w, v in (known or {}).items()}
+    carried_note = {}                           # H55: (week, manager) -> where a carried claim came from
     start_known = {}
     # an open start window applies its own known moves inside the loop (step 0)
     upto = int(start_week) - 1 if open_day is not None else int(start_week)
     for w in sorted(w for w in known if w <= upto):
         for m, mv in known[w].items():
-            if mv.get("il_hold") or mv.get("il_keep"):
-                raise ValueError(f"week {w}: il_hold/il_keep for {m} at a locked window (at or before the "
-                                 f"start week {start_week}): nothing can be held there")
+            if mv.get("il_hold") or mv.get("il_keep") or mv.get("il_stay") or mv.get("il_early"):
+                raise ValueError(f"week {w}: il_hold/il_keep/il_stay/il_early for {m} at a locked window (at or "
+                                 f"before the start week {start_week}): nothing can be held or activated there")
             start_known.setdefault(m, []).extend(_apply_known(state, m, mv, w, players, rules))
     plan = {int(start_week): {m: {"active": sorted(state[m]["active"]), "il": sorted(state[m]["il"]),
                                    "added": [], "dropped": [], "waiting": 0, "standins": {},
@@ -1021,26 +1050,66 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             # the week's adds left (44b s.2: an open start window counts what is used)
             budget = max(0, rules["add_budget"] - (int((start_adds_used or {}).get(m, 0))
                                                    if week == int(start_week) else 0))
-            # 0. the ledger's known moves for this window (on mode only)
-            known_here = (_apply_known(state, m, known[week][m], week, players, rules)
-                          if m in known.get(week, {}) else None)
-            # 4c3: "il_hold" -- the manager leaves these healthy IL occupants in their
-            # slots at this window (LEAGUE_RULES rule 3: legal, and while he does the team
-            # can make no roster move at all). Advice's do-nothing alternative to the
+            # 4c3: "il_hold" -- the manager leaves these IL occupants in their slots at this
+            # window and makes no move of his own. Advice's do-nothing alternative to the
             # activation step: nobody is activated, dropped, placed or added here.
-            hold = list((known.get(week, {}).get(m) or {}).get("il_hold") or [])
+            # H55: it BLOCKS the window (rule 3) only when a held player is healthy here
+            # (_hold_blocks); then the ledger's known moves carry to the next window (rule 16)
+            entry = known.get(week, {}).get(m) or {}
+            hold = list(entry.get("il_hold") or [])
+            blocking = []
             if hold:
                 gone = [n for n in hold if n not in s["il"]]
                 if gone:
                     raise ValueError(f"week {week}: il_hold {gone} for {m}, who is not in an IL slot "
                                      f"(IL {sorted(s['il'])})")
+                if entry.get("il_stay") or entry.get("il_early"):
+                    raise ValueError(f"week {week}: il_hold with il_stay/il_early for {m}: one IL decision")
+                blocking = [n for n in hold if _hold_blocks(P(n), tag_idx.get(n), week, day, tag_now, rules)]
+            carried_in = carried_note.pop((week, m), None)
+            if blocking and _ledger_parts(entry):
+                nxt = next((int(w) for w, _d in windows if int(w) > week), None)
+                parts = _ledger_parts(entry)
+                note = {"from_week": week, "blocked_by": sorted(blocking), "parts": parts}
+                if nxt is None:
+                    note["carried_off"] = True             # no window left this season
+                else:
+                    tgt = dict(known.get(nxt, {}))
+                    tgt[m] = _merge_parts(tgt.get(m), parts)
+                    known[nxt] = tgt                       # a copy: the caller's dicts are never touched
+                    carried_note[(nxt, m)] = {"from_week": week, "blocked_by": sorted(blocking)}
+                known_here = None
+            else:
+                note = None
+                # 0. the ledger's known moves for this window (on mode only)
+                known_here = (_apply_known(state, m, entry, week, players, rules)
+                              if m in known.get(week, {}) else None)
+            if hold:
                 out_week[m] = {"active": sorted(s["active"]), "il": sorted(s["il"]), "added": [],
                                "dropped": [], "waiting": max(0, rules["active_spots"] - len(s["active"])),
                                "standins": {}, "decisions": [], "activated": [], "activation_drops": [],
-                               "activation_detail": [], "held": sorted(hold)}
+                               "activation_detail": [], "held": sorted(hold), "blocks": bool(blocking)}
                 if known_here is not None:
                     out_week[m]["known"] = known_here
+                if note is not None:
+                    out_week[m]["carried"] = note
+                if carried_in is not None:
+                    out_week[m]["carried_in"] = carried_in
                 continue
+            # H55, the fourth option: "il_stay" keeps these IL-eligible occupants in IL at the
+            # OPEN window; the window is not blocked, so everything else below runs
+            stay = list(entry.get("il_stay") or [])
+            for n in stay:
+                if not tag_now:
+                    raise ValueError(f"week {week}: il_stay {n} for {m} at a later window: only the open "
+                                     "window's tag is known")
+                if n not in s["il"]:
+                    raise ValueError(f"week {week}: il_stay {n} for {m}, who is not in an IL slot "
+                                     f"(IL {sorted(s['il'])})")
+                if not _tag_ok(tag_idx.get(n), rules):
+                    raise ValueError(f"week {week}: il_stay {n} for {m}, tagged {tag_idx.get(n)!r}: not "
+                                     "IL-eligible today, so keeping him blocks the window (rule 3)")
+            early_force = list(entry.get("il_early") or [])
             # 1. activate; over 15, THE ONE ACTIVATION RULE (44a): least
             # long-run value, never a protected player, never a returner.
             # Then (44b s.4) each IL occupant back MID-WEEK this week: activate
@@ -1054,6 +1123,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             # with no injury entry stays in IL (Yahoo allows it); the no-entry rule ("back at
             # the next window") is for later windows, whose tags are not known yet
             held = {n for n in s["il"] if tag_now and _held_by_tag(P(n), tag_idx.get(n), rules)}
+            held |= set(stay)                               # H55: kept in IL, the window still open
             back = [n for n in s["il"] if n not in just_placed and n not in held
                     and _available_from(P(n), week, day)]
             for n in back:
@@ -1074,11 +1144,16 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                                      f"an IL slot there (IL {sorted(s['il'])})")
                 early.append({"player": n, "activate": False, "kept": True,
                               "why": "kept in IL: the decision made on the plan as it stands (il_keep)"})
-            for n in sorted((x for x in s["il"] if x not in just_placed and x not in keep
+            for n in early_force:
+                if (n not in s["il"] or n in just_placed or n in keep or n in stay
+                        or not _back_midweek(P(n), week, day, week_end(week))):
+                    raise ValueError(f"week {week}: il_early {n} for {m}, who is not a mid-week returner in "
+                                     f"an IL slot there (IL {sorted(s['il'])})")
+            for n in sorted((x for x in s["il"] if x not in just_placed and x not in keep and x not in stay
                              and _back_midweek(P(x), week, day, week_end(week))),
                             key=lambda x: (_return_date(P(x)), x)):
                 go, why, d_drops, d_detail, stats = _midweek(m, week, s, n, P, drops, managers, day_of,
-                                                             rules)
+                                                             rules, force=n in early_force)
                 early.append({"player": n, "activate": go, "why": why, **stats})
                 if go:
                     s["il"].remove(n)
@@ -1171,6 +1246,10 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 out_week[m]["activation_rule"] = rule
             if known_here is not None:
                 out_week[m]["known"] = known_here
+            if stay:
+                out_week[m]["stayed"] = sorted(stay)
+            if carried_in is not None:
+                out_week[m]["carried_in"] = carried_in
         plan[week] = out_week
     return plan
 
@@ -1297,7 +1376,7 @@ def _back_midweek(p, week, day, end) -> bool:
     return rd is not None and day < rd <= end
 
 
-def _midweek(m, week, s, n, P, drops, managers, day_of, rules) -> tuple:
+def _midweek(m, week, s, n, P, drops, managers, day_of, rules, force: bool = False) -> tuple:
     """(activate?, why, drops, detail) for IL occupant `n`, back mid-week
     (44b s.4). A: activate him at this window (he misses the games before his
     return; the one rule drops for him), valued over the long-run weeks from
@@ -1320,12 +1399,19 @@ def _midweek(m, week, s, n, P, drops, managers, day_of, rules) -> tuple:
     if drops is None or drops.longrun is None or drops.config is None:
         raise ActivationError(f"week {week}: {m}'s {n} is back mid-week and the plan has no "
                               "DropContext to value activating him now against waiting")
-    weeks = _longrun_weeks_for(m, week, drops)
     act_a = list(s["active"]) + [n]
     over = max(0, len(act_a) - int(rules["active_spots"]))
     probe = {"active": act_a, "il": [x for x in s["il"] if x != n], "standins": s["standins"],
              "joined": s["joined"]}
     d_a, det_a, rule = _activation(m, week, probe, [n], over, P, drops, managers) if over else ([], [], None)
+    if force:
+        # H55: advice's early-activation step (il_early): the decision is given, not measured;
+        # the one rule still decides the drop
+        if rule is not None:
+            raise ActivationError(f"week {week}: {m}'s early activation of {n} needs a drop and the keeper "
+                                  "watch failed (no valuation for the one rule)")
+        return True, "activated now: advice's early-activation step (il_early)", d_a, det_a, {"forced": True}
+    weeks = _longrun_weeks_for(m, week, drops)
     if rule is not None:                                  # the keeper watch failed: HEAD kept him in IL
         return False, "kept in IL (keeper watch failed: no valuation)", [], [], {}
     roster_a = [x for x in act_a if x not in d_a]
@@ -1368,6 +1454,37 @@ def _midweek(m, week, s, n, P, drops, managers, day_of, rules) -> tuple:
               f"decided at {r['sims']}" if extra["escalated"] else "") + ")")
     stats = {"gain": r["gain"], "se": r["se"], "margin": r["margin"], **extra}
     return go, why, (d_a if go else []), (det_a if go else []), stats
+
+
+LEDGER_PARTS = ("il_place", "drop", "add", "il_activate", "add_il")
+
+
+def _ledger_parts(entry: dict) -> dict:
+    """A known entry's ledger parts (what _apply_known applies), without
+    advice's IL keys (il_hold, il_keep, il_stay, il_early); {} when none."""
+    return {k: list(entry.get(k) or []) for k in LEDGER_PARTS if entry.get(k)}
+
+
+def _merge_parts(e: Optional[dict], parts: dict) -> dict:
+    """e (a known entry, or None) with `parts` appended: a new dict."""
+    out = {k: list(v) if isinstance(v, list) else v for k, v in (e or {}).items()}
+    for k in ("il_place", "drop", "add", "il_activate"):
+        out.setdefault(k, [])
+    for k, v in parts.items():
+        out[k] = list(out.get(k) or []) + list(v)
+    return out
+
+
+def _hold_blocks(p, tag, week, day, tag_now: bool, rules: dict) -> bool:
+    """H55, rule 3: whether keeping this IL occupant in his slot at the window
+    blocks the team's moves there -- he is healthy there. At the open start
+    window Yahoo enforces TODAY's tag: blocks unless it is IL-eligible
+    (roster_moves.il_eligible_tags: O, OFS, Q, D). At a later window the tag
+    is not known: he blocks when the plan has him available on the window's
+    day (_available_from: back), and not while an entry still has him out."""
+    if tag_now:
+        return not _tag_ok(tag, rules)
+    return _available_from(p, week, day)
 
 
 def _apply_known(state: dict, m: str, mv: dict, week: int, players, rules: dict) -> list:

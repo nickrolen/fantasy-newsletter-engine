@@ -256,20 +256,44 @@ def _decided_by_banking(sp, week: int) -> bool:
 
 
 def stakes(sp, rules: dict = None) -> dict:
-    """{manager: {"regular_season": {week: ...}, "playoffs": {week: ...}}}
-    (weeks as strings): each entry leverage()'s dict with the leverage
-    renamed <race>_leverage_all, plus the causal leverage (schema 3) and the
-    margins. rules: near_tie_rules() (read from config when None)."""
-    from .simulator_playoff_odds import bracket_weeks
+    """{manager: {"regular_season": {week: ...}, "playoffs": {week: ...},
+    "semifinal": {week: ...}, "cup": {week: ...}}} (weeks as strings): each
+    entry leverage()'s dict with the leverage renamed <race>_leverage_all,
+    plus the causal leverage (schema 3) and the margins. rules:
+    near_tie_rules() (read from config when None).
+    AB1 (the Semifinals and Cup goals; additive, schema 3 unchanged):
+    "semifinal" -- each semifinal-round week's leverage on P(he wins his
+    semifinal series) (sp.semi_winners), "p_semifinal" its probability; "cup"
+    -- each Cup week's leverage on P(Cup winner) (sp.cup_finish), "p_cup" its
+    probability. Both read off the pass's own iterations, as the others;
+    empty / None when the pass did not play that stage."""
+    from .simulator_playoff_odds import SEMIFINAL_ROUND, bracket_rounds, bracket_weeks
+    from .simulator_cup_odds import cup_weeks
     rules = rules or near_tie_rules()
     last_reg = sp.regular_weeks[1]
     bracket = set(bracket_weeks()) if sp.through in ("playoffs", "cup") else set()
     title = {j: sp.reg_finish[:, 0] == j for j in range(len(sp.managers))}
     champ = {j: sp.playoff_finish[:, 0] == j for j in range(len(sp.managers))}
     played_bracket = sp.through in ("playoffs", "cup")
+    played_cup = sp.through == "cup"
+    # a pass that carries no semifinal winners / Cup finish (a pass object without them) has
+    # nothing to read: those rows stay empty, never estimated another way
+    sw_arr = getattr(sp, "semi_winners", None) if played_bracket else None
+    cf_arr = getattr(sp, "cup_finish", None) if played_cup else None
+    semi_wk = set()
+    if sw_arr is not None:
+        a, b = bracket_rounds()[SEMIFINAL_ROUND]
+        semi_wk = set(range(int(a), int(b) + 1))
+    cup_wk = set(cup_weeks()) if cf_arr is not None else set()
+    semi_won = {j: (np.asarray(sw_arr) == j).any(axis=1) for j in range(len(sp.managers))} \
+        if sw_arr is not None else {}
+    cup_won = {j: np.asarray(cf_arr)[:, 0] == j for j in range(len(sp.managers))} if cf_arr is not None else {}
     out = {m: {"rs_title": float(title[j].mean()),
                "champion": float(champ[j].mean()) if played_bracket else None,
-               "regular_season": {}, "playoffs": {}} for j, m in enumerate(sp.managers)}
+               "p_semifinal": float(semi_won[j].mean()) if semi_won else None,
+               "p_cup": float(cup_won[j].mean()) if cup_won else None,
+               "regular_season": {}, "playoffs": {}, "semifinal": {}, "cup": {}}
+           for j, m in enumerate(sp.managers)}
     margins = getattr(sp, "week_margins", None) or {}
     for w in sorted(sp.week_results):
         arr = sp.week_results[w]
@@ -296,6 +320,23 @@ def stakes(sp, rules: dict = None) -> dict:
                     arr[:, j], champ[j], marg[:, j], rules=rules, seed=_boot_seed(sp, j, w, 1))))
                 lv.update(margin_stats(marg[:, j]))
                 out[m]["playoffs"][str(w)] = lv
+                if w in semi_wk:                          # AB1: the semifinal series itself
+                    sv = leverage(arr[:, j], semi_won[j])
+                    sv["semifinal_leverage_all"] = sv.pop("leverage")
+                    sv.update(_causal_fields("semifinal_leverage", causal_leverage(
+                        arr[:, j], semi_won[j], marg[:, j], rules=rules, seed=_boot_seed(sp, j, w, 2))))
+                    sv.update(margin_stats(marg[:, j]))
+                    out[m]["semifinal"][str(w)] = sv
+        elif w in cup_wk:                                 # AB1: a Cup week (P(Cup winner))
+            for j, m in enumerate(sp.managers):
+                if np.isnan(arr[:, j]).all():
+                    continue
+                cv = leverage(arr[:, j], cup_won[j])
+                cv["cup_leverage_all"] = cv.pop("leverage")
+                cv.update(_causal_fields("cup_leverage", causal_leverage(
+                    arr[:, j], cup_won[j], marg[:, j], rules=rules, seed=_boot_seed(sp, j, w, 3))))
+                cv.update(margin_stats(marg[:, j]))
+                out[m]["cup"][str(w)] = cv
     return out
 
 
@@ -527,6 +568,10 @@ def stakes_payload(sp, *, run_id: str, kind: str, as_of: datetime, week: int) ->
                                   "iterations with |margin| < causal_band (near ties): what the week itself "
                                   "causes. The one the price of a point uses (injured_drop.point_value)",
             "playoff_leverage_causal": "the same with P(champion), in a bracket week",
+            "semifinal_leverage_causal": "AB1: the same with P(he wins his semifinal series), in a semifinal "
+                                         "week (\"semifinal\"; p_semifinal its probability)",
+            "cup_leverage_causal": "AB1: the same with P(Cup winner), in a Cup week (\"cup\"; p_cup its "
+                                   "probability)",
             "causal_band / causal_n_win / causal_n_loss": "the band used and the iterations in it on each side",
             "causal_se": "a bootstrap SE of the causal leverage (resampling each side)",
             "causal_why": "null; or why the band was widened (too few near ties); or why the causal leverage is "

@@ -100,6 +100,24 @@ the history row keep them). "activation" keeps A's step and numbers either
 way. A file from before 54 has none of these keys: every reader shows it as
 before.
 
+AB1 (claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md), all additive:
+  "keep"   the fourth option (H55: keep the returners in IL, still tagged
+           IL-eligible today on a Monday move, and still make the steps), as
+           "hold" is written: its numbers against doing nothing, "vs_activate",
+           "chosen", the texts; {"offered": false, "why_not"} when not offered.
+           "il_choice" adds keep_offered / keep_why_not / keep_score /
+           keep_margin. When K wins, "plan" and "move" stand, "plan_total" is
+           K's (the steps included, no activation) and A's moves to
+           "activate_total". "hold" gains "blocks" (false: the hold blocks no
+           move, a Q/D returner on a Monday).
+  "early"  each mid-week returner the plan keeps in IL at this window,
+           activated now instead (advice_v2.price_early): numbers against the
+           plan as it stands, "score", "recommended" (above hold_bar), texts.
+  goals    a goal step's "reason" and "v2.why" speak of the goal's own weeks
+           (goal_why, goal_reason; v2 "weeks" are the goal's for a wins goal);
+           the Semifinals, Finals and Cup goals when in reach
+           (advice_goals.in_reach), "postseason_public" beside far_public.
+
 THE NEW HUB'S STRINGS (4c3, the Market tab's Advice view): every move, the
 activation carry text.v2 (the activation texts.v2) -- "weeks" ([{"label":
 "Wk 6", "value": "+4.6%", "dir"}] per horizon week), "tiles" (Starts, Points
@@ -567,6 +585,8 @@ def build(base_path, now: datetime, data=None):
                       drop_config=injured_drop.from_rules(), tie_value=ties, nba_outs=nba_outs,
                       weekly_sd=weekly_sd, plan=av.PlanSpec(dict(run.args)), decided=decided,
                       fa_decided=fa_decided)
+    # AB1: the postseason goals' stakes (drop_inputs maps the file, as it does every stake)
+    inp.bracket_stakes = di.bracket_stakes(blob, managers, path=str(di.stakes_path(base)))
     meta.update({"anchor": anchor.isoformat(), "tags_taken_at": tag_row["taken_at"],
                  "tags_run": tag_row["run_id"], "pool": len(pool), "unprojected_free_agents": len(unprojected),
                  "reserved": sorted(lv["reserved"]), "ledger_notes": lv["notes"],
@@ -1089,9 +1109,10 @@ def hold_text(h: dict) -> str:
     window." """
     back = list(h["back"])
     one = len(back) == 1
+    tail = ("It blocks your moves this window." if h.get("blocks", True)
+            else "You make no other move this window.")          # H55: a Q/D returner blocks nothing
     return (f"Keep {_and(back)} in IL for week {h['week']} and activate {'him' if one else 'them'} at "
-            f"week {h['next_week']}'s window ({_md(date.fromisoformat(h['next_day']))}). "
-            "It blocks your moves this window.")
+            f"week {h['next_week']}'s window ({_md(date.fromisoformat(h['next_day']))}). " + tail)
 
 
 def hold_numbers_text(vs: dict, horizon: dict, opponents: dict, *, show_title: bool) -> str:
@@ -1155,9 +1176,127 @@ def hold_dict(il, a, *, hz, cfg, horizon: dict, opponents: dict, show_title: boo
          "dT_rs": round(hp.dT_rs, 6), "dT_po": round(hp.dT_po, 6), "dpts_later": round(hp.dpts_later, 3),
          "flat": False, "title_odds": None if t is None else round(t, 6),
          "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
-         "score": round(float(il.b_score), 6), "chosen": il.choice == "hold"}
+         "score": round(float(il.b_score), 6), "chosen": il.choice == "hold",
+         "blocks": bool(getattr(hp, "blocks", True))}
     d["vs_activate"] = _vs_activate(hp, a, cfg, hz)
     return with_hold_texts(d, horizon, opponents, show_title=show_title)
+
+
+# =============================================================================
+# H55 (AB1 s.1): the fourth option -- keep him in IL, the window still open
+# =============================================================================
+
+KEEP_LABEL = "Keep in IL \u00b7 moves still open"
+
+
+def il_keep_text(k: dict) -> str:
+    """The fourth option in words: "Keep Trey Murphy III in IL for week 6
+    (still tagged Q, so your moves stay open) and activate him at week 7's
+    window (Mon 11-30)." """
+    back = list(k["back"])
+    one = len(back) == 1
+    tags = sorted({str(t) for t in (k.get("tags") or {}).values()})
+    tagged = f"still tagged {'/'.join(tags)}" if tags else "still IL-eligible"
+    s = f"Keep {_and(back)} in IL for week {k['week']} ({tagged}, so your moves stay open)"
+    if k.get("next_week") is not None and k.get("next_day"):
+        s += (f" and activate {'him' if one else 'them'} at week {k['next_week']}'s window "
+              f"({_md(date.fromisoformat(k['next_day']))})")
+    return s + "."
+
+
+def keep_why(k: dict, horizon: dict) -> str:
+    """The keep row's tap-open sentence: its numbers are against activating
+    now (the same steps either way), and what happens at the next window."""
+    vs, ws = k["vs_activate"], horizon["weeks"]
+    st = vs["dstarts"]
+    tot = st[0] + st[1]
+    word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
+    by = ", ".join(f"{st[j]:+.1f} in week {w}" for j, w in enumerate(ws) if w is not None)
+    him = "him" if len(k["back"]) == 1 else "them"
+    s = f"Against activating {him} now, with the same moves: {tot:+.1f} lineup {word} ({by}).".replace("-", "\u2212")
+    if k.get("next_week") is None:
+        return s
+    nxt = f"week {k['next_week']}\u2019s window ({_md(date.fromisoformat(k['next_day']))})"
+    who = "he comes" if len(k["back"]) == 1 else "they come"
+    if k.get("next_drops"):
+        return s + f" At {nxt} {who} back and the plan drops {_and(k['next_drops'])}."
+    return s + f" At {nxt} {who} back, with room: nobody goes."
+
+
+def keep_dict(il, a, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool) -> Optional[dict]:
+    """advice_latest.json's "keep" (H55): the fourth option priced against
+    doing nothing (C), "vs_activate" (K minus A, the same steps), "chosen"
+    and the texts; {"offered": false, "why_not"} when not offered."""
+    if il is None:
+        return None
+    kp = getattr(il, "keep", None)
+    if kp is None:
+        return {"offered": False, "why_not": getattr(il, "keep_why_not", "")}
+    regular = phase_of(hz.weeks[0]) == "regular_season"
+    no_stakes = phase_of(hz.weeks[0]) == "cup"
+    t = None if no_stakes else kp.title_odds(cfg, regular)
+    d = {"offered": True, "kind": "keep", "baseline": "hold", "week": int(kp.step["week"]),
+         "back": list(kp.step["back"]), "tags": dict(kp.tags), "steps": [mo.describe() for mo in kp.steps],
+         "next_week": kp.next_week, "next_day": None if kp.next_day is None else kp.next_day.isoformat(),
+         "next_drops": list(kp.next_drops), "next_standins": list(kp.next_standins),
+         "dwp": [round(x, 6) for x in kp.dwp],
+         "wp_base": [None if x is None else round(x, 6) for x in kp.wp_base],
+         "dpts": [round(x, 3) for x in kp.dpts], "dstarts": [round(x, 3) for x in kp.dstarts],
+         "dT_horizon": round(kp.dT_horizon, 6), "dT_later": round(kp.dT_later, 6),
+         "dT_rs": round(kp.dT_rs, 6), "dT_po": round(kp.dT_po, 6), "dpts_later": round(kp.dpts_later, 3),
+         "flat": False, "title_odds": None if t is None else round(t, 6),
+         "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
+         "score": round(float(il.k_score), 6), "chosen": il.choice == "keep"}
+    d["vs_activate"] = _vs_activate(kp, a, cfg, hz)
+    vs = d["vs_activate"]
+    d["text"] = il_keep_text(d)
+    d["texts"] = {"label": KEEP_LABEL,
+                  "numbers": hold_numbers_text(vs, horizon, opponents, show_title=show_title),
+                  "own_numbers": numbers_text(d, horizon, opponents, show_title=show_title),
+                  "reason": "Against activating now: " + reason_text(vs, horizon),
+                  "v2": {"weeks": v2_weeks(vs, horizon, opponents), "tiles": v2_tiles(vs, show_title=show_title),
+                         "why": keep_why(d, horizon), "sub": KEEP_LABEL}}
+    return d
+
+
+# =============================================================================
+# H55 (AB1 s.2): early activation, its own priced step
+# =============================================================================
+
+EARLY_NOTE = "against keeping him in IL to the next window"
+
+
+def early_text(x: dict) -> str:
+    """'Activate Paolo Banchero now (no add), dropping Pascal Siakam.'"""
+    s = f"Activate {x['player']} now (no add)"
+    if x.get("drops"):
+        s += f", dropping {_and(x['drops'])}"
+    return s + "."
+
+
+def early_dict(ep, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool) -> dict:
+    """advice_latest.json's "early" item (H55): a mid-week returner the plan
+    keeps in IL at this window, activated now instead, priced against the
+    plan as it stands (he waits): its numbers, score, recommended (above
+    hold_bar) and the texts."""
+    regular = phase_of(hz.weeks[0]) == "regular_season"
+    no_stakes = phase_of(hz.weeks[0]) == "cup"
+    t = None if no_stakes else ep.title_odds(cfg, regular)
+    d = {"kind": "early", "baseline": "plan", "player": ep.player, "week": int(ep.week),
+         "return_date": ep.return_date, "drops": list(ep.drops), "standins": list(ep.standins),
+         "dwp": [round(x, 6) for x in ep.dwp], "wp_base": [None if x is None else round(x, 6) for x in ep.wp_base],
+         "dpts": [round(x, 3) for x in ep.dpts], "dstarts": [round(x, 3) for x in ep.dstarts],
+         "dT_horizon": round(ep.dT_horizon, 6), "dT_later": round(ep.dT_later, 6),
+         "dT_rs": round(ep.dT_rs, 6), "dT_po": round(ep.dT_po, 6), "dpts_later": round(ep.dpts_later, 3),
+         "flat": False, "title_odds": None if t is None else round(t, 6),
+         "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
+         "score": round(float(ep.score), 6), "recommended": bool(ep.recommended)}
+    bare = numbers_text(d, horizon, opponents, show_title=False)
+    full = numbers_text(d, horizon, opponents, show_title=show_title)
+    d["text"] = early_text(d)
+    d["texts"] = {"numbers": f"{bare}, {EARLY_NOTE}{full[len(bare):]}", "reason": reason_text(d, horizon),
+                  "v2": v2_texts(d, horizon, opponents, show_title=show_title)}
+    return d
 
 
 def with_hold_texts(d: dict, horizon: dict, opponents: dict, *, show_title: bool) -> dict:
@@ -1176,10 +1315,15 @@ def il_choice_dict(il, against: str) -> Optional[dict]:
     """advice_latest.json's "il_choice" (H54)."""
     if il is None:
         return None
+    k = getattr(il, "k_score", None)
     return {"choice": il.choice, "offered": il.hold is not None, "why_not": il.why_not, "against": against,
             "activate_score": round(float(il.a_score), 6),
             "hold_score": None if il.b_score is None else round(float(il.b_score), 6),
-            "margin": None if il.margin is None else round(float(il.margin), 6), "bar": il.bar}
+            "margin": None if il.margin is None else round(float(il.margin), 6), "bar": il.bar,
+            # H55: the fourth option
+            "keep_offered": getattr(il, "keep", None) is not None, "keep_why_not": getattr(il, "keep_why_not", ""),
+            "keep_score": None if k is None else round(float(k), 6),
+            "keep_margin": None if k is None else round(float(k) - float(il.a_score), 6)}
 
 
 def step_dict(step) -> Optional[dict]:
@@ -1272,9 +1416,28 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
                 raise AdviceInputError(f"{m}: option B is priced, but the activation is not")
             a_obj = pl.total if steps else pl.activation
             e["hold"] = hold_dict(il, a_obj, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
+            e["keep"] = keep_dict(il, a_obj, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
             e["il_choice"] = il_choice_dict(il, "plan_total" if steps else "activation")
         else:
-            e["hold"], e["il_choice"] = None, None
+            e["hold"], e["il_choice"], e["keep"] = None, None, None
+        if il is not None and il.choice == "keep":
+            # H55: the plan keeps him in IL and still makes its steps: the plan's line is K's own
+            # (K against doing nothing, the steps included); A's total kept beside it
+            e["activate_total"] = e["plan_total"]
+            if steps:
+                t = _total_dict(il.keep, inputs, hz, cfg)
+                t["includes_activation"], t["includes_keep"] = False, True
+                t["text"] = plan_text(t, horizon, opps, show_title=show)
+                title = None
+                if show and t["title_label"] is not None:
+                    title = f"{t['title_label']} {_pct(t['title_odds'] or 0.0)}"
+                rows = len(steps) + 1
+                t["v2"] = {"weeks": v2_weeks(t, horizon, opps), "label": PLAN_LABELS.get(rows, f"All {rows}"),
+                           "rows": rows, "title": title}
+                e["plan_total"] = t
+        # H55: each mid-week returner the plan keeps in IL, activated now instead
+        e["early"] = [early_dict(x, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
+                      for x in (getattr(pl, "early", ()) if pl is not None else ())]
         if held:
             # the plan is the hold: no move this window; A's steps and total kept beside it
             e["activate_plan"], e["activate_total"] = e["plan"], e["plan_total"]
@@ -1381,6 +1544,9 @@ def _hist_hold(e: dict) -> dict:
     h = e.get("hold")
     out = {"hold": None if h is None else {k: v for k, v in h.items() if k not in ("texts", "text")},
            "il_choice": e["il_choice"]}
+    if "keep" in e:                                       # H55: the fourth option
+        k = e.get("keep")
+        out["keep"] = None if k is None else {x: v for x, v in k.items() if x not in ("texts", "text")}
     if "activate_plan" in e:
         out["activate_plan"] = [{**_hist_move(d), "step": d["step"], "also_wanted_by": d["also_wanted_by"]}
                                 for d in e["activate_plan"]]
@@ -1413,7 +1579,10 @@ def history_row(payload: dict, *, published: bool) -> dict:
                               "includes_activation": bool(e["plan_total"].get("includes_activation"))},
                              "plan_stop": (e.get("plan_stop") or {}).get("code"),
                              # H54: option B's numbers (V4 scores it) and the choice; A's plan when B won
-                             **_hist_hold(e)}
+                             **_hist_hold(e),
+                             # H55: early activation's numbers (V4 can score it)
+                             **({"early": [{k: v for k, v in x.items() if k not in ("texts", "text")}
+                                           for x in e["early"]]} if e.get("early") else {})}
                          for m, e in payload["managers"].items()},
             # AR1: each chip's options (Balanced and every goal priced), for a later replay of how
             # the runners-up did: the move, the goal's number, the grid weeks' changes
@@ -1514,6 +1683,31 @@ def claim_intro(goal, joins: date, days_before: int) -> str:
     return (f"A plan for week {k} alone: the claim to post in the chat during week {k - 1}{long}. It joins your "
             f"roster {_md(joins)}, so it costs nothing before then, and it uses one of week {k - 1}\u2019s adds. "
             "Priced on your roster after Balanced\u2019s advice.")
+
+
+BRACKET_RACE_TEXT = {"semifinal": "your chance to win your semifinal series",
+                     "playoff_title": "your chance to win the Playoff Championship",
+                     "cup": "your chance to win the Cup"}
+
+
+def _is_bracket(goal) -> bool:
+    from .advice_goals import is_bracket
+    return is_bracket(goal)
+
+
+def bracket_intro(goal, wk: dict, first: int) -> str:
+    """AB1: the line above a postseason goal's cards. 'A plan for the
+    Semifinals (weeks 16-18): the move in week 16's window that most raises
+    your chance to win your semifinal series.' A claim: posted during week K-1,
+    joining week K's Monday, one of week K-1's adds."""
+    K = int(min(goal.weeks))
+    span = _weeks_text(goal.weeks)
+    race = BRACKET_RACE_TEXT[goal.target]
+    if K == int(first):
+        return f"A plan for the {goal.chip} ({span}): the move in this window that most raises {race}."
+    return (f"A plan for the {goal.chip} ({span}): the claim to post in the chat during week {K - 1}. It joins "
+            f"your roster {_md(wk[K][0])}, so it costs nothing before then, and it uses one of week {K - 1}\u2019s "
+            f"adds. Ranked by {race}.")
 
 
 def claim_adds_left(base_path, now: datetime, data, hz, advice: dict, weeks) -> dict:
@@ -1622,17 +1816,90 @@ def goal_cost_lines(e: dict, goal) -> list:
     return out
 
 
-def goal_step_why(goal: dict, d: dict, base_why: str) -> str:
-    """A goal step's sentence: for a far goal, its own week's points (the
-    horizon's sentence would describe weeks the goal doesn't play for)."""
+def _goal_span(weeks) -> str:
+    ws = [int(w) for w in weeks]
+    return f"week {ws[0]}" if len(ws) == 1 else f"weeks {ws[0]}\u2013{ws[-1]}"
+
+
+def _goal_starts(goal, d: dict, hz_d: dict) -> Optional[list]:
+    """[(week, the step's expected starts change)] for every goal week, read off
+    the step's own horizon (hz_d: a claim's (K, K+1), else the move's); None
+    when a goal week lies outside it (its starts were not simulated)."""
+    hw = list(hz_d["weeks"])
+    out = []
+    for w in goal.weeks:
+        if int(w) not in hw:
+            return None
+        out.append((int(w), float(d["dstarts"][hw.index(int(w))])))
+    return out
+
+
+def goal_why(goal, d: dict, hz_d: dict) -> str:
+    """AB1 s.3 (ADVICE_GOALS_DECISIONS_2026-11-25, "Small follow-up"): a goal
+    step's one sentence, about THE GOAL'S OWN WEEKS only (Balanced's sentence
+    spoke of the move's horizon -- "+29 points over weeks 10-11" on a week-10
+    goal). A wins goal: its weeks' starts (when simulated) and its points
+    (target_pts, the goal weeks'); a far one adds that the pickup stays until
+    then. Rest of season: the points over the rest of the season."""
     pts = d.get("target_pts")
-    if goal.get("near") or pts is None or goal.get("target") != "wins":
-        return base_why
-    ws = goal["weeks"]
-    span = f"week {ws[0]}" if len(ws) == 1 else f"weeks {ws[0]}\u2013{ws[-1]}"
-    return (f"{pts:+.0f} points in {span}, against the scheduled opponent. "
-            "He stays on your roster until then.").replace("-", "\u2212", 1) if pts < 0 else \
-        f"{pts:+.0f} points in {span}, against the scheduled opponent. He stays on your roster until then."
+    if goal.target == "rs_title":
+        if pts is None:
+            raise AdviceInputError(f"the {goal.key} goal's step has no target_pts")
+        return f"{pts:+.0f} points over the rest of the season.".replace("-", "\u2212")
+    if goal.target not in ("wins",) + tuple(_bracket_targets()):
+        raise AdviceInputError(f"no sentence for a goal of target {goal.target!r}")
+    if pts is None:
+        raise AdviceInputError(f"the {goal.key} goal's step has no target_pts")
+    span = _goal_span(goal.weeks)
+    st = _goal_starts(goal, d, hz_d)
+    if st is not None and abs(sum(x for _w, x in st)) >= POINTS_FIRST_STARTS:
+        tot = sum(x for _w, x in st)
+        word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
+        by = ", ".join(f"{x:+.1f} in week {w}" for w, x in st)
+        s = (f"{tot:+.1f} expected lineup {word}: {by}" if len(st) > 1
+             else f"{tot:+.1f} expected lineup {word} in {span}") + f", worth {pts:+.0f} points."
+    else:
+        s = f"{pts:+.0f} points in {span}."
+    s = s.replace("-", "\u2212")
+    if not goal.near and not goal.claim and goal.target == "wins":
+        s += " Against the scheduled opponent; he stays on your roster until then."
+    return s
+
+
+def goal_reason(goal, d: dict, hz_d: dict) -> str:
+    """The engine's reason line for a goal step, its own weeks only (AB1 s.3)."""
+    pts = d.get("target_pts")
+    if pts is None:
+        raise AdviceInputError(f"the {goal.key} goal's step has no target_pts")
+    if goal.target == "rs_title":
+        return f"{pts:+.0f} pts over the rest of the season".replace("-", "\u2212")
+    st = _goal_starts(goal, d, hz_d)
+    parts = []
+    if st is not None:
+        tot = sum(x for _w, x in st)
+        word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
+        parts.append(f"{tot:+.1f} {word} ({', '.join(f'week {w} {x:+.1f}' for w, x in st)})")
+    parts.append(f"{pts:+.0f} pts in {_goal_span(goal.weeks)}")
+    return "; ".join(parts).replace("-", "\u2212")
+
+
+def goal_weeks_v2(goal, d: dict) -> list:
+    """A wins goal step's win-chance columns, its own weeks only
+    ([{"label": "Wk 10", "value", "dir"}], from dwp_weeks); [] otherwise."""
+    if goal.target != "wins":
+        return []
+    dw = d.get("dwp_weeks") or {}
+    out = []
+    for w in goal.weeks:
+        v = dw.get(str(int(w)))
+        out.append({"label": f"Wk {int(w)}", "value": "\u2014" if v is None else _pct(v),
+                    "dir": "flat" if v is None else _dir(v)})
+    return out
+
+
+def _bracket_targets() -> tuple:
+    from .advice_goals import BRACKET_TARGETS
+    return tuple(BRACKET_TARGETS.values())
 
 
 def goal_texts(e: dict, goal) -> dict:
@@ -1649,7 +1916,8 @@ def goal_texts(e: dict, goal) -> dict:
                 "no_adds": CLAIM_NO_ADDS.format(b=k - 1, k=k) + CLAIM_NO_ADDS_WHY[why]}.get(vs)
         head = None
         if vs == "claim" and e.get("plan"):
-            head = {"label": f"Wk {k}", "value": _pct(e["plan"][0]["target"] or 0.0)}
+            head = {"label": goal.chip if _is_bracket(goal) else f"Wk {k}",
+                    "value": _pct(e["plan"][0]["target"] or 0.0)}
         return {"line": line, "head": head, "costs": [], "caveat": GOALS_CAVEAT if vs == "claim" else None}
     line = {"same": GOALS_SAME, "noise": GOALS_NOISE, "hold": GOALS_HOLD, "hidden": GOALS_HIDDEN,
             "no_adds": EMPTY_V2["adds"]}.get(vs)
@@ -1663,6 +1931,8 @@ def goal_texts(e: dict, goal) -> dict:
                     "value": f"{(e['plan'][0]['target'] or 0.0):+.2f} wins".replace("-", "−")}
         elif goal.target == "rs_title":
             head = {"label": "Title odds", "value": _pct(e["plan"][0]["target"] or 0.0)}
+        elif _is_bracket(goal):                           # AB1
+            head = {"label": goal.chip, "value": _pct(e["plan"][0]["target"] or 0.0)}
     return {"line": line, "head": head, "costs": goal_cost_lines(e, goal) if vs == "different" else [],
             "caveat": GOALS_CAVEAT if (vs == "different" and not goal.near) else None}
 
@@ -1704,7 +1974,9 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     cfg = inputs.drop_config
     first = int(hz.weeks[0])
     wk = {int(w): list(inputs.world.dates(w)) for w in inputs.world._weeks}
-    goals = [g for g in ag.goals_for(first, wk) if g.target not in ag.BRACKET_TARGETS.values()]
+    # AB1: the Semifinals, Finals and Cup goals when in reach (a plan for their first week: this
+    # window's move, or a chat claim for week first + 1 or + 2); absent otherwise
+    goals = [x for x in (ag.in_reach(g, first) for g in ag.goals_for(first, wk)) if x is not None]
     rules = ag.NoiseRules.from_config()
     public_far = ag.far_public()
     nightly_run = mode == "nightly"
@@ -1784,8 +2056,12 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                                        "balanced_same_week": int(hz.budget_week) == k - 1})
                 for d in e.get("plan") or []:
                     if "text" not in d:                  # (a carried-forward entry has its texts)
-                        d["text"] = {"move": move_text(d), "reason": reason_text(d, hz_d),
-                                     "v2": v2_texts(d, hz_d, opps_h, show_title=show)}
+                        # AB1 s.3: the reason and the sentence speak of the goal's own weeks
+                        v2 = v2_texts(d, hz_d, opps_h, show_title=show)
+                        v2["why"] = goal_why(g, d, hz_d)
+                        if g.target == "wins":
+                            v2["weeks"] = goal_weeks_v2(g, d)
+                        d["text"] = {"move": move_text(d), "reason": goal_reason(g, d, hz_d), "v2": v2}
                 e["texts"] = goal_texts(e, g)
                 if not g.near:
                     e["texts"]["as_of"] = ("As of " + _clock(datetime.fromisoformat(e["as_of"])) + "."
@@ -1819,11 +2095,13 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     picker = [{"key": g.key, "chip": g.chip, "sub": g.sub, "weeks": list(g.weeks), "near": g.near,
                "refresh": g.refresh, "target": g.target, "long_weeks": list(g.long_weeks),
                "public": ag.public(g), "claim": g.claim,
-               "intro": (claim_intro(g, wk[int(g.weeks[0])][0], len(wk[int(g.weeks[0]) - 1])) + f" {as_of_text}"
+               "intro": (bracket_intro(g, wk, first) + f" {as_of_text}" if ag.is_bracket(g) else
+                         claim_intro(g, wk[int(g.weeks[0])][0], len(wk[int(g.weeks[0]) - 1])) + f" {as_of_text}"
                          if g.claim else goal_intro(g, None if g.near else as_of_text))}
               for g in goals]
     return {"as_of": as_of, "mode": mode, "first_week": first, "error": None, "far_public": public_far,
             "ros_public": ag.ros_public(), "claim_weeks_public": ag.claim_weeks_public(),
+            "postseason_public": ag.postseason_public(),
             "goals": picker, "managers": mans, "carried": bool(prev),
             "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal}
 
@@ -1928,6 +2206,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
                                      if v.get("activation") is not None}
             # H54: option B's own pricing (one more per manager with a returner, when offered)
             seconds["hold"] = {m: v.get("hold") for m, v in timings.items() if v.get("hold") is not None}
+            # H55: early activation's pricing (one per mid-week returner the plan keeps)
+            seconds["early"] = {m: v.get("early") for m, v in timings.items() if v.get("early") is not None}
             payload = latest_payload(run_id=run_id, mode=mode, cause=cause, now=now, inputs=inp, hz=hz,
                                      meta=meta, advice=advice, weighting=av.RECOMMENDED.name,
                                      settings=settings, seconds=seconds)
@@ -2015,8 +2295,8 @@ def hub_view(latest: dict, power_rows: list) -> dict:
             if e is None:
                 raise AdviceInputError(f"{LATEST_FILE.as_posix()} has no advice for {m}")
             st = e.get("activation")
-            if (e.get("il_choice") or {}).get("choice") == "hold":
-                st = e["hold"]                     # H54: keep him in IL this week, priced against activating
+            if (e.get("il_choice") or {}).get("choice") in ("hold", "keep"):
+                st = e[e["il_choice"]["choice"]]   # H54 / H55: keep him in IL this week, priced against activating
                 card["step"] = st["text"]
                 card["step_numbers"] = st["texts"]["numbers"]
                 card["players"]["step"] = list(st["back"])

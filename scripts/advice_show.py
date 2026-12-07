@@ -61,12 +61,13 @@ def show(latest: dict, out=print) -> None:
             + ", ".join(f"week {w}: {o or 'not set'}" for w, o in e["opponents"].items()))
         if e.get("activation"):
             a = e["activation"]
-            if (e.get("il_choice") or {}).get("choice") == "hold":     # H54: the plan keeps him in IL
-                out(f"  Step: {e['hold']['text']}")
-                out(f"    {e['hold']['texts']['numbers']}")
+            if (e.get("il_choice") or {}).get("choice") in ("hold", "keep"):   # H54 / H55: kept in IL
+                k = e[e["il_choice"]["choice"]]
+                out(f"  Step: {k['text']}")
+                out(f"    {k['texts']['numbers']}")
             else:
                 out(f"  Step: {a['text']}")
-            if a.get("texts") and (e.get("il_choice") or {}).get("choice") != "hold":            # 4c3: priced against doing nothing (held in IL, no move)
+            if a.get("texts") and (e.get("il_choice") or {}).get("choice") not in ("hold", "keep"):   # 4c3: priced against doing nothing (held in IL, no move)
                 out(f"    {a['texts']['numbers']}")
                 out(f"    {a['texts']['reason']}")
                 out(f"    engine: step 0 against holding {', '.join(a['back'])} in IL with no move; "
@@ -75,6 +76,11 @@ def show(latest: dict, out=print) -> None:
                        if sum(a["dwp"]) < 0 or (abs(sum(a["dwp"])) < 1e-12 and sum(a["dpts"]) < 0) else ""))
         if e.get("il_choice"):
             il_lines(latest, e, out)
+        for x in e.get("early") or []:            # H55: a mid-week returner activated now instead
+            out(f"  Early activation: {x['text']}" + ("  [recommended]" if x.get("recommended") else
+                                                      "  [not recommended: under the bar]"))
+            out(f"    {x['texts']['numbers']}")
+            out(f"    {x['texts']['reason']}; score {x['score']:+.4f}")
         if e["move"] is None:
             out(f"  {e.get('empty') or 'No move beats standing pat'}")
             if e.get("activate_plan"):            # H54: the plan the hold beat
@@ -121,7 +127,8 @@ def il_lines(latest: dict, e: dict, out) -> None:
     opps = e["opponents"]
     a, h, c = e["activation"], e.get("hold") or {}, e["il_choice"]
     held = c["choice"] == "hold"
-    tot = e.get("activate_total") if held else e.get("plan_total")
+    kept = c["choice"] == "keep"
+    tot = e.get("activate_total") if (held or kept) else e.get("plan_total")
     a_opt = tot if c["against"] == "plan_total" else a
     nsteps = len(e.get("activate_plan") if held else e.get("plan") or [])
     who = ", ".join(a["back"])
@@ -138,16 +145,26 @@ def il_lines(latest: dict, e: dict, out) -> None:
             f"score {c['hold_score']:+.4f}")
     wb = a.get("wp_base") or [None, None]
     out(f"    C. Keep in IL through the horizon, no move: win chance {_pp(wb[0])}, {_pp(wb[1])} (score 0)")
+    k = e.get("keep")
+    if k is not None:                                     # H55: the fourth option
+        if not k.get("offered"):
+            out(f"    K. Keep in IL, moves still open: not offered ({k.get('why_not')})")
+        else:
+            out(f"    K. {k['text']} With the steps ({'; '.join(k['steps']) or 'none'}): "
+                f"{k['texts']['own_numbers']}; score {c['keep_score']:+.4f}")
+            out(f"    K against A: {k['texts']['numbers']}")
+            if kept:
+                out(f"    Chosen: K -- K beats A by {c['keep_margin']:+.4f} (the bar is {c['bar']:+.4f})")
     if c["offered"]:
         m = c["margin"]
         if held:
             out(f"    Chosen: B, keep him in IL -- B beats A by {m:+.4f} (the bar is {c['bar']:+.4f})")
-        else:
+        elif not kept:
             out(f"    Chosen: A, activate now -- B {'trails A by ' + format(-m, '.4f') if m <= 0 else 'beats A by only ' + format(m, '+.4f')}"
                 f" (B needs more than {c['bar']:+.4f} over A)")
         out(f"    B against A: {h['texts']['numbers']}")
         out(f"      {h['texts']['reason']}")
-    else:
+    elif not kept:
         out("    Chosen: A, activate now (B not offered)")
 
 

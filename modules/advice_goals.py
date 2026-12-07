@@ -23,14 +23,24 @@ THE GOALS (each one's definition in code is its `target`):
     ros        "Rest of season": the League Championship alone: the change in
                P(League Champion), advice_v2's dT_rs / rs_weight (target
                "rs_title"). Hidden after week 15 (ranges hides it).
-    semis      the semifinal series; finals the Playoff Championship (needs
-    finals     the semi); cup the Cup. NOT PRICED YET: they need per-week
-    cup        leverage on P(win the semifinal), P(Playoff Champion) and
-               P(Cup winner) from the season pass (title_odds_run.stakes),
-               which carries only the League Championship's and P(champion)'s
-               today, and nothing for the Cup weeks. Their Goal is listed
-               (target "semifinal" / "playoff_title" / "cup") and pricing one
-               RAISES GoalNotPriced -- never a stand-in number.
+    semis      the Semifinals (weeks 16-18): P(he wins his semifinal series);
+    finals     the Finals (19-21): P(Playoff Champion); cup the Cup (22-23):
+    cup        P(Cup winner). AB1 (claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md
+               s.4): each is A PLAN FOR WEEK K, K its first week (Nick's 11-26
+               redesign, ADVICE_GOALS_FAR_DECISION_2026-11-26.md): the move made
+               in week K's own window (K the move's first week) or the chat claim
+               posted during week K-1 (K the first week + 1 or + 2: claim_inputs,
+               AG3a's pricer, never a second one), so it costs nothing in the
+               weeks before. OUT OF REACH (K further ahead) it is absent, not
+               blank (in_reach). Its target: sum over the goal's weeks of the
+               points change in week w x that week's price of a point for the
+               race -- the stakes file's causal leverage of the race (title_odds_
+               run.stakes: "semifinal", the bracket's "playoffs", "cup") x the
+               margin's density at zero (injured_drop.WeekStake.density, the one
+               price of a point) -- the bracket opponent is not known that far
+               out, so no week's win chance is used. A stakes file without the
+               race RAISES GoalNotPriced -- never a stand-in number. Shown with
+               advice.goals.postseason_public.
     week:K     "Wk K": the win-chance change in week K against its scheduled
                opponent (target "wins" over (K,)); K from the move's first
                week + 1 through the last regular-season week.
@@ -257,7 +267,7 @@ class NoiseRules:
 
     def bar(self, goal: Goal, first_week: int, se: float) -> float:
         h = 0 if goal.near else max(0, int(min(goal.weeks)) - int(first_week))
-        floor = self.title_floor if goal.target == "rs_title" else self.floor
+        floor = self.title_floor if goal.target in PROB_TARGETS else self.floor     # AB1: probabilities
         return max(self.z * float(se), floor + self.per_week * h)
 
 
@@ -345,9 +355,27 @@ def public(goal: "Goal", cfg: dict = None) -> bool:
     Semifinals, Finals and Cup once priced) with far_public."""
     if goal.near:
         return True
+    if is_bracket(goal):                                  # AB1: before the claim weeks' switch
+        return postseason_public(cfg)
     if goal.claim:
         return claim_weeks_public(cfg)
     return ros_public(cfg) if goal.key == "ros" else far_public(cfg)
+
+
+def postseason_public(cfg: dict = None) -> bool:
+    """config advice.goals.postseason_public (required, true or false; AB1):
+    whether the Semifinals, Finals and Cup chips are shown when in reach.
+    While false they are priced (when in reach) and kept in
+    output/advice_latest.json, but hidden."""
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    g = ((cfg or {}).get("advice") or {}).get("goals")
+    if not isinstance(g, dict) or "postseason_public" not in g:
+        raise GoalError("config advice.goals.postseason_public is missing (true or false)")
+    v = g["postseason_public"]
+    if not isinstance(v, bool):
+        raise GoalError(f"config advice.goals.postseason_public must be true or false, not {v!r}")
+    return v
 
 
 # =============================================================================
@@ -364,6 +392,7 @@ class WeekDraws:
     week: int
     wins: Optional[np.ndarray]
     pts: float
+    scores: Optional[np.ndarray] = None     # AB1: the score draws (a bracket goal's per-draw target)
 
 
 def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[int],
@@ -385,7 +414,7 @@ def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[i
         if o is not None:
             osc = av._scores(inputs, o, *av.plan_roster(Popp, o, w), w, settings)[0]
             wins = _win_draws(sc, osc, float(ties.get(w, 0.5)))
-        out[w] = WeekDraws(w, wins, float(np.mean(sc)))
+        out[w] = WeekDraws(w, wins, float(np.mean(sc)), np.asarray(sc, float))
     return out
 
 
@@ -413,6 +442,73 @@ def matched(goal: Goal, opponents: Mapping[int, Optional[str]]) -> bool:
 
 
 # =============================================================================
+# AB1: the Semifinals, Finals and Cup goals
+# =============================================================================
+
+PROB_TARGETS = ("rs_title",) + tuple(BRACKET_TARGETS.values())
+
+
+def is_bracket(goal: "Goal") -> bool:
+    return goal.target in BRACKET_TARGETS.values()
+
+
+def in_reach(goal: "Goal", first_week: int) -> Optional["Goal"]:
+    """A postseason goal as priced this run, or None when out of reach (absent,
+    not blank): its first week K is the move's first week (a move made in this
+    window) or the first week + 1 or + 2 (a chat claim posted during week K-1:
+    Goal.claim, claim_inputs). Any other goal: itself."""
+    from dataclasses import replace as _replace
+    if not is_bracket(goal):
+        return goal
+    k = int(min(goal.weeks)) - int(first_week)
+    if k < 0 or k > CLAIM_WEEKS:
+        return None
+    return _replace(goal, claim=k > 0)
+
+
+def bracket_values(inputs: av.MondayInputs, manager: str, goal: "Goal") -> dict:
+    """{week: the race's value of one expected point in that week} over the
+    goal's weeks: the stakes' causal leverage (None: worth 0) x the margin's
+    density at zero (injured_drop.WeekStake.density: the one price of a
+    point). RAISES GoalNotPriced when the stakes do not carry the race or a
+    goal week (a stakes file from before AB1, a pass not through the Cup)."""
+    from .injured_drop import race_point_value
+    rows = ((inputs.bracket_stakes or {}).get(manager) or {}).get(goal.target)
+    if not rows:
+        raise GoalNotPriced(f"the {goal.key} goal ({goal.target}) is not priced: the stakes file carries no "
+                            f"{goal.target} leverage yet (the next nightly's season pass writes it)")
+    out = {}
+    for w in goal.weeks:
+        r = rows.get(int(w))
+        if r is None:
+            raise GoalNotPriced(f"the {goal.key} goal: the stakes have no {goal.target} row for week {w}")
+        out[int(w)] = race_point_value(int(w), *r)
+    return out
+
+
+def bracket_target(values: Mapping[int, float], wk: dict, base: dict) -> tuple:
+    """(the race's probability change, the goal weeks' points change, its
+    per-draw array): sum over the goal's weeks of value_w x (the plan's mean
+    score - standing pat's) -- the same draws (keyed common random numbers)."""
+    t, pts, per = 0.0, 0.0, None
+    for w, v in sorted(values.items()):
+        x, y = wk[int(w)], base[int(w)]
+        d = x.pts - y.pts
+        pts += d
+        t += v * d
+        if x.scores is not None and y.scores is not None:
+            dd = v * (x.scores - y.scores)
+            per = dd if per is None else per + dd
+    return t, pts, per
+
+
+def _se(per) -> Optional[float]:
+    if per is None or len(per) < 2:
+        return None
+    return math.sqrt(float(np.var(per, ddof=1)) / len(per))
+
+
+# =============================================================================
 # a goal's recommendation and plan
 # =============================================================================
 
@@ -427,6 +523,8 @@ class GoalPriced:
     grid_pts: dict = field(default_factory=dict)  # {grid week: the points change, same draws} (Nick, 11-30)
     union: bool = False         # AR2: priced only because another goal or Balanced lists it (price_all)
     first: Optional[float] = None   # AR2: Rest of season's first-pass target, when re-priced at more sims
+    # AB1: a postseason goal's target per draw against standing pat (its paired SE)
+    draws: Optional[np.ndarray] = field(default=None, compare=False, repr=False)
 
 
 def week_changes(gp: GoalPriced) -> dict:
@@ -454,6 +552,9 @@ def _target(goal: Goal, inputs: av.MondayInputs, p: av.Priced, wk: dict, base: d
         if cfg is None or not cfg.rs_weight:
             raise GoalError("Rest of season needs the stakes (drop_config.rs_weight)")
         return p.dT_rs / cfg.rs_weight, sum(p.dpts) + p.dpts_later
+    if is_bracket(goal):                                  # AB1: the postseason goals
+        t, pts, _per = bracket_target(bracket_values(inputs, p.move.manager, goal), wk, base)
+        return t, pts
     raise GoalNotPriced(f"the {goal.key} goal ({goal.target}) is not priced yet: the season pass's "
                         "stakes carry no leverage for it")
 
@@ -500,8 +601,11 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
     """Every finalist for `goal`, priced: [GoalPriced], screen order (the union's
     extra moves last, marked union). Rest of season screens by title value
     (title_finalists; title: config advice.title_screen when None)."""
-    if goal.target in BRACKET_TARGETS.values():
-        raise GoalNotPriced(f"the {goal.key} goal is not priced yet")
+    if is_bracket(goal):
+        bracket_values(inputs, manager, goal)             # raises GoalNotPriced before any pricing
+        if int(min(goal.weeks)) != int(inputs.horizon[0]):
+            raise GoalError(f"the {goal.key} goal is a plan for week {min(goal.weeks)}: price it on that "
+                            f"week's inputs (claim_inputs), not week {inputs.horizon[0]}'s")
     if goal.target == "rs_title":
         own = title_finalists(inputs, manager, settings, title or TitleScreen.from_config())
     else:
@@ -514,16 +618,22 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
     priced = av.price(inputs, manager, moves, settings)
     w1, w2 = inputs.horizon
     step = av.activation_step(inputs, manager)
+    weekly = goal.target == "wins" or is_bracket(goal)
     base = plan_weeks(inputs, manager, av._plan(inputs), goal.weeks, settings, opponents, ties) \
-        if goal.target == "wins" else {}
+        if weekly else {}
     out = []
     for p in priced:
         wk = {}
-        if goal.target == "wins":
+        if weekly:
             P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
             wk = plan_weeks(inputs, manager, P, goal.weeks, settings, opponents, ties)
-        t, pts = _target(goal, inputs, p, wk, base)
-        out.append(GoalPriced(p, t, pts, wk, base if wk else {}, union=move_id(p.move) not in own_ids))
+        per = None
+        if is_bracket(goal):
+            t, pts, per = bracket_target(bracket_values(inputs, manager, goal), wk, base)
+        else:
+            t, pts = _target(goal, inputs, p, wk, base)
+        out.append(GoalPriced(p, t, pts, wk, base if wk else {}, union=move_id(p.move) not in own_ids,
+                              draws=per))
     return out
 
 
@@ -540,6 +650,10 @@ def _last_add_bar(goal: Goal, inputs: av.MondayInputs, manager: str, settings: a
     regular-season stake per win over the horizon (advice_v2's leverage)."""
     if goal.target == "wins":
         return settings.last_add_bar
+    if is_bracket(goal):                                  # AB1: at the race's mean leverage per win
+        rows = ((inputs.bracket_stakes or {}).get(manager) or {}).get(goal.target) or {}
+        levs = [float(rows[int(w)][0] or 0.0) for w in goal.weeks if int(w) in rows]
+        return settings.last_add_bar * (float(np.mean(levs)) if levs else 0.0)
     parts = [av._leverage_parts(inputs, manager, w)[0] for w in inputs.weeks()]
     cfg = inputs.drop_config
     lev = float(np.mean(parts)) / cfg.rs_weight if parts and cfg and cfg.rs_weight else 0.0
@@ -726,6 +840,10 @@ def pair_se(a: GoalPriced, b: GoalPriced, goal: Goal) -> Optional[float]:
             var += float(d.var(ddof=1)) / len(d) if len(d) > 1 else 0.0
             n += 1
         return math.sqrt(var) if n else None
+    if is_bracket(goal):                                  # AB1: the per-draw target, paired
+        if a.draws is None or b.draws is None or len(a.draws) != len(b.draws):
+            return None
+        return _se(np.asarray(a.draws) - np.asarray(b.draws))
     return None
 
 
@@ -866,6 +984,9 @@ def compare(inputs: av.MondayInputs, manager: str, gplan: GoalPlan, balanced: av
         _g, se_h, _p = gain(gw, bw, [w for w in inputs.weeks() if w in gw])
         lev = [av._leverage_parts(inputs, manager, w)[0] / cfg.rs_weight for w in inputs.weeks()]
         g, se = title, se_h * (max(lev) if lev else 0.0)
+    elif is_bracket(goal):                                # AB1: the race's change, goal against Balanced
+        g, _pts, per = bracket_target(bracket_values(inputs, manager, goal), gw, bw)
+        se = _se(per) or 0.0
     else:
         raise GoalNotPriced(goal.key)
     bar = rules.bar(goal, first, se)
@@ -1031,9 +1152,15 @@ def compare_claim(ci: av.MondayInputs, manager: str, gplan: GoalPlan, settings: 
         return {"vs_balanced": "noise", "gain": 0.0, "se": 0.0, "bar": None, "cost": None, "title_odds": None}
     Pb = av._plan(ci)
     Pg = av._plan(ci, plan_known(ci, manager, moves))
-    gw = plan_weeks(ci, manager, Pg, (K,), settings, opponents, ties)
-    bw = plan_weeks(ci, manager, Pb, (K,), settings, opponents, ties)
-    g, se, _pts = gain(gw, bw, (K,))
+    if is_bracket(goal):                                  # AB1: a plan for week K, on the race's number
+        gw = plan_weeks(ci, manager, Pg, goal.weeks, settings, opponents, ties)
+        bw = plan_weeks(ci, manager, Pb, goal.weeks, settings, opponents, ties)
+        g, _pts, per = bracket_target(bracket_values(ci, manager, goal), gw, bw)
+        se = _se(per) or 0.0
+    else:
+        gw = plan_weeks(ci, manager, Pg, (K,), settings, opponents, ties)
+        bw = plan_weeks(ci, manager, Pb, (K,), settings, opponents, ties)
+        g, se, _pts = gain(gw, bw, (K,))
     bar = rules.bar(goal, int(first_week), se)
     cfg = ci.drop_config
     title = None
