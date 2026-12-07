@@ -148,7 +148,7 @@ def _playwright_launcher():
 def main(argv=None, *, launcher=None, ask=input) -> int:
     ap = argparse.ArgumentParser(description="Sign the Yahoo bot account in once and save its "
                                              "session outside the repo.")
-    ap.add_argument("--out", help=f"where to save it (default %USERPROFILE%\\{SESSION_FILE_NAME})")
+    ap.add_argument("--out", help=f"where to save it (default %%USERPROFILE%%\\{SESSION_FILE_NAME})")
     args = ap.parse_args(argv)
     try:
         out = check_out_path(args.out or default_out())

@@ -320,7 +320,7 @@ def main(argv=None, *, launcher=None, ask=input, out_dir: Path = None) -> int:
     ap = argparse.ArgumentParser(description="Read-only look at Yahoo's Edit Rosters page, "
                                              "as the bot account, for G3b.")
     ap.add_argument("--label", default="edit_rosters")
-    ap.add_argument("--session", help=f"the saved session (default %USERPROFILE%\\{SESSION_FILE_NAME})")
+    ap.add_argument("--session", help=f"the saved session (default %%USERPROFILE%%\\{SESSION_FILE_NAME})")
     ap.add_argument("--start-url", default=START_URL)
     args = ap.parse_args(argv)
     if not _LABEL_RE.match(args.label):

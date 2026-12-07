@@ -257,3 +257,14 @@ def test_recon_checks_its_arguments(tmp_path):
 
 def test_recon_writes_only_to_its_scratch_folder():
     assert recon.RECON_DIR == ROOT / "_to_delete" / "g3" / "recon"
+
+
+@pytest.mark.parametrize("mod", ["login", "recon"])
+def test_the_help_text_formats(mod, capsys):
+    """Python 3.14's argparse checks every help string's % at add_argument
+    (a bare %USERPROFILE% raised there); --help formats them on every version."""
+    m = {"login": login, "recon": recon}[mod]
+    with pytest.raises(SystemExit) as e:
+        m.main(["--help"], launcher=lambda *a: None, ask=lambda p: "")
+    assert e.value.code == 0
+    assert "%USERPROFILE%" in capsys.readouterr().out
