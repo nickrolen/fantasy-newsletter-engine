@@ -15,6 +15,9 @@ the working tree and .state/, in both directions, and touches nothing else.
     python scripts/state.py push     after it: here -> private repo, commit, push
     python scripts/state.py init     once: the first push into an EMPTY clone
     python scripts/state.py set-engine         point the cloud run at this engine's HEAD
+    python scripts/state.py set-engine --builders-running
+                                               the same while builders' uncommitted edits sit in the
+                                               tree: they are listed, and NOT deployed (the cloud runs HEAD)
     python scripts/state.py install-workflows  copy deploy/state-repo/.github/ into the private repo
 
 THE SYNC RECORD (.state_sync.json, gitignored, per machine) holds the private
@@ -478,15 +481,23 @@ def _commit_only(clone: Path, msg: str) -> str:
     return head(clone)
 
 
-def cmd_set_engine(root: Path, man, out=print) -> int:
+def cmd_set_engine(root: Path, man, out=print, builders_running: bool = False) -> int:
     """Write this engine's HEAD into the private repo's ENGINE_COMMIT, commit,
     push. The cloud run checks the engine out at that commit and refuses any
-    other (design invariant 3)."""
+    other (design invariant 3).
+
+    builders_running (12-07, Nick: deploy without waiting for every builder to
+    finish): uncommitted edits in the tree are builders' work in progress. They
+    are listed and left alone; only HEAD is deployed, because the cloud checks
+    out the commit, never this folder's files."""
     tracked = [ln for ln in git("status", "--porcelain", "--untracked-files=no", cwd=root).splitlines()
                if ln.strip()]
-    if tracked:
+    if tracked and not builders_running:
         raise Refusal("the engine has uncommitted changes:\n" + _list(tracked)
-                      + "\ncommit (and push) them first: the cloud runs only committed code")
+                      + "\ncommit (and push) them first: the cloud runs only committed code"
+                      + "\n(if these are a running builder's edits: set-engine --builders-running)")
+    if tracked:
+        out("NOT deployed (uncommitted; a builder's work in progress):\n" + _list(tracked))
     git("fetch", "-q", "origin", ENGINE_BRANCH, cwd=root)
     eng = git("rev-parse", "HEAD", cwd=root)
     on = subprocess.run(["git", "merge-base", "--is-ancestor", eng, f"origin/{ENGINE_BRANCH}"],
@@ -552,10 +563,17 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=sorted(COMMANDS))
     ap.add_argument("--root", default=str(ROOT), help=argparse.SUPPRESS)  # tests only
+    ap.add_argument("--builders-running", action="store_true",
+                    help="set-engine only: deploy HEAD while builders' uncommitted edits sit in the tree")
     args = ap.parse_args(argv)
     root = Path(args.root).resolve()
+    if args.builders_running and args.command != "set-engine":
+        print(f"REFUSED ({args.command}): --builders-running is for set-engine only", file=sys.stderr)
+        return 1
     try:
         man = sm.load(root)
+        if args.command == "set-engine":
+            return cmd_set_engine(root, man, builders_running=args.builders_running)
         return COMMANDS[args.command](root, man)
     except (Refusal, sm.ManifestError) as e:
         print(f"REFUSED ({args.command}): {e}", file=sys.stderr)

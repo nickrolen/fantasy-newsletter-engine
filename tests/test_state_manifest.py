@@ -279,7 +279,7 @@ def _state_module():
     return _STATE_MOD
 
 
-def run_state(root, cmd):
+def run_state(root, cmd, *extra):
     """(exit code, stdout + stderr) of `state.py CMD --root ROOT`, in process,
     with the same git identity the subprocess run had."""
     import contextlib
@@ -289,7 +289,7 @@ def run_state(root, cmd):
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             try:
-                rc = _state_module().main([cmd, "--root", str(root)])
+                rc = _state_module().main([cmd, "--root", str(root), *extra])
             except SystemExit as e:              # argparse
                 rc = e.code if isinstance(e.code, int) else 1
     finally:
@@ -655,7 +655,8 @@ def test_set_engine_refuses_a_dirty_or_unpushed_engine_then_pins_it(two, tmp_pat
     sh("push", "-q", "origin", "main", cwd=a)
     write(a, "modules/x.py", "v2 uncommitted\n")
     rc, out = run_state(a, "set-engine")
-    assert rc == 1 and "uncommitted" in out and "modules/x.py" in out
+    assert rc == 1 and "uncommitted" in out and "modules/x.py" in out and "--builders-running" in out
+    assert run_state(a, "pull", "--builders-running")[0] == 1          # set-engine's flag only
     sh("checkout", "-q", "--", "modules/x.py", cwd=a)
     head = sh("rev-parse", "HEAD", cwd=a).strip()
     rc, out = run_state(a, "set-engine")
@@ -663,6 +664,19 @@ def test_set_engine_refuses_a_dirty_or_unpushed_engine_then_pins_it(two, tmp_pat
     assert (a / ".state" / "ENGINE_COMMIT").read_text().strip() == head
     assert _record(a)["commit"] == sh("rev-parse", "HEAD", cwd=a / ".state").strip()
     assert run_state(a, "set-engine")[1].strip().endswith("nothing changed")
+    # 12-07: a builder's uncommitted edit doesn't block a deploy of HEAD, and isn't deployed
+    write(a, "modules/x.py", "a builder's work in progress\n")
+    write(a, "modules/y.py", "w1\n")
+    sh("add", "modules/y.py", cwd=a)
+    sh("commit", "-q", "-m", "more code", cwd=a)
+    sh("push", "-q", "origin", "main", cwd=a)
+    head2 = sh("rev-parse", "HEAD", cwd=a).strip()
+    rc, out = run_state(a, "set-engine", "--builders-running")
+    assert rc == 0 and "NOT deployed" in out and "modules/x.py" in out, out
+    assert (a / ".state" / "ENGINE_COMMIT").read_text().strip() == head2
+    assert (a / "modules" / "x.py").read_text() == "a builder's work in progress\n"     # left alone
+    sh("checkout", "-q", "--", "modules/x.py", cwd=a)
+    head = head2
     write(a, "config/ROSTERS.json", "after\n")
     assert run_state(a, "push")[0] == 0                         # the record moved along
     assert run_state(b, "pull")[0] == 0
