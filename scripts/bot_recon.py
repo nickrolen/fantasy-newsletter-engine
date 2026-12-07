@@ -40,6 +40,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -244,14 +246,40 @@ def capture(page, out_dir: Path, label: str) -> dict:
     return {"forms": len(s["forms"]), "links": len(s["links"]), "blocked": len(blocked)}
 
 
+def ask_while_pumping(page, ask, prompt: str):
+    """ask(prompt) on a helper thread while this one keeps the browser's event loop
+    turning (page.pump). Playwright's sync API answers the read-only router only while a
+    Playwright call is running; a plain input() froze every request the page made
+    (12-07: Nick's clicks and pasted addresses never loaded)."""
+    box = {}
+
+    def run():
+        try:
+            box["reply"] = ask(prompt)
+        except BaseException as e:  # noqa: BLE001 -- EOF, Ctrl+C: hand it to the caller
+            box["error"] = e
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    pump = getattr(page, "pump", None)
+    while t.is_alive():
+        if pump is not None:
+            pump(250)
+        else:
+            time.sleep(0.05)
+    if "error" in box:
+        raise box["error"]
+    return box.get("reply", "")
+
+
 def run_recon(page, out_dir: Path, label: str, *, start_url: str = START_URL, ask=input) -> int:
     page.goto(start_url)
     print("In the browser: open your league, then Commissioner -> Edit Rosters, and pick your own\n"
           "team (Luka my Balls). Only click links to get there. Don't press any Submit, Save,\n"
           "Add or Drop button (the browser blocks every save anyway).")
     while True:
-        reply = ask("When the browser shows your team's Edit Rosters page, press Enter here "
-                    "(q and Enter to quit): ")
+        reply = ask_while_pumping(page, ask, "When the browser shows the page to capture, press "
+                                  "Enter here (q and Enter to quit): ")
         if str(reply).strip().lower() == "q":
             print("Quit; nothing saved.")
             return 1
@@ -299,6 +327,10 @@ class _ReconPage:
 
     def goto(self, url):
         self._page.goto(url)
+
+    def pump(self, ms: int):
+        """Let the browser's events run (the router included) for ms milliseconds."""
+        self._page.wait_for_timeout(ms)
 
     def url(self):
         return self._page.url

@@ -320,6 +320,40 @@ def test_recon_checks_its_arguments(tmp_path):
                       ask=lambda p: "", out_dir=tmp_path) == 2
 
 
+def test_recon_keeps_the_browser_running_while_it_waits_for_enter(tmp_path):
+    """12-07: a plain input() froze the read-only router (Playwright's sync API answers it
+    only inside a Playwright call), so no page loaded after the first. The wait now pumps
+    the browser until Enter arrives."""
+    import threading
+    pumped = threading.Event()
+
+    class Pumping(FakeReconPage):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.pumps = 0
+
+        def pump(self, ms):
+            self.pumps += 1
+            pumped.set()
+
+    page = Pumping(EDIT)
+
+    def ask(prompt):
+        assert pumped.wait(5), "the browser wasn't pumped while waiting for Enter"
+        return ""
+    assert recon.run_recon(page, tmp_path, "x", ask=ask) == 0
+    assert page.pumps >= 1 and not page.submits and not page.clicks and not page.fills
+
+
+def test_ask_while_pumping_passes_the_reply_and_errors():
+    class P:
+        def pump(self, ms):
+            pass
+    assert recon.ask_while_pumping(P(), lambda p: "q", "?") == "q"
+    with pytest.raises(EOFError):
+        recon.ask_while_pumping(P(), lambda p: (_ for _ in ()).throw(EOFError()), "?")
+
+
 def test_recon_writes_only_to_its_scratch_folder():
     assert recon.RECON_DIR == ROOT / "_to_delete" / "g3" / "recon"
 
