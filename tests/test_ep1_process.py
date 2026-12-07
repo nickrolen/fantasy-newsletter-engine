@@ -170,7 +170,7 @@ def _tmp_project(v, tmp_path, monkeypatch):
 def test_a_size_failure_names_the_update_command(tmp_path, monkeypatch):
     v = _vpi()
     _tmp_project(v, tmp_path, monkeypatch)
-    (tmp_path / "modules" / "b.py").write_text("y = 2\n")                 # rewritten on purpose
+    (tmp_path / "modules" / "b.py").write_bytes(b"y = 2\n")      # rewritten on purpose (bytes: Windows text mode writes CRLF)
     r = v.check_file_baselines()
     assert r["failures"] and all(f.startswith("[SIZE]") for f in r["failures"])
     assert any(v.UPDATE_COMMAND in line for line in r["info"])
@@ -180,7 +180,7 @@ def test_a_size_failure_names_the_update_command(tmp_path, monkeypatch):
 def test_update_baselines_writes_over_size_failures_and_prints_them(tmp_path, monkeypatch):
     v = _vpi()
     _tmp_project(v, tmp_path, monkeypatch)
-    (tmp_path / "modules" / "b.py").write_text("y = 2\n")
+    (tmp_path / "modules" / "b.py").write_bytes(b"y = 2\n")      # bytes: Windows text mode writes CRLF
     (tmp_path / "modules" / "a.py").unlink()
     r = v.check_file_baselines()
     lines = []
@@ -196,7 +196,7 @@ def test_update_baselines_never_runs_in_a_run_or_over_other_failures(tmp_path, m
     v = _vpi()
     _tmp_project(v, tmp_path, monkeypatch)
     before = v.BASELINE_FILE.read_bytes()
-    (tmp_path / "modules" / "b.py").write_text("y = 2\n")
+    (tmp_path / "modules" / "b.py").write_bytes(b"y = 2\n")      # bytes: Windows text mode writes CRLF
     r = v.check_file_baselines()
     out = []
     assert v.update_baselines(r["failures"], r["current_sizes"], environ={"GITHUB_ACTIONS": "true"},
