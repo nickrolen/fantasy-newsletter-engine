@@ -10,17 +10,30 @@ fresh sign-in"):
     python -m playwright install chromium
     python scripts\\bot_login.py
 
-It opens a VISIBLE Chromium at Yahoo's sign-in. Nick signs in as the BOT account (never
-his own), with Yahoo's 2-step check if it asks, then presses Enter here. The script
-saves Playwright's storage_state (the session's cookies) to a file OUTSIDE the repo,
+It opens an ORDINARY Chrome window (Nick's installed Google Chrome, with an empty profile
+of its own in a temporary folder) at Yahoo's sign-in. Nick signs in as the BOT account
+(never his own), with Google or Yahoo's 2-step check if it asks, then presses Enter here.
+Only then does the script attach to that window (Chrome's remote-debugging port, on this
+machine only) and read the session.
+
+  Why an ordinary Chrome (12-07): the bot account is a Gmail address, and Yahoo signs a
+  Gmail address in through Google. Google refuses a browser a script is driving ("This
+  browser or app may not be secure"), which is what Playwright's own Chromium is. Nothing
+  drives this window while Nick signs in.
+
+The script saves only the YAHOO cookies and Yahoo origins (yahoo_only: never a Google
+cookie, so the secret can't reach the bot's Google account) to a file OUTSIDE the repo,
 %USERPROFILE%\\yahoo_bot_session.json, and prints only the file's path, the cookie count
 and its size, never its contents. Then it prints the steps to paste the file into the
-private repo's secret YAHOO_BOT_SESSION.
+private repo's secret YAHOO_BOT_SESSION. When it ends it closes the window and deletes
+the temporary profile (it held the Google sign-in).
 
 It refuses to write inside the repo folder, or inside any git working tree: the session
 is a password-equivalent, and the engine repo is public.
 
-    --out PATH   save somewhere else (still never inside a repo)
+    --out PATH          save somewhere else (still never inside a repo)
+    --chrome PATH       Chrome's chrome.exe, if it isn't in the usual places
+    --browser playwright   G3a's Playwright Chromium instead (a Yahoo-password account only)
 """
 
 from __future__ import annotations
@@ -28,7 +41,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
+import socket
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -71,9 +89,21 @@ def check_out_path(path, repo_root: Path = ROOT) -> Path:
     return p
 
 
+def _is_yahoo(host) -> bool:
+    h = str(host or "").lstrip(".").lower()
+    return h == "yahoo.com" or h.endswith(".yahoo.com")
+
+
+def yahoo_only(state: dict) -> dict:
+    """The storage state with only Yahoo's cookies and origins: never a Google cookie
+    (the sign-in through Google leaves the bot's Google session in the same browser)."""
+    return {"cookies": [c for c in state.get("cookies", []) if _is_yahoo(c.get("domain"))],
+            "origins": [o for o in state.get("origins", [])
+                        if _is_yahoo(urlsplit(str(o.get("origin", ""))).hostname)]}
+
+
 def yahoo_cookie_count(state: dict) -> int:
-    return sum(1 for c in state.get("cookies", [])
-               if str(c.get("domain", "")).lstrip(".").endswith("yahoo.com"))
+    return sum(1 for c in state.get("cookies", []) if _is_yahoo(c.get("domain")))
 
 
 def save_state(state: dict, out: Path) -> int:
@@ -118,6 +148,104 @@ def report(out: Path, count: int, size: int) -> None:
     print(paste_steps(out))
 
 
+CHROME_CANDIDATES = (r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+                     r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+                     r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe")
+
+
+def find_chrome(explicit=None) -> Path:
+    """Nick's installed Google Chrome; raises FileNotFoundError when there is none."""
+    if explicit:
+        p = Path(explicit).expanduser()
+        if p.is_file():
+            return p
+        raise FileNotFoundError(f"--chrome {p}: no such file")
+    for c in CHROME_CANDIDATES:
+        p = Path(os.path.expandvars(c))
+        if "%" not in str(p) and p.is_file():
+            return p
+    for name in ("chrome", "google-chrome", "google-chrome-stable"):
+        w = shutil.which(name)
+        if w:
+            return Path(w)
+    raise FileNotFoundError("Google Chrome wasn't found in the usual places. Pass its path: "
+                            '--chrome "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"')
+
+
+def chrome_command(chrome, profile, port: int) -> list:
+    """An ordinary Chrome: its own empty profile, the debugging port on this machine only,
+    opened at Yahoo's sign-in. No automation switch (nothing drives it while Nick signs in)."""
+    return [str(chrome), f"--user-data-dir={profile}", f"--remote-debugging-port={int(port)}",
+            "--no-first-run", "--no-default-browser-check", SIGNIN_URL]
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _chrome_launcher(chrome_path=None):
+    """Opens an ordinary Chrome at the sign-in; attaches only when asked for the page or
+    the session (after Nick's Enter). close() closes it and deletes its temporary profile."""
+    chrome = find_chrome(chrome_path)
+    profile = Path(tempfile.mkdtemp(prefix="yahoo_bot_chrome_"))
+    port = _free_port()
+    proc = subprocess.Popen(chrome_command(chrome, profile, port),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    held = {"pw": None, "browser": None}
+
+    def browser():
+        if held["browser"] is None:
+            from playwright.sync_api import sync_playwright
+            held["pw"] = sync_playwright().start()
+            last = None
+            for _ in range(20):
+                try:
+                    held["browser"] = held["pw"].chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+                    break
+                except Exception as e:  # noqa: BLE001 -- Chrome still starting, or closed
+                    last = e
+                    time.sleep(0.5)
+            else:
+                raise RuntimeError(f"couldn't reach the Chrome window ({type(last).__name__}). "
+                                   "Was it closed? Run the script again.")
+        return held["browser"]
+
+    class Handle:
+        def goto(self, url):
+            pass        # Chrome opened at the sign-in itself; nothing drives it before Enter
+
+        def url(self):
+            pages = [p for c in browser().contexts for p in c.pages
+                     if urlsplit(p.url).scheme in ("http", "https")]
+            return pages[-1].url if pages else ""
+
+        def storage_state(self):
+            return browser().contexts[0].storage_state()
+
+        def close(self):
+            try:
+                if held["browser"] is not None:
+                    held["browser"].close()
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                if held["pw"] is not None:
+                    held["pw"].stop()
+                proc.terminate()
+                try:
+                    proc.wait(10)
+                except Exception:  # noqa: BLE001
+                    proc.kill()
+                time.sleep(1)
+                shutil.rmtree(profile, ignore_errors=True)
+                if profile.exists():
+                    print(f"Note: delete the temporary Chrome profile by hand: {profile}")
+
+    return Handle()
+
+
 def _playwright_launcher():
     """A visible Chromium; returns (browser handle, context, page, stop)."""
     from playwright.sync_api import sync_playwright
@@ -149,6 +277,10 @@ def main(argv=None, *, launcher=None, ask=input) -> int:
     ap = argparse.ArgumentParser(description="Sign the Yahoo bot account in once and save its "
                                              "session outside the repo.")
     ap.add_argument("--out", help=f"where to save it (default %%USERPROFILE%%\\{SESSION_FILE_NAME})")
+    ap.add_argument("--chrome", help="Chrome's chrome.exe, if it isn't in the usual places")
+    ap.add_argument("--browser", choices=("chrome", "playwright"), default="chrome",
+                    help="chrome (default): an ordinary Chrome window; playwright: G3a's "
+                         "Playwright Chromium (Google refuses it)")
     args = ap.parse_args(argv)
     try:
         out = check_out_path(args.out or default_out())
@@ -162,10 +294,20 @@ def main(argv=None, *, launcher=None, ask=input) -> int:
             print("Playwright isn't installed. Run these two lines, then this script again:\n"
                   + INSTALL)
             return 1
-        launcher = _playwright_launcher
-    print("A browser window will open at Yahoo's sign-in.\n"
-          "Sign in as the BOT account (not your own), with Yahoo's 2-step check if it asks.\n"
-          "Leave the browser open, and come back to this window.")
+        if args.browser == "playwright":
+            launcher = _playwright_launcher
+        else:
+            try:
+                find_chrome(args.chrome)
+            except FileNotFoundError as e:
+                print(e)
+                return 1
+            launcher = lambda: _chrome_launcher(args.chrome)  # noqa: E731
+    print("A Chrome window will open at Yahoo's sign-in (an ordinary Chrome with an empty "
+          "profile of its own).\n"
+          "Sign in as the BOT account (not your own). Sign in with Google is fine; do the "
+          "2-step check if it asks.\n"
+          "Leave the window open, and come back to this one.")
     h = launcher()
     try:
         h.goto(SIGNIN_URL)
@@ -178,7 +320,7 @@ def main(argv=None, *, launcher=None, ask=input) -> int:
             if urlsplit(h.url()).hostname == SIGNIN_HOST:
                 print("The browser is still on Yahoo's sign-in page. Finish signing in first.")
                 continue
-            state = h.storage_state()
+            state = yahoo_only(h.storage_state())
             count = yahoo_cookie_count(state)
             if count == 0:
                 print("No Yahoo sign-in found in the browser yet. Finish signing in first.")

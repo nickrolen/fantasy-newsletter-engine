@@ -107,6 +107,71 @@ def test_login_saves_nothing_without_a_yahoo_sign_in(tmp_path, capsys):
     assert "No Yahoo sign-in found" in capsys.readouterr().out
 
 
+GOOGLE_SENTINEL = "GOOGLE-COOKIE-should-never-be-saved-5e1a"
+
+
+def with_google(st):
+    st = json.loads(json.dumps(st))
+    st["cookies"] += [{"name": "SID", "value": GOOGLE_SENTINEL, "domain": ".google.com", "path": "/"},
+                      {"name": "X", "value": GOOGLE_SENTINEL, "domain": "accounts.google.com", "path": "/"},
+                      {"name": "Z", "value": GOOGLE_SENTINEL, "domain": ".notyahoo.com", "path": "/"}]
+    st["origins"].append({"origin": "https://accounts.google.com",
+                          "localStorage": [{"name": "g", "value": GOOGLE_SENTINEL}]})
+    return st
+
+
+def test_yahoo_only_keeps_yahoo_and_drops_google():
+    kept = login.yahoo_only(with_google(state(3)))
+    assert len(kept["cookies"]) == 3 and all(c["domain"] == ".yahoo.com" for c in kept["cookies"])
+    assert [o["origin"] for o in kept["origins"]] == ["https://www.yahoo.com"]
+    assert GOOGLE_SENTINEL not in json.dumps(kept)
+    assert login._is_yahoo("login.yahoo.com") and login._is_yahoo(".yahoo.com")
+    assert not login._is_yahoo("notyahoo.com") and not login._is_yahoo("yahoo.com.evil.example")
+
+
+def test_login_saves_only_yahoo_cookies_after_a_google_sign_in(tmp_path, capsys):
+    """12-07: the bot is a Gmail address, signed in through Google in an ordinary Chrome;
+    the saved session (the secret) never carries the bot's Google session."""
+    out = tmp_path / "home" / "yahoo_bot_session.json"
+    b = FakeLoginBrowser(["https://www.yahoo.com/"], with_google(state(4)))
+    rc = login.main(["--out", str(out)], launcher=lambda: b, ask=lambda p: "")
+    printed = capsys.readouterr().out
+    saved = out.read_text(encoding="ascii")
+    assert rc == 0 and "4 Yahoo cookies" in printed
+    assert GOOGLE_SENTINEL not in saved and "google" not in saved.lower()
+    assert SENTINEL in saved and GOOGLE_SENTINEL not in printed
+
+
+def test_chrome_is_ordinary_with_its_own_profile_at_the_sign_in(tmp_path):
+    cmd = login.chrome_command(Path("C:/chrome.exe"), tmp_path / "prof", 9333)
+    assert cmd[0].endswith("chrome.exe") and cmd[-1] == "https://login.yahoo.com/"
+    assert f"--user-data-dir={tmp_path / 'prof'}" in cmd and "--remote-debugging-port=9333" in cmd
+    assert not any("automation" in a or "headless" in a for a in cmd)
+
+
+def test_find_chrome_explicit_and_missing(tmp_path, monkeypatch):
+    exe = tmp_path / "chrome.exe"
+    exe.write_bytes(b"")
+    assert login.find_chrome(str(exe)) == exe
+    with pytest.raises(FileNotFoundError):
+        login.find_chrome(str(tmp_path / "nope.exe"))
+    monkeypatch.setattr(login, "CHROME_CANDIDATES", ())
+    monkeypatch.setattr(login.shutil, "which", lambda n: None)
+    with pytest.raises(FileNotFoundError, match="--chrome"):
+        login.find_chrome()
+
+
+def test_the_chrome_launcher_never_drives_the_sign_in_and_cleans_up():
+    """Source pins: the window is opened at the sign-in by Chrome itself (goto does
+    nothing), the profile is a fresh temporary folder (outside the repo), and close()
+    deletes it."""
+    import inspect
+    src = inspect.getsource(login._chrome_launcher)
+    assert "tempfile.mkdtemp(" in src and "shutil.rmtree(profile" in src
+    assert "def goto(self, url):\n            pass" in src
+    assert "connect_over_cdp" in src and "127.0.0.1" in src
+
+
 def test_login_warns_when_the_session_is_too_big_for_a_secret(tmp_path, capsys):
     login.report(tmp_path / "s.json", 3, 60 * 1024)
     printed = capsys.readouterr().out
