@@ -160,6 +160,7 @@ def test_add_normalises_to_a_320_square_webp_under_the_slug(desk):
     assert src.is_file()                                     # the source is left where it was
 
 
+@pytest.mark.slow       # 'add' makes the cut-out where rembg is installed (Nick's desk: ~55-65 s, the model's load)
 def test_add_takes_the_full_spelling_and_matches_yahoos_initial(desk):
     src = _webp(desk / "in" / "sga.png")
     rc, out = _run(desk, "add", str(src), "Shai Gilgeous-Alexander")
@@ -179,6 +180,7 @@ def test_unknown_and_ambiguous_names_refuse_with_near_matches(desk):
     assert not (desk / "assets" / "headshots").exists() or not list((desk / "assets" / "headshots").iterdir())
 
 
+@pytest.mark.slow       # 'add' makes the cut-out where rembg is installed (Nick's desk: ~55-65 s, the model's load)
 def test_no_overwrite_without_replace(desk):
     PIL = pytest.importorskip("PIL.Image")
     a = _webp(desk / "in" / "a.png", colour=(255, 0, 0, 255))
