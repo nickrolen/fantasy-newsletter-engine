@@ -6,6 +6,14 @@ document built after each run and pushed to the GM Worker
     build(ctx) -> dict              PURE on a gm_context.Context: every part below
     build_live(base) -> dict        the files -> build
     push(snapshot, url, token)      POST it to the Worker's /snapshot (stdlib only)
+    journal_payload(base)           GM5: the commissioner's journal, for HIS GM only
+    push_journal(payload, url, token)   POST it to the Worker's /journal (its own KV key)
+
+GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md): THE JOURNAL IS NEVER IN
+THE SNAPSHOT. Every manager's GM reads the same cached snapshot, and the journal
+(config/GM_JOURNAL.md) is Nick's private notes: it goes to its own route and KV
+key, and the Worker puts it only in the commissioner's (uncached) manager block.
+Its push is soft like the snapshot's, and no message here ever quotes its text.
 
 READ-ONLY. Every number comes from the module that defines it; nothing is
 recounted here:
@@ -464,12 +472,43 @@ def push(snap: dict, url: str, token: str, timeout: float = 30.0) -> dict:
     """POST the snapshot to the Worker (<url>/snapshot, the upload token as a
     bearer token). Returns the Worker's JSON answer; RAISES SnapshotError on
     any failure, with the status and the Worker's own words."""
+    return _post("/snapshot", dumps(snap), url, token, timeout)
+
+
+def journal_payload(base_path=".", now: datetime = None) -> dict:
+    """GM5: {"schema", "manager", "lines", "built_at"}: the commissioner's journal entries as the file writes
+    them (gm_journal.line), newest first. The manager is the league config's commissioner. RAISES
+    SnapshotError, never with the journal's text (a bad line is named by its number only)."""
+    import re
+    from . import gm_journal as gj
+    from .data_loader import COMMISSIONER
+    if not COMMISSIONER:
+        raise SnapshotError("the league config names no commissioner")
+    try:
+        es = gj.read(base_path)
+        lines = [gj.line(e) for e in sorted(es, key=gj.order, reverse=True)]
+    except Exception as e:                           # noqa: BLE001 -- its message can quote the line
+        n = re.search(r"line (\d+)", str(e))
+        raise SnapshotError(f"{gj.JOURNAL.as_posix()} can't be read ({type(e).__name__}"
+                            + (f", line {n[1]}" if n else "") + ")") from None
+    if now is None:
+        from .league_clock import league_now
+        now = league_now()
+    return {"schema": 1, "manager": COMMISSIONER, "lines": lines, "built_at": now.isoformat(timespec="seconds")}
+
+
+def push_journal(payload: dict, url: str, token: str, timeout: float = 30.0) -> dict:
+    """GM5: POST the journal to the Worker's /journal (the upload token), never /snapshot."""
+    return _post("/journal", json.dumps(payload, ensure_ascii=False, separators=(",", ":")), url, token, timeout)
+
+
+def _post(path: str, text: str, url: str, token: str, timeout: float) -> dict:
     if not url or not token:
         raise SnapshotError("no Worker URL or upload token")
     if not url.startswith("https://"):
         raise SnapshotError("the Worker URL must start with https:// (the token would go out unencrypted)")
-    body = dumps(snap).encode("utf-8")
-    req = urllib.request.Request(url.rstrip("/") + "/snapshot", data=body, method="POST",
+    body = text.encode("utf-8")
+    req = urllib.request.Request(url.rstrip("/") + path, data=body, method="POST",
                                  headers={"Content-Type": "application/json", "User-Agent": USER_AGENT,
                                           "Authorization": f"Bearer {token}"})
     opener = urllib.request.build_opener(_NoRedirect)    # never follow a redirect with the token

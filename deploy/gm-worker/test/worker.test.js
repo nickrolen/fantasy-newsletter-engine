@@ -471,8 +471,10 @@ test("all thinking and no answer (max_tokens) is an error, not a blank", async (
 
 test("the commissioner's own GM knows the rules' \"ask Nick\" means him", async () => {
   const { managerBlock } = await import("../src/prompt.js");
-  assert.match(managerBlock("Nick", "2026-12-01"), /commissioner/);
-  assert.doesNotMatch(managerBlock("Hayden", "2026-12-01"), /commissioner/);
+  assert.match(managerBlock("Nick", "2026-12-01", "Nick"), /commissioner/);
+  assert.doesNotMatch(managerBlock("Hayden", "2026-12-01", "Nick"), /commissioner/);
+  // GM5: the commissioner is the Worker's COMMISSIONER, never a default name
+  assert.doesNotMatch(managerBlock("Nick", "2026-12-01"), /commissioner/);
 });
 
 // ------------------------------------------------------------------ the chat page's routes (12-02)

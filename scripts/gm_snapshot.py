@@ -12,6 +12,12 @@ READ-ONLY on the league's files.
 unset it says so and exits 0: the GM chat is optional, and a run never fails
 for it. A push that fails exits 1 with the reason (the workflow step is
 continue-on-error).
+
+GM5: --push also sends the commissioner's journal (config/GM_JOURNAL.md) to the
+Worker's /journal, its own KV key: never into the snapshot, which every GM shares.
+It is softer still: a failed journal push is said ("GM journal: NOT PUSHED: ...",
+never with the journal's text) and never changes the exit code, and it goes even
+when the snapshot couldn't be built or pushed.
 """
 
 from __future__ import annotations
@@ -38,6 +44,30 @@ def main(argv=None) -> int:
         print("GM snapshot: not pushed (GM_WORKER_URL or GM_UPLOAD_TOKEN is not set: the GM chat isn't set up)")
         if not a.out:
             return 0
+    rc = _snapshot(a, gs, url, token)
+    if a.push and url and token:
+        push_journal(gs, a.base_path, url, token)
+    return rc
+
+
+def push_journal(gs, base_path, url, token, log=print) -> bool:
+    """GM5: the commissioner's journal to the Worker's /journal. Soft: a failure is said and never fails the
+    run. Prints counts and sizes only."""
+    try:
+        pl = gs.journal_payload(base_path)
+        res = gs.push_journal(pl, url, token)
+    except gs.SnapshotError as e:
+        log(f"GM journal: NOT PUSHED: {e}")
+        return False
+    except Exception as e:                           # noqa: BLE001 -- soft; its message could quote the file
+        log(f"GM journal: NOT PUSHED: {type(e).__name__}")
+        return False
+    chars = sum(len(x) for x in pl["lines"])
+    log(f"GM journal: pushed ({len(pl['lines'])} entries, {chars:,} characters; {res.get('stored', '?')})")
+    return True
+
+
+def _snapshot(a, gs, url, token) -> int:
     try:
         snap = gs.build_live(a.base_path, hub_state=a.hub_state)
     except Exception as e:                           # noqa: BLE001 -- said, and the run carries on

@@ -192,3 +192,23 @@ start soon; for now, post it in the group chat as usual.").
   is dispatched again a minute on, and one with no callback 45 minutes on (`MAX_DISPATCHES` 4).
 - **D1:** `migrations/0005_moves.sql` once, before deploying (`npx wrangler d1 execute gm-chat --remote
   --file=migrations/0005_moves.sql`).
+
+## GM5: Nick's GM moves in (the design's phase (c))
+
+`claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md`. `COMMISSIONER = "Nick"` in `wrangler.toml` names him (unset:
+nobody gets the journal or the commissioner's lines; never a default name). Live at deploy, whatever `MOVES_LIVE` says.
+
+- **The read:** every run's `scripts/gm_snapshot.py --push` also POSTs the journal (`config/GM_JOURNAL.md`'s entries,
+  newest first) to `POST /journal` (the upload token): its own KV key, `journal:<commissioner>`, never the snapshot's.
+  It goes into his manager block only (the uncached third block): the newest ~3,000 characters, and how many older
+  entries aren't shown (`src/journal.js journalText`). The other three managers' prompts are unchanged and share one
+  cached prefix; his tool list has `propose_journal`, so his cached prefix is his own.
+- **The write:** `propose_journal({line})` (his tool list only). The Worker checks the shape (one line, `Journal:`, the
+  characters a line can hold) and stores a `moves` row of kind `journal` (state `checked`; no check job). The card
+  (`public/journal.js`) shows the exact line with **Cancel / Save**. Save (`POST /journal_save`) is a GM4 receipt (a
+  code, this Worker's time) and GM4's apply (`entry.yml` with `{move: <id>}`): `gm_moves.apply_journal` writes it with
+  `(GM #K7Q2)` as its id, only for the commissioner; `gm_journal.parse` refusing it reads "Not saved: <the reason>"
+  (`POST /move_applied` verdict `refused`). No group-chat post and no issue (only a NEEDS NICK one, without the line).
+  Once applied or refused, the row's text is blanked (the file has it; his encrypted chat keeps the card).
+- **Never** in another GM's pending list, never a move's conflict, never in a log line. No D1 migration (the `moves`
+  table takes the new kind as it is).

@@ -74,6 +74,9 @@ const $ = (id) => document.getElementById(id);
 const cards = () => $("msgs").querySelectorAll("div.gmcard");
 const stored = () => env.DB.raw.prepare("SELECT COUNT(*) n FROM messages").get().n;
 const ok = (msg) => console.log("ok  " + msg);
+// GM5: the page ignores a visibilitychange while it's busy (storing the answer); the poll that would catch it is
+// 10 s away, past until's 8 s. So the event is sent until it takes (as GP1's Not now is tapped until it takes).
+const seenUntil = async (f, what) => until(() => { if (f()) return true; document.dispatch("visibilitychange"); return false; }, what);
 const tapUntil = async (btnText, i, f, what) => until(() => {
   const b = cards()[i]?.querySelectorAll("button").find((x) => x.textContent === btnText);
   if (b && !b.disabled) b.click();
@@ -118,8 +121,7 @@ ok("the GM proposes: the card says Checking; ask.yml dispatched with the id and 
 const job = await runner(`/move_job/${id}`);
 assert.equal(job.text, "Marcus move: +Chet Holmgren to IL");
 await runner("/move_checked", { job: id, verdict: "ok", result: checkResult("Marcus move: +Chet Holmgren to IL", ["Chet Holmgren"], ["Chet Holmgren"]) });
-document.dispatch("visibilitychange");
-await until(() => /Confirm this move\?/.test(cards()[0].textContent), "the Confirm card");
+await seenUntil(() => /Confirm this move\?/.test(cards()[0].textContent), "the Confirm card");
 const c = cards()[0];
 assert.match(c.textContent, /joins Mon 12-14 · uses your week-7 add \(0 left\) · can't be undone/);
 assert.deepEqual(c.querySelectorAll("button").map((b) => b.textContent), ["Cancel", "Confirm"]);
@@ -178,8 +180,7 @@ await until(() => cards().length === 2 && github.length === 3, "the second move 
 const id2 = github[2].inputs.job;
 await runner(`/move_job/${id2}`);
 await runner("/move_checked", { job: id2, verdict: "refused", result: { verdict: "refused", reason: "Marcus has used 3 of 3 adds in week 7" } });
-document.dispatch("visibilitychange");
-await until(() => /Not allowed/.test(cards()[1].textContent), "the refusal");
+await seenUntil(() => /Not allowed/.test(cards()[1].textContent), "the refusal");
 assert.match(cards()[1].textContent, /Marcus has used 3 of 3 adds in week 7\./);
 assert.equal(cards()[1].querySelectorAll("button").length, 0);
 ok("a refusal: the ledger's words on the card, no button");
@@ -194,8 +195,7 @@ await runner(`/move_job/${id3}`);
 await runner("/move_checked", { job: id3, verdict: "ok", result: checkResult("Marcus move: IL+Theo Banks", ["Theo Banks"], [],
   { when: "at the Mon 12-14 window · no add used" }) });
 env.DB.raw.prepare("UPDATE moves SET valid_until = ? WHERE id = ?").run(Math.floor(Date.now() / 1000) - 1, id3);
-document.dispatch("visibilitychange");
-await until(() => /Check again/.test(cards()[2].textContent), "the expired card");
+await seenUntil(() => /Check again/.test(cards()[2].textContent), "the expired card");
 await tapUntil("Check again", 2, () => cards().length === 4, "Check again");
 assert.equal(github.length, 5); assert.equal(github[4].inputs.kind, "check");
 assert.match(cards()[2].textContent, /Checked again below\./);

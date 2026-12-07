@@ -79,6 +79,14 @@ the verdict only. Its cause is "GM move #K7Q2". DIR/gm_actions.json holds the
 outcomes; after the commit, `gm-finish` opens Nick's issue (its title is the
 group-chat post; "NEEDS NICK: ..." when the ledger refused it) and tells the
 Worker "applied" or "needs Nick". Nick's own issues are unchanged.
+
+GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md): a JOURNAL receipt (a line
+the commissioner's hub GM proposed and he saved) comes through the same door:
+gm_moves.apply_journal writes it to config/GM_JOURNAL.md with the receipt's code as
+its id ("(GM #K7Q2)") only when its manager is the commissioner (any other: NEEDS
+NICK, nothing written). Its cause is "GM journal #K7Q2" (never the line), it is
+facts-only (no price changes), and gm-finish opens no issue for it (the journal is
+private) and tells the Worker "applied" or "refused".
 """
 
 from __future__ import annotations
@@ -490,7 +498,12 @@ def cmd_apply(a) -> int:
             gm_acts.append(res)
             tag = f"GM #{res['code']}" if res.get("code") else f"GM move job {res.get('job')}"
             print(f"{tag}: {res['verdict']}")
-            if res["verdict"] == "applied":
+            if res["verdict"] == "applied" and res.get("journal"):    # GM5: Nick's journal; changes no price
+                causes.append(f"GM journal #{res['code']}")
+                actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                "label": None, "unlabel": False, "facts_only": True, "journal": True,
+                                "gm": res["code"]})
+            elif res["verdict"] == "applied":
                 causes.append(f"GM move #{res['code']}")
                 if res.get("cause_block"):
                     actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,

@@ -31,6 +31,8 @@ refuses any other path (and any path with "lore" in it):
                                             (it holds the issues' keys), never a draft.
 Never read: config/LEAGUE_LORE.json, group chat text, config/GM_JOURNAL.md,
 any GM chat, tokens, keys, the hub's passphrase or salt, Yahoo credentials.
+(GM5: the journal reaches the commissioner's GM only through its own push,
+gm_snapshot.journal_payload / push_journal; no pack ever reads it.)
 
 THE RECORDS: {"key", "section", "json", "search", "hash"}. json is the
 record's text (at most CAP characters: a bigger one is split into parts,

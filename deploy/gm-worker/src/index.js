@@ -37,6 +37,11 @@
 //   POST /move_checked      (upload token)               GM4: the check's result {job, verdict, result}
 //   GET  /move_receipts     (upload token)               GM4: the confirmed receipts not yet applied (the catch-up)
 //   POST /move_applied      (upload token)               GM4: {move, verdict: applied | needs_nick, entry_id, issue, reason}
+//                                                        (GM5: a journal receipt's verdict may also be refused)
+//   POST /journal           (upload token)               GM5: the commissioner's journal {manager, lines, built_at}:
+//                                                        its own KV key, read only into HIS prompt
+//   POST /journal_save {manager, token, move}            GM5: his Save on a journal card: the receipt, the apply
+//                                                        dispatched (the commissioner only; live whatever MOVES_LIVE says)
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -64,6 +69,8 @@ import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold } from "./
 import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkOf, claimedText, pendingText,
   checkDispatch, moveDispatch, CHECK_TIMEOUT_S, VALID_S, PENDING_DAYS, LIST_DAYS, REDISPATCH_S, MAX_DISPATCHES,
   RECEIPT_STATES, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
+import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
+  JOURNAL_BYTES } from "./journal.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage } from "./pricing.js";
 
@@ -75,6 +82,13 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // with price_read: not one of the day's messages), stores both encrypted and acks (/price_ack): the plain
 // text is deleted then, or after 24 hours undelivered. DAILY_PRICINGS a manager a day (the league clock); a
 // refusal, a failure or no result in 5 minutes gives the pricing back. One running pricing a manager.
+
+// GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md; design s.8 phase (c)): Nick's GM moves in. COMMISSIONER
+// (wrangler.toml) names him; unset, nobody gets the commissioner's lines or the journal (never a default name). His
+// journal is pushed to its own KV key (POST /journal) and read only into HIS manager block (not cached: the other
+// three still share one cached prefix; his own tool list differs, so his cache is his own). propose_journal is in his
+// tool list only; a journal card's Save (POST /journal_save) is GM4's receipt and apply, with no post and no issue.
+// A journal row is never in any GM's pending list, never a conflict for a move, and its text is blanked once applied.
 
 // GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
 // switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
@@ -138,6 +152,14 @@ export class HttpError extends Error {
 
 export function managers(env) {
   return String(env.MANAGERS || "").split(",").map((s) => s.trim()).filter(Boolean);
+}
+
+// GM5: the league's commissioner (COMMISSIONER), or null when it isn't set. Set to anyone but a manager: an error.
+export function commissioner(env) {
+  const c = String(env.COMMISSIONER || "").trim();
+  if (!c) return null;
+  if (!managers(env).includes(c)) throw new HttpError(500, "COMMISSIONER is not one of MANAGERS");
+  return c;
 }
 
 export function leagueDay(now = new Date()) {
@@ -302,6 +324,32 @@ async function handleSnapshot(request, env) {
   await env.KV.put("snapshot", core, { metadata: { built_at: snap.built_at || null, chars: core.length,
     run: snap.run?.id || null } });
   return { stored: snap.built_at || "ok", chars: core.length };
+}
+
+// GM5: POST /journal, the same auth as /snapshot: the commissioner's journal, to ITS OWN key (never the snapshot's).
+// Refused for anyone but the commissioner. The answer and any error never quote a line.
+async function handleJournal(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, JOURNAL_BYTES);
+  const comm = commissioner(env);
+  if (!comm) throw new HttpError(503, "COMMISSIONER isn't set: the journal has no reader");
+  if (b.manager !== comm) throw new HttpError(403, "the journal is the commissioner's only");
+  let j;
+  try { j = checkPush(b); } catch (e) {
+    if (e instanceof JournalRefused) throw new HttpError(400, e.message);
+    throw e;
+  }
+  await env.KV.put(journalKey(comm), JSON.stringify(j), { metadata: { built_at: j.built_at, entries: j.lines.length } });
+  return { stored: j.lines.length, chars: j.lines.reduce((n, l) => n + l.length, 0) };
+}
+
+// His journal's block (the commissioner only; "" for anyone else, whatever is stored).
+export async function journalFor(env, m) {
+  const comm = commissioner(env);
+  if (!comm || m !== comm) return "";
+  let stored = null;
+  try { stored = JSON.parse((await env.KV.get(journalKey(comm))) || "null"); } catch { stored = null; }
+  return journalText(comm, stored);
 }
 
 // ---------------------------------------------------------------- the data pack (GT1)
@@ -593,8 +641,11 @@ async function addUsage(env, m, day, u, usd, lookups = 0) {
       m, day).run();
 }
 
-export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null, pending = "" } = {}) {
+export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null, pending = "",
+  journal = "" } = {}) {
   const live = movesLive(env, m);
+  const comm = commissioner(env);
+  const isComm = !!comm && m === comm;                                // GM5: his journal and his tool, nobody else's
   return {
     model: env.MODEL,
     max_tokens: LIMITS.maxTokens,
@@ -606,10 +657,11 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     system: [
       { type: "text", text: `${GENERAL}\n\n${movesRules(live)}` },        // GM4: the switch is the deployment's
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
-      { type: "text", text: managerBlock(m, today, "Nick", pricingsLeft, live ? pending : "") },
+      { type: "text", text: managerBlock(m, today, comm, pricingsLeft, live ? pending : "", isComm ? journal : "") },
     ],
-    // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live
-    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : [])],
+    // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live.
+    // GM5: propose_journal for the commissioner only (so his cached prefix is his own; the other three share one)
+    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : []), ...(isComm ? [JOURNAL_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -746,7 +798,7 @@ export function converse(env, ctx, first, onEnd) {
             try {
               if (!movesLive(env, ctx.manager)) throw new ToolError("Not here: moves through the GM aren't live yet. Say: \"Moves through the GM start soon; for now, post it in the group chat as usual.\"");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a move.");
-              if (st.moveProposed || st.proposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
+              if (st.moveProposed || st.proposed || st.journalProposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
               const row = await moveProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.moveProposed = true;
               await send("move", { mid: row.id, text: row.text, kind: row.kind });
@@ -761,11 +813,31 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
+          if (u.name === JOURNAL) {                 // GM5: a journal line for his Save; the commissioner only
+            let content, isError = false;
+            try {
+              const comm = commissioner(env);
+              if (!comm || ctx.manager !== comm) throw new ToolError("Not here: the journal is the commissioner's only.");
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a journal line.");
+              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              const row = await journalProposal(env, ctx.manager, u.input, ctx.chatId ?? null);
+              st.journalProposed = true;
+              await send("journal", { mid: row.id, text: row.text });
+              content = `The card is on his screen with the exact line: "${row.text}". He taps Save (it's written to his journal `
+                + "in about a minute) or Cancel. Never say it's saved until the card says so. Say in a sentence what you offered.";
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the journal card failed to start";
+              if (!(e instanceof ToolError)) console.error("gm-worker journal:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (u.name === PROPOSE) {                 // GP1: a proposal, never a lookup and never a pricing
             let content, isError = false;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
-              if (st.proposed || st.moveProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
               const p = await proposal(env, ctx.manager, u.input, await snapshot());
               st.proposed = true;
               await send("propose", p);
@@ -802,7 +874,8 @@ export function converse(env, ctx, first, onEnd) {
         messages.push({ role: "assistant", content: r.blocks }, { role: "user", content: results });
         moveBreakpoint(messages);
         up = await callAnthropic(env, buildRequest(env, ctx.manager, ctx.snapshotText, messages, ctx.day,
-          { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null, pending: ctx.pending || "" }));
+          { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null, pending: ctx.pending || "",
+            journal: ctx.journal || "" }));
         if (!up.ok || !up.body) {
           const kind = await failureKind(up);
           failed = kind === "billing_error" || /credit/i.test(kind) ? "out of credit" : kind;
@@ -857,15 +930,16 @@ async function handleChat(request, env, ctx, body, ip) {
     try { snapObj = JSON.parse(snap); } catch { /* no ledger mark: every recent receipt is listed */ }
     pending = pendingText(await pendingReceipts(env, snapObj));
   }
+  const journal = await journalFor(env, m);                    // GM5: "" for everyone but the commissioner
   const messages = [...turns, { role: "user", content: message }];
-  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending }));
+  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal }));
   if (!up.ok || !up.body) {
     const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
   const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages, allowPropose: !read,
-    pricingsLeft: counter.left, chatId, pending }, up, async (u, lookups) => {
+    pricingsLeft: counter.left, chatId, pending, journal }, up, async (u, lookups) => {
     const usd = cost(env.MODEL, u);
     await addUsage(env, m, day, u, usd, lookups);
     return usd;
@@ -1128,7 +1202,8 @@ async function moveSweep(env) {
 // The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
 // snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
 export async function pendingReceipts(env, snap) {
-  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND confirmed_ms > ? ORDER BY confirmed_ms`)
+  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind != 'journal' AND confirmed_ms > ? `
+    + "ORDER BY confirmed_ms")
     .bind(Date.now() - LIST_DAYS * 86400e3).all()).results || [];
   const last = Number(snap?.ledger?.last_entry);
   const built = Date.parse(snap?.built_at || "") || 0;
@@ -1221,16 +1296,19 @@ function stateText(r) {
 
 async function handleMoveStatus(env, body, ip) {
   const m = await authenticate(env, body, ip);
-  if (!movesLive(env, m)) return { live: false, moves: [] };
+  const live = movesLive(env, m);
+  const comm = commissioner(env);
+  if (!live && !(comm && m === comm)) return { live: false, moves: [] };     // GM5: his journal cards are always live
   await moveSweep(env);
-  const rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND (created > ? OR state IN ('checking', 'checked', 'confirmed')) "
+  let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND (created > ? OR state IN ('checking', 'checked', 'confirmed')) "
     + "ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
+  if (!live) rows = rows.filter((r) => r.kind === "journal");
   for (const r of rows) {
-    if (r.state !== "checked") continue;
+    if (r.state !== "checked" || r.kind === "journal") continue;
     const c = await conflictOf(env, r);                   // his card expires as soon as a receipt makes it stale
     if (c) { r.reason = conflictText(c, m); await expireMove(env, r.id, r.reason); r.state = "expired"; }
   }
-  return { live: true, moves: rows.map(moveView) };
+  return { live, moves: rows.map(moveView) };
 }
 
 async function handleMoveConfirm(env, body, ip) {
@@ -1238,7 +1316,7 @@ async function handleMoveConfirm(env, body, ip) {
   needLive(env, m);
   const id = jobIdOf(body.move);
   await moveSweep(env);
-  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind != 'journal'").bind(id, m).first();
   if (!row) throw new HttpError(404, "no such move");
   if (row.state !== "checked") throw new HttpError(409, stateText(row));
   const c = await conflictOf(env, row);
@@ -1293,7 +1371,7 @@ async function handleMoveCheck(env, body, ip) {
   needLive(env, m);
   const id = jobIdOf(body.move);
   const old = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
-  if (!old) throw new HttpError(404, "no such move");
+  if (!old || old.kind === "journal") throw new HttpError(404, "no such move");
   if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the engine still checks */ }
@@ -1387,20 +1465,31 @@ async function handleMoveApplied(request, env) {
   await uploadAuth(request, env);
   const b = await readJson(request, LIMITS.bodyBytes);
   const id = jobIdOf(b.move);
-  if (!["applied", "needs_nick"].includes(b.verdict)) throw new HttpError(400, "verdict is applied or needs_nick");
+  if (!["applied", "needs_nick", "refused"].includes(b.verdict)) throw new HttpError(400, "verdict is applied, needs_nick or refused");
   const intOrNull = (v, what) => {
     if (v === undefined || v === null) return null;
     if (!Number.isInteger(v) || v < 1) throw new HttpError(400, `bad ${what}`);
     return v;
   };
   const entry = intOrNull(b.entry_id, "entry_id"), issue = intOrNull(b.issue, "issue");
-  const row = await env.DB.prepare("SELECT state FROM moves WHERE id = ?").bind(id).first();
+  const row = await env.DB.prepare("SELECT state, kind FROM moves WHERE id = ?").bind(id).first();
   if (!row) throw new HttpError(404, "no such move");
+  const journal = row.kind === "journal";
+  if (b.verdict === "refused" && !journal) throw new HttpError(400, "only a journal entry is refused at the apply");
+  if (journal && row.state === "refused") return { stored: "refused" };          // GM5: final, like applied
   if (!RECEIPT_STATES.includes(row.state)) throw new HttpError(409, `the move is ${row.state}`);
   if (b.verdict === "applied") {
+    // GM5: a journal line's text goes once it's in the file (the file has it; his encrypted chat keeps the card)
     await env.DB.prepare("UPDATE moves SET state = 'applied', applied_entry_id = COALESCE(?, applied_entry_id), "
-      + "issue = COALESCE(?, issue), applied_at = COALESCE(applied_at, ?), reason = NULL WHERE id = ?").bind(entry, issue, nowSec(), id).run();
+      + `issue = COALESCE(?, issue), applied_at = COALESCE(applied_at, ?), reason = NULL${journal ? ", text = ''" : ""} WHERE id = ?`)
+      .bind(entry, issue, nowSec(), id).run();
     return { stored: "applied" };
+  }
+  if (b.verdict === "refused") {                          // GM5: gm_journal refused the line: "Not saved: <why>"
+    if (row.state === "applied") return { stored: "applied" };
+    await env.DB.prepare("UPDATE moves SET state = 'refused', reason = ?, finished = ?, text = '' WHERE id = ?")
+      .bind(String(b.reason || "not saved").slice(0, 600), nowSec(), id).run();
+    return { stored: "refused" };
   }
   if (row.state === "applied") {                          // applied is final; only a missing issue number is kept
     await env.DB.prepare("UPDATE moves SET issue = COALESCE(issue, ?) WHERE id = ?").bind(issue, id).run();
@@ -1409,6 +1498,64 @@ async function handleMoveApplied(request, env) {
   await env.DB.prepare("UPDATE moves SET state = 'needs_nick', reason = ?, issue = COALESCE(?, issue), finished = ? WHERE id = ?")
     .bind(String(b.reason || "not applied").slice(0, 600), issue, nowSec(), id).run();
   return { stored: "needs_nick" };
+}
+
+// ---------------------------------------------------------------- the journal (GM5)
+
+// The GM's propose_journal: the line's shape only (the engine's gm_journal.parse is the rule, at the apply). A row of
+// kind "journal" waits for his Save (state "checked": there is no check job).
+async function journalProposal(env, m, input, chatId) {
+  let text;
+  try { text = normJournal(input?.line); } catch (e) {
+    if (e instanceof JournalRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new ToolError("Not proposed: saving to the journal isn't set up yet (ask Nick).");
+  const id = newChatId(), now = nowSec();
+  await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until) "
+    + "VALUES (?, ?, ?, 'journal', ?, 'checked', ?, ?, ?)").bind(id, m, chatId, text, now, now, now + JOURNAL_VALID_S).run();
+  return env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+}
+
+function journalStateText(r) {
+  return { refused: "it wasn't saved", expired: "this card has expired: ask your GM again", cancelled: "you cancelled it",
+    confirmed: `it's already saved (GM #${r.code})`, applied: `it's already saved (GM #${r.code})`,
+    needs_nick: `it's already saved (GM #${r.code})` }[r.state] || `it is ${r.state}`;
+}
+
+// His Save: the receipt (a code and this Worker's time), then the apply, as a GM4 receipt is. The commissioner only.
+async function handleJournalSave(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const comm = commissioner(env);
+  if (!comm || m !== comm) throw new HttpError(403, "the journal is the commissioner's only");
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "saving to the journal isn't set up yet");
+  const id = jobIdOf(body.move);
+  await moveSweep(env);
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'journal'").bind(id, m).first();
+  if (!row) throw new HttpError(404, "no such journal card");
+  if (row.state !== "checked") throw new HttpError(409, journalStateText(row));
+  const ms = Date.now();
+  let got = null;
+  for (let i = 0; i < 8 && !got; i++) {
+    try {
+      got = await env.DB.prepare("UPDATE moves SET state = 'confirmed', code = ?, confirmed_ms = ?, confirmed_at = ?, "
+        + "dispatch_tries = 0, dispatch_ok = 0 WHERE id = ? AND manager = ? AND kind = 'journal' AND state = 'checked' "
+        + "AND valid_until >= ? RETURNING *").bind(newCode(), ms, new Date(ms).toISOString(), id, m, nowSec()).first();
+      if (!got) break;
+    } catch (e) {
+      if (!/UNIQUE|constraint/i.test(String(e?.message))) throw e;
+    }
+  }
+  if (!got) {
+    const now = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+    if (now?.state === "checked") {
+      await expireMove(env, id, "This card has expired.");
+      throw new HttpError(409, "this card has expired: ask your GM again");
+    }
+    throw new HttpError(409, journalStateText(now || row));
+  }
+  await dispatchMove(env, id);                            // the sweep retries a refusal, as for a move
+  return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
 }
 
 // ---------------------------------------------------------------- the router
@@ -1458,6 +1605,10 @@ export default {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handlePack(request, env));
       }
+      if (url.pathname === "/journal") {                                           // GM5: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleJournal(request, env));
+      }
       const body = await readJson(request, LIMITS.bodyBytes);
       switch (url.pathname) {
         case "/salt": return json(200, await handleSalt(env, body));
@@ -1475,6 +1626,7 @@ export default {
         case "/move_confirm": return json(200, await handleMoveConfirm(env, body, ip));
         case "/move_cancel": return json(200, await handleMoveCancel(env, body, ip));
         case "/move_check": return json(200, await handleMoveCheck(env, body, ip));
+        case "/journal_save": return json(200, await handleJournalSave(env, body, ip));
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

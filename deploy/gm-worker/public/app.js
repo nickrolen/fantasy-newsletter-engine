@@ -34,6 +34,7 @@ import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText } from "./pricing.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
+import { journalCardView, journalOutcome } from "./journal.js";
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -401,7 +402,7 @@ function setSend() {
 // One answer from /chat, streamed into bubble (GP1: shared by a question and the GM's read of a pricing).
 // onPropose(p): the GM proposed a pricing (the confirm card goes under the bubble). count: the message
 // counts against the day's (a read doesn't). Returns {answer, stop, done, failed, status, paint}.
-async function stream(body, bubble, { onPropose = null, onMove = null, count = true } = {}) {
+async function stream(body, bubble, { onPropose = null, onMove = null, onJournal = null, count = true } = {}) {
   let answer = "", stop = null, done = false, failed = null, frame = 0, status = "", errStatus = 0;
   const paint = (final = false) => {
     frame = 0;
@@ -448,6 +449,8 @@ async function stream(body, bubble, { onPropose = null, onMove = null, count = t
           if (onPropose && d && isChatId(d.pid) && typeof d.moves === "string") onPropose(d);
         } else if (ev === "move") {           // GM4: a move's check started: its card goes under the answer
           if (onMove && d && isChatId(d.mid) && typeof d.text === "string") onMove(d);
+        } else if (ev === "journal") {        // GM5: a journal line for his Save: its card goes under the answer
+          if (onJournal && d && isChatId(d.mid) && typeof d.text === "string") onJournal(d);
         } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
@@ -509,6 +512,14 @@ async function ask(raw) {
       scrollEnd();
       clearTimeout(mpollT);
       mpollT = setTimeout(mpoll, MPOLL_MS);
+    },
+    onJournal: (d) => {                   // GM5: the journal card (Cancel / Save), under the GM's answer
+      if (proposed) return;
+      proposed = { kind: "journal", mid: d.mid, text: String(d.text).slice(0, 400) };
+      mviews.set(d.mid, { id: d.mid, kind: "journal", text: proposed.text, state: "checked" });
+      propEl = cardEl(proposed);
+      bubble.after(propEl);
+      scrollEnd();
     } });
   let failed = r.failed;
   if (r.errStatus === 401 && me === who) { busy = false; setSend(); return signOut("Your passphrase changed. Sign in again."); }
@@ -601,8 +612,8 @@ const proposeEls = new Map();   // pid -> [card, footer]
 function refreshPropose() { for (const [, [c, f]] of proposeEls) footFor(c, f); }
 
 function cardEl(c) {
-  if (c.kind === "move") return moveEl(c);                     // GM4
-  if (c.kind === "mdone") return document.createDocumentFragment();   // shown on its move card
+  if (c.kind === "move" || c.kind === "journal") return moveEl(c);                     // GM4, GM5
+  if (c.kind === "mdone" || c.kind === "jdone") return document.createDocumentFragment();   // shown on its card
   const wrap = el("div", "gmcard");
   const box = el("div", "pcard");
   if (c.kind === "propose") {
@@ -782,7 +793,7 @@ async function poll() {
 const moveDone = (mid) => {
   for (let i = turns.length - 1; i >= 0; i--) {
     const c = turns[i].role === "assistant" ? parseCard(turns[i].text) : null;
-    if (c && c.kind === "mdone" && c.mid === mid) return c;
+    if (c && (c.kind === "mdone" || c.kind === "jdone") && c.mid === mid) return c;
   }
   return null;
 };
@@ -810,13 +821,14 @@ function moveEl(c) {
 
 function drawMove(c, box, err = "") {
   const v = mviews.get(c.mid) || null;
-  const view = moveCardView(c, v, moveDone(c.mid), Date.now() / 1000, checkedAgain(c));
+  const view = c.kind === "journal" ? journalCardView(c, v, moveDone(c.mid), Date.now() / 1000)      // GM5
+    : moveCardView(c, v, moveDone(c.mid), Date.now() / 1000, checkedAgain(c));
   box.textContent = "";
   box.className = `pcard mcard${view.spin ? " pend" : ""}${view.tone ? ` m${view.tone}` : ""}`;
   if (view.spin) { const sp = el("span", "spin"); sp.setAttribute("aria-hidden", "true"); box.append(sp); }
   const t = el("div");
   t.append(el("p", "ph", view.head));
-  if (/^Trade block:/.test(view.text)) t.append(el("p", "mv", view.text));
+  if (c.kind === "journal" || /^Trade block:/.test(view.text)) t.append(el("p", "mv", view.text));
   else t.append(partsEl(view.text));
   if (view.line) t.append(el("p", "pwhen", view.line));
   if (view.reason) t.append(el("p", "preason", view.reason));
@@ -825,7 +837,7 @@ function drawMove(c, box, err = "") {
     const row = el("div", "pbtns");
     for (const b of view.buttons) {
       const [label, cls, fn] = { cancel: ["Cancel", "btn sec", cancelMove], confirm: ["Confirm", "btn", confirmMove],
-        again: ["Check again", "btn sec", checkAgain] }[b];
+        again: ["Check again", "btn sec", checkAgain], save: ["Save", "btn", saveJournal] }[b];
       const x = el("button", cls, label);
       x.type = "button";
       x.addEventListener("click", () => fn(c, box));
@@ -841,7 +853,7 @@ function redrawMoves() { for (const [, [c, box]] of moveEls) drawMove(c, box); }
 
 // How a move ended, stored once in its chat (encrypted), so the card and the GM keep it.
 async function storeOutcome(c, v) {
-  const out = moveOutcome(c, v);
+  const out = c.kind === "journal" ? journalOutcome(c, v) : moveOutcome(c, v);
   if (!out || !me || moveDone(c.mid) || mstoring.has(c.mid)) return;
   if (!turns.some((t) => t.role === "assistant" && parseCard(t.text)?.mid === c.mid)) return;   // not this chat's
   mstoring.add(c.mid);
@@ -864,6 +876,25 @@ async function confirmMove(c, box) {
     if (r.move) mviews.set(c.mid, r.move);
     drawMove(c, box);
     await storeOutcome(c, r.move);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await mpoll(true);
+    drawMove(c, box, e.message);
+  }
+}
+
+// GM5: his Save on a journal card: the receipt; the next run writes the line (polled until it says Saved).
+async function saveJournal(c, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/journal_save", { manager: who.manager, token: who.token, move: c.mid });
+    if (me !== who) return;
+    if (r.move) mviews.set(c.mid, r.move);
+    drawMove(c, box);
+    clearTimeout(mpollT);
+    mpollT = setTimeout(mpoll, MPOLL_MS);
   } catch (e) {
     if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
     await mpoll(true);
@@ -929,7 +960,7 @@ async function mpoll(once = false) {
   redrawMoves();
   for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
   if (once) return;
-  if (list.some((v) => v.state === "checking")) mpollT = setTimeout(mpoll, MPOLL_MS);
+  if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed"))) mpollT = setTimeout(mpoll, MPOLL_MS);
   else if (list.some((v) => v.state === "checked")) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
 }
 

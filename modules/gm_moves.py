@@ -44,6 +44,17 @@ PRIVACY. The move text is never a workflow input, an env value or a log line: th
 jobs carry only the id, the engine's own output is swallowed (the callers), and the
 scripts print the id or the receipt code, the verdict and seconds. Nick's issue
 title is the post itself (it is meant for the group chat).
+
+GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md): THE JOURNAL. The
+commissioner's GM proposes a journal line (propose_journal; no check job: the
+journal's only rule is gm_journal.parse, run here at the apply), he taps Save, and
+the receipt (kind "journal") comes through this same pipeline. apply_receipt
+applies it only when its manager is the league config's commissioner (any other
+manager's: NEEDS NICK, nothing written); gm_journal.parse refuses a bad line
+("refused": the card reads "Not saved: <the reason>"); applied_gm makes it
+idempotent. The journal is private: no group-chat post and no issue (only a NEEDS
+NICK one, whose title and body never carry the line), and the line is never in a
+result's "post", a log line or the Worker callback.
 """
 
 from __future__ import annotations
@@ -83,7 +94,7 @@ class JobError(RuntimeError):
 def _strip_forms(text: str) -> str:
     """The refusal's own words, without the grammar's list of forms."""
     s = str(text)
-    for cut in ("\n\nAccepted forms:", "\n\nThe forms:"):
+    for cut in ("\n\nAccepted forms:", "\n\nThe forms:", "\n\nThe form:"):
         s = s.split(cut)[0]
     return s.strip()[:REASON_CHARS]
 
@@ -269,7 +280,7 @@ def _receipt(r: dict, managers) -> tuple:
     mid, code, m, kind, text = r.get("id"), r.get("code"), r.get("manager"), r.get("kind"), r.get("text")
     if not JOB_RE.match(str(mid or "")) or not CODE_RE.match(str(code or "")):
         raise GmMoveRefused("not a GM receipt (its id or code)")
-    if m not in managers or kind not in ("move", "block") or not isinstance(text, str):
+    if m not in managers or kind not in ("move", "block", "journal") or not isinstance(text, str):
         raise GmMoveRefused("not a GM receipt (its manager, kind or text)")
     try:
         at = league_time(r.get("confirmed_at"))
@@ -293,6 +304,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
         return {"verdict": "needs_nick", "job": str(receipt.get("id") if isinstance(receipt, dict) else ""),
                 "code": None, "manager": None, "kind": None, "at": None, "post": None, "entry_id": None,
                 "reason": str(e)}
+    if kind == "journal":                            # GM5: never a post with the line in it
+        return apply_journal(base, mid, code, m, text, at)
     pb = str(receipt.get("post_body") or f"{m}: {text.split(':', 1)[-1].strip()}")
     out = {"job": mid, "code": code, "manager": m, "kind": kind, "at": at.isoformat(timespec="seconds"),
            "entry_id": None, "reason": None, "post": post_text(pb, code, at)}
@@ -332,6 +345,37 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
             "window": row["window"], "adds_left": left, "adds": ml.entry_adds(row["parsed"])}
 
 
+def apply_journal(base_path, mid: str, code: str, manager: str, text: str, at: datetime) -> dict:
+    """GM5: a journal receipt into config/GM_JOURNAL.md (gm_journal: parse, add_change with the receipt's
+    code and time, write_change). Only the commissioner's (data_loader.COMMISSIONER, the league config):
+    any other manager's is NEEDS NICK and nothing is written. A line gm_journal refuses is "refused" (the
+    card: "Not saved: <the reason>"). Never raises; the result never carries the line."""
+    from . import gm_journal as gj
+    from .data_loader import COMMISSIONER
+    base = Path(base_path)
+    out = {"job": mid, "code": code, "manager": manager, "kind": "journal", "journal": True,
+           "at": at.isoformat(timespec="seconds"), "entry_id": None, "reason": None,
+           "post": post_text(f"{manager}: journal entry", code, at)}
+    if not COMMISSIONER:
+        return {**out, "verdict": "needs_nick", "reason": "the league config names no commissioner: nothing was written"}
+    if manager != COMMISSIONER:
+        return {**out, "verdict": "needs_nick",
+                "reason": f"only the commissioner's GM saves to his journal: this receipt is {manager}'s, and "
+                          "nothing was written"}
+    try:
+        p = gj.parse(text)
+        if gj.applied_gm(base, code) is not None:
+            return {**out, "verdict": "already"}
+        ch = gj.add_change(base, p, at=at, gm=code)
+        gj.write_change(base, ch)
+    except gj.JournalRefused as e:
+        return {**out, "verdict": "refused", "reason": _strip_forms(e)}
+    except Exception as e:                           # noqa: BLE001 -- its message could quote the file
+        return {**out, "verdict": "needs_nick",
+                "reason": f"the engine failed while saving it ({type(e).__name__}); nothing was written"}
+    return {**out, "verdict": "applied"}
+
+
 # =============================================================================
 # Nick's issue
 # =============================================================================
@@ -342,6 +386,17 @@ def issue_payload(act: dict) -> dict:
     when = f"{at:%a %m-%d} {at:%I:%M:%S %p}".replace(" 0", " ") + " Pacific" if at else "(no time)"
     post = act.get("post") or f"GM move job {act.get('job')}"
     head = f"**GM receipt:** #{act.get('code')}, confirmed {when}. It binds from then (LEAGUE_RULES rule 17)."
+    if act.get("kind") == "journal":                 # GM5: only a NEEDS NICK one; never the line itself
+        reason = str(act.get("reason") or "not saved")
+        title = f"{NEEDS}: {post} — {reason.split(chr(10))[0]}"
+        if len(title) > TITLE_CHARS:
+            title = title[:TITLE_CHARS - 1] + "…"
+        body = [f"**GM receipt:** #{act.get('code')}, saved {when}: a journal entry from {act.get('manager')}'s GM.",
+                f"**Not saved:** {reason}",
+                "",
+                "Only the commissioner's GM saves journal entries. Nothing was written, and the line isn't in this "
+                "issue (it stays private to that chat). Close this issue."]
+        return {"title": title, "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
     if act["verdict"] in ("applied", "already"):
         lines = [head]
         if act.get("kind") == "block":
@@ -410,7 +465,8 @@ def fetch_receipts(url: str, token: str) -> list:
 
 
 def post_applied(url: str, token: str, act: dict, issue) -> dict:
-    v = "applied" if act["verdict"] in ("applied", "already") else "needs_nick"
+    v = ("applied" if act["verdict"] in ("applied", "already")
+         else "refused" if act["verdict"] == "refused" and act.get("kind") == "journal" else "needs_nick")
     return _worker("POST", url, token, "/move_applied", {
         "move": act["job"], "verdict": v, "entry_id": act.get("entry_id"),
         "issue": int(issue) if issue is not None else None, "reason": act.get("reason")})
@@ -471,29 +527,34 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
     labelled = False
     for act in actions:
         v = act.get("verdict")
-        if v not in ("applied", "already", "needs_nick") or not act.get("job"):
+        if v not in ("applied", "already", "needs_nick", "refused") or not act.get("job"):
+            continue
+        if v == "refused" and act.get("kind") != "journal":
             continue
         tag = f"GM #{act.get('code')}" if act.get("code") else f"GM move job {act['job']}"
         if v == "applied" and committed != "success":
             log(f"{tag}: applied but not saved (the commit failed): the next run applies it again")
             continue
         issue = None
-        try:
-            if not labelled:
-                _ensure_labels(repo, gh_token)
-                labelled = True
-            issue = _existing(repo, gh_token, act["code"]) if act.get("code") else None
-            if issue is None:
-                pl = issue_payload(act)
-                _, j = _github("POST", f"/repos/{repo}/issues", gh_token, pl)
-                issue = int((j or {}).get("number"))
-        except (JobError, TypeError, ValueError) as e:
-            log(f"{tag}: Nick's issue wasn't opened ({e})")
+        journal = act.get("kind") == "journal"
+        if not journal or v == "needs_nick":         # GM5: the journal is private: a NEEDS NICK issue only
+            try:
+                if not labelled:
+                    _ensure_labels(repo, gh_token)
+                    labelled = True
+                issue = _existing(repo, gh_token, act["code"]) if act.get("code") else None
+                if issue is None:
+                    pl = issue_payload(act)
+                    _, j = _github("POST", f"/repos/{repo}/issues", gh_token, pl)
+                    issue = int((j or {}).get("number"))
+            except (JobError, TypeError, ValueError) as e:
+                log(f"{tag}: Nick's issue wasn't opened ({e})")
         try:
             post_applied(url, token, act, issue)
             done += 1
-            log(f"{tag}: {'applied' if v != 'needs_nick' else 'needs Nick'}"
-                + (f", issue #{issue}" if issue is not None else ""))
+            said = ("saved to the journal" if journal else "applied") if v in ("applied", "already") \
+                else "not saved" if v == "refused" else "needs Nick"
+            log(f"{tag}: {said}" + (f", issue #{issue}" if issue is not None else ""))
         except JobError as e:
             log(f"{tag}: the Worker wasn't told ({e}); the next run tells it")
     return done
