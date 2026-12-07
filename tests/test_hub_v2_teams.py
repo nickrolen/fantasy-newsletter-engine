@@ -641,7 +641,7 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
                 assert (int(row["g"]), int(row["s"])) == (played, started)
                 if row["il"]:
                     assert "IL slot" in row["sub"] and not started
-    assert v2["last"] is None or all(c["score_a"] and c["result"].startswith("Final") for c in v2["last"]["cards"])
+    assert v2["last"] is None or all(c["score_a"] and c["result"].startswith("Final") for c in po["moved"]["last.cards"])   # S4: in the side file
     assert v2["line_text"] == p["header"]["line_text"]
     v2data.attach_players(p, po)
     now = datetime.fromisoformat(p["generated_at"]) + timedelta(minutes=5)
