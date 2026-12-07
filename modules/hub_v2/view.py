@@ -388,6 +388,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "front": {"error": fo_meta["error"], "on": m in fo_meta["teams"]},        # FO1
             "sched2": {"weeks": v2["sched"]["weeks"], "open": v2["sched"]["open"], "note": v2["sched"]["note"],
                        "team": v2["sched"]["teams"][m]},
+            "fit": v2["sched"]["teams"][m].get("fit"),                # PF1: Roster's positional-fit line
             "pending": [j["text"] for j in rb["pending"]]})
 
     # ------------------------------------------------------------------ home extras

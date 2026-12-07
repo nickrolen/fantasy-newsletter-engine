@@ -37,7 +37,14 @@ THE VOCABULARY (s.2a; one row = one player on one roster on one day)
     blunders       bench games you could have started (modules/blunders, the
                    one definition), with blunder points
     overflow       bench games no seat could take without benching a starter
-                   who played: bench games - blunders
+                   who played: bench games - blunders. PF1 splits it in two:
+      by count     overflow with every seat taken (more than 10 played: no
+                   seat at all)
+      starts lost to positions
+                   overflow while a seat stood open: no bench player who
+                   played was eligible for it (min(10, starters who played +
+                   bench games) - the most starters, the ahead measure's
+                   rule, hub_v2/ranges.Day.lost)
     bench points   everything scored on the bench (what the what-if has
                    always called bench points: every bench row that played)
     start rate     starts / roster games
@@ -52,6 +59,7 @@ raises IdentityError naming the manager, week and day)
     roster games = starts + missed games + bench games + bench zero
     missed games = dead starts + missed on the bench
     bench games  = blunders + overflow
+    overflow     = overflow by count + starts lost to positions (PF1)
     games out    = missed games + IL games
     starts lost  <= missed games (each a missed game)
 
@@ -256,6 +264,8 @@ class Counts:
     games_out: int = 0
     blunders: int = 0
     overflow: int = 0
+    overflow_count: int = 0       # PF1: overflow with every seat taken (no seat at all)
+    overflow_position: int = 0    # PF1: starts lost to positions (a seat open, nobody eligible)
     starts_lost: int = 0
     unvalued_missed: int = 0      # missed games with no value (not seated; reported)
     seats_filled: int = 0
@@ -315,6 +325,10 @@ def check_identities(c: Counts, where: str) -> None:
            where)
     _ident(c.overflow >= 0 and c.bench_games == c.blunders + c.overflow,
            f"bench games {c.bench_games} != blunders {c.blunders} + overflow {c.overflow}", where)
+    _ident(c.overflow_count >= 0 and c.overflow_position >= 0
+           and c.overflow == c.overflow_count + c.overflow_position,
+           f"overflow {c.overflow} != by count {c.overflow_count} + lost to positions {c.overflow_position}",
+           where)
     _ident(c.games_out == c.missed_games + c.il_games,
            f"games out {c.games_out} != missed {c.missed_games} + IL games {c.il_games}", where)
     _ident(c.starts_lost <= c.missed_games, f"starts lost {c.starts_lost} > missed games {c.missed_games}", where)
@@ -390,6 +404,17 @@ def day(rows: list, *, nba_day: bool, value_of: Optional[ValueOf] = None, swap: 
     c.blunders = b.count
     c.blunder_points = b.points
     c.overflow = c.bench_games - c.blunders
+    # PF1: the overflow split. After the blunders, starts + blunders seats hold a
+    # player who played (the most starters: a matroid's rank, so keeping the
+    # starters loses nothing); the rest are open. Overflow while a seat stands
+    # open is lost to positions, up to the open seats; the rest had no seat.
+    open_seats = SEATS - (c.starts + c.blunders)
+    _ident(open_seats >= 0, f"starts {c.starts} + blunders {c.blunders} > {SEATS} seats", where)
+    c.overflow_position = min(open_seats, c.overflow) if c.overflow > 0 else 0
+    c.overflow_count = c.overflow - c.overflow_position
+    _ident(c.overflow_count == 0 or open_seats == c.overflow_position,
+           f"overflow by count {c.overflow_count} with {open_seats - c.overflow_position} seat(s) still open",
+           where)
     det["blunders"] = list(b.blunders)
     # starts lost and points lost
     if value_of is not None:
@@ -810,6 +835,7 @@ NO_WINPROB = "no win-% history before 2026-27"
 NO_PROJ = "no projections before 2026-27"
 NO_CATS = "no category lines before 2026-27"
 NO_IL_SHAPE = "the IL slot count isn't recorded before 2025-26"
+NO_POSITIONS = "this season's logs lack a bench player's positions"
 
 STATS = (
     # Scoring (s.4)
@@ -836,6 +862,7 @@ STATS = (
     Stat("dead_starts", "lineups", "Dead starts", "n", "lower"),
     Stat("bench_games", "lineups", "Bench games", "n", None),
     Stat("overflow", "lineups", "Overflow", "n", None),
+    Stat("lost_to_positions", "lineups", "Starts lost to positions", "n", "lower"),     # PF1
     Stat("bench_points", "lineups", "Bench points", "pts", None),
     Stat("potential_gain", "lineups", "Potential gain", "pts", "lower"),
     Stat("lineup_cost_losses", "lineups", "Lineup-cost losses", "n", "lower"),
@@ -1188,10 +1215,15 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
     last_day = max(r.date for r in S.rows)
     fin = S.finished_weeks
     support = {}
+    # PF1: starts lost to positions reads each bench player's positions; a season whose logs lack
+    # them for a bench game that scored can't support it (every season 2017-18 on has them, 12-07)
+    nopos = any(r.bench and r.appeared and (r.fp or 0) > 0 and not r.positions for r in S.rows)
     for st in STATS:
         why = None
         if st.scope == "current" and not S.current:
             why = st.why_not
+        elif st.key == "lost_to_positions" and nopos:
+            why = NO_POSITIONS
         elif st.scope == "il_shape" and ILA is None:
             why = st.why_not
         elif st.scope == "potw" and PW is None:
@@ -1254,6 +1286,7 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
         x["dead_starts"] = c.dead_starts
         x["bench_games"] = c.bench_games
         x["overflow"] = c.overflow
+        x["lost_to_positions"] = c.overflow_position          # PF1
         x["bench_points"] = round(c.bench_points, 2)
         x["potential_gain"] = round(c.potential_gain, 2)
         lcl = []

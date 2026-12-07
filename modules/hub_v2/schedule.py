@@ -23,7 +23,8 @@ week's tiles, and Matchups > Next week's cards. The games grid stays as it is.
               after it)
       "note": the overview's note
       "teams": {manager: {"ov": [row per week], "panes": [pane per week],
-                          "pickups": {...} or None, "playoffs": {...} or None}}
+                          "pickups": {...} or None, "playoffs": {...} or None,
+                          "fit": Team > Roster's positional-fit line (PF1, hub_v2/fit) or None}}
     }   (teams moves to the side file: data.SIDE_KEYS)
     v2["next_week"] = {...} or None (after the season's last week)
 
@@ -353,6 +354,14 @@ def build(ctx: dict) -> tuple:
                 "grid": gd.week_view(src, m, gd.days_of([x]), today,
                                      dd_of=lambda d, m=m: strip_day(src, m, d, today, standins)["dd"]),
                 "heads": heads, "rows": rows})
+    # PF1: Team > Roster's line (hub_v2/fit): starts lost to positions over the grid's own days
+    # (every shown week's), the same positional_days the grid's "C empty" marks read; None when
+    # nothing is lost. The fix's Market link opens Next 3 weeks when Market has that range.
+    from . import fit as pfit
+    grid_days = [d for x in weeks for d in gd.days_of([x])[0]["days"]]
+    mk_range = "next3" if any(r.key == "next3" for r in ctx.get("range_list") or []) else None
+    for m in managers:
+        teams[m]["fit"] = pfit.team_fit(src, m, grid_days, market_range=mk_range)
     # where pickups would help: the week a pickup made now joins (rule 7)
     jw = next((x for x in weeks if x["w"] == J), None)
     if jw is not None and join is not None:

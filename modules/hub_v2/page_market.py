@@ -95,7 +95,7 @@ function mkFilter(){
   for(var b=0;b<tbs.length;b++){var vis=!tbs[b].closest('[data-mkrange]').hidden;
     var trs=tbs[b].querySelectorAll('tbody tr[data-i]');
     for(var i=0;i<trs.length;i++){var t=trs[i],ok=true;
-      if(MK.pos&&(' '+t.getAttribute('data-pos')+' ').indexOf(' '+MK.pos+' ')<0){ok=false;}
+      if(MK.pos&&!MK.pos.split(',').some(function(p){return (' '+t.getAttribute('data-pos')+' ').indexOf(' '+p+' ')>=0;})){ok=false;}
       if(MK.h&&t.getAttribute('data-h')!=='1'){ok=false;}
       if(MK.fit&&(' '+t.getAttribute('data-fit')+' ').indexOf(' '+MK.fit+' ')<0){ok=false;}
       if(MK.light&&VIEWER&&(' '+(t.getAttribute('data-light')||'')+' ').indexOf(' '+VIEWER+' ')<0){ok=false;}
@@ -120,8 +120,17 @@ function mkRoute(){
   var qi=h.indexOf('?'),q={};
   if(qi>=0){h.slice(qi+1).split('&').forEach(function(kv){var p=kv.split('=');q[p[0]]=decodeURIComponent(p[1]||'');});}
   MK.fit=q.fit||'';
+  if(q.pos!==undefined){mkPos(q.pos);}
   if(q.r){mkRange(q.r,false);}else{mkFilter();}
 }
+// PF1: ?pos=C (Team > Roster's "what would fix it"): the Position filter set from the route;
+// "PG,SG" (a tie) is one choice, "PG or SG", added to the select
+function mkPos(v){MK.pos=v||'';
+  var ss=document.querySelectorAll('[data-mkpos]');
+  for(var i=0;i<ss.length;i++){var s=ss[i],has=false;
+    for(var k=0;k<s.options.length;k++){if(s.options[k].value===MK.pos){has=true;}}
+    if(MK.pos&&!has){var o=document.createElement('option');o.value=MK.pos;o.textContent=MK.pos.split(',').join(' or ');s.appendChild(o);}
+    s.value=MK.pos;}}
 window.addEventListener('hashchange',mkRoute);
 document.addEventListener('hub:viewer',function(){mkFilter();});
 setTimeout(mkRoute,0);

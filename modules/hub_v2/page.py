@@ -64,7 +64,7 @@ from . import front_office as pfo
 TAP_CLASSES = ("lh-card", "lh-rank", "lh-issuebar", "lh-back", "lh-link", "lh-iconbtn", "v2-tap", "lh-c-hit",
                "v2-fchip", "v2-btn", "v2-pick", "v2-bar", "v2-gtile", "v2-cell", "v2-dchip", "v2-ev-hit",
                "v2-oddslink", "v2-rank-team", "v2-tc-link", "v2-mc-link",
-               "v2-fe-b") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
+               "v2-fe-b", "v2-fit-a") + pm.TAP_CLASSES + pl.TAP_CLASSES + ps.TAP_CLASSES \
     + pmg.TAP_CLASSES + pst.TAP_CLASSES + pbx.TAP_CLASSES + pfo.TAP_CLASSES
 # 4c2: the roster table's Detailed chip groups (roster.GROUPS, plus "all"): the
 # CSS shows a column when the table's data-group is one of its groups
@@ -249,6 +249,11 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-rt tr.lh-inactive .v2-sticky{background:var(--row-inactive)}
 .v2-chips{display:inline-flex;gap:var(--space-4);margin-left:var(--space-4);vertical-align:middle}
 .v2-pad{padding:var(--space-12) var(--space-14)}
+.v2-fit{display:flex;flex-direction:column;margin:0 var(--space-14) var(--space-8);padding:0 var(--space-10);border-left:var(--space-2) solid var(--status-q)}
+.v2-fit-h{display:flex;align-items:center;gap:var(--space-4);min-height:var(--tap-min)}
+.v2-fit-h .v2-fit-a{display:flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-body-size);font-weight:700;color:var(--ink);text-decoration:none}
+.v2-fit-x{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-6);font-size:var(--type-meta-size);color:var(--ink-2)}
+.v2-fit-x .v2-fit-a{display:inline-flex;align-items:center;min-height:var(--tap-min);font-weight:700;color:var(--accent)}
 .v2-keep{display:grid;grid-template-columns:var(--space-32) minmax(0,1fr) minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft)}
 .v2-keepv{font-size:var(--type-body-size);font-weight:700;text-align:right}
 .v2-move{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);padding-top:var(--space-10);align-items:start}
@@ -867,6 +872,20 @@ def _dcell(c: dict) -> str:
     return t
 
 
+def _fit(f, ids: _Ids) -> str:
+    """PF1: Team > Roster's one line above the table (hub_v2/fit's strings):
+    the starts lost to positions over the next 3 weeks, a tap to Team >
+    Schedule on the first such day, and what would fix it, with Market's
+    free agents at that position. Nothing when nothing is lost."""
+    if not f:
+        return ""
+    x = f["fix"]
+    return (f'<div class="v2-fit" data-fit-line><div class="v2-fit-h"><a class="v2-fit-a" href="{clean(f["href"])}">'
+            f'{clean(f["line"])}</a>{_info(ids, "pos_fit")}</div>'
+            f'<div class="v2-fit-x"><span>{clean(x["text"])}.</span>'
+            f'<a class="v2-fit-a" href="{clean(x["href"])}">{clean(x["link"])}</a></div></div>')
+
+
 def _roster(tp: dict, ids: _Ids) -> str:
     """The RosterTable: Simple (FPPG, GP, Proj, Next) and Detailed, whose chip
     row (Value, Form, Schedule, Health, Keeper, Profile, All) picks the columns
@@ -881,7 +900,7 @@ def _roster(tp: dict, ids: _Ids) -> str:
          f'<h2 class="lh-eyebrow">Roster</h2>{_info(ids, "proj")}'
          '<div class="lh-toggle" role="group" aria-label="Table detail"><button type="button" aria-pressed="true" '
          'data-mode="simple">Simple</button><button type="button" aria-pressed="false" data-mode="detailed">Detailed'
-         '</button></div></div>'
+         '</button></div></div>' + _fit(tp.get("fit"), ids) +
          '<div class="v2-dchips" role="tablist" aria-label="Columns" hidden>'
          + "".join(f'<button type="button" class="v2-dchip" role="tab" data-dgroup="{clean(g["key"])}" '
                    f'aria-selected="{"true" if g["key"] == g0 else "false"}">{clean(g["label"])}</button>' for g in groups)
@@ -1542,6 +1561,9 @@ function route(){
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='stats'){want='teams/'+decodeURIComponent(parts[1]);dyn='tstats';seen['team']='stats';}
   // FO1: #/teams/<m>/front -- the team page, its Front office
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='front'){want='teams/'+decodeURIComponent(parts[1]);seen['team']='front';}
+  // PF1: #/teams/<m>/schedule[/<day>] -- the team page, its Schedule, that day's tap open (Roster's line)
+  if(parts[0]==='teams'&&parts[1]&&parts[2]==='schedule'){want='teams/'+decodeURIComponent(parts[1]);dyn='tsched';
+    seen['team']='schedule';}
   // BX1: #/matchups/week/<n> (the week picker) and #/matchups/w<n>-<i>/<segment>
   if(parts[0]==='matchups'&&parts[1]==='week'){want='matchups';dyn='mweek';}
   if(parts[0]==='matchups'&&/^w\d+-\d+$/.test(parts[1]||'')&&parts[2]){want='matchups/'+parts[1];
@@ -1573,6 +1595,7 @@ function route(){
   else if(dyn==='league'&&window.lgRoute){window.lgRoute(parts.slice(1));}
   if(window.tsRoute&&want.indexOf('teams/')===0){window.tsRoute(target,dyn==='tstats'?parts:null,q);}
   if(window.foRoute&&want.indexOf('teams/')===0){window.foRoute(target);}
+  if(dyn==='tsched'&&window.sdRoute){window.sdRoute(target,parts[3]||'');}
   if(window.mwRoute&&want==='matchups'){window.mwRoute(dyn==='mweek'?(parts[2]||''):'');}
   if(window.bxRoute){window.bxRoute(target);}
   nameFit(target);

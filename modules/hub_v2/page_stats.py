@@ -41,7 +41,7 @@ SECTIONS = {
     "lineups": (("Starts", ("starts", "starts_per_week", "start_rate", "seats_filled")),
                 ("Lineup mistakes", ("blunders", "blunder_points", "dead_starts", "potential_gain",
                                      "lineup_cost_losses")),
-                ("The bench", ("bench_games", "overflow", "bench_points"))),
+                ("The bench", ("bench_games", "overflow", "lost_to_positions", "bench_points"))),   # PF1
     "health": (("What absences cost", ("points_lost", "starts_lost")),
                ("How banged up", ("missed_games", "il_games", "games_out", "out_rate")),
                ("IL slots", ("il_slot_days", "il_slot_share"))),
@@ -93,6 +93,7 @@ CSS = """
 .v2-ts-split i{display:block}
 .v2-ts-split .v2-ts-s1{background:var(--status-out)}
 .v2-ts-split .v2-ts-s2{background:var(--axis-strong)}
+.v2-ts-split .v2-ts-s3{background:var(--status-q)}
 .v2-ts-mini{display:flex;gap:var(--space-8);align-items:baseline;padding:var(--space-6) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
 .v2-ts-mini:first-of-type{border-top:0}
 .v2-ts-nm{flex:1;min-width:0}
@@ -204,14 +205,19 @@ def team_chip_html(part: dict, chip: str, team: dict, idp: str) -> str:
         o.append(_sections(chip, rows, ids))
         sp = d["lineups"]["split"]
         if sp:
+            lp = sp.get("positions") or ""           # PF1: the third part, when there is one
             o.append(_card("Bench games, split",
                            f'<div class="v2-ts-split" role="img" aria-label="{clean(sp["bench"])} bench games: '
-                           f'{clean(sp["blunders"])} blunders, {clean(sp["overflow"])} overflow">'
+                           f'{clean(sp["blunders"])} blunders, {clean(sp["overflow"])} overflow'
+                           + (f', {clean(lp)} of it lost to positions' if lp else "") + '">'
                            f'<i class="v2-ts-s1" style="width:{clean(sp["w_blunders"])}"></i>'
-                           f'<i class="v2-ts-s2" style="width:{clean(sp["w_overflow"])}"></i></div>'
+                           f'<i class="v2-ts-s2" style="width:{clean(sp["w_overflow"])}"></i>'
+                           + (f'<i class="v2-ts-s3" style="width:{clean(sp["w_positions"])}"></i>' if lp else "")
+                           + '</div>'
                            f'<span class="lh-sub">{clean(sp["blunders"])} '
                            f'{"blunder" if str(sp["blunders"]) == "1" else "blunders"} + '
-                           f'{clean(sp["overflow"])} overflow = {clean(sp["bench"])} bench games.</span>'))   # HC1 T20
+                           f'{clean(sp["overflow"])} overflow = {clean(sp["bench"])} bench games'
+                           + (f' ({clean(lp)} lost to positions)' if lp else "") + '.</span>'))   # HC1 T20
         lc = d["lineups"]["lineup_cost_losses"]
         o.append(_card("Lineup-cost losses", "".join(_mini(f"Week {x['week']}", f"lost by {x['lost_by']}",
                                                            f"{x['potential']} possible") for x in lc)

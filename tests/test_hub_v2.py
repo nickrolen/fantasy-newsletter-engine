@@ -408,7 +408,8 @@ def dyn_route(href: str) -> str:
         return "player"
     if parts[0] == "manager" and len(parts) > 2:          # MC2: #/manager/<name>/<tab> is his card's screen
         return "/".join(parts[:2])
-    if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front"):   # TS2's Stats tab, FO1's Front office
+    if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front", "schedule"):   # TS2's Stats tab,
+        # FO1's Front office, PF1's Schedule on a day (Team > Roster's positional-fit line)
         return "/".join(parts[:2])
     if parts[0] == "matchups" and len(parts) > 1 and parts[1] == "week":  # BX1: the week picker
         return "matchups"

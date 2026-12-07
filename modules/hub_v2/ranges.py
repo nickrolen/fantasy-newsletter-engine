@@ -445,6 +445,73 @@ def positional_days(src: "Source", m: str, days: Sequence[date]) -> List[dict]:
     return out
 
 
+# PF1 (what would fix it): a stand-in at one position, counted by the same
+# day_fill. Never a real player and never shown: a made-up name the fill seats
+# like anyone else, eligible at his one position (and so at that position's
+# seats: C -> C and Util; PG -> PG, G and Util), who plays every day the team
+# has a game, with no projection (the fill's ties put him last, so the starts
+# it counts are the most starters, and the team's own starters are unmoved).
+STANDIN = "\u2063stand-in"
+
+
+class _StandInInfo:
+    def __init__(self, base, entry):
+        self.base, self.entry = base, entry
+
+    def __getitem__(self, n):
+        return self.entry if n == STANDIN else self.base[n]
+
+    def get(self, n, default=None):
+        return self.entry if n == STANDIN else self.base.get(n, default)
+
+    def __contains__(self, n):
+        return n == STANDIN or n in self.base
+
+
+class StandIn:
+    """An Availability (`av`) with a stand-in on team m's roster: eligible at
+    `position` only, playing (a sure game) on each of `days`. Everything else
+    is av's own, so day_fill counts the team exactly as Team > Schedule does."""
+
+    def __init__(self, av, m: str, position: str, days):
+        from ..hub_state import Availability
+        from ..schedule_strength import SLOT_DEFINITIONS
+        if not any(position in elig for _n, elig, _c in SLOT_DEFINITIONS):
+            raise RangeError(f"a stand-in's position must be a player position (PG, SG, SF, PF, C), not {position!r}")
+        self._av = av
+        self.rosters = {**av.rosters, m: list(av.rosters.get(m, [])) + [STANDIN]}
+        self.il = av.il
+        self.info = _StandInInfo(av.info, {"positions": [position], "proj_fppg": 0.0, "nba_team": None})
+        self.team_dates = av.team_dates
+        self._days = set(days)
+        self._grid = Availability.grid_players
+
+    def grid_status(self, n, d):
+        if n == STANDIN:
+            return "plays" if d in self._days else "none"
+        return self._av.grid_status(n, d)
+
+    def grid_players(self, manager, d):
+        return self._grid(self, manager, d)
+
+
+def standin_days(src: "Source", m: str, position: str, days: Sequence[date]) -> List[dict]:
+    """PF1: what a stand-in at `position` adds on each of `days`, the team's
+    own day (Source.day) against the same day with the stand-in (day_fill on
+    StandIn): [{"d", "starts": the sure fill's starts, "with": with the
+    stand-in, "gain": with - starts}]. The stand-in plays every day of `days`
+    the team has a game (a sure player who plays); a day without one is gain 0."""
+    out = []
+    for d in days:
+        x = src.day(m, d)
+        if not x.count[0]:
+            out.append({"d": d, "starts": x.starts[0], "with": x.starts[0], "gain": 0})
+            continue
+        y = day_fill(StandIn(src.av_on(d), m, position, [d]), m, d, src.light_max, src.standins, src.nba(d))
+        out.append({"d": d, "starts": x.starts[0], "with": y.starts[0], "gain": y.starts[0] - x.starts[0]})
+    return out
+
+
 # =============================================================================
 # Part B (Advice goals handoff; 5F_NOTES item 7): a move's starts, counted
 # like Team > Schedule -- the same day_fill on a roster with the move applied

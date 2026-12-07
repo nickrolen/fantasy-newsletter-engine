@@ -110,6 +110,22 @@ button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:colum
 TAP_CLASSES = ("v2-sday",)
 
 JS = r"""
+// PF1: #/teams/<m>/schedule/<day> (Team > Roster's line): the week holding that
+// day, and its grid cell's tap open (the grid's own detail), scrolled into view
+window.sdRoute=function(scr,iso){
+  if(!iso){return;}var box=scr.querySelector('[data-sched]');if(!box){return;}
+  var c=box.querySelector('[data-swpane] .gd-c[data-gday="'+iso+'"]');if(!c){return;}
+  var pn=c.closest('[data-swpane]'),wk=pn.getAttribute('data-swpane');
+  var bs=box.querySelectorAll('[data-swk]');for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-pressed',String(bs[i].getAttribute('data-swk')===wk));}
+  var ps=box.querySelectorAll('[data-swpane]');for(var j=0;j<ps.length;j++){ps[j].hidden=ps[j]!==pn;}
+  if(c.getAttribute('aria-pressed')!=='true'){c.click();}
+  try{c.scrollIntoView({block:'center'});}catch(e){}
+};
+document.addEventListener('click',function(e){
+  var t=e.target.closest?e.target.closest('.lh-seg[data-seg="team"] button[data-pane]'):null;
+  if(!t||t.getAttribute('data-pane')==='schedule'||!/^#\/teams\/[^\/?]+\/schedule/.test(location.hash)){return;}
+  try{history.replaceState(null,'',location.hash.replace(/\/schedule.*$/,''));}catch(x){}
+});
 // 5d2 s.1: Team > Schedule -- the week chips and a day's tap (delegated: the
 // team page is a lazy screen)
 document.addEventListener('click',function(e){

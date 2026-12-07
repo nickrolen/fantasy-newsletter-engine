@@ -331,12 +331,18 @@ def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
 
 def _split(v: dict) -> Optional[dict]:
     """Bench games split into blunders + overflow: each one's share of the
-    bar (the identity bench games = blunders + overflow)."""
+    bar (the identity bench games = blunders + overflow). PF1: when the
+    overflow holds starts lost to positions (team_stats' split: overflow = by
+    count + lost to positions), the bar gains a third part ("positions": its
+    count, "w_positions": its width) and "w_overflow" is the rest of the
+    overflow (by count); "positions" is "" when there are none."""
     b, bl, ov = v.get("bench_games"), v.get("blunders"), v.get("overflow")
     if not b or bl is None or ov is None:
         return None
+    lp = int(v.get("lost_to_positions") or 0)
     return {"blunders": fmt("n", bl), "overflow": fmt("n", ov), "bench": fmt("n", b),
-            "w_blunders": f"{100.0 * bl / b:.1f}%", "w_overflow": f"{100.0 * ov / b:.1f}%"}
+            "w_blunders": f"{100.0 * bl / b:.1f}%", "w_overflow": f"{100.0 * (ov - lp) / b:.1f}%",
+            "positions": fmt("n", lp) if lp else "", "w_positions": f"{100.0 * lp / b:.1f}%" if lp else ""}
 
 
 def _all_part(st: dict, chip: str, ranks: dict) -> dict:

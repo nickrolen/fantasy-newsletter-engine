@@ -178,6 +178,14 @@ TIPS = {
 
 
 
+# PF1 (12-07): Team > Roster's positional-fit line (hub_v2/fit)
+TIPS["pos_fit"] = ("Light at a position",
+                   "Counted like Team \u203a Schedule's grid, over its three weeks: each day's best lineup from the "
+                   "players sure to play (a Q's game isn't counted). A start is lost to positions when a player "
+                   "with a game sits while a seat is empty, because no open seat fits him. The fix adds a made-up "
+                   "player of that position who plays every day you do, and counts the starts he wins back on "
+                   "those days.")
+
 # HC1 P1 (12-01): the Players list's heading kept OVR's InfoTip; it now says who is listed first
 TIPS["players"] = ("Players", "Every rostered player, and the free agents the hub names. " + TIPS["ovr"][1])
 
@@ -232,6 +240,10 @@ TEAM_STATS = {
         'Roster games played on the bench that scored.'),
     'overflow': ('Overflow',
         'Bench games no seat could take without benching a starter who played.'),
+    'lost_to_positions': ('Starts lost to positions',
+        "Overflow on days a starting seat stood empty: a player who played sat on the bench because "
+        "none of the open seats fit his positions. The rest of the overflow had no seat at all (more "
+        "than 10 played)."),                                                  # PF1
     'bench_points': ('Bench points',
         'Everything scored on the bench.'),
     'potential_gain': ('Potential gain',
