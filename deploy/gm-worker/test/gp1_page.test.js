@@ -195,9 +195,10 @@ ok("cards go to the GM as plain text ([Engine price …]), never as their JSON")
 rounds = [[start, ...tool(0, "p2", "propose_price", { moves: "+Sam Free -Theo Banks", why: "x" }), ...end("tool_use")], [start, ...txt(0, "Want it priced?"), ...end("end_turn")]];
 $("ta").value = "And Sam Free for Theo Banks?"; $("comp").dispatch("submit");
 await until(() => cards().length === 3, "a second proposal");
-cards()[2].querySelectorAll("button")[0].click();
-await until(() => /Not priced\./.test(cards()[2].textContent), "Not now");
-await until(() => env.DB.raw.prepare("SELECT COUNT(*) n FROM messages").get().n === 12, "the declined card stored");
+// GM4 (12-07): Not now is ignored while the answer is still being stored (busy), and the card shows before
+// that ends: a single click raced it. Tap until it takes, as a person would.
+await until(() => { cards()[2].querySelectorAll("button")[0]?.click(); return /Not priced\./.test(cards()[2].textContent); }, "Not now");
+await until(() => env.DB.raw.prepare("SELECT COUNT(*) n FROM messages").get().n === 13, "the declined card stored");
 assert.equal(github.length, 1);
 ok("Not now: no pricing, the card says Not priced. (stored)");
 

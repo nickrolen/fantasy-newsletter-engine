@@ -95,6 +95,10 @@ on:
         description: 'nightly only, from workflow_dispatch only: skip the time guard'
         type: boolean
         default: false
+      gm_move:
+        description: "GM4, refresh with entry only (entry.yml gm-move): a hub GM receipt's id; the move is fetched by it"
+        type: string
+        default: ''
 
 env:
   TZ: America/Los_Angeles
@@ -354,8 +358,23 @@ jobs:
           if [ -f output/nightly_runs.jsonl ]; then n="$(wc -l < output/nightly_runs.jsonl)"; fi
           echo "rows=$n" >> "$GITHUB_OUTPUT"
 
+      # -- GM4: a GM receipt's id (entry.yml gm-move), checked before it is used: 22
+      #    base64url characters and nothing else. The move is never an input here.
+      - name: The GM receipt's id
+        if: inputs.gm_move != ''
+        env:
+          GM_MOVE: ${{ inputs.gm_move }}
+        run: |
+          if ! [[ "$GM_MOVE" =~ ^[A-Za-z0-9_-]{22}$ ]]; then
+            echo "not a GM receipt id"
+            exit 1
+          fi
+
       # -- step 3a: Nick's phone entry (entry.yml). Never interpolate the title into
       #    a command: apply_entry.py reads it from the event payload.
+      # -- GM4: --gm also applies the GM Worker's receipts (the dispatched one by its
+      #    id, GM_MOVE, and every one still waiting: the catch-up), in time order with
+      #    the issues; it prints the receipt codes and verdicts only, never a move
       - name: Nick's open issues (missed entries are applied too)
         id: entry-list
         if: inputs.entry || inputs.mode == 'refresh' || inputs.mode == 'nightly'
@@ -371,9 +390,13 @@ jobs:
         if: inputs.entry || ((inputs.mode == 'refresh' || inputs.mode == 'nightly') && steps.entry-list.outcome == 'success')
         continue-on-error: ${{ !inputs.entry }}
         working-directory: engine
+        env:
+          GM_MOVE: ${{ inputs.gm_move }}
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
         run: |
           python scripts/apply_entry.py apply --event "$GITHUB_EVENT_PATH" \
-            --open-issues "$RUNNER_TEMP/open.json" --out-dir "$RUNNER_TEMP/entry" 2>&1 | tee "$RUNNER_TEMP/entry.log"
+            --open-issues "$RUNNER_TEMP/open.json" --out-dir "$RUNNER_TEMP/entry" --gm 2>&1 | tee "$RUNNER_TEMP/entry.log"
           exit "${PIPESTATUS[0]}"
 
       - name: Commit the entry to the private repo
@@ -423,9 +446,27 @@ jobs:
             if [ "$close" = 1 ]; then gh issue close "$n" --repo "$GITHUB_REPOSITORY"; fi
           done
 
+      # -- GM4: the GM receipts this run settled, after the entry's commit: Nick's
+      #    issue for each (gm-move; its title is the group-chat post, "NEEDS NICK: ..."
+      #    when the ledger refused it), deduped by the receipt code, and the Worker's
+      #    callback. A receipt whose commit failed is left waiting: the next run
+      #    applies it again. Soft: it never fails the run
+      - name: "GM moves: Nick's issues and the Worker's receipts"
+        if: always() && steps.entry.outputs.gm == 'true'
+        continue-on-error: true
+        working-directory: engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+          COMMITTED: ${{ steps.entry-commit.outcome }}
+        run: python scripts/apply_entry.py gm-finish --out-dir "$RUNNER_TEMP/entry" --committed "$COMMITTED"
+
       # 5f: the entry step died before it could answer: say so on the issue
+      #     (GM4: a GM receipt's run has no issue; the failure issue says it, and the
+      #     receipt waits for the next run)
       - name: Answer an entry step that failed
-        if: always() && inputs.entry && steps.entry.outcome == 'failure'
+        if: always() && inputs.entry && inputs.gm_move == '' && steps.entry.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           N: ${{ github.event.issue.number }}

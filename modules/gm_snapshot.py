@@ -29,6 +29,9 @@ recounted here:
                  listed; every other pick is its original team's. Each manager's
                  view: the picks he holds of others', and his own held by others;
   rules          docs/gm_agent/RULES_DIGEST.md (the league's rules, short);
+  ledger         GM4: the move ledger's last entry id and the GM receipt codes it holds
+                 (ledger_mark): the Worker drops a receipt from every GM's "Pending moves"
+                 once a snapshot's ledger carries its entry;
 GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
   season_weeks   each team's games and starts in every remaining regular-
                  season week (this week from today on), Team > Schedule's
@@ -378,6 +381,7 @@ def build(ctx, hub_state=None) -> dict:
              "trade_block": lambda: (trade_block.load(base) or {}).get("teams") or {},
              "draft_picks": lambda: draft_picks(base, ctx.managers, _season()),
              "rules": lambda: (base / RULES_FILE).read_text(encoding="utf-8"),
+             "ledger": lambda: ledger_mark(base),                                     # GM4
              "season_weeks": lambda: season_weeks(ctx, list(snap["teams"])),          # GT1
              "ratings": lambda: roster_ratings(base, snap["teams"], hub_state),                  # GT1: in the roster rows
              "calendar": lambda: all_weeks(ctx),                                      # GT1: into league
@@ -404,6 +408,15 @@ def build(ctx, hub_state=None) -> dict:
     snap["chars"] = size
     snap["core_chars"] = core
     return snap
+
+
+def ledger_mark(base) -> dict:
+    """GM4: {"last_entry": the ledger's newest entry id (0 with none), "gm_receipts": the GM receipt codes
+    it holds}: the Worker keeps a receipt in every GM's pending list until a snapshot carries it."""
+    from . import move_ledger as ml
+    ents = ml.entries(ml.read_rows(base))
+    return {"last_entry": max((e["id"] for e in ents), default=0),
+            "gm_receipts": [e["gm"] for e in ents if e.get("gm")]}
 
 
 def _slots(managers) -> dict:

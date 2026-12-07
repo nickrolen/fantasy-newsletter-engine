@@ -28,6 +28,15 @@
 //   POST /price_ack  {manager, token, job}               GP1: the page stored the result: its plain text goes
 //   GET  /price_job/<id>    (upload token)               GP1: the runner fetches the job's moves by its id
 //   POST /price_result      (upload token)               GP1: the runner's result {job, verdict, summary, result, run}
+//   POST /move_status  {manager, token}                  GM4: his moves (checks, Confirm cards, receipts)
+//   POST /move_confirm {manager, token, move}            GM4: his Confirm: the receipt (binding), the apply dispatched
+//   POST /move_cancel  {manager, token, move}            GM4: Cancel on a Confirm card
+//   POST /move_check   {manager, token, chat_id, move}   GM4: "Check again" (an expired or failed check, its same text)
+//   GET  /move_job/<id>     (upload token)               GM4: the runner fetches a check (with the pending receipts)
+//                                                        or a receipt to apply, by its id
+//   POST /move_checked      (upload token)               GM4: the check's result {job, verdict, result}
+//   GET  /move_receipts     (upload token)               GM4: the confirmed receipts not yet applied (the catch-up)
+//   POST /move_applied      (upload token)               GM4: {move, verdict: applied | needs_nick, entry_id, issue, reason}
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -50,8 +59,11 @@
 // encrypted in the browser like the turns. A page from before GC1 sends no chat_id: /history gives it his
 // newest chat and /store adds to it, so it keeps working.
 
-import { GENERAL, managerBlock, snapshotBlock } from "./prompt.js";
-import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS } from "./tools.js";
+import { GENERAL, managerBlock, snapshotBlock, movesRules } from "./prompt.js";
+import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold } from "./tools.js";
+import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkOf, claimedText, pendingText,
+  checkDispatch, moveDispatch, CHECK_TIMEOUT_S, VALID_S, PENDING_DAYS, LIST_DAYS, REDISPATCH_S, MAX_DISPATCHES,
+  RECEIPT_STATES, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage } from "./pricing.js";
 
@@ -63,6 +75,18 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // with price_read: not one of the day's messages), stores both encrypted and acks (/price_ack): the plain
 // text is deleted then, or after 24 hours undelivered. DAILY_PRICINGS a manager a day (the league clock); a
 // refusal, a failure or no result in 5 minutes gives the pricing back. One running pricing a manager.
+
+// GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
+// switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
+// routes refuse, and the GM says moves start soon). The GM proposes (propose_move): the Worker stores a
+// check job (D1 moves) and starts ask.yml (kind check) with ONLY its id; the runner fetches the move and
+// the pending receipts, runs the LEDGER'S OWN checks in a dry run (modules/gm_moves.check; no league
+// rule lives here) and posts the result. The page shows the Confirm card (15 minutes at most, or until a
+// receipt since the check touches the same player or the same manager). His Confirm stores the receipt (a
+// 4-character code and this Worker's time: the claim's time), which every GM's context lists at once
+// ("Pending moves (binding)") until a snapshot's ledger carries it, and which refuses another manager's
+// later check or Confirm for the same player on the spot; then entry.yml is started with the receipt's id
+// (the run applies it, opens Nick's issue and calls /move_applied). No cap on checks; one running a manager.
 
 export const LIMITS = {
   snapshotBytes: 400_000,
@@ -88,6 +112,8 @@ export const LIMITS = {
   packKeys: 5000,           // the pack's records in all ("done")
   maxRounds: MAX_LOOKUPS + 2,   // Claude calls per question: 5 lookups, the limit's answer, the answer
   resultBytes: 400_000,     // GP1: a POST /price_result body (the summary and gm_price.public's JSON)
+  moveResultBytes: 60_000,  // GM4: a POST /move_checked body
+  checkChars: 20_000,       // GM4: the check's stored result
   summaryChars: 60_000,     // the engine's text (an issue comment's room)
 };
 
@@ -567,7 +593,8 @@ async function addUsage(env, m, day, u, usd, lookups = 0) {
       m, day).run();
 }
 
-export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null } = {}) {
+export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null, pending = "" } = {}) {
+  const live = movesLive(env, m);
   return {
     model: env.MODEL,
     max_tokens: LIMITS.maxTokens,
@@ -577,11 +604,12 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     thinking: { type: "adaptive" },
     output_config: { effort: env.EFFORT || "medium" },
     system: [
-      { type: "text", text: GENERAL },
+      { type: "text", text: `${GENERAL}\n\n${movesRules(live)}` },        // GM4: the switch is the deployment's
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
-      { type: "text", text: managerBlock(m, today, "Nick", pricingsLeft) },
+      { type: "text", text: managerBlock(m, today, "Nick", pricingsLeft, live ? pending : "") },
     ],
-    tools: [...toolDefs(managers(env)), PROPOSE_DEF],   // the same list every call (GP1): it's in the cached prefix
+    // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live
+    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -713,11 +741,31 @@ export function converse(env, ctx, first, onEnd) {
         if (round >= LIMITS.maxRounds) { failed = "it kept looking things up"; break; }
         const results = [];
         for (const u of r.blocks.filter((b) => b.type === "tool_use")) {
+          if (u.name === MOVE) {                    // GM4: a move's check, never a lookup; his Confirm records it
+            let content, isError = false;
+            try {
+              if (!movesLive(env, ctx.manager)) throw new ToolError("Not here: moves through the GM aren't live yet. Say: \"Moves through the GM start soon; for now, post it in the group chat as usual.\"");
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a move.");
+              if (st.moveProposed || st.proposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
+              const row = await moveProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
+              st.moveProposed = true;
+              await send("move", { mid: row.id, text: row.text, kind: row.kind });
+              content = `The check is running: "${row.text}". In about a minute a Confirm card (or the engine's refusal, in `
+                + "the ledger's words) appears on his screen. Only his tap on Confirm records it, binding from that moment. "
+                + "Until then never say it's done. Say in a sentence what you proposed and that it's being checked.";
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the move's check failed to start";
+              if (!(e instanceof ToolError)) console.error("gm-worker move:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (u.name === PROPOSE) {                 // GP1: a proposal, never a lookup and never a pricing
             let content, isError = false;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
-              if (st.proposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
+              if (st.proposed || st.moveProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
               const p = await proposal(env, ctx.manager, u.input, await snapshot());
               st.proposed = true;
               await send("propose", p);
@@ -754,7 +802,7 @@ export function converse(env, ctx, first, onEnd) {
         messages.push({ role: "assistant", content: r.blocks }, { role: "user", content: results });
         moveBreakpoint(messages);
         up = await callAnthropic(env, buildRequest(env, ctx.manager, ctx.snapshotText, messages, ctx.day,
-          { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null }));
+          { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null, pending: ctx.pending || "" }));
         if (!up.ok || !up.body) {
           const kind = await failureKind(up);
           failed = kind === "billing_error" || /credit/i.test(kind) ? "out of credit" : kind;
@@ -802,15 +850,22 @@ async function handleChat(request, env, ctx, body, ip) {
     throw new HttpError(429, `you've used today's ${cap} messages: they reset at midnight Pacific`);
   }
   const counter = await pricingCounter(env, m);
+  const chatId = chatIdOf(body.chat_id);                       // GM4: where a move's card belongs
+  let pending = "";
+  if (movesLive(env, m)) {                                     // GM4: every GM sees the binding receipts
+    let snapObj = null;
+    try { snapObj = JSON.parse(snap); } catch { /* no ledger mark: every recent receipt is listed */ }
+    pending = pendingText(await pendingReceipts(env, snapObj));
+  }
   const messages = [...turns, { role: "user", content: message }];
-  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left }));
+  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending }));
   if (!up.ok || !up.body) {
     const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
   const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages, allowPropose: !read,
-    pricingsLeft: counter.left }, up, async (u, lookups) => {
+    pricingsLeft: counter.left, chatId, pending }, up, async (u, lookups) => {
     const usd = cost(env.MODEL, u);
     await addUsage(env, m, day, u, usd, lookups);
     return usd;
@@ -1011,6 +1066,351 @@ async function priceReadMessage(env, m, jobId) {
 }
 
 
+// ---------------------------------------------------------------- moves through the GM (GM4)
+
+// MOVES_LIVE: "true" (rule 17 announced: every manager), "false" (nobody), or a comma list of managers for a
+// test before the announcement (Nick: `npx wrangler deploy --var MOVES_LIVE:Nick`; the next plain deploy puts
+// wrangler.toml's value back).
+export function movesLive(env, m = null) {
+  const v = String(env.MOVES_LIVE || "").trim();
+  if (v.toLowerCase() === "true") return true;
+  if (!v || v.toLowerCase() === "false" || !m) return false;
+  return v.split(",").map((x) => x.trim()).includes(m);
+}
+
+function needLive(env, m) {
+  if (!movesLive(env, m)) throw new HttpError(403, "moves through the GM aren't live yet: post it in the group chat as usual");
+}
+
+const RECEIPTS = "('confirmed', 'applied', 'needs_nick')";
+const okDispatch = (r) => !!r && (r.status === 204 || r.status === 200);
+
+async function ghFetch(d) {
+  try { return await fetch(d.url, d.init); } catch { return null; }
+}
+
+// His move as the page shows it (his own only; the check's line, never its JSON).
+export function moveView(r) {
+  const c = checkOf(r);
+  return { id: r.id, chat_id: r.chat_id || null, kind: r.kind, text: r.text, state: r.state, created: r.created,
+    expires: r.valid_until || null, code: r.code || null, confirmed_at: r.confirmed_at || null,
+    confirmed_ms: r.confirmed_ms || null, issue: r.issue || null, reason: r.reason || null,
+    when: typeof c.when === "string" ? c.when : null, body: typeof c.body === "string" ? c.body : null,
+    warnings: Array.isArray(c.warnings) ? c.warnings.slice(0, 3).map(String) : [] };
+}
+
+async function dispatchMove(env, id) {
+  const r = await ghFetch(moveDispatch(env, id));
+  const ok = okDispatch(r);
+  await env.DB.prepare("UPDATE moves SET dispatch_tries = dispatch_tries + 1, dispatched = ?, dispatch_ok = ? WHERE id = ?")
+    .bind(nowSec(), ok ? 1 : 0, id).run();
+  return ok;
+}
+
+// Checks with no result in 5 minutes fail ("Check again"); Confirm cards past their time expire; a receipt whose
+// apply never started (GitHub down) is dispatched again a minute on, and one with no callback 45 minutes on (a run
+// GitHub dropped from the queue) once more: the apply is idempotent (the ledger's "gm" code).
+async function moveSweep(env) {
+  const now = nowSec();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE moves SET state = 'failed', finished = ?, reason = ? WHERE state = 'checking' AND created < ?")
+      .bind(now, "The check didn't come back.", now - CHECK_TIMEOUT_S),
+    env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = COALESCE(reason, ?) WHERE state = 'checked' AND valid_until < ?")
+      .bind(now, "This check has expired.", now),
+  ]);
+  if (!env.GITHUB_DISPATCH_TOKEN) return;
+  const due = await env.DB.prepare("SELECT id FROM moves WHERE state = 'confirmed' AND dispatch_tries < ? AND "
+    + "((dispatch_ok = 0 AND COALESCE(dispatched, 0) < ?) OR (dispatch_ok = 1 AND dispatched < ?)) ORDER BY confirmed_ms LIMIT 3")
+    .bind(MAX_DISPATCHES, now - 60, now - REDISPATCH_S).all();
+  for (const r of due.results || []) await dispatchMove(env, r.id);
+}
+
+// The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
+// snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
+export async function pendingReceipts(env, snap) {
+  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND confirmed_ms > ? ORDER BY confirmed_ms`)
+    .bind(Date.now() - LIST_DAYS * 86400e3).all()).results || [];
+  const last = Number(snap?.ledger?.last_entry);
+  const built = Date.parse(snap?.built_at || "") || 0;
+  return rows.filter((r) => {
+    if (r.state !== "applied") return true;
+    if (r.kind === "block") return !(built && r.applied_at && built > r.applied_at * 1000);
+    return !(Number.isFinite(last) && Number.isInteger(r.applied_entry_id) && r.applied_entry_id <= last);
+  });
+}
+
+// On the spot (12-01 design s.10.3): another manager's receipt already claims a player this move adds, by the exact
+// name (the engine's check refuses every other spelling a minute later, in the ledger's words).
+async function reservedHit(env, m, text, snap) {
+  const adds = addsOf(text).map(fold);
+  if (!adds.length) return null;
+  for (const r of await pendingReceipts(env, snap)) {
+    if (r.kind !== "move" || r.manager === m) continue;
+    for (const p of checkOf(r).adds || []) if (adds.includes(fold(p))) return claimedText(r, p);
+  }
+  return null;
+}
+
+async function startCheck(env, m, chatId, norm, snap) {
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "moves aren't set up yet: ask Nick");
+  await moveSweep(env);
+  const hit = await reservedHit(env, m, norm.text, snap);
+  if (hit) throw new HttpError(409, hit);
+  const id = newChatId();
+  try {
+    await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created) VALUES (?, ?, ?, ?, ?, 'checking', ?)")
+      .bind(id, m, chatId, norm.kind, norm.text, nowSec()).run();
+  } catch (e) {
+    if (/UNIQUE|constraint/i.test(String(e?.message))) throw new HttpError(409, "a check is already running for you: its card lands here soon");
+    throw e;
+  }
+  const r = await ghFetch(checkDispatch(env, id));
+  if (!okDispatch(r)) {
+    await env.DB.prepare("UPDATE moves SET state = 'failed', finished = ?, reason = ? WHERE id = ?")
+      .bind(nowSec(), "The check couldn't start.", id).run();
+    if (rateLimited(r)) throw new HttpError(503, "GitHub is busy right now: try again in a few minutes");
+    throw new HttpError(502, `the check couldn't start (${r ? `GitHub answered ${r.status}` : "GitHub didn't answer"})`);
+  }
+  return env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+}
+
+// The GM's propose_move: his own move in the grammar's shape; everything else is the engine's.
+async function moveProposal(env, m, input, chatId, snap) {
+  let norm;
+  try { norm = normMove(managers(env), m, input?.move); } catch (e) {
+    if (e instanceof MoveRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+  if (typeof input?.why !== "string" || !input.why.trim() || input.why.length > MOVE_WHY_CHARS * 4) {
+    throw new ToolError("Not proposed: say in a sentence what he asked for (why).");
+  }
+  try { return await startCheck(env, m, chatId, norm, snap); } catch (e) {
+    if (e instanceof HttpError) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+}
+
+// A receipt confirmed since this check that touches the same player, or the same manager's moves (or block), and
+// that the check didn't see: his card can't stand (the oldest such receipt, with the player they share).
+const CONFLICT = `o.id != ?1 AND o.kind = ?2 AND o.state IN ${RECEIPTS} AND o.confirmed_ms > ?3 `
+  + "AND o.code NOT IN (SELECT value FROM json_each(?4)) AND (o.manager = ?5 OR EXISTS (SELECT 1 FROM move_players a "
+  + "JOIN move_players b ON a.player = b.player WHERE a.move_id = o.id AND b.move_id = ?1))";
+
+async function conflictOf(env, row) {
+  return env.DB.prepare("SELECT o.*, (SELECT a.player FROM move_players a JOIN move_players b ON a.player = b.player "
+    + `WHERE a.move_id = o.id AND b.move_id = ?1 LIMIT 1) AS shared FROM moves o WHERE ${CONFLICT} ORDER BY o.confirmed_ms LIMIT 1`)
+    .bind(row.id, row.kind, Date.now() - PENDING_DAYS * 86400e3, row.pending_codes || "[]", row.manager).first();
+}
+
+function conflictText(c, m) {
+  return c.manager !== m && c.shared ? `${claimedText(c, c.shared)}: check again`
+    : `your move GM #${c.code}, confirmed since this check, changes it: check again`;
+}
+
+async function expireMove(env, id, why) {
+  await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE id = ? AND state = 'checked'")
+    .bind(nowSec(), why, id).run();
+}
+
+function stateText(r) {
+  return { checking: "it's still being checked", refused: "the engine refused it", failed: "its check didn't come back: check again",
+    expired: `this check has expired${r.reason ? ` (${r.reason})` : ""}: check again`, cancelled: "you cancelled it",
+    confirmed: `it's already confirmed (GM #${r.code})`, applied: `it's already confirmed (GM #${r.code})`,
+    needs_nick: `it's already confirmed (GM #${r.code})` }[r.state] || `it is ${r.state}`;
+}
+
+async function handleMoveStatus(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  if (!movesLive(env, m)) return { live: false, moves: [] };
+  await moveSweep(env);
+  const rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND (created > ? OR state IN ('checking', 'checked', 'confirmed')) "
+    + "ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
+  for (const r of rows) {
+    if (r.state !== "checked") continue;
+    const c = await conflictOf(env, r);                   // his card expires as soon as a receipt makes it stale
+    if (c) { r.reason = conflictText(c, m); await expireMove(env, r.id, r.reason); r.state = "expired"; }
+  }
+  return { live: true, moves: rows.map(moveView) };
+}
+
+async function handleMoveConfirm(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needLive(env, m);
+  const id = jobIdOf(body.move);
+  await moveSweep(env);
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
+  if (!row) throw new HttpError(404, "no such move");
+  if (row.state !== "checked") throw new HttpError(409, stateText(row));
+  const c = await conflictOf(env, row);
+  if (c) {
+    const why = conflictText(c, m);
+    await expireMove(env, id, why);
+    throw new HttpError(409, why);
+  }
+  // One statement: confirmed only while still checked, in time, and no conflicting receipt (two taps at once,
+  // or two managers at once: the second finds the first's receipt). The code is unique; a clash draws another.
+  const ms = Date.now();
+  let got = null;
+  for (let i = 0; i < 8 && !got; i++) {
+    try {
+      got = await env.DB.prepare("UPDATE moves SET state = 'confirmed', code = ?6, confirmed_ms = ?7, confirmed_at = ?8, "
+        + `dispatch_tries = 0, dispatch_ok = 0 WHERE id = ?1 AND manager = ?5 AND state = 'checked' AND valid_until >= ?9 `
+        + `AND NOT EXISTS (SELECT 1 FROM moves o WHERE ${CONFLICT}) RETURNING *`)
+        .bind(id, row.kind, ms - PENDING_DAYS * 86400e3, row.pending_codes || "[]", m, newCode(), ms,
+          new Date(ms).toISOString(), nowSec()).first();
+      if (!got) break;
+    } catch (e) {
+      if (!/UNIQUE|constraint/i.test(String(e?.message))) throw e;
+    }
+  }
+  if (!got) {
+    const now = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+    const c2 = now?.state === "checked" ? await conflictOf(env, now) : null;
+    if (c2) { const why = conflictText(c2, m); await expireMove(env, id, why); throw new HttpError(409, why); }
+    if (now?.state === "checked") { await expireMove(env, id, "This check has expired."); throw new HttpError(409, "this check has expired: check again"); }
+    throw new HttpError(409, stateText(now || row));
+  }
+  // the player is reserved now (every GM's context, every check); the apply starts (the sweep retries a refusal)
+  if (env.GITHUB_DISPATCH_TOKEN) await dispatchMove(env, id);
+  return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
+}
+
+async function handleMoveCancel(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const id = jobIdOf(body.move);
+  const r = await env.DB.prepare("UPDATE moves SET state = 'cancelled', finished = ? WHERE id = ? AND manager = ? "
+    + "AND state IN ('checking', 'checked') RETURNING *").bind(nowSec(), id, m).first();
+  if (!r) {
+    const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
+    if (!row) throw new HttpError(404, "no such move");
+    throw new HttpError(409, stateText(row));
+  }
+  return { move: moveView(r) };
+}
+
+async function handleMoveCheck(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needLive(env, m);
+  const id = jobIdOf(body.move);
+  const old = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
+  if (!old) throw new HttpError(404, "no such move");
+  if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
+  let snap = null;
+  try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the engine still checks */ }
+  const row = await startCheck(env, m, chatIdOf(body.chat_id) ?? old.chat_id, { kind: old.kind, text: old.text }, snap);
+  return { move: moveView(row) };
+}
+
+// The runner: a check (the move and the pending receipts it must respect) or a receipt to apply, by its id.
+async function handleMoveJob(request, env, id) {
+  await uploadAuth(request, env);
+  jobIdOf(id);
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "no such move");
+  if (row.state === "checking") {
+    if (row.created < nowSec() - CHECK_TIMEOUT_S) {
+      await env.DB.prepare("UPDATE moves SET state = 'failed', finished = ?, reason = ? WHERE id = ? AND state = 'checking'")
+        .bind(nowSec(), "The check didn't come back.", id).run();
+      throw new HttpError(409, "the check timed out");
+    }
+    const pend = (await env.DB.prepare(`SELECT id, code, manager, kind, text, confirmed_at FROM moves WHERE state IN ${RECEIPTS} `
+      + "AND kind = 'move' AND confirmed_ms > ? ORDER BY confirmed_ms LIMIT 200").bind(Date.now() - PENDING_DAYS * 86400e3).all()).results || [];
+    // the receipts this check saw: any other one confirmed later makes its card stale (conflictOf)
+    await env.DB.prepare("UPDATE moves SET fetched = COALESCE(fetched, ?), pending_codes = ? WHERE id = ? AND state = 'checking'")
+      .bind(nowSec(), JSON.stringify(pend.map((x) => x.code)), id).run();
+    return { purpose: "check", id: row.id, manager: row.manager, kind: row.kind, text: row.text, pending: pend };
+  }
+  if (RECEIPT_STATES.includes(row.state)) {
+    return { purpose: "apply", id: row.id, code: row.code, manager: row.manager, kind: row.kind, text: row.text,
+      confirmed_at: row.confirmed_at, state: row.state, post_body: checkOf(row).post_body || null };
+  }
+  throw new HttpError(409, `the move is ${row.state}`);
+}
+
+const KEEP = ["kind", "manager", "text", "body", "what", "when", "post_body", "joins", "claim_week", "window_week", "adds",
+  "adds_left", "il_slot", "players", "warnings", "checks", "pending_seen", "pending_skipped", "checked_at", "valid_until"];
+
+// The check's result: ok -> checked (the Confirm card), refused -> refused (the ledger's words), error -> failed.
+async function handleMoveChecked(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, LIMITS.moveResultBytes);
+  const id = jobIdOf(b.job);
+  if (!["ok", "refused", "error"].includes(b.verdict)) throw new HttpError(400, "verdict is ok, refused or error");
+  const res = b.result;
+  if (!res || typeof res !== "object" || Array.isArray(res)) throw new HttpError(400, "bad result");
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "no such move");
+  if (row.state !== "checking") throw new HttpError(409, `the move is ${row.state}: dropped`);
+  const now = nowSec();
+  if (row.created < now - CHECK_TIMEOUT_S) {
+    await env.DB.prepare("UPDATE moves SET state = 'failed', finished = ?, reason = ? WHERE id = ? AND state = 'checking'")
+      .bind(now, "The check didn't come back.", id).run();
+    throw new HttpError(409, "too late: the check timed out");
+  }
+  if (b.verdict !== "ok") {
+    const why = b.verdict === "refused" ? String(res.reason || "The engine refused it.").slice(0, 600) : "The check failed in the engine.";
+    await env.DB.prepare("UPDATE moves SET state = ?, finished = ?, reason = ? WHERE id = ? AND state = 'checking'")
+      .bind(b.verdict === "refused" ? "refused" : "failed", now, why, id).run();
+    return { stored: b.verdict === "refused" ? "refused" : "failed" };
+  }
+  // the engine's text is his own team's (the same rule the apply enforces), and its kind is the proposal's
+  const head = row.kind === "block" ? `Block: ${row.manager} ` : `${row.manager} move: `;
+  if (res.kind !== row.kind || res.manager !== row.manager || typeof res.text !== "string" || !res.text.startsWith(head)
+    || res.text.length > 400 || /[\u0000-\u001f]/.test(res.text)) throw new HttpError(400, "the result isn't this move's");
+  const players = Array.isArray(res.players) ? res.players : [];
+  if (players.length > 30 || players.some((p) => typeof p !== "string" || !p || p.length > 80)) throw new HttpError(400, "bad players");
+  const until = Math.floor(Date.parse(String(res.valid_until || "")) / 1000);
+  if (!Number.isFinite(until)) throw new HttpError(400, "bad valid_until");
+  const keep = {};
+  for (const k of KEEP) if (res[k] !== undefined) keep[k] = res[k];
+  const text = JSON.stringify(keep);
+  if (text.length > LIMITS.checkChars) throw new HttpError(413, "the check's result is too large");
+  const stmts = [env.DB.prepare("UPDATE moves SET state = 'checked', text = ?, check_json = ?, checked_at = ?, valid_until = ? "
+    + "WHERE id = ? AND state = 'checking'").bind(res.text, text, now, Math.min(until, now + VALID_S), id)];
+  for (const p of new Set(players)) stmts.push(env.DB.prepare("INSERT OR IGNORE INTO move_players (move_id, player) VALUES (?, ?)").bind(id, p));
+  await env.DB.batch(stmts);
+  return { stored: "checked" };
+}
+
+// The catch-up: every confirmed receipt not yet applied, oldest first (any run's apply step takes them all).
+async function handleMoveReceipts(request, env) {
+  await uploadAuth(request, env);
+  const r = (await env.DB.prepare("SELECT id, code, manager, kind, text, confirmed_at, check_json FROM moves WHERE state = 'confirmed' "
+    + "ORDER BY confirmed_ms LIMIT 50").all()).results || [];
+  return { receipts: r.map((x) => ({ id: x.id, code: x.code, manager: x.manager, kind: x.kind, text: x.text,
+    confirmed_at: x.confirmed_at, post_body: checkOf(x).post_body || null })) };
+}
+
+// The apply's callback: applied (the ledger entry, Nick's issue) or needs Nick (the ledger refused it: a race
+// outside the GM; Nick rules). Applied is final.
+async function handleMoveApplied(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, LIMITS.bodyBytes);
+  const id = jobIdOf(b.move);
+  if (!["applied", "needs_nick"].includes(b.verdict)) throw new HttpError(400, "verdict is applied or needs_nick");
+  const intOrNull = (v, what) => {
+    if (v === undefined || v === null) return null;
+    if (!Number.isInteger(v) || v < 1) throw new HttpError(400, `bad ${what}`);
+    return v;
+  };
+  const entry = intOrNull(b.entry_id, "entry_id"), issue = intOrNull(b.issue, "issue");
+  const row = await env.DB.prepare("SELECT state FROM moves WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "no such move");
+  if (!RECEIPT_STATES.includes(row.state)) throw new HttpError(409, `the move is ${row.state}`);
+  if (b.verdict === "applied") {
+    await env.DB.prepare("UPDATE moves SET state = 'applied', applied_entry_id = COALESCE(?, applied_entry_id), "
+      + "issue = COALESCE(?, issue), applied_at = COALESCE(applied_at, ?), reason = NULL WHERE id = ?").bind(entry, issue, nowSec(), id).run();
+    return { stored: "applied" };
+  }
+  if (row.state === "applied") {                          // applied is final; only a missing issue number is kept
+    await env.DB.prepare("UPDATE moves SET issue = COALESCE(issue, ?) WHERE id = ?").bind(issue, id).run();
+    return { stored: "applied" };
+  }
+  await env.DB.prepare("UPDATE moves SET state = 'needs_nick', reason = ?, issue = COALESCE(?, issue), finished = ? WHERE id = ?")
+    .bind(String(b.reason || "not applied").slice(0, 600), issue, nowSec(), id).run();
+  return { stored: "needs_nick" };
+}
+
 // ---------------------------------------------------------------- the router
 
 export default {
@@ -1033,10 +1433,22 @@ export default {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handlePriceJob(request, env, url.pathname.slice("/price_job/".length)));
       }
+      if (request.method === "GET" && url.pathname.startsWith("/move_job/")) {    // GM4: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleMoveJob(request, env, url.pathname.slice("/move_job/".length)));
+      }
+      if (request.method === "GET" && url.pathname === "/move_receipts") {        // GM4: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleMoveReceipts(request, env));
+      }
       if (request.method !== "POST") throw new HttpError(404, "not found");
       if (url.pathname === "/price_result") {                                      // GP1: the runner
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handlePriceResult(request, env));
+      }
+      if (url.pathname === "/move_checked" || url.pathname === "/move_applied") {   // GM4: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, url.pathname === "/move_checked" ? await handleMoveChecked(request, env) : await handleMoveApplied(request, env));
       }
       if (url.pathname === "/snapshot") {
         if (origin) throw new HttpError(403, "not from a browser");
@@ -1059,6 +1471,10 @@ export default {
         case "/price": return json(200, await handlePrice(env, body, ip));
         case "/price_status": return json(200, await handlePriceStatus(env, body, ip));
         case "/price_ack": return json(200, await handlePriceAck(env, body, ip));
+        case "/move_status": return json(200, await handleMoveStatus(env, body, ip));
+        case "/move_confirm": return json(200, await handleMoveConfirm(env, body, ip));
+        case "/move_cancel": return json(200, await handleMoveCancel(env, body, ip));
+        case "/move_check": return json(200, await handleMoveCheck(env, body, ip));
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

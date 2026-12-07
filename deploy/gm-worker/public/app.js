@@ -20,6 +20,11 @@
 // every 10 s, and on opening and on coming back); the result card and the GM's read land in the chat
 // (stored encrypted, as assistant turns: pricing.js's cards), then /price_ack deletes the plain text on the
 // Worker. "Pricings left today: N of 3" stays under the chat box.
+// GM4 (12-07; LEAGUE_RULES rule 17): moves through the GM, once Nick switches them on. A propose_move event
+// draws a move card under the answer ("Checking … About a minute."); the page polls /move_status while a check
+// runs; then the card becomes the Confirm card (Cancel / Confirm, "can't be undone", good for 15 minutes), the
+// ledger's refusal, or "Check again". His Confirm (/move_confirm) is the receipt: "Done: GM #K7Q2, 2:14 PM. Nick
+// will post it in the group chat." How it ended is stored once as an "mdone" card (moves.js), encrypted.
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
 import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle, openTitle } from "./chats.js";
@@ -28,6 +33,7 @@ import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText } from "./pricing.js";
+import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -47,6 +53,10 @@ let pricing = { left: null, cap: 3 };   // GP1: his pricings today (the Worker's
 let jobs = [];                // GP1: his pricings not yet delivered (running, or back and waiting)
 let pollT = null;
 const delivering = new Set();
+const mviews = new Map();     // GM4: the Worker's view of each of his moves, by id
+const moveEls = new Map();    // GM4: mid -> [card, box] on screen
+const mstoring = new Set();   // GM4: outcomes being stored
+let mpollT = null;
 const now = () => Date.now();
 
 class ApiError extends Error {
@@ -287,6 +297,7 @@ function renderAll(lost = 0) {
   m.textContent = "";
   if (lost) m.append(el("div", "cap", `${lost} older message${lost > 1 ? "s" : ""} couldn't be opened.`));
   proposeEls.clear();
+  moveEls.clear();
   if (!turns.length) m.append(helloEl());
   for (const t of turns) {
     const c = t.role === "assistant" ? parseCard(t.text) : null;     // GP1: a pricing card
@@ -345,6 +356,7 @@ async function loadChat(id, onOpen = false, noPoll = false) {
   setTitle();
   renderAll(lost);
   if (!noPoll) poll();          // GP1: running pricings, and any that came back while he was away
+  mpoll();                      // GM4: his moves' checks and Confirm cards
 }
 
 // A new, empty chat: the hello and the starter questions. The Worker keeps it from its first answer on.
@@ -358,12 +370,14 @@ async function startNew(focus = true) {
   renderAll();
   if (focus) $("ta").focus({ preventScroll: true });
   poll();
+  mpoll();
 }
 
 async function signOut(message = "") {
   await dropSession();
   me = null; turns = []; chat = { id: null, title: "", stored: false };
   clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
+  clearTimeout(mpollT); mpollT = null; mviews.clear();
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
     const c = await loadConfig();
     if (c) { cfg = c; buildWho(); }
@@ -387,7 +401,7 @@ function setSend() {
 // One answer from /chat, streamed into bubble (GP1: shared by a question and the GM's read of a pricing).
 // onPropose(p): the GM proposed a pricing (the confirm card goes under the bubble). count: the message
 // counts against the day's (a read doesn't). Returns {answer, stop, done, failed, status, paint}.
-async function stream(body, bubble, { onPropose = null, count = true } = {}) {
+async function stream(body, bubble, { onPropose = null, onMove = null, count = true } = {}) {
   let answer = "", stop = null, done = false, failed = null, frame = 0, status = "", errStatus = 0;
   const paint = (final = false) => {
     frame = 0;
@@ -432,6 +446,8 @@ async function stream(body, bubble, { onPropose = null, count = true } = {}) {
           else if (d.thinking) say("Thinking…");
         } else if (ev === "propose") {
           if (onPropose && d && isChatId(d.pid) && typeof d.moves === "string") onPropose(d);
+        } else if (ev === "move") {           // GM4: a move's check started: its card goes under the answer
+          if (onMove && d && isChatId(d.mid) && typeof d.text === "string") onMove(d);
         } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
@@ -476,13 +492,23 @@ async function ask(raw) {
   const who = me, open0 = chat;           // the open chat: only its turns go with the question
   const prior = fitTurns(turns.map(forModel), text, who.manager, who.token);
   let proposed = null, propEl = null;
-  const r = await stream({ manager: who.manager, token: who.token, turns: prior, message: text }, bubble, {
+  const r = await stream({ manager: who.manager, token: who.token, chat_id: open0.id, turns: prior, message: text }, bubble, {
     onPropose: (d) => {                   // GP1: the confirm card, under the GM's answer
       if (proposed) return;
       proposed = { kind: "propose", pid: d.pid, moves: String(d.moves).slice(0, 400), when: String(d.when || "").slice(0, 120) };
       propEl = cardEl(proposed);
       bubble.after(propEl);
       scrollEnd();
+    },
+    onMove: (d) => {                      // GM4: the move card ("Checking…"), under the GM's answer
+      if (proposed) return;
+      proposed = { kind: "move", mid: d.mid, text: String(d.text).slice(0, 400) };
+      mviews.set(d.mid, { id: d.mid, text: proposed.text, state: "checking" });
+      propEl = cardEl(proposed);
+      bubble.after(propEl);
+      scrollEnd();
+      clearTimeout(mpollT);
+      mpollT = setTimeout(mpoll, MPOLL_MS);
     } });
   let failed = r.failed;
   if (r.errStatus === 401 && me === who) { busy = false; setSend(); return signOut("Your passphrase changed. Sign in again."); }
@@ -575,6 +601,8 @@ const proposeEls = new Map();   // pid -> [card, footer]
 function refreshPropose() { for (const [, [c, f]] of proposeEls) footFor(c, f); }
 
 function cardEl(c) {
+  if (c.kind === "move") return moveEl(c);                     // GM4
+  if (c.kind === "mdone") return document.createDocumentFragment();   // shown on its move card
   const wrap = el("div", "gmcard");
   const box = el("div", "pcard");
   if (c.kind === "propose") {
@@ -749,6 +777,162 @@ async function poll() {
   if (jobs.some(live)) pollT = setTimeout(poll, POLL_MS);
 }
 
+// ------------------------------------------------------------ moves through the GM (GM4)
+
+const moveDone = (mid) => {
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const c = turns[i].role === "assistant" ? parseCard(turns[i].text) : null;
+    if (c && c.kind === "mdone" && c.mid === mid) return c;
+  }
+  return null;
+};
+// a later move card with the same text: he checked it again below
+const checkedAgain = (card) => {
+  let after = false;
+  for (const t of turns) {
+    const c = t.role === "assistant" ? parseCard(t.text) : null;
+    if (!c || c.kind !== "move") continue;
+    if (c.mid === card.mid) { after = true; continue; }
+    if (after && moveBody(c.text) === moveBody(mviews.get(card.mid)?.text || card.text)) return true;
+  }
+  return false;
+};
+
+function moveEl(c) {
+  const wrap = el("div", "gmcard");
+  wrap.dataset.mid = c.mid;
+  const box = el("div", "pcard mcard");
+  wrap.append(box);
+  moveEls.set(c.mid, [c, box]);
+  drawMove(c, box);
+  return wrap;
+}
+
+function drawMove(c, box, err = "") {
+  const v = mviews.get(c.mid) || null;
+  const view = moveCardView(c, v, moveDone(c.mid), Date.now() / 1000, checkedAgain(c));
+  box.textContent = "";
+  box.className = `pcard mcard${view.spin ? " pend" : ""}${view.tone ? ` m${view.tone}` : ""}`;
+  if (view.spin) { const sp = el("span", "spin"); sp.setAttribute("aria-hidden", "true"); box.append(sp); }
+  const t = el("div");
+  t.append(el("p", "ph", view.head));
+  if (/^Trade block:/.test(view.text)) t.append(el("p", "mv", view.text));
+  else t.append(partsEl(view.text));
+  if (view.line) t.append(el("p", "pwhen", view.line));
+  if (view.reason) t.append(el("p", "preason", view.reason));
+  if (view.note) t.append(el("p", "psm", view.note));
+  if (view.buttons.length) {
+    const row = el("div", "pbtns");
+    for (const b of view.buttons) {
+      const [label, cls, fn] = { cancel: ["Cancel", "btn sec", cancelMove], confirm: ["Confirm", "btn", confirmMove],
+        again: ["Check again", "btn sec", checkAgain] }[b];
+      const x = el("button", cls, label);
+      x.type = "button";
+      x.addEventListener("click", () => fn(c, box));
+      row.append(x);
+    }
+    t.append(row);
+  }
+  if (err) t.append(el("p", "perr", err));
+  box.append(t);
+}
+
+function redrawMoves() { for (const [, [c, box]] of moveEls) drawMove(c, box); }
+
+// How a move ended, stored once in its chat (encrypted), so the card and the GM keep it.
+async function storeOutcome(c, v) {
+  const out = moveOutcome(c, v);
+  if (!out || !me || moveDone(c.mid) || mstoring.has(c.mid)) return;
+  if (!turns.some((t) => t.role === "assistant" && parseCard(t.text)?.mid === c.mid)) return;   // not this chat's
+  mstoring.add(c.mid);
+  const who = me, open0 = chat;
+  turns.push({ role: "assistant", text: cardTurn(out) });
+  try {
+    await api("/store", { manager: who.manager, token: who.token, chat_id: open0.id,
+      turns: await sealTurns(who, [["assistant", cardTurn(out)]]) });
+  } catch { /* the card shows it; the next load asks the Worker again */ }
+  mstoring.delete(c.mid);
+}
+
+async function confirmMove(c, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/move_confirm", { manager: who.manager, token: who.token, move: c.mid });
+    if (me !== who) return;
+    if (r.move) mviews.set(c.mid, r.move);
+    drawMove(c, box);
+    await storeOutcome(c, r.move);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await mpoll(true);
+    drawMove(c, box, e.message);
+  }
+}
+
+async function cancelMove(c, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/move_cancel", { manager: who.manager, token: who.token, move: c.mid });
+    if (me !== who) return;
+    if (r.move) mviews.set(c.mid, r.move);
+    drawMove(c, box);
+    await storeOutcome(c, r.move);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    drawMove(c, box, e.message);
+  }
+}
+
+// The same move, checked again (the Worker keeps its text): a new card at the end of the chat.
+async function checkAgain(c, box) {
+  if (!me || busy) return;
+  const who = me, open0 = chat;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/move_check", { manager: who.manager, token: who.token, move: c.mid, chat_id: open0.id });
+    if (me !== who || !r.move || !isChatId(r.move.id)) return;
+    const card = { kind: "move", mid: r.move.id, text: String(r.move.text || c.text).slice(0, 400) };
+    mviews.set(card.mid, r.move);
+    turns.push({ role: "assistant", text: cardTurn(card) });
+    $("msgs").append(cardEl(card));
+    drawMove(c, box);
+    scrollEnd(true);
+    clearTimeout(mpollT);
+    mpollT = setTimeout(mpoll, MPOLL_MS);
+    await api("/store", { manager: who.manager, token: who.token, chat_id: open0.id,
+      turns: await sealTurns(who, [["assistant", cardTurn(card)]]) });
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    drawMove(c, box, e.message);
+  }
+}
+
+// His moves: checks running, Confirm cards waiting, receipts. Every 10 s while a check runs, 30 s while a card
+// waits; on opening a chat and on coming back to the page.
+async function mpoll(once = false) {
+  if (!once) { clearTimeout(mpollT); mpollT = null; }
+  if (!me) return;
+  const who = me;
+  let r;
+  try { r = await api("/move_status", { manager: who.manager, token: who.token }); } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    if (!once && moveEls.size) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
+    return;
+  }
+  if (me !== who) return;
+  const list = Array.isArray(r.moves) ? r.moves.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
+  for (const v of list) mviews.set(v.id, v);
+  redrawMoves();
+  for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
+  if (once) return;
+  if (list.some((v) => v.state === "checking")) mpollT = setTimeout(mpoll, MPOLL_MS);
+  else if (list.some((v) => v.state === "checked")) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
+}
+
 // ------------------------------------------------------------ the menu and the sheet
 
 function closeMenu() {
@@ -853,6 +1037,7 @@ function askDelete(id) {
 function onVisible() {
   if (document.visibilityState !== "visible" || !me || busy || !$("v-chat") || $("v-chat").hidden) return;
   poll();                       // GP1: a pricing may have come back while he was away
+  mpoll();                      // GM4: a move's check may have come back
   if (chat.stored && needsFresh(lastAt, now())) startNew(false);
 }
 

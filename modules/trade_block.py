@@ -232,6 +232,14 @@ def read_history(base) -> list:
     return rows
 
 
+def applied_gm(base, code: str):
+    """The history row a hub GM receipt (GM4: by "GM #<code>") wrote, or None."""
+    for r in read_history(base):
+        if str(r.get("by") or "") == f"GM #{code}":
+            return r
+    return None
+
+
 def applied_issue(base, issue: int):
     """The history row that applied phone issue #issue, or None."""
     for r in read_history(base):
@@ -334,11 +342,13 @@ def md(day: str) -> str:
 # an entry
 # =============================================================================
 
-def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by: str = None) -> dict:
+def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by: str = None,
+          dry_run: bool = False) -> dict:
     """Apply a parsed "Block:" entry (phone_entries.parse_title, kind "block").
     Returns {"manager", "action", "players" (resolved), "before" (his team),
     "after", "moved", "notes", "cause", "row"}. Refusals raise BlockRefused
-    and write nothing."""
+    and write nothing. dry_run (GM4: a hub GM's check, modules/gm_moves): every
+    check, nothing written ("row" None) -- the same function the apply runs."""
     from . import move_ledger as ml
     deadline = ml.trade_deadline()
     if now.date() > deadline:
@@ -394,8 +404,8 @@ def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by:
         new["teams"][m] = {"mode": "neutral", "mode_set": day, "untouchable": [], "block": []}
     else:
         raise TradeBlockError(f"unknown trade-block action {action!r}")
-    row = write_change(base, blob, new, action=action, by=by or f"issue #{issue}", now=now,
-                       issue=issue, moved=moved)
+    row = None if dry_run else write_change(base, blob, new, action=action, by=by or f"issue #{issue}",
+                                            now=now, issue=issue, moved=moved)
     return {"manager": m, "action": action, "players": names, "mode": parsed.get("mode"),
             "before": blob["teams"][m], "after": new["teams"][m], "moved": moved, "notes": notes,
             "cause": cause_of(m, action, names, parsed.get("mode")), "row": row}

@@ -18,11 +18,31 @@
 # issue gets one comment and nothing else. The workflows' own issues (the
 # failure, ledger, schedule and passed-return issues, opened with the workflow
 # token) are never entries; GitHub does not even fire this for them.
+#
+# GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): a move a
+# manager CONFIRMED through his hub GM. The GM Worker starts this workflow by workflow_dispatch
+# with ONE input, `move`: the receipt's id (22 base64url characters, checked before use). The
+# move itself is never an input, an env value or a log line: the gm-move job runs run.yml (mode
+# refresh, entry: true) with that id; scripts/apply_entry.py fetches the receipt from the Worker
+# with the upload token (a forged id is refused there and applies nothing), applies it as a
+# phone `Move:` entry is applied (move_ledger.add, claimed_at = the receipt's time), commits,
+# opens Nick's issue (labelled gm-move; its title is the post he pastes into the group chat)
+# and tells the Worker. The usual refresh follows. Why entry.yml and not run.yml directly: the
+# dispatch needs a top-level workflow, and this one already holds the entry jobs and their
+# token (contents: write to commit the ledger, issues: write for Nick's issue), so the move
+# takes the one run definition and its queue (the newsletter-state group) like any entry.
+# The issue jobs below never run on a dispatch, and the gm-move job never on an issue.
 name: Entry
 
 on:
   issues:
     types: [opened, edited]
+  workflow_dispatch:
+    inputs:
+      move:
+        description: "GM4: a hub GM receipt's id (the GM Worker starts this; the move is fetched by the id)"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -31,6 +51,7 @@ permissions:
 jobs:
   refuse:
     if: >-
+      github.event_name == 'issues' &&
       github.event.issue.user.login != 'github-actions[bot]' &&
       (github.event.issue.user.login != 'nickrolen' || github.event.sender.login != 'nickrolen') &&
       (github.event.action == 'opened' || github.event.changes.title)
@@ -50,10 +71,24 @@ jobs:
 
   entry:
     if: >-
+      github.event_name == 'issues' &&
       github.event.issue.user.login == 'nickrolen' && github.event.sender.login == 'nickrolen' &&
       (github.event.action == 'opened' || github.event.changes.title)
     uses: ./.github/workflows/run.yml
     with:
       mode: refresh
       entry: true
+    secrets: inherit
+
+  # GM4: a GM receipt (workflow_dispatch from the GM Worker; the id only)
+  gm-move:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/run.yml
+    with:
+      mode: refresh
+      entry: true
+      gm_move: ${{ inputs.move }}
     secrets: inherit

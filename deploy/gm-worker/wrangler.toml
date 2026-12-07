@@ -24,6 +24,11 @@ DAILY_PRICINGS = "3"            # GP1: engine pricings a manager a day (the leag
 GITHUB_REPO = "nickrolen/newsletter-state"   # GP1: where ask.yml runs (workflow_dispatch)
 GITHUB_WORKFLOW = "ask.yml"
 GITHUB_REF = "main"
+# GM4 (LEAGUE_RULES rule 17): moves through the GM. "false" until Nick announces rule 17; then "true" and
+# `npx wrangler deploy` (the GM offers propose_move, the move routes open). entry.yml applies a confirmed move.
+# A comma list of managers turns it on for them only (a test: `npx wrangler deploy --var MOVES_LIVE:Nick`).
+MOVES_LIVE = "false"
+GITHUB_MOVE_WORKFLOW = "entry.yml"
 
 [[kv_namespaces]]
 binding = "KV"

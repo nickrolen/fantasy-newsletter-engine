@@ -603,7 +603,8 @@ def test_only_ledger_py_writes_the_ledger_and_only_the_nightly_writes_its_states
     import re as _re
     phone = [p.name for p in files if p.name not in ("ledger.py", "move_ledger.py")
              and _re.search(r"\bml\.add\(|move_ledger\.add\(", p.read_text(encoding="utf-8"))]
-    assert phone == ["apply_entry.py"], phone
+    # GM4: a hub GM receipt too (apply_entry.py's second door), through gm_moves.apply_receipt
+    assert phone == ["gm_moves.py", "apply_entry.py"], phone
     voiders = sorted({c for p in files for c in _calls(p, "void")})
     assert voiders == ["ledger.py:cmd_void"]
     # move_ledger.add / void are called by nothing else in the engine

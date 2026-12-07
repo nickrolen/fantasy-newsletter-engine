@@ -9,9 +9,12 @@
 //   failed    it didn't come back: {pid, job, moves}
 // The model can never write a card: the page drops CARD's first character (\u0001) from every answer it
 // streams. A card goes back to the GM as plain text (cardText), never as its JSON.
+// GM4: two more kinds, a move through the GM ("move") and how it ended ("mdone"): public/moves.js.
+
+import { moveCardText } from "./moves.js";
 
 export const CARD = "\u0001gm-card:v1\n";
-export const KINDS = ["propose", "declined", "result", "refused", "failed"];
+export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone"];
 export const POLL_MS = 10000;                 // while a pricing runs
 // the handoff's words; cap: his daily pricings (3)
 export const failedText = (cap = 3) => `The pricing didn't come back. It didn't use one of your ${cap}.`;
@@ -29,6 +32,7 @@ export function parseCard(text) {
 
 // What the GM sees of a card in the history.
 export function cardText(c) {
+  if (c.kind === "move" || c.kind === "mdone") return moveCardText(c);          // GM4
   const mv = String(c.moves || "");
   switch (c.kind) {
     case "propose": return `[Proposed a pricing: ${mv}]`;

@@ -161,6 +161,8 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .flag{display:inline-block;margin:8px 6px 0 0;font-size:12px;font-weight:800;background:var(--qt);color:var(--q);border-radius:999px;padding:3px 9px}
 .preason{font-size:14px;color:var(--ink2);white-space:pre-wrap}
 .perr{margin:6px 0 0!important;font-size:13px;font-weight:700;color:var(--down)}
+/* GM4: the move cards (moves.js): confirmed green, refused red, ended quiet */
+.mcard .pbtns{margin-top:8px}.mcard.mok{border-color:var(--up)}.mcard.mok .ph{color:var(--up)}.mcard.mno .ph{color:var(--down)}.mcard.moff .ph{color:var(--ink3)}
 .pleft{grid-column:1/-1;margin:0 4px;font-size:12px;font-weight:700;color:var(--ink3);display:flex;justify-content:space-between;align-items:center}
 .pdots{font-style:normal;display:inline-flex;gap:3px;align-items:center}
 .pdots u{width:8px;height:8px;border-radius:50%;background:var(--blue);display:inline-block;text-decoration:none}

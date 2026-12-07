@@ -25,6 +25,9 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
        "claimed_at": <league clock, ISO>, "claim_week": N,     the budget week (rule 7)
        "window_week": N + 1, "window": "YYYY-MM-DD",           the Monday it takes effect
        "entered_at", "entered_by", "checks": [what was checked]}
+               + "gm": <receipt code> for a move made through a manager's hub GM
+                 (GM4, LEAGUE_RULES rule 17): binding from its receipt's time, which
+                 is its claimed_at; "entered_by" reads "GM #K7Q2 (<manager>)"
       {"row": "void", "entry": id, "by", "on", "reason"}
           Nick's ruling on a MISTAKEN ENTRY (he typed what was not posted). The
           entry stays; it does nothing and counts nowhere. This is not a cancel:
@@ -122,6 +125,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 LEDGER_FILE = Path("config") / "MOVE_LEDGER.json"
+# GM4: a hub GM receipt's code (deploy/gm-worker/src/moves.js CODE_ALPHABET: 4 characters, no 0/O or 1/I/L)
+GM_CODE_RE = re.compile(r"^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{4}$")
 STATES_FILE = Path("data") / "move_ledger_states.jsonl"
 CHECKLIST_DIR = Path("output")
 SCHEMA = 1
@@ -434,6 +439,11 @@ def _validate_entry_rows(rows: list, where: str) -> None:
                                   "(ids run 1, 2, 3 ... with no gaps)")
             if r["kind"] not in ("move", "trade"):
                 raise LedgerError(f"{where} row {i}: kind {r['kind']!r}")
+            if "gm" in r:                              # GM4: a hub GM receipt's code
+                if not (isinstance(r["gm"], str) and GM_CODE_RE.match(r["gm"])) or r["kind"] != "move":
+                    raise LedgerError(f"{where} row {i}: gm {r['gm']!r} is not a GM receipt code on a move")
+                if sum(1 for x in rows[:i - 1] if x.get("row") == "entry" and x.get("gm") == r["gm"]):
+                    raise LedgerError(f"{where} row {i}: GM #{r['gm']} is entered twice")
             if r["kind"] == "move" and "add_il" in (r["parsed"] or {}):
                 q = r["parsed"]                        # S5: a stash, one part only
                 if not (isinstance(q["add_il"], list) and len(q["add_il"]) == 1
@@ -1205,10 +1215,13 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
 
 
 def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at: datetime = None,
-               entered_by: str = "Nick", issue: int = None) -> dict:
+               entered_by: str = "Nick", issue: int = None, gm: str = None) -> dict:
     """The entry row for `text`, every check passed, or EntryRefused. Writes
     nothing (add() writes). issue: the phone entry's issue number (Step 3a,
-    design s.6.3), recorded on the row as "issue"."""
+    design s.6.3), recorded on the row as "issue". gm: a hub GM receipt's code
+    (GM4), recorded as "gm"; its claimed_at is the receipt's time. THE ONE
+    CHECK: a GM move's dry run (modules/gm_moves.check) and its apply
+    (gm_moves.apply_receipt, through add()) both come through here."""
     from .data_loader import roster_index
     parsed = parse(text, world.managers)
     ents = entries(rows)
@@ -1247,6 +1260,14 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
             claims.setdefault(e["parsed"]["manager"], []).extend(entry_adds(e["parsed"]))
     coming["_claims"] = claims
     full = resolve(world, parsed, coming)
+    if gm is not None:                                  # GM4: one entry a receipt
+        if not (isinstance(gm, str) and GM_CODE_RE.match(gm)):
+            raise EntryRefused(f"{gm!r} is not a GM receipt code")
+        if parsed["kind"] != "move":
+            raise EntryRefused("a GM receipt records a move, never a trade (trades go through G2)")
+        dup = next((e for e in ents if e.get("gm") == gm), None)
+        if dup is not None:
+            raise EntryRefused(f"GM #{gm} is already ledger entry {dup['id']}")
     new = {"row": "entry", "id": len(ents) + 1, "text": text.strip(), "kind": parsed["kind"],
            "parsed": ({k: v for k, v in full.items() if k != "kind"}),
            "claimed_at": at.isoformat(timespec="seconds"), "claim_week": cw, "window_week": ww,
@@ -1257,6 +1278,8 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
             raise EntryRefused(f"issue #{issue} is already ledger entry "
                                f"{next(e['id'] for e in ents if e.get('issue') == int(issue))}")
         new["issue"] = int(issue)
+    if gm is not None:
+        new["gm"] = gm
     checks = []
     # adds: in the coming week's pool (rules 10-11), and the claim week's budget (rule 7)
     adds = entry_adds(full) if full["kind"] == "move" else []
@@ -1272,6 +1295,11 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
                 continue
             r = reserved_by(lv, n)
             if r is not None:
+                if r.get("gm"):                         # GM4: the receipt that reserved him
+                    t = datetime.fromisoformat(r["claimed_at"])
+                    hm = f"{t:%I:%M %p}".lstrip("0")
+                    raise EntryRefused(f"{n} was claimed by {r['parsed']['manager']} at {hm} on "
+                                       f"{t:%a %m-%d} (GM #{r['gm']}; rule 10)")
                 raise EntryRefused(f"{n} is reserved: {r['parsed']['manager']} claimed him "
                                    f"(entry {r['id']}, {r['claimed_at'][:16].replace('T', ' ')}; rule 10)")
             owner = rostered.get(n)
@@ -1322,7 +1350,7 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
 
 
 def add(base_path, text: str, *, now: datetime = None, claimed_at: datetime = None,
-        entered_by: str = "Nick", world: World = None, issue: int = None) -> dict:
+        entered_by: str = "Nick", world: World = None, issue: int = None, gm: str = None) -> dict:
     """Check `text` and append it to config/MOVE_LEDGER.json. Returns the row.
     The desk (scripts/ledger.py) and Nick's phone (scripts/apply_entry.py,
     with the issue number) both come through here: the same checks."""
@@ -1332,7 +1360,7 @@ def add(base_path, text: str, *, now: datetime = None, claimed_at: datetime = No
     states = read_states(base)
     world = world or World.from_base(base, now=now or league_now())
     row = make_entry(world, text, rows, states, claimed_at=claimed_at, entered_by=entered_by,
-                     issue=issue)
+                     issue=issue, gm=gm)
     write_entries(base, rows, [row])
     return row
 
@@ -1976,14 +2004,15 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
                  + [{"kind": "add", "marker": PART_MARKER["add"], "text": f"claimed {n} to IL"}
                     for n in p.get("add_il") or []])
         who = p["manager"]
-        note = (f"group chat; week {e['claim_week']} budget; applied {_mon(wday)}" if entry_adds(p)
-                else f"group chat; applied {_mon(wday)}")
+        src = f"GM #{e['gm']}" if e.get("gm") else "group chat"      # GM4: the receipt
+        note = (f"{src}; week {e['claim_week']} budget; applied {_mon(wday)}" if entry_adds(p)
+                else f"{src}; applied {_mon(wday)}")
     cs = e.get("carries") or []
     if st == "pending" and cs:                         # S6, rule 16: short, per the brief s.3
         st = CARRIED
         bl = ", ".join(b["player"] for b in cs[-1].get("blocked_by") or []) or "a player"
-        note = (f"group chat; week {e['claim_week']} budget; carried to {_mon(wday)}: blocked at the "
-                f"window ({bl} in an IL slot)")
+        note = (f"{'GM #' + e['gm'] if e.get('gm') else 'group chat'}; week {e['claim_week']} budget; "
+                f"carried to {_mon(wday)}: blocked at the window ({bl} in an IL slot)")
     if e.get("voided"):
         note += f"; voided: {e['voided']['reason']}"
     return {"_ts": int(claimed.timestamp()), "day": claimed.strftime("%a"),

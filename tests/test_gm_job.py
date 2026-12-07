@@ -229,10 +229,10 @@ def test_the_dispatch_path():
     text = (WF / "ask.yml").read_text(encoding="utf-8")
     wf = yaml.safe_load(text)
     on = wf[True]
-    assert set(on["workflow_dispatch"]["inputs"]) == {"job"}                 # one input: the id
+    assert set(on["workflow_dispatch"]["inputs"]) == {"job", "kind"}         # the id (GM4: and its kind)
     assert on["workflow_dispatch"]["inputs"]["job"]["required"] is True
     job = wf["jobs"]["price"]
-    assert job["if"] == "github.event_name == 'workflow_dispatch'"
+    assert job["if"] == "github.event_name == 'workflow_dispatch' && inputs.kind != 'check'"   # GM4: check is its own job
     assert job["permissions"] == {"contents": "read"}                         # no write to contents, no issues
     steps = job["steps"]
     # the id is checked first, before anything is checked out or run

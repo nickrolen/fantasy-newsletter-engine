@@ -43,6 +43,7 @@ Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rul
 - **An add with no drop** that relies on an open IL slot names the injured player going into it. That player must be IL-eligible on the Monday.
 - **"+X to IL"** puts a claimed injured free agent straight into an open IL slot, with no drop. The slot must be open by recorded moves: Yahoo's IL now, minus the activations already posted for that window.
 - **A claim blocked at the window carries to the next window.** This is when the team can't move because a healthy player sits in an IL slot and wasn't activated before the close. The adds stay used, and the players stay reserved. Nobody drops or activates anyone on the manager's behalf.
+- **Chat moves through each manager's own GM** (agreed by all four, 12-07; in force from the day Nick announces it). The manager asks his GM, the engine checks the move, and his Confirm records it: it binds, and the player is reserved, from the receipt's time. Nick posts every receipt in the group chat. Until Nick announces it, chat moves are posted in the group chat as before.
 - **No waivers:** free agents are first come, first served.
 - **A trade agreed midweek** takes effect the next Monday.
   - **The trade deadline** is 2027-03-04.

@@ -62,6 +62,23 @@ effect after the refresh: DIR/effect.md -- each matchup's win % this week and
 
 NICK (the one login whose entries apply, invariant 12) is this file's
 constant; the workflow's job conditions use the same login (a test pins it).
+
+GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule
+17): THE SECOND DOOR. A move a manager confirmed through his hub GM is applied
+as a GM RECEIPT, never as an issue: `apply --gm` fetches it from the GM Worker
+by its id (env GM_MOVE: the only thing entry.yml's dispatch carries) with the
+upload token (GM_WORKER_URL, GM_UPLOAD_TOKEN), plus every receipt still waiting
+(GET /move_receipts: the catch-up, so a run GitHub cancelled in the queue is
+made up by the next one). modules/gm_moves.apply_receipt applies each through
+move_ledger.add (or trade_block.apply), with claimed_at the RECEIPT's time
+(binding at Confirm), and only when the entry's manager is the receipt's own (a
+manager moves only his own team). Receipts and issues are applied in time order.
+A forged id is refused by the Worker (404) and applies nothing. The move text is
+never printed: the engine's output is swallowed, and the log shows the code and
+the verdict only. Its cause is "GM move #K7Q2". DIR/gm_actions.json holds the
+outcomes; after the commit, `gm-finish` opens Nick's issue (its title is the
+group-chat post; "NEEDS NICK: ..." when the ledger refused it) and tells the
+Worker "applied" or "needs Nick". Nick's own issues are unchanged.
 """
 
 from __future__ import annotations
@@ -80,7 +97,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 NICK = "nickrolen"
 REFUSED_LABEL = "entry-refused"
 UNAUTHORIZED = "Only Nick's entries are applied."
-BOT_LABELS = ("run-failed", "move-ledger", "nba-schedule", "return-passed", "rest-flag")
+BOT_LABELS = ("run-failed", "move-ledger", "nba-schedule", "return-passed", "rest-flag", "gm-move")
 
 
 def authorized(author: str, sender: str) -> bool:
@@ -103,7 +120,7 @@ def applied_as(base: Path, issue: int):
         return (f"trade block {r['action']} for {', '.join(sorted(r['after']))} "
                 f"({r['at'][:16].replace('T', ' ')} Pacific)")
     for e in ml.entries(ml.read_rows(base)):
-        if e.get("issue") == int(issue):
+        if e.get("issue") is not None and e.get("issue") == int(issue):
             return f"ledger entry {e['id']}: {e['text']}"
     j = gm_journal.applied_issue(base, issue)               # G1: the GM journal
     if j is not None:
@@ -400,6 +417,46 @@ def apply_guarded(base: Path, title: str, issue: int, created_at: datetime, now:
                 "comment": ERROR_TEXT.format(err=f"{type(e).__name__}: {e}")}
 
 
+def gm_receipts(job: str = None, log=print) -> list:
+    """The GM receipts this run applies (GM4): the dispatched one (GM_MOVE, fetched by its id), then every
+    one still waiting. Soft: no Worker configured, or one that can't be reached, applies none (the next run
+    catches up); a forged or unknown id applies nothing."""
+    from modules import gm_moves
+    url, token = os.environ.get("GM_WORKER_URL", ""), os.environ.get("GM_UPLOAD_TOKEN", "")
+    if not url or not token:
+        if job:
+            log(f"GM move job {job}: no Worker configured (GM_WORKER_URL, GM_UPLOAD_TOKEN): not applied")
+        return []
+    out, ids = [], set()
+    if job:
+        try:
+            j = gm_moves.fetch_job(url, token, job)
+            if j.get("purpose") != "apply":
+                raise gm_moves.JobError("not a receipt")
+            out.append(j)
+            ids.add(j["id"])
+        except gm_moves.JobError as e:
+            log(f"GM move job {job}: refused ({e})")
+    try:
+        for r in gm_moves.fetch_receipts(url, token):
+            if r.get("id") not in ids:
+                out.append(r)
+                ids.add(r.get("id"))
+    except gm_moves.JobError as e:
+        log(f"GM moves: the waiting receipts weren't fetched ({e})")
+    return out
+
+
+def apply_gm(base: Path, receipt: dict, now: datetime) -> dict:
+    """gm_moves.apply_receipt with the engine's own output swallowed (it can name players)."""
+    import contextlib
+    import io
+    from modules import gm_moves
+    sink = io.StringIO()
+    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        return gm_moves.apply_receipt(base, receipt, now)
+
+
 def cmd_apply(a) -> int:
     from modules.league_clock import league_now
     base = Path(a.base_path)
@@ -416,8 +473,32 @@ def cmd_apply(a) -> int:
         snap = {"week": None, "lines": None, "title_odds": None,
                 "error": f"{type(e).__name__}: {e}"}
     (out / "before.json").write_text(json.dumps(snap, indent=1), encoding="utf-8")
-    actions, causes = [], []
-    for item, is_event in queue(event, open_issues):
+    actions, causes, gm_acts = [], [], []
+    # GM4: the receipts and the issues, in time order (a receipt binds from its Confirm, rule 17)
+    order = [(_league_time(it["created_at"]), 1, ("issue", it, ev)) for it, ev in queue(event, open_issues)]
+    if getattr(a, "gm", False):
+        for r in gm_receipts(os.environ.get("GM_MOVE") or None):
+            try:
+                at = _league_time(r.get("confirmed_at"))
+            except (TypeError, ValueError):
+                at = now
+            order.append((at, 0, ("gm", r, False)))
+    order.sort(key=lambda x: (x[0], x[1]))
+    for _at, _k, (what, item, is_event) in order:
+        if what == "gm":
+            res = apply_gm(base, item, now)
+            gm_acts.append(res)
+            tag = f"GM #{res['code']}" if res.get("code") else f"GM move job {res.get('job')}"
+            print(f"{tag}: {res['verdict']}")
+            if res["verdict"] == "applied":
+                causes.append(f"GM move #{res['code']}")
+                if res.get("cause_block"):
+                    actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                    "label": None, "unlabel": False, "facts_only": True, "gm": res["code"]})
+                else:
+                    actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                    "label": None, "unlabel": False, "facts_only": False, "gm": res["code"]})
+            continue
         n = item["number"]
         act = {"issue": n, "verdict": None, "comment": None, "close": False, "label": None,
                "unlabel": False, "facts_only": False}
@@ -447,15 +528,20 @@ def cmd_apply(a) -> int:
             act["comment_file"] = f"{n}.md"
         actions.append(act)
         print(f"issue #{n}: {act['verdict']}")
+    # the GM receipts' applied rows are counted for the outputs, never answered as issues
+    gm_rows = [x for x in actions if x.get("gm")]
+    actions = [x for x in actions if not x.get("gm")]
     (out / "actions.json").write_text(json.dumps(actions, indent=1), encoding="utf-8")
+    (out / "gm_actions.json").write_text(json.dumps(gm_acts, indent=1, ensure_ascii=False), encoding="utf-8")
     cause = causes[0] if len(causes) == 1 else (f"{len(causes)} entries: " + "; ".join(causes)
                                                  if causes else "")
     (out / "cause.txt").write_text(cause + "\n", encoding="utf-8")
     # every applied entry a trade-block one: nothing to price (task 49)
-    applied = [x for x in actions if x["verdict"] == "applied"]
+    applied = [x for x in actions + gm_rows if x["verdict"] == "applied"]
     facts_only = bool(applied) and all(x["facts_only"] for x in applied)
     _gh_output(applied="true" if causes else "false", cause=cause,
-               facts_only="true" if facts_only else "false")
+               facts_only="true" if facts_only else "false",
+               **({"gm": "true" if gm_acts else "false"} if getattr(a, "gm", False) else {}))
     return 0
 
 
@@ -515,6 +601,18 @@ def cmd_unsaved(a) -> int:
     return 0
 
 
+def cmd_gm_finish(a) -> int:
+    """GM4, after the entry's commit: Nick's issue for each receipt the run settled (its title is the
+    group-chat post) and the Worker's callback. Prints the receipt codes and issue numbers only."""
+    from modules import gm_moves
+    p = Path(a.out_dir) / "gm_actions.json"
+    acts = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else []
+    gm_moves.finish(acts, a.committed, repo=os.environ.get("GITHUB_REPOSITORY", ""),
+                    gh_token=os.environ.get("GH_TOKEN", ""), url=os.environ.get("GM_WORKER_URL", ""),
+                    token=os.environ.get("GM_UPLOAD_TOKEN", ""))
+    return 0
+
+
 def cmd_check(a) -> int:
     from modules import phone_entries as pe
     try:
@@ -537,6 +635,11 @@ def main(argv=None) -> int:
     p.add_argument("--open-issues", help="gh issue list --json number,title,createdAt,author,labels")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--now", help="ISO time (tests)")
+    p.add_argument("--gm", action="store_true", help="GM4: also apply the GM Worker's receipts (env GM_MOVE: "
+                   "the dispatched id; GM_WORKER_URL, GM_UPLOAD_TOKEN)")
+    p = sub.add_parser("gm-finish")
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--committed", required=True, help="the entry commit step's outcome (success, failure, skipped)")
     p = sub.add_parser("effect")
     p.add_argument("--out-dir", required=True)
     p.add_argument("--runs-file", default="output/nightly_runs.jsonl")
@@ -548,7 +651,7 @@ def main(argv=None) -> int:
     p.add_argument("title")
     a = ap.parse_args(argv)
     return {"apply": cmd_apply, "effect": cmd_effect, "unsaved": cmd_unsaved,
-            "check": cmd_check}[a.cmd](a)
+            "check": cmd_check, "gm-finish": cmd_gm_finish}[a.cmd](a)
 
 
 if __name__ == "__main__":

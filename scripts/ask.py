@@ -8,6 +8,7 @@ claude/HANDOFF_G1_GM_ENGINE_TOOLS_2026-11-30.md s.3). READ-ONLY.
     python scripts/ask.py check "Price: Nick: +Quickley -Siakam"      (desk: parse only)
     python scripts/ask.py run "Price: Nick: +Quickley -Siakam"        (desk: the comment's text)
     python scripts/ask.py gm-price --job <id>      (ask.yml's dispatch path: the GM chat's pricing, GP1)
+    python scripts/ask.py gm-check --job <id>      (ask.yml's dispatch path: a GM move's dry run, GM4)
 
 route   writes ask=true|false and nick=true|false to $GITHUB_OUTPUT (ask.yml's
         first job): ask when the title is a question (modules/gm_issue.is_ask)
@@ -27,7 +28,14 @@ gm-price  GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md): the GM chat's prici
         only the job id, the verdict and the seconds. Exits 1 when the Worker can't be reached or refuses
         the job or the result (the Worker's 5-minute timeout then gives the pricing back).
 
-Nothing here writes state: the answer is gm_price's or gm_scout's, which read only.
+gm-check  GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md): a move a manager asked his GM
+        to make, checked BEFORE his Confirm. Fetches the move and the Worker's pending receipts by the
+        job id, runs modules/gm_moves.check (the ledger's own checks, the ones the apply runs, in a dry
+        run that writes nothing) and posts the result back. The same privacy as gm-price: only the job
+        id, the verdict and the seconds are printed. Exits 1 when the Worker can't be reached or refuses
+        the job or the result (the Worker's timeout then marks the check failed: "Check again").
+
+Nothing here writes state: the answer is gm_price's, gm_scout's or gm_moves.check's, which read only.
 """
 
 from __future__ import annotations
@@ -157,6 +165,40 @@ def cmd_gm_price(a) -> int:
     return 0
 
 
+def cmd_gm_check(a) -> int:
+    import contextlib
+    import io
+    import time
+    from modules import gm_moves
+    from modules.league_clock import league_now
+    job = a.job
+    if not gm_moves.JOB_RE.match(job or ""):
+        print("gm-check: not a job id")
+        return 2
+    url, token = os.environ.get("GM_WORKER_URL", ""), os.environ.get("GM_UPLOAD_TOKEN", "")
+    t0 = time.perf_counter()
+    try:
+        j = gm_moves.fetch_job(url, token, job)
+        if j.get("purpose") != "check":
+            raise gm_moves.JobError("not a check job")
+    except gm_moves.JobError as e:
+        print(f"gm-check job {job}: not fetched ({e})")
+        return 1
+    t1 = time.perf_counter()
+    sink = io.StringIO()                         # the engine's own output names players: never in the log
+    with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+        res = gm_moves.check(Path(a.base_path), j["manager"], j["text"], j.get("pending") or [], league_now())
+    t2 = time.perf_counter()
+    try:
+        gm_moves.post_check(url, token, job, res)
+    except gm_moves.JobError as e:
+        print(f"gm-check job {job}: {res['verdict']}, but the result wasn't taken ({e})")
+        return 1
+    print(f"gm-check job {job}: {res['verdict']} (fetch {t1 - t0:.1f} s, check {t2 - t1:.1f} s, "
+          f"post {time.perf_counter() - t2:.1f} s)")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base-path", default=str(ROOT))
@@ -177,6 +219,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("gm-price")
     p.add_argument("--job", required=True)
     p.set_defaults(fn=cmd_gm_price)
+    p = sub.add_parser("gm-check")
+    p.add_argument("--job", required=True)
+    p.set_defaults(fn=cmd_gm_check)
     a = ap.parse_args(argv)
     return a.fn(a)
 

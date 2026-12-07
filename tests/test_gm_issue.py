@@ -102,7 +102,7 @@ def test_ask_yml():
     assert wf[True]["issues"]["types"] == ["opened", "edited"]
     assert wf["permissions"] == {"contents": "read", "issues": "write"}
     # GP1 added the dispatch path's `price` job (tests/test_gm_job.py); the issue path is unchanged
-    assert set(wf["jobs"]) == {"route", "refuse", "ask", "price"}
+    assert set(wf["jobs"]) == {"route", "refuse", "ask", "price", "check"}      # GM4: check, a move's dry run
     assert wf["jobs"]["route"]["if"] == "github.event_name == 'issues' && github.event.issue.user.login != 'github-actions[bot]'"
     issue_path = yaml.safe_dump({k: wf["jobs"][k] for k in ("route", "refuse", "ask")})
     assert "concurrency" not in text and "secrets." not in issue_path and "event.issue.title" not in text

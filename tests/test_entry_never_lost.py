@@ -170,7 +170,7 @@ def test_every_writer_writes_after_its_last_raise():
     import overrides as ov
     from modules import trade_block as tb
     for fn, call in ((ml.add, "write_entries(base, rows, [row])"), (ov.apply, "write_change(base,"),
-                     (tb.apply, "row = write_change(base, blob, new")):
+                     (tb.apply, "else write_change(base, blob, new")):
         body = inspect.getsource(fn)
         assert call in body, fn.__name__
         assert body.rfind("raise ") < body.index(call), fn.__name__

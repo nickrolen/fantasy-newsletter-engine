@@ -170,3 +170,25 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   `GITHUB_REPO`, `GITHUB_WORKFLOW`, `GITHUB_REF` in `wrangler.toml`.
 - **Tests:** `test/gp1.test.js` (the routes, the tool, refunds, the migration, the cards' pure parts) and
   `test/gp1_page.test.js` (the real page on a tiny fake DOM, `test/fake_dom.js`, against the real Worker).
+
+## GM4: moves through the GM (LEAGUE_RULES rule 17)
+
+`claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md`. Off until Nick announces rule 17: `MOVES_LIVE = "false"`
+in `wrangler.toml` (the GM isn't offered `propose_move`, the move routes refuse, and the GM says "Moves through the GM
+start soon; for now, post it in the group chat as usual.").
+
+- **The check:** the GM calls `propose_move`; the Worker stores a row in `moves` (state `checking`) and dispatches
+  `ask.yml` with `{job, kind: "check"}`. The runner (`scripts/ask.py gm-check`) fetches the move and the pending
+  receipts (`GET /move_job/<id>`), runs the ledger's own checks in a dry run (`modules/gm_moves.check`) and posts the
+  result (`POST /move_checked`). No league rule lives in the Worker.
+- **The Confirm card** (`public/moves.js`): 15 minutes at most (or until the claim week ends), and stale as soon as a
+  receipt since the check touches the same player or the same manager. Confirm (`POST /move_confirm`) stores the receipt:
+  a 4-character code and this Worker's time (the claim's time), and the player is reserved in every GM's context
+  ("Pending moves (binding)") until a snapshot's ledger carries it (`snapshot.ledger.last_entry`).
+- **The apply:** `entry.yml` is dispatched with `{move: <id>}`; its `gm-move` job runs `run.yml` (refresh, entry) and
+  `scripts/apply_entry.py apply --gm` applies the receipt (and every confirmed one still waiting) with the receipt's
+  time; `apply_entry.py gm-finish` opens Nick's issue (label `gm-move`, the title is the group-chat post; `NEEDS NICK:`
+  with `needs-ruling` when the ledger refused it) and calls `POST /move_applied`. A confirmed receipt with no dispatch
+  is dispatched again a minute on, and one with no callback 45 minutes on (`MAX_DISPATCHES` 4).
+- **D1:** `migrations/0005_moves.sql` once, before deploying (`npx wrangler d1 execute gm-chat --remote
+  --file=migrations/0005_moves.sql`).
