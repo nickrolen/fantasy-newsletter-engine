@@ -206,6 +206,7 @@ def test_no_pile_up_at_the_floor_and_no_rostered_rating_moves():
     assert min(far) >= 40 and far == sorted(far, reverse=True)
 
 
+@pytest.mark.slow       # EP1 (12-07): build_synth_payload() under a patch, 8-12 s
 def test_equal_ovrs_sort_by_the_composite_underneath(monkeypatch):
     import test_hub_v2 as T
     real = T.synth_ratings

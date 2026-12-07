@@ -100,8 +100,9 @@ def test_a_lore_tag_in_a_league_string_never_reaches_the_page():
 def test_league_css_is_tokens_only():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", PL.CSS)
     assert not re.search(r"\d+px", PL.CSS)
+    css = tokens.css("")                                                    # EP1: once, not per variable
     for v in set(re.findall(r"var\(--([a-z0-9-]+)\)", PL.CSS)) - {"n"}:     # --n: the grid's column count, inline
-        assert f"--{v}:" in tokens.css(""), v
+        assert f"--{v}:" in css, v
 
 
 def test_league_taps_aria_and_nothing_hover_only():

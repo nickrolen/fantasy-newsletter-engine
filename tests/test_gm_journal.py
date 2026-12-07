@@ -128,11 +128,12 @@ def test_the_journal_has_one_writer():
     apply_entry (the phone entry), the season reset (start_new_season,
     S8: Nick, 12-03, archive and reset it each season) and (GM5) the hub GM's
     journal receipt (gm_moves.apply_journal) its only callers."""
+    import shared_build                                  # EP1: the sources read once per process
     callers = []
-    for p in list((ROOT / "modules").glob("*.py")) + list((ROOT / "scripts").glob("*.py")):
-        src = p.read_text(encoding="utf-8")
-        if p.name != "gm_journal.py" and "write_change(" in src and "gm_journal" in src:
-            callers.append(p.name)
+    for rel, src in shared_build.source_texts(ROOT).items():
+        name = rel.split("/")[-1]
+        if rel.count("/") == 1 and name != "gm_journal.py" and "write_change(" in src and "gm_journal" in src:
+            callers.append(name)
     assert sorted(callers) == ["apply_entry.py", "gm_moves.py", "start_new_season.py"]
     body = (ROOT / "modules" / "gm_journal.py").read_text(encoding="utf-8")
     assert body.count(".write_text(") == 1 and "def write_change" in body

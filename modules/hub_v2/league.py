@@ -831,7 +831,7 @@ def archive(inp: dict) -> dict:
         out.append({"week": i["week"], "label": i["label"], "headline": inp["issue_heads"].get(i["file"], ""),
                     "file": i["file"], "plain": inp["issue_plain"][i["file"]], "size": i["size"]})
     return {"issues": out, "empty": nl.get("empty") or "No issue archived yet.",
-            "note": "Every issue, exactly as published. Headlines start with the new newsletter."}
+            "note": "Every issue. Headlines start with the new newsletter."}
 
 
 # =============================================================================

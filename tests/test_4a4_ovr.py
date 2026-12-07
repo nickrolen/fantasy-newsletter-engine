@@ -96,6 +96,7 @@ def test_provisional_is_required_config():
         ratings.config(c)
 
 
+@pytest.mark.slow       # EP1 (12-07): a full synthetic build under a patch, ~12 s; can't use the cached payload
 def test_prov_shows_on_the_table_the_hero_compare_and_the_roster_grid(monkeypatch):
     import test_hub_v2 as T
     from modules.hub_v2 import infotips, publish as v2pub

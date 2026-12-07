@@ -2054,7 +2054,7 @@ def newsletter_block(index: dict, schedule: dict) -> dict:
            for i in issues]
     return {"current": out[0] if out else None, "archive": out[1:],
             "empty": "No issue archived yet.",
-            "note": "Past issues, exactly as published. An issue loads when you tap it."}
+            "note": "Past issues. An issue loads when you tap it."}
 
 
 def header_line_text(base, week: int, line_at: datetime) -> str:
