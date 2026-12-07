@@ -74,6 +74,7 @@ python scripts\scout.py Hayden
 - **"Champion" or "title" unqualified means the League Champion.** The bracket's winner is always "Playoff Champion"; the Cup's winner is always the "Cup" winner.
 - **Money:** League Champion +$180 (2nd breaks even, 3rd and 4th pay $90 each); Playoff Champion +$90 (the two semifinal losers pay $45 each); the Cup is worth a 6th keeper next season, which Nick values above $90. Every liability line names the pot and the window.
 - **The trade deadline is 2027-03-04.**
+- **Draft picks:** a pick is traded only for a pick, in equal numbers each way (two picks for one is not allowed). Players can ride along with an equal pick swap (a 1st plus a player for a 1st). A pick is never added to a player-only trade. Keeper rounds can't be traded. Next-draft picks trade in Yahoo; later picks are agreed in the chat.
 
 ## 5. Not yet
 

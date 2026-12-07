@@ -46,7 +46,10 @@ Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rul
 - **No waivers:** free agents are first come, first served.
 - **A trade agreed midweek** takes effect the next Monday.
   - **The trade deadline** is 2027-03-04.
-  - **Picks:** picks for the next draft trade in Yahoo; later picks are agreed in the chat. A pick is traded only for a pick. Keeper rounds can't be traded.
+  - **Picks:** picks for the next draft trade in Yahoo; later picks are agreed in the chat. Keeper rounds can't be traded.
+    - **A pick is traded only for a pick, in equal numbers each way:** one pick for one pick, two for two. Two picks for one is not allowed.
+    - **Players can ride along with an equal pick swap:** a 1st plus a player for a 1st is allowed.
+    - **A pick is never added to a player-only trade:** a player for a player plus a pick is not allowed (the picks wouldn't be equal).
 
 ## Drafts and keepers
 - **Keepers:** 6 each this season (already chosen). **Next season (2027-28): 5 each, and 6 for this season's Cup winner** (weeks 22–23). Keepers sit at the end of the draft.

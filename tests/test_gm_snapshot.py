@@ -218,7 +218,7 @@ def test_the_cli_skips_quietly_when_the_chat_is_not_set_up(monkeypatch, capsys):
 
 def test_the_rules_digest_names_the_champion_and_rule_16():
     t = (ROOT / gs.RULES_FILE).read_text(encoding="utf-8")
-    assert "League Champion" in t and "carries to the next window" in t and "pick is traded only for a pick" in t
+    assert "League Champion" in t and "carries to the next window" in t and "pick is traded only for a pick, in equal numbers each way" in t and "Two picks for one is not allowed" in t and "Players can ride along" in t
 
 
 @pytest.mark.slow                                  # 12-03: ~8 s on Nick's laptop (the fast tier's 8 s limit)
