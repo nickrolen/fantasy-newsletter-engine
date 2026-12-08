@@ -197,6 +197,8 @@ function lgDraft(season){spick('draft',season);}
 function lgOdds(){
   var p=document.querySelector('[data-lhpart-of="odds"]');
   if(p&&!p.closest('[hidden]')){lgPart(p);}
+  var f=document.querySelector('[data-lhpart-of="finish"]');   // 12-08: the finish card under it
+  if(f&&!f.closest('[hidden]')){lgPart(f);}
 }
 window.lgOdds=lgOdds;
 // 5d1 s.4: #/league/standings?hl=<manager> -- the chart opens with his line
@@ -326,6 +328,18 @@ def odds_html(lg: dict, chart) -> str:
     return chart(lg["chart"], "lg-odds") + f'<span class="lh-sub">{clean(lg["chart_note"])}</span>'
 
 
+def finish_html(lg: dict, mono) -> str:
+    """12-08 (Nick): the Regular-season finish card under the title-odds chart,
+    the same card as League > Money's (page_money._finish, the same model), an
+    encrypted part of its own when published (the money view stays out of the
+    first load), inline in the preview. "" when the money view has none."""
+    f = (lg.get("money") or {}).get("finish")
+    if not f or (lg.get("money") or {}).get("error"):
+        return ""
+    return (f"<style>{page_money.FINISH_CSS}</style>"
+            + page_money._finish(f, lambda t: _mgr(t, mono), "standings-finish", "lh-card v2-gap8"))
+
+
 def _standings(lg: dict, ids, info, mono, chart) -> str:
     st = lg["standings"]
     o = ['<section class="lh-card lh-card--flush" data-section="standings"><div class="lh-sechead v2-pad">'
@@ -354,6 +368,11 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
     o.append('<section class="lh-card v2-gap8" data-section="title-odds"><div class="lh-sechead">'
              f'<h2 class="lh-eyebrow">{clean(st["odds_label"])} over the season</h2>'
              f'{info(ids, "title_odds", "tap a point")}</div>' + body + '</section>')
+    fref = (lg.get("parts") or {}).get("finish")    # 12-08: the finish card, a lazy part when published
+    if fref:
+        o.append(f'<div data-lhpart-of="finish" data-part=\'{clean(json.dumps(fref, separators=(",", ":")))}\'></div>')
+    else:
+        o.append(finish_html(lg, mono))
     pw = lg["power"]
     o.append('<section class="lh-card v2-gap8" data-section="power-history"><div class="lh-sechead">'
              '<h2 class="lh-eyebrow">Power rankings by week</h2></div>')

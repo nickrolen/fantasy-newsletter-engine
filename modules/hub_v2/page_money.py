@@ -59,7 +59,6 @@ MONEY_CSS = """
 .v2-mny-tile .v2-mny-w{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
 .v2-mny-set{background:var(--surface-subtle)}
 .v2-mny-set span:not(.lh-label):not(.v2-mny-w){color:var(--ink)}
-.v2-mny-cell{height:var(--space-32);border-radius:var(--radius-6);font-size:var(--type-meta-size);font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
 .v2-mny-err{margin:0;font-size:var(--type-body-size);color:var(--ink-2)}
 """
 
@@ -95,9 +94,15 @@ def _card(c: dict, mgr) -> str:
     return "".join(o)
 
 
-def _finish(f: dict, mgr) -> str:
+# The finish table's cells (12-08, Nick): the card also rides in League >
+# Standings, under the title-odds chart, as its own part (page_league.finish_html)
+FINISH_CSS = (".v2-mny-cell{height:var(--space-32);border-radius:var(--radius-6);font-size:var(--type-meta-size);"
+              "font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}")
+
+
+def _finish(f: dict, mgr, section: str = "money-finish", cls: str = "lh-card") -> str:
     n = len(f["head"])
-    o = ['<section class="lh-card" data-section="money-finish"><div class="lh-sechead">'
+    o = [f'<section class="{cls}" data-section="{section}"><div class="lh-sechead">'
          '<h2 class="lh-eyebrow">Regular-season finish</h2></div><div class="v2-heat-rows">'
          f'<div class="lh-heat v2-heat--tot v2-heat-h" style="--n:{n}"><span></span>'
          + "".join(f"<span>{clean(h)}</span>" for h in f["head"])
@@ -113,13 +118,16 @@ def _finish(f: dict, mgr) -> str:
 
 
 def money_html(mv: dict, mgr) -> str:
-    """League > Money: the prizes, a card per manager, the finish table. mv:
-    view.money's model; mgr: page_league._mgr bound to the page's monogram."""
-    o = [f"<style>{MONEY_CSS}</style>", '<div class="v2-mny" data-section="money">']
+    """League > Money: the finish table (first, 12-08, Nick), the prizes, a
+    card per manager. mv: view.money's model; mgr: page_league._mgr bound to
+    the page's monogram."""
+    o = [f"<style>{MONEY_CSS}{FINISH_CSS}</style>", '<div class="v2-mny" data-section="money">']
     if mv.get("error"):
         o.append(f'<section class="lh-card"><h2 class="lh-eyebrow">Money</h2><p class="v2-mny-err">'
                  f'The Money view couldn’t update: {clean(mv["error"])}</p></section></div>')
         return "".join(o)
+    if mv.get("finish"):
+        o.append(_finish(mv["finish"], mgr))
     if mv["prizes"]:
         o.append('<section class="lh-card" data-section="money-prizes"><div class="lh-sechead">'
                  '<h2 class="lh-eyebrow">The prizes</h2></div>')
@@ -131,8 +139,6 @@ def money_html(mv: dict, mgr) -> str:
     if mv["cards"]:
         o.append('<span class="v2-mny-hint">Tap a card’s bars for every way his season can end.</span>')
     o += [_card(c, mgr) for c in mv["cards"]]
-    if mv.get("finish"):
-        o.append(_finish(mv["finish"], mgr))
     o.append("</div>")
     return "".join(o)
 
