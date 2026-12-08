@@ -94,6 +94,27 @@ approaches scale_min instead of clamping at it (scale()), so free agents
 below every rostered player do not pile up on one number; no rostered
 rating changes.
 
+THE MINUTES-TREND TAGS (4a5 s.3; claude/4A5_RESULT_2026-12-08.md; config
+ratings.minutes_tags, required, "enabled" off until Nick approves): from this
+season's minutes per game (data/player_actuals.json min_days, 4a3), for every
+rated player of the live ratings (for_today; rate(minutes_tags=True)) and the
+free agents rated against them. His last `last_games` games against the games
+before them this season (at least `min_before_games` of them):
+    up        last games' minutes per game at least role_change_minutes above
+              the earlier games'
+    breakout  up, and his fantasy points per minute over the last games at
+              least breakout_rate_share x the earlier games' (held or up)
+    down      at least role_change_minutes below
+The text is config ("labels"); minutes_tag carries the numbers behind it. OFF,
+no player gets a "minutes_tag" key at all, so the ratings are byte-identical.
+ON with no minutes source (no player_actuals, or a cache with no min_days)
+RAISES naming the fix; one player's minutes still loading is his tag None with
+the reason. MINUTES ARE NOT IN OVR: 4a5's pre-registered back-test
+(_to_delete/4a5/PREREG.md) of per-minute production in the history
+(role from recent minutes, and this season's minutes as role evidence) did
+not beat the shipped OVR on both targets (A -0.029 [-0.062, +0.005];
+B -0.027 [-0.056, +0.003] MAE), so OVR is unchanged.
+
 No randomness. Missing inputs RAISE (RatingsInputError, naming them); a
 player the inputs cannot rate gets None and a reason, never a made-up value.
 """
@@ -140,6 +161,7 @@ REQUIRED = {
     ("grades", "schedule_weeks"): int,
     ("archetype", "enabled"): bool,
     ("skill",): dict,
+    ("minutes_tags", "enabled"): bool,
 }
 CATEGORY_GRADES = ("scoring", "shooting", "playmaking", "rebounding", "steals", "blocks", "efficiency")
 COMPUTED_GRADES = CATEGORY_GRADES + ("durability", "consistency", "schedule")
@@ -205,6 +227,7 @@ def config(cfg: Optional[dict] = None) -> dict:
             raise SK.SkillError("missing or malformed config: ['ratings.skill.pot.next_year_weight']")
     except (AR.ArchetypeError, SK.SkillError) as e:
         raise RatingsInputError(str(e)) from None
+    check_minutes_tags(cfg["minutes_tags"])
     sk = cfg["skill"]
     pg = sk.get("provisional_games")
     if not isinstance(pg, int) or isinstance(pg, bool) or pg < 0:
@@ -479,7 +502,8 @@ UNMATCHED = "not in the NBA history yet (no match for his name)"
 def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] = None,
          level_prior: Optional[dict] = None, previous: Optional[dict] = None,
          actuals: Optional[dict] = None, weeks: Optional[list] = None,
-         unproven_rule: bool = False, nba: Optional[Callable] = None, history=None) -> dict:
+         unproven_rule: bool = False, nba: Optional[Callable] = None, history=None,
+         minutes_tags: bool = False) -> dict:
     """Ratings for every candidate of a keeper_history Snapshot (point in time:
     only log rows dated on or before snap.as_of are read). dates_by_team: the
     season's NBA games by team; last_day: the last day games remaining count.
@@ -496,6 +520,10 @@ def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] =
     rate_free_agents rates free agents against.
     history (4a4 s.3; nba_prior.History): the NBA seasons the archetype
     blends with this season (None: no archetype, its reason says so).
+    minutes_tags (4a5 s.3): the live ratings (for_today) set it; with
+    ratings.minutes_tags.enabled each player gets "minutes_tag" from
+    `actuals`' minutes (minutes_tags_for), and rate_free_agents does the same.
+    Off (either), nothing is added. The back-tests never set it.
     Returns {"as_of", "season", "universe", "replacement_level", "knots": {...},
     "players": {name: {...}}, "history_unmatched": [names the file could not place]}."""
     from . import keeper_history as kh
@@ -703,13 +731,17 @@ def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] =
         players[name].update(_archetype_result(arch_in.get(name), arch_ref, cfg, history is not None, name))
     if skill_on:
         assign_stars(players, None, cfg)
+    tags_on = bool(minutes_tags) and bool(cfg["minutes_tags"]["enabled"])
+    if tags_on:                                       # 4a5 s.3: off, no key at all
+        for n, t in minutes_tags_for(actuals, list(players), as_of, cfg["minutes_tags"]).items():
+            players[n]["minutes_tag"] = t
     basis = {"cfg": cfg, "lp": lp, "R": R, "unproven_prior": u_prior, "mean_av": mean_av, "sd_med": sd_med,
              "league_mean": cands[0].league_mean if cands else None, "season_over": season_over,
              "dates_by_team": dates_by_team, "horizon": horizon, "values": values, "actuals": actuals,
              "previous": dict(previous or {}), "raw": {k: {n: v for n, v in raw[k].items() if v is not None}
                                                       for k in COMPUTED_GRADES},
              "history": history, "arch_ref": arch_ref, "skill_ctx": sx if skill_on else None,
-             "unproven_rule": bool(unproven_rule)}
+             "unproven_rule": bool(unproven_rule), "minutes_tags": tags_on}
     return {"as_of": as_of, "season": season, "last_day": last_day, "universe": len(players),
             "replacement_level": R, "knots": {"ovr": ovr_knots, "pot": pot_knots},
             "schedule_horizon": list(horizon) if horizon else None, "players": players,
@@ -876,6 +908,9 @@ def rate_free_agents(result: dict, specs: list) -> dict:
         result["history_unmatched"] = bs["history"].unmatched()
     if bs.get("skill_ctx") is not None:
         assign_stars(result["players"], out, cfg)            # rostered and free agents together
+    if bs.get("minutes_tags"):                                # 4a5 s.3, as rate() did for the rostered
+        for n, t in minutes_tags_for(actuals, sorted(out), as_of, cfg["minutes_tags"]).items():
+            out[n]["minutes_tag"] = t
     return out
 
 
@@ -1133,6 +1168,101 @@ def _archetype_result(a: Optional[dict], ref: dict, cfg: dict, have_history: boo
 # today
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# the minutes-trend tags (4a5 s.3)
+# ---------------------------------------------------------------------------
+
+MINUTES_TAG_KEYS = ("up", "breakout", "down")
+_MT_NUM = {"last_games": (int, 1, 82), "min_before_games": (int, 1, 82),
+           "role_change_minutes": ((int, float), 0.5, 48), "breakout_rate_share": ((int, float), 0.0, 2.0)}
+
+
+def check_minutes_tags(mt) -> dict:
+    """config ratings.minutes_tags, every key checked (RAISES naming the bad ones)."""
+    if not isinstance(mt, dict):
+        raise RatingsInputError("missing or malformed config: ['ratings.minutes_tags'] (4a5 s.3)")
+    bad = []
+    if not isinstance(mt.get("enabled"), bool):
+        bad.append("ratings.minutes_tags.enabled")
+    for k, (typ, lo, hi) in _MT_NUM.items():
+        v = mt.get(k)
+        if not isinstance(v, typ) or isinstance(v, bool) or not lo <= v <= hi:
+            bad.append(f"ratings.minutes_tags.{k}")
+    labels = mt.get("labels")
+    if not isinstance(labels, dict) or any(not isinstance(labels.get(k), str) or not labels[k].strip()
+                                           for k in MINUTES_TAG_KEYS):
+        bad.append(f"ratings.minutes_tags.labels ({{{', '.join(MINUTES_TAG_KEYS)}}}: text)")
+    if bad:
+        raise RatingsInputError(f"missing or malformed config: {bad}")
+    return mt
+
+
+def minutes_trend(games, mt: dict) -> dict:
+    """One player's minutes-trend tag from his games this season, in order:
+    [(iso, minutes, fantasy points)] (games he played). {"tag": "up" |
+    "breakout" | "down" | None, "text", "reason" (None, or why there is no
+    reading yet), "last_games", "last_mpg", "before_games", "before_mpg",
+    "last_fppm", "before_fppm"} -- the numbers behind the tag, rounded."""
+    n_last, n_before = int(mt["last_games"]), int(mt["min_before_games"])
+    games = list(games)
+    out = {"tag": None, "text": None, "reason": None, "last_games": None, "last_mpg": None,
+           "before_games": None, "before_mpg": None, "last_fppm": None, "before_fppm": None}
+    if len(games) < n_last + n_before:
+        out["reason"] = f"{len(games)} game{'' if len(games) == 1 else 's'}: reads after {n_last + n_before}"
+        return out
+    last, before = games[-n_last:], games[:-n_last]
+    lm, bm = sum(g[1] for g in last), sum(g[1] for g in before)
+    lp, bp = sum(g[2] for g in last), sum(g[2] for g in before)
+    last_mpg, before_mpg = lm / len(last), bm / len(before)
+    last_fppm = lp / lm if lm > 0 else None
+    before_fppm = bp / bm if bm > 0 else None
+    out.update(last_games=len(last), last_mpg=round(last_mpg, 1), before_games=len(before),
+               before_mpg=round(before_mpg, 1),
+               last_fppm=None if last_fppm is None else round(last_fppm, 3),
+               before_fppm=None if before_fppm is None else round(before_fppm, 3))
+    x = float(mt["role_change_minutes"])
+    d = last_mpg - before_mpg
+    if d >= x:
+        held = (last_fppm is not None and before_fppm is not None and before_fppm > 0
+                and last_fppm >= float(mt["breakout_rate_share"]) * before_fppm)
+        out["tag"] = "breakout" if held else "up"
+    elif -d >= x:
+        out["tag"] = "down"
+    if out["tag"] is not None:
+        out["text"] = mt["labels"][out["tag"]]
+    return out
+
+
+def minutes_tags_for(actuals: Optional[dict], names, through: str, mt: dict) -> dict:
+    """{name: minutes_trend(...)} for these players over this season's games
+    through `through` (data/player_actuals.json: min_days for the minutes,
+    days for the points). The minutes source is required: no cache, or a
+    cache with no minutes at all, RAISES naming the fix. A player whose
+    minutes are still loading (or not cached) gets tag None with the reason."""
+    from . import player_actuals as pa
+    if actuals is None:
+        raise RatingsInputError("ratings.minutes_tags is on but no data/player_actuals.json was given "
+                                "(the minutes source): run python scripts/fetch_player_actuals.py")
+    if not any((r or {}).get("min_days") for r in (actuals.get("players") or {}).values()):
+        raise RatingsInputError("ratings.minutes_tags is on but data/player_actuals.json holds no minutes "
+                                "(min_days, 4a3): run python scripts/fetch_player_actuals.py, and let the "
+                                "nightly's minutes backfill reach the older days")
+    first, last = date.fromisoformat(actuals["first_day"]), date.fromisoformat(through)
+    why = {"loading": "minutes still loading", "not_cached": "no daily lines cached for him",
+           "gap": "his daily lines are not fetched for {day}"}
+    out = {}
+    for n in names:
+        mg = pa.minutes_games(actuals, n, first, last)
+        if mg["status"] != "ok":
+            t = minutes_trend([], dict(mt, last_games=1, min_before_games=1))
+            t["reason"] = why[mg["status"]].format(day=mg["day"])
+            out[n] = t
+            continue
+        days = pa.find_days(actuals, n)
+        out[n] = minutes_trend([(i, m, float(days[i][0])) for i, m in mg["games"]], mt)
+    return out
+
+
 def _nofetch(url):
     raise RatingsInputError(f"an age is missing from data/historical/BBREF_AGES.json ({url}); "
                             "ratings never fetch")
@@ -1177,7 +1307,7 @@ def for_today(root=ROOT, previous: Optional[dict] = None, today: Optional[date] 
     dbt = team_dates(sched)
     return rate(snap, li, dbt, schedule_last_day(root), cfg=cfg, previous=previous,
                 actuals=actuals, weeks=weeks, unproven_rule=False, nba=nba_season(actuals, dbt, snap.as_of),
-                history=load_history(root, li.log.get(season, []), actuals))
+                history=load_history(root, li.log.get(season, []), actuals), minutes_tags=True)
 
 
 def load_history(root, rows, actuals: dict):
