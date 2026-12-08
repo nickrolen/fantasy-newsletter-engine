@@ -344,6 +344,8 @@
         }
     },
     "simulations": {
+        "trade_sims": 20000,
+        "_trade_sims": "G2 (Nick, 12-08): the trade pricing's two season passes (no trade / the trade, common random numbers). At the nightly's 50,000 a trade took ~3 min of engine time; at 20,000 ~1.5-2 min, with a paired noise of ~0.2 points of title odds and ~$0.50 of expected money (below the goals' 0.5-point noise floor). Read by modules/gm_trade.trade_sims; never defaulted.",
         "season_sims": 50000,
         "_season_sims": "Simulations for every season-long simulator: title odds, playoff odds, Cup odds. ONE number on purpose (Nick, 10-20: don't split): the bracket simulators read the same keyed week matrices as title odds. Raised from 10,000 on 2026-10-21 (Nick): once untagged absences were simulated, 10,000 sims moved title odds up to 0.6 points between seeds; 50,000 holds them to about 0.3 and costs about 30 seconds.",
         "marginal_value_sims": 3000,
@@ -803,6 +805,17 @@
             "_trend": "Tag 3: \"Breakout\" / \"Down year\" when this season's FPPG (trend_min_games or more games) is at least trend_margin above / below his history's FPPG (the same 3 : 2 : 1 weighting, unblended). \"Rookie\" (no NBA history) takes its place.",
             "labels": {"star": "Franchise Star", "engine": "Engine", "general": "Floor General", "bucket": "Bucket Getter", "shooter": "Sharpshooter", "stretch": "Stretch Big", "three_d": "3-and-D", "interior": "Interior Force", "point_forward": "Point Forward", "glass": "Glass Cleaner", "anchor": "Paint Anchor", "hawk": "Ball Hawk", "swiss": "Swiss Army Knife", "all_around": "All-Around", "role": "Role Player"},
             "tags": {"efficient": "Efficient", "turnover": "Turnover-prone", "breakout": "Breakout", "down": "Down year", "rookie": "Rookie"}
+        },
+        "minutes_tags": {
+            "enabled": false,
+            "_enabled": "4a5 s.3 (modules/ratings.py minutes_trend; claude/4A5_RESULT_2026-12-08.md): OFF until Nick approves the definitions and the real counts. Off, no player gets a minutes_tag at all (the ratings are byte-identical). On, a missing minutes source (data/player_actuals.json min_days) RAISES naming the fix.",
+            "_comment": "Minutes-trend tags from this season's minutes per game: his last last_games games against his earlier games this season (at least min_before_games of them). up: last games' minutes per game at least role_change_minutes above the earlier games'; breakout: up, and fantasy points per minute over the last games at least breakout_rate_share x the earlier games' (held or up); down: at least role_change_minutes below. Real state 12-07 (110 tracked players): 8 fire (4 breakout, 3 up, 1 down); 3 of the 68 rostered. Not in OVR: 4a5's back-test of minutes in OVR did not pass.",
+            "last_games": 5,
+            "min_before_games": 8,
+            "role_change_minutes": 5,
+            "breakout_rate_share": 0.95,
+            "labels": {"up": "Minutes up", "breakout": "Role breakout", "down": "Minutes down"},
+            "_labels": "Text only. The archetype's own \"Breakout\" tag (FPPG vs his history) is a different rule; these are named apart on purpose (decision for Nick)."
         }
     },
     "awards": {
