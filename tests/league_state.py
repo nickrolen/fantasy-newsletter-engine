@@ -93,12 +93,6 @@ def _keep_files(root):
             for p in sorted(kdir.glob("*"))}
 
 
-def _fingerprint(obj) -> str:
-    import hashlib
-    import pickle
-    return hashlib.sha256(pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)).hexdigest()
-
-
 def _build_real_hub(root):
     import pickle
     from modules import hub_state, keepability_v3
@@ -122,22 +116,18 @@ def _build_real_hub(root):
         return
     finally:
         keepability_v3.publish_snapshot = orig
-    shared = {"cards": {"data": co.pop("data", None), "keeper_watch": co.pop("keeper_watch", None)},
-              "basis": ro["result"].pop("basis", None) if isinstance(ro.get("result"), dict) else None}
+    cards = {"data": co.pop("data", None), "keeper_watch": co.pop("keeper_watch", None)}
+    basis = ro["result"].get("basis") if isinstance(ro.get("result"), dict) else None
     _REAL_HUB["blob"] = pickle.dumps({"payload": p, "players": po, "ratings": ro, "awards": ao,
                                       "cards_error": co.get("error"), "now": now,
                                       "keep_before": before, "keep_after": _keep_files(root)},
                                      protocol=pickle.HIGHEST_PROTOCOL)
-    _REAL_HUB["shared"] = shared
-    _REAL_HUB["fp"] = {k: _fingerprint(v) for k, v in shared.items()}
-
-
-def _shared(name):
-    """One of the build's shared (never copied) objects, checked unchanged."""
-    if _fingerprint(_REAL_HUB["shared"][name]) != _REAL_HUB["fp"][name]:
-        raise AssertionError(f"the shared real hub build's {name} was changed by an earlier test: it's "
-                             "shared, never copied (league_state.real_hub)")
-    return _REAL_HUB["shared"][name]
+    # the cards' league data is the big one (~18 MB pickled on 12-07's state):
+    # its own blob, unpickled only for cards=True. The ratings' basis rides
+    # with it as well, so a cards=True hand-out keeps whatever the build's
+    # data and basis shared with each other (one pickle, one identity).
+    _REAL_HUB["cards_blob"] = pickle.dumps({"cards": cards, "basis": basis},
+                                           protocol=pickle.HIGHEST_PROTOCOL)
 
 
 def real_hub(*, cards: bool = False, root=ROOT) -> dict:
@@ -152,13 +142,11 @@ def real_hub(*, cards: bool = False, root=ROOT) -> dict:
         "now"          the build's clock
         "keep_before", "keep_after"  data/keepability/* around the build
                        (the build runs with keepability_v3.publish_snapshot refused)
-    cards=True adds "cards": {"data", "keeper_watch"}, the build's own (cards_out).
-    Those two, and ratings["result"]["basis"], are SHARED, never copied:
-    they hold data_loader.PlayerIndex objects, which can't be unpickled, and
-    whose deep copy isn't faithful (PlayerIndex re-indexes in __setitem__
-    after its state is copied, so its fallback lists come out doubled).
-    They're fingerprinted at the build and checked on every hand-out: a test
-    that changed one fails the next caller loudly.
+    cards=True adds "cards": {"data", "keeper_watch"}, the build's own
+    (cards_out), copied like the rest, with ratings["result"]["basis"] from
+    the same copy. (Until S10, 12-07, these were shared by reference and
+    fingerprinted: they hold data_loader.PlayerIndex objects, which couldn't
+    be unpickled then. PlayerIndex now copies and pickles faithfully.)
     A build that raised raises the same exception again on every call (each
     caller keeps its own skip rules: HubInputError, ActualsError, ...).
     Callers check their own needs (needed files, skip_if_actuals_behind)
@@ -171,10 +159,11 @@ def real_hub(*, cards: bool = False, root=ROOT) -> dict:
     if "error" in _REAL_HUB:
         raise _REAL_HUB["error"]
     out = pickle.loads(_REAL_HUB["blob"])
-    if isinstance(out["ratings"].get("result"), dict):
-        out["ratings"]["result"]["basis"] = _shared("basis")
     if cards:
-        out["cards"] = dict(_shared("cards"))
+        extra = pickle.loads(_REAL_HUB["cards_blob"])
+        out["cards"] = extra["cards"]
+        if isinstance(out["ratings"].get("result"), dict):
+            out["ratings"]["result"]["basis"] = extra["basis"]
     return out
 
 

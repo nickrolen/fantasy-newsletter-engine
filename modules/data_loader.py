@@ -912,11 +912,18 @@ class PlayerIndex(dict):
             self._index(k)
 
     def _index(self, key):
+        # Idempotent (S10): re-setting a stored key used to append it to its
+        # fallback lists again. Lookups take a set, so it never changed an
+        # answer, but the lists grew with every re-set.
         self._normalised[normalize_player_name(key)] = key
-        self._nosuffix.setdefault(_without_suffix(key), []).append(key)
+        same = self._nosuffix.setdefault(_without_suffix(key), [])
+        if key not in same:
+            same.append(key)
         initial = _last_name_with_initial(key)
         if initial:
-            self._initial.setdefault(initial, []).append(key)
+            same = self._initial.setdefault(initial, [])
+            if key not in same:
+                same.append(key)
 
     def __setitem__(self, key, value):
         super().__setitem__(key, value)
@@ -1009,6 +1016,117 @@ class PlayerIndex(dict):
             self[k] = v
         for k, v in kwargs.items():
             self[k] = v
+
+    # pop, popitem and clear (S10): dict's own versions removed the entry but
+    # left it in the three tables, so `name in idx` stayed True and .get
+    # raised KeyError instead of giving its default. They now go through
+    # __delitem__ (pop resolves a spelling, as get and del already do).
+    _NO_DEFAULT = object()
+
+    def pop(self, key, default=_NO_DEFAULT):
+        resolved = self._resolve(key)
+        if resolved is None:
+            if default is PlayerIndex._NO_DEFAULT:
+                raise KeyError(key)
+            return default
+        value = super().__getitem__(resolved)
+        del self[resolved]
+        return value
+
+    def popitem(self):
+        if not dict.__len__(self):
+            raise KeyError("popitem(): PlayerIndex is empty")
+        key = next(reversed(dict.keys(self)))
+        value = super().__getitem__(key)
+        del self[key]
+        return key, value
+
+    def clear(self):
+        super().clear()
+        self._normalised.clear()
+        self._nosuffix.clear()
+        self._initial.clear()
+
+    # -- copies and pickles (S10, 12-07) ------------------------------------
+    # The default protocol for a dict subclass restores the instance __dict__
+    # and the entries separately, in an order that breaks this class:
+    #   pickle    sets the entries FIRST, so __setitem__ ran before _normalised
+    #             existed: an index pickled but could not be unpickled;
+    #   deepcopy  set the copied tables first and the entries after, and each
+    #   copy.copy __setitem__ indexed its key again: the fallback lists came
+    #             out doubled (and copy.copy appended into the ORIGINAL's
+    #             lists, which it shared).
+    # So a copy is made from the entries placed WITHOUT indexing, plus an
+    # exact copy of the instance state (the three lookup tables, and a
+    # subclass's own attributes: fetch_injury_statuses.Tags). It is equal to
+    # the original in every table, including the order of every fallback list
+    # and whichever spelling a normalised collision resolves to, which a
+    # rebuild from the entries could not promise (a re-set or a delete changes
+    # the winner).
+
+    def _copy_state(self) -> dict:
+        """The instance state with the three lookup tables copied (their lists
+        too), so the copy never shares a list with the original. RAISES on an
+        index missing one (half-built): never copy it as though it were
+        empty."""
+        missing = [t for t in _PLAYER_INDEX_TABLES if t not in self.__dict__]
+        if missing:
+            raise TypeError(f"{type(self).__name__} has no {', '.join(missing)}: not a built index, "
+                            "and it is not copied as though it were")
+        state = dict(self.__dict__)
+        state["_normalised"] = dict(self._normalised)
+        state["_nosuffix"] = {k: list(v) for k, v in self._nosuffix.items()}
+        state["_initial"] = {k: list(v) for k, v in self._initial.items()}
+        return state
+
+    def __setstate__(self, state):
+        """Restore the state _copy_state gave. RAISES on a state without the
+        three tables, or whose tables name a key the index doesn't hold (they
+        would resolve a name to a player who isn't there)."""
+        if not isinstance(state, dict):
+            raise TypeError(f"{type(self).__name__} state must be a dict, not {type(state).__name__}")
+        missing = [t for t in _PLAYER_INDEX_TABLES if t not in state]
+        if missing:
+            raise TypeError(f"{type(self).__name__} state has no {', '.join(missing)}")
+        stray = sorted({k for k in state["_normalised"].values() if not dict.__contains__(self, k)}
+                       | {k for t in ("_nosuffix", "_initial") for ks in state[t].values() for k in ks
+                          if not dict.__contains__(self, k)})
+        if stray:
+            raise ValueError(f"{type(self).__name__} state's lookup tables name keys it doesn't hold: {stray[:5]}")
+        self.__dict__.update(state)
+
+    def __reduce__(self):
+        return (_restore_player_index, (type(self), dict(self)), self._copy_state())
+
+    def __copy__(self):
+        new = _restore_player_index(type(self), dict(self))
+        new.__setstate__(self._copy_state())
+        return new
+
+    def __deepcopy__(self, memo):
+        import copy
+        cls = type(self)
+        new = cls.__new__(cls)
+        memo[id(self)] = new                 # before the values: one may refer back here
+        for k, v in dict.items(self):
+            dict.__setitem__(new, copy.deepcopy(k, memo), copy.deepcopy(v, memo))
+        new.__setstate__(copy.deepcopy(self._copy_state(), memo))
+        return new
+
+
+_PLAYER_INDEX_TABLES = ("_normalised", "_nosuffix", "_initial")
+
+
+def _restore_player_index(cls, entries):
+    """PlayerIndex.__reduce__'s constructor: an index of class `cls` holding
+    `entries`, placed WITHOUT indexing (no __init__, no __setitem__). Its
+    tables come from the state that follows (__setstate__); until then it is
+    not usable, and pickle and copy always apply that state."""
+    if not (isinstance(cls, type) and issubclass(cls, PlayerIndex)):
+        raise TypeError(f"not a PlayerIndex class: {cls!r}")
+    obj = cls.__new__(cls)
+    dict.update(obj, entries)
+    return obj
 
 
 def normalize_player_name(name) -> str:

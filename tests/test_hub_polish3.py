@@ -694,7 +694,7 @@ def real_payload():
           "output/hub_archive/index.json")
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        r = league_state.real_hub(cards=True)   # HB1: the shared real build; data is the build's own (shared, read-only)
+        r = league_state.real_hub(cards=True)   # HB1: the shared real build; S10: a fresh copy each call
     except hs.HubInputError as e:
         pytest.skip(f"the real hub does not build on this checkout's state: {e}")
     return r["payload"], r["cards"]["data"]

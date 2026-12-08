@@ -1,8 +1,8 @@
 """HB1 (12-07): one REAL hub build per test process (league_state.real_hub).
 hub_state.build is stubbed here: these check the fixture (built once per
-process, copies handed out, an error kept and raised again, the shared
-objects checked unchanged, the keepability guard) and pin which test files
-still build the real hub themselves, and why."""
+process, copies handed out -- the cards' data and the ratings' basis too,
+since S10 -- an error kept and raised again, the keepability guard) and pin
+which test files still build the real hub themselves, and why."""
 import re
 from pathlib import Path
 
@@ -58,7 +58,8 @@ def test_it_builds_once_per_process_and_hands_out_copies(stub):
     assert league_state.real_hub()["payload"] == b["payload"] and league_state.real_hub()["players"]["moved"]
     assert set(a) == {"payload", "players", "ratings", "awards", "cards_error", "now", "keep_before", "keep_after"}
     assert "cards" not in a and c["cards"] == {"data": {"rows": [1]}, "keeper_watch": {"A": 0.5}}
-    assert a["ratings"]["result"]["basis"] is c["ratings"]["result"]["basis"]   # shared, never copied
+    assert a["ratings"]["result"]["basis"] == c["ratings"]["result"]["basis"] == {"history": [1, 2]}
+    assert a["ratings"]["result"]["basis"] is not c["ratings"]["result"]["basis"]   # copies (S10)
     assert a["awards"]["races"] == {"mvp": []} and a["cards_error"] is None
     assert s.calls == 1
 
@@ -73,15 +74,42 @@ def test_a_build_that_raised_raises_again_without_rebuilding(stub):
 
 
 @pytest.mark.parametrize("which", ["cards", "basis"])
-def test_a_changed_shared_object_fails_the_next_caller(stub, which):
-    stub()
+def test_the_cards_and_the_basis_are_copies_too(stub, which):
+    # S10: until data_loader.PlayerIndex could be unpickled, these were shared
+    # by reference and fingerprinted; now a caller's change stays its own
+    s = stub()
     r = league_state.real_hub(cards=True)
     if which == "cards":
-        r["cards"]["data"]["rows"].append(2)                               # the shared object itself
+        r["cards"]["data"]["rows"].append(2)
+        r["cards"]["keeper_watch"]["A"] = 0.0
     else:
         r["ratings"]["result"]["basis"]["history"].append(3)
-    with pytest.raises(AssertionError, match=f"shared real hub build's {which} was changed"):
-        league_state.real_hub(cards=True)
+    again = league_state.real_hub(cards=True)
+    assert again["cards"] == {"data": {"rows": [1]}, "keeper_watch": {"A": 0.5}}
+    assert again["ratings"]["result"]["basis"] == {"history": [1, 2]}
+    assert league_state.real_hub()["ratings"]["result"]["basis"] == {"history": [1, 2]}
+    assert s.calls == 1
+
+
+def test_a_hand_out_carries_real_player_index_copies(monkeypatch):
+    # the objects HB1 had to share: a PlayerIndex in the cards' data and the basis
+    from modules import hub_state
+    from modules.data_loader import PlayerIndex
+    monkeypatch.setattr(league_state, "_REAL_HUB", {"builds": 0})
+
+    def build(root, *, now, allow_engine_mismatch, echo, players_out, ratings_out, awards_out, cards_out):
+        idx = PlayerIndex({"Nikola Joki\u0107": 1, "Bobby Portis Jr.": 2})
+        ratings_out.update(result={"basis": {"gp": idx}}, error=None)
+        cards_out.update(data={"gp": idx}, keeper_watch=PlayerIndex({"S. Gilgeous-Alexander": 0.9}))
+        return {}
+    monkeypatch.setattr(hub_state, "build", build)
+    a, b = league_state.real_hub(cards=True), league_state.real_hub(cards=True)
+    assert a["cards"]["data"]["gp"] is a["ratings"]["result"]["basis"]["gp"]     # one object, as built
+    assert a["cards"]["data"]["gp"] is not b["cards"]["data"]["gp"]
+    a["cards"]["data"]["gp"]["Luka Doncic"] = 3
+    assert "Luka Doncic" not in b["cards"]["data"]["gp"]
+    assert b["cards"]["data"]["gp"]["Nikola Jokic"] == 1 and b["cards"]["data"]["gp"]["Bobby Portis"] == 2
+    assert b["cards"]["keeper_watch"]["Shai Gilgeous-Alexander"] == 0.9
 
 
 def test_the_build_runs_with_keepability_snapshots_refused(stub):

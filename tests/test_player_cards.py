@@ -710,7 +710,7 @@ def test_the_real_hub_builds_with_a_card_for_every_name(tmp_path, monkeypatch):
     monkeypatch.setattr(hub_publish, "hub_salt", lambda b, create=True: b"\x02" * 16)
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        r = league_state.real_hub(cards=True)   # HB1: the shared real build; data, keeper_watch shared (read-only)
+        r = league_state.real_hub(cards=True)   # HB1: the shared real build; S10: a fresh copy each call
         payload, co = r["payload"], r["cards"]
     except hub_state.HubInputError as e:
         pytest.skip(f"the real hub does not build on this checkout's state: {e}")
