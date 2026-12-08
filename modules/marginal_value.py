@@ -48,6 +48,10 @@ AVAILABILITY -- one model, the simulators'
      window's first day, the week the tags were fetched for -- and his
      first k team games from the anchor are out. Blocks, not coin flips.
      An override entry touching that week suppresses the tag.
+     TA1 (12-07): with the line's chain (MVContext.tag_chain) each tag
+     starts at the anchor the live line gave it instead, and the games the
+     logs resolved before the chain's as_of condition it -- the same blocks
+     simulator_betting.tag_blocks draws for the line and the season pass.
      A partial return without a date (return_games of total_week_games) is
      pro-rated per game, keyed ("avail", player, date), as the simulator does.
   4. an OFS tag: out for season, applied as projected GP 0 so the hazard
@@ -241,6 +245,22 @@ class MVContext:
     # absence.plan_games, the one function the lines price with (tag_missed);
     # everyone else exactly as before.
     decided: Optional[tuple] = None
+    # TA1 (HANDOFF_TA1_TAG_ANCHORS_2026-12-07; AB1 s.1.6): the live line's ONE chain per
+    # tag, simulator_betting.TagChain, or None (everything exactly as before). With it,
+    # a chain tag's games start at HIS anchor in tag_chain.anchors -- where the week's
+    # live line anchored it (title_odds_run.line_anchors), not the fetch date -- the
+    # games the logs resolved before tag_chain.as_of condition the chain
+    # (tag_chain.observed), and the tag week is tag_chain.week_info: exactly the
+    # blocks simulator_betting.tag_blocks draws with a chain (the line's, the season
+    # pass's). Every chain-tagged player must have an anchor there (_chain_games
+    # RAISES): advice_v2.with_fetch_anchors gives the ones the line never priced (a
+    # free agent, a pending claim) the fetch date. baseline_anchor: required with a
+    # chain -- the baseline hazard's rate anchor, simulator_betting.hazard_anchor of
+    # the same world; the baseline then starts at tag_chain.as_of, as
+    # simulate_week_matrix's does with a chain (chain_start_for).
+    tag_chain: Optional[object] = None
+    baseline_anchor: Optional[date] = None
+    _chain_idx: tuple = field(default=None, repr=False)
     _baseline: dict = field(default_factory=dict, repr=False)
     _avail: dict = field(default_factory=dict, repr=False)
     _fill: dict = field(default_factory=dict, repr=False)
@@ -340,6 +360,8 @@ def build_context(
     season: str = None,
     tag_anchor: Optional[date] = None,
     decided: Optional[dict] = None,
+    tag_chain=None,
+    baseline_anchor: Optional[date] = None,
 ) -> MVContext:
     """Everything marginal_value needs, passed in -- no files are read.
 
@@ -361,7 +383,10 @@ def build_context(
                      shape; a "rest" part is not read here) -- the report's
                      verdicts and the live plays entries; None or empty: Yahoo's
                      tags only, exactly as before.
+    tag_chain, baseline_anchor: TA1, the line's chain and the baseline's
+                     rate anchor (MVContext); both or neither, else RAISES.
     """
+    check_chain(tag_chain, baseline_anchor)
     proj_idx = PlayerIndex(projections)
     statuses = PlayerIndex(injury_statuses or {})
     fallback = PlayerIndex(fallback_info or {})
@@ -395,7 +420,20 @@ def build_context(
                      unprojected=unprojected, season=season or CURRENT_SEASON,
                      durability_prior=durability_prior,
                      team_dates=team_dates, week_dates=by_week, tag_anchor=tag_anchor,
-                     decided=_decided_index(decided))
+                     decided=_decided_index(decided), tag_chain=tag_chain,
+                     baseline_anchor=baseline_anchor)
+
+
+def check_chain(tag_chain, baseline_anchor) -> None:
+    """TA1: a chain needs the baseline's rate anchor and the rate anchor a chain
+    (MVContext); a chain must be simulator_betting.TagChain's shape."""
+    if (tag_chain is None) != (baseline_anchor is None):
+        raise ValueError("tag_chain and baseline_anchor go together (the baseline's rate anchor is "
+                         "simulator_betting.hazard_anchor of the chain's world): pass both or neither")
+    if tag_chain is not None:
+        for f in ("anchors", "week_info", "observed", "as_of"):
+            if not hasattr(tag_chain, f):
+                raise TypeError(f"tag_chain has no {f!r}: pass a simulator_betting.TagChain")
 
 
 def _decided_index(decided) -> Optional[tuple]:
@@ -432,7 +470,11 @@ def _tag_week(ctx: MVContext) -> tuple:
     """(week, its dates) the tags belong to: the window's first week when the
     anchor is its first day (unchanged), else the schedule week holding the
     anchor (None, [anchor] when no week holds it), as simulator_betting's
-    _tagged_players resolves it."""
+    _tagged_players resolves it. With the line's chain (TA1): its week_info,
+    for every player, as tag_blocks reads it with a chain."""
+    if ctx.tag_chain is not None:
+        w, ds = ctx.tag_chain.week_info
+        return w, list(ds)
     if ctx.tag_anchor is None or ctx.tag_anchor == ctx.days[0][0]:
         first = ctx.weeks[0]
         return first, _dates_of_week(ctx, first)
@@ -440,6 +482,30 @@ def _tag_week(ctx: MVContext) -> tuple:
         if ctx.tag_anchor in ds:
             return w, list(ds)
     return None, [ctx.tag_anchor]
+
+
+def _chain_games(ctx: MVContext, p: MVPlayer) -> tuple:
+    """TA1: (his anchor, his team's first MAX_TAG_GAMES games from it, the
+    logs' outcomes for those before the chain's as_of) under ctx.tag_chain --
+    simulator_betting.tag_blocks' reading, step for step: the anchor is the
+    line's (tag_chain.anchors, through PlayerIndex); the resolved games are
+    the ones before as_of; if the logs (tag_chain.observed) have every one of
+    them the chain is conditioned on them, else he is not observed and the
+    block is unconditional (observed empty). A chain-tagged player with no
+    anchor RAISES (advice_v2.with_fetch_anchors gives every tag one)."""
+    ch = ctx.tag_chain
+    if ctx._chain_idx is None:
+        ctx._chain_idx = (PlayerIndex(dict(ch.anchors)), PlayerIndex(dict(ch.observed or {})))
+    anchors, observed = ctx._chain_idx
+    anchor = anchors.get(p.name)
+    if anchor is None:
+        raise ValueError(f"{p.name} is tagged {p.status} but the line's chain has no anchor for him "
+                         "(advice_v2.with_fetch_anchors anchors every tag)")
+    games = absence.team_games_from(anchor, ctx.team_dates.get(p.team, []))[:absence.MAX_TAG_GAMES]
+    resolved = [g for g in games if g < ch.as_of]
+    log = observed.get(p.name) or {}
+    obs = tuple(bool(log[g]) for g in resolved) if resolved and all(g in log for g in resolved) else ()
+    return anchor, games, obs
 
 
 def availability(ctx: MVContext, p: MVPlayer, d: date, week: int) -> float:
@@ -469,7 +535,12 @@ def baseline(ctx: MVContext, p: MVPlayer):
         return None
     hit = ctx._baseline.get(p.name)
     if hit is None:
-        anchor = anchor_of(ctx)
+        # TA1: with the line's chain, simulate_week_matrix's own pair -- the rate from
+        # hazard_anchor (baseline_anchor), the chain from the chain's as_of
+        if ctx.tag_chain is not None:
+            anchor, start = ctx.baseline_anchor, ctx.tag_chain.as_of
+        else:
+            anchor = start = anchor_of(ctx)
         team_dates = ctx.team_dates.get(p.team, [])
         absence.check_season_out_override(p.name, p.status, p.return_week, p.return_date,
                                           p.return_games)
@@ -484,7 +555,7 @@ def baseline(ctx: MVContext, p: MVPlayer):
             absence.durability_miss_rate(
                 absence.effective_projected_gp(p.status, prior_gp), _baseline_params()),
             ctx.sims, _baseline_params(), override, absence.season_out(p.status),
-            start=anchor, tagged=absence.tagged(p.status))
+            start=start, tagged=absence.tagged(p.status))
     return hit
 
 
@@ -513,8 +584,18 @@ def tag_missed(ctx: MVContext, p: MVPlayer) -> dict:
     tag = absence.chain_tag(p.status)
     if tag is not None and ctx.days and ctx.weeks:
         t_week, t_dates = _tag_week(ctx)
-        if not absence.tag_suppressed(t_week, t_dates, p.out_weeks,
-                                      p.return_week, p.out_from):
+        if (ctx.tag_chain is not None
+                and not absence.tag_suppressed(t_week, t_dates, p.out_weeks, p.return_week, p.out_from)):
+            # TA1: the line's chain -- his anchor, conditioned on what the logs saw
+            # (simulator_betting.TagBlock: k MORE games from the first open one)
+            anchor, games, obs = _chain_games(ctx, p)
+            k = absence.missed_from_uniform(
+                absence.keyed_uniforms(ctx.seed, p.name, anchor, ctx.sims), tag, obs)
+            for i, dd in enumerate(games):
+                if i >= len(obs):
+                    out[dd] = k > (i - len(obs))
+        elif not absence.tag_suppressed(t_week, t_dates, p.out_weeks,
+                                        p.return_week, p.out_from):
             anchor = anchor_of(ctx)
             k = absence.missed_from_uniform(
                 absence.keyed_uniforms(ctx.seed, p.name, anchor, ctx.sims), tag)
@@ -542,29 +623,39 @@ def _decided_missed(ctx: MVContext, p: MVPlayer, verdicts: dict, plays_from) -> 
     tag = absence.chain_tag(p.status)
     anchor = anchor_of(ctx)
     games: list = []
+    obs, open_from = (), anchor
+    if ctx.tag_chain is not None:
+        # TA1: simulator_betting._decided_block's reading -- the line's anchor and the
+        # logs' outcomes, and the first open day is the chain's as_of
+        open_from = ctx.tag_chain.as_of
     if tag is not None and ctx.days and ctx.weeks:
         t_week, t_dates = _tag_week(ctx)
         if absence.tag_suppressed(t_week, t_dates, p.out_weeks, p.return_week, p.out_from):
             tag = None
+        elif ctx.tag_chain is not None:
+            anchor, games, obs = _chain_games(ctx, p)
         elif anchor == ctx.days[0][0]:
             games = [dd for dd, _w, teams in ctx.days if p.team in teams and dd >= anchor]
         else:
             games = absence.team_games_from(anchor, ctx.team_dates.get(p.team, []))
     else:
         tag = None
-    plan = absence.plan_games(tag, games[:absence.MAX_TAG_GAMES], (), anchor, verdicts, plays_from)
+    plan = absence.plan_games(tag, games[:absence.MAX_TAG_GAMES], obs, open_from, verdicts, plays_from)
     n, out = ctx.sims, {}
     for run in plan.runs:
+        start = 0
         if run.source == "tag":
             u = absence.keyed_uniforms(ctx.seed, p.name, anchor, n)
-            k = (absence.missed_from_uniform(u, tag) if not run.custom
-                 else absence.missed_from_steps(u, run.probs))
+            k = (absence.missed_from_uniform(u, tag, run.observed) if not run.custom
+                 else absence.missed_from_steps(u, run.probs, run.observed))
+            start = len(run.observed)        # () without the line's chain: as before
         else:
             u = crn.keyed_uniforms(ctx.seed, "absence_report", p.name, run.games[0], n=n)
             k = absence.missed_from_steps(u, run.probs)
         k = np.asarray(k)
         for i, dd in enumerate(run.games):
-            out[dd] = k > i
+            if i >= start:
+                out[dd] = k > (i - start)
     for dd in plan.plays:
         out[dd] = np.zeros(n, dtype=bool)
     for dd in plan.out:

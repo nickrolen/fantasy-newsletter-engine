@@ -32,6 +32,16 @@ THE INPUTS (V2 s.3), each from one place:
     second count (a source test pins it);
   - tags: the latest tag record (output/tag_records.jsonl) with step 3b's
     nba_outs, anchored at its fetch date (its league day);
+  - TA1, the line's chain (line_chain): mid-week, with a week in progress,
+    each rostered player's chain tag is anchored where the week's live line
+    anchored it (title_odds_run.line_anchors, the season pass's reader) and
+    conditioned on the games the logs resolved -- the season pass's own chain
+    (season_sim._tag_chain on the pass's week state), so advice and the pass
+    draw the same games for every tag. A tag the line's record does not have
+    yet (a refresh during the lock prices no line) is anchored at the fetch
+    date, the line's own rule for a new tag (week_state.reconcile_tags), and
+    listed in the meta; a free agent's or a pending claim's at the fetch date,
+    as before (advice_v2.with_fetch_anchors);
   - injury entries: through the projections (load_player_projections applies
     INJURY_OVERRIDES); a chat move's IL eligibility is the plan's own rule on
     them (roster_plan.out_all_week, 44b s.5);
@@ -446,6 +456,68 @@ def opponents_for(data, weeks, managers) -> tuple:
 # the inputs, from the live files
 # =============================================================================
 
+def line_chain(base, data, tps: dict, run, tags, fetch_day: date) -> tuple:
+    """TA1: (simulator_betting.TagChain or None, meta) -- THE SEASON PASS'S
+    CHAIN for the week in progress, so advice draws every chain tag's games
+    as the live line and the pass do (claude/HANDOFF_TA1_TAG_ANCHORS_2026-12-07).
+
+    The pass's own pieces, in its own order (season_sim.run_season): the weeks
+    in progress (in_progress_weeks), each one's as-of (_as_of_for) and played
+    state (week_state.week_state on the plan's rosters for that week:
+    roster_plan.week_rosters of this run's plan, the plan the pass plays),
+    the week's live-line tag record (title_odds_run.line_anchors), and the
+    chain built by season_sim._tag_chain -- which refuses a second week in
+    progress. No week in progress with days to play (a Monday window run),
+    or no chain tag on a roster: None, and every tag is anchored at the fetch
+    date as before.
+
+    A rostered chain tag the line's record lacks, or holds under another tag,
+    is not the pass's case (the pass refuses it, TagAnchorsMissing): it is a
+    tag fetched after the line last priced -- a refresh during the lock, which
+    prices no line. It is anchored at the fetch date, the line's own rule for
+    a new or changed tag (week_state.reconcile_tags: at the run's as_of, its
+    league day), and named in the meta ("fetch_anchored"). The record itself
+    must exist: a missing file raises (line_anchors)."""
+    from . import absence, season_sim as ss
+    from .data_loader import CURRENT_SEASON, PlayerIndex, regular_season_weeks_for
+    from .roster_plan import week_rosters
+    from .title_odds_run import line_anchors
+    from .week_state import week_state
+    states = {}
+    for w in ss.in_progress_weeks(data, int(regular_season_weeks_for(CURRENT_SEASON))):
+        as_of = ss._as_of_for(data, w)
+        tp_w, mask_w = week_rosters(run, tps, w)
+        states[w] = (as_of, tp_w, mask_w, week_state(data, w, as_of, tp_w))
+    live = sorted(w for w, st in states.items() if st[3].remaining)
+    if not live:
+        return None, {"note": "no week in progress: every tag anchored at the fetch date"}
+    tidx = PlayerIndex(dict(tags))
+    read = line_anchors(base)
+    rec = None
+    merged, fresh = {}, []
+    for tp in tps.values():
+        for n in tp.players:
+            raw = tidx.get(n)
+            tag = absence.chain_tag(raw) if raw is not None else None
+            if tag is None:
+                continue
+            if rec is None:
+                rec = PlayerIndex(dict(read(live[-1])))     # a second live week: _tag_chain refuses
+            r = rec.get(n)
+            if r is not None and absence.chain_tag(r[0]) == tag:
+                merged[n] = r
+            else:
+                merged[n] = (raw, fetch_day)
+                fresh.append(n)
+    entries = {int(e["week"]): e for e in data.schedule.get("weeks", [])}
+    chain, anchors = ss._tag_chain(states, entries, tags, tps, merged)
+    if chain is None:
+        return None, {"note": "no chain tag on a roster: every tag anchored at the fetch date"}
+    return chain, {"week": int(chain.week_info[0]), "as_of": chain.as_of.isoformat(),
+                   "anchors": {n: a.isoformat() for n, a in sorted(anchors.items())},
+                   "fetch_anchored": sorted(fresh)}
+
+
 def build(base_path, now: datetime, data=None):
     """(MondayInputs, Horizon, meta) as of `now` (the league clock), or
     (None, None, meta) when no window is left this season. Reads only."""
@@ -521,6 +593,8 @@ def build(base_path, now: datetime, data=None):
     nba_outs = dict((tag_row.get("tags") or {}).get("nba_outs") or {})
     decided = dict((tag_row.get("tags") or {}).get("decided") or {})      # IA1
     fa_decided = dict((tag_row.get("tags") or {}).get("free_agent_decided") or {})   # S3: the screen only
+    # --- TA1: the season pass's chain for the week in progress (None on a Monday window run)
+    chain, chain_meta = line_chain(base, data, tps, run, tags, anchor)
     # --- keep chances (decision 3a): the keeper watch; a player joining by a
     # pending claim has none yet, a player traded in carries his. Through the
     # plan's DropContext when the plan starts this week (the same call, week - 1):
@@ -584,10 +658,10 @@ def build(base_path, now: datetime, data=None):
                       reserved=frozenset(lv["reserved"]), stakes=stakes,
                       drop_config=injured_drop.from_rules(), tie_value=ties, nba_outs=nba_outs,
                       weekly_sd=weekly_sd, plan=av.PlanSpec(dict(run.args)), decided=decided,
-                      fa_decided=fa_decided)
+                      fa_decided=fa_decided, tag_chain=chain)
     # AB1: the postseason goals' stakes (drop_inputs maps the file, as it does every stake)
     inp.bracket_stakes = di.bracket_stakes(blob, managers, path=str(di.stakes_path(base)))
-    meta.update({"anchor": anchor.isoformat(), "tags_taken_at": tag_row["taken_at"],
+    meta.update({"anchor": anchor.isoformat(), "tag_chain": chain_meta, "tags_taken_at": tag_row["taken_at"],
                  "tags_run": tag_row["run_id"], "pool": len(pool), "unprojected_free_agents": len(unprojected),
                  "reserved": sorted(lv["reserved"]), "ledger_notes": lv["notes"],
                  "stakes_as_of": blob.get("as_of"), "stakes_run": blob.get("run_id"),

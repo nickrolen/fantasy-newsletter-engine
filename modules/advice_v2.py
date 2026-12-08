@@ -51,6 +51,26 @@ games from the anchor over the NBA schedule, so the games before next Monday
 spend the chain and the horizon sees only what is left. An anchor AFTER the
 horizon starts raises; so does one more than a week before it.
 
+THE LINE'S CHAIN (TA1, claude/HANDOFF_TA1_TAG_ANCHORS_2026-12-07.md; AB1 s.1.6):
+mid-week, with a week in progress, the live line and the season pass anchor
+each chain tag where the line first saw it (week_state.reconcile_tags: an
+unchanged tag keeps its anchor, often the week's first day) and condition the
+chain on the games the logs resolved -- one chain per tag for the whole pass
+(simulator_betting.TagChain). Anchoring at the fetch date instead restarted
+the chain there and could charge a horizon game the line had already spent
+(12-07: 9 of 11 tags anchored before the fetch date). So MondayInputs.tag_chain
+carries the pass's chain (advice_live.line_chain builds it from the same
+reader, title_odds_run.line_anchors, and season_sim's own constructor) and
+both draw sites read it: the prices (_scores: simulate_week_matrix(tag_chain=))
+and marginal_value (MVContext.tag_chain: the screen and the later weeks). A
+tag the line never priced -- a free agent's, a pending claim's -- is anchored
+at the fetch date (with_fetch_anchors), as before. The world's current week is
+then the chain's week, so the baseline hazard's rate anchor is the pass's own
+(simulator_betting.hazard_anchor). None (a Monday before the week's first
+log, a fixture): everything exactly as before. A chain is at most
+absence.MAX_TAG_GAMES games, so a far week (a claim week, a far goal) normally
+sees none of it: its games are spent before that week starts either way.
+
 THE UNIT (decision 2.4): startable games under the exact daily fill
 (lineup_fill via marginal_value and simulator_betting), O days removed by the
 absence model, an overflow game (an 11th healthy player with a game that day,
@@ -553,6 +573,9 @@ class MondayInputs:
     # "playoff_title" (P(Playoff Champion), the bracket's weeks) and "cup" (P(Cup winner)), read
     # off the stakes file (drop_inputs.bracket_stakes); {} when not given
     bracket_stakes: dict = field(default_factory=dict)
+    # TA1: the live line's chain (simulator_betting.TagChain, every tag anchored:
+    # with_fetch_anchors), or None. Exclusive with anchoring at `anchor` in the draws.
+    tag_chain: Optional[sb.TagChain] = None
     _standins: dict = field(default_factory=dict, repr=False)
     _sims: dict = field(default_factory=dict, repr=False)
     _ctx: dict = field(default_factory=dict, repr=False)
@@ -608,6 +631,8 @@ class MondayInputs:
         if aw is None or (aw < int(self.horizon[0]) - 1 and not self.far):
             raise ValueError(f"the tags' anchor {self.anchor} is more than a week before the horizon "
                              f"(week {self.horizon[0]}): the tags are too old to price it")
+        if self.tag_chain is not None:
+            check_chain(self.tag_chain, self.statuses, self.anchor, self.world, first)
         seen = {}
         for m, st in self.managers.items():
             if len(st.active) > st.active_capacity:
@@ -655,6 +680,43 @@ def chat_il_eligible(names, projections: Mapping[str, PlayerProjection], week: i
     return frozenset(n for n in names if roster_plan.out_all_week(projections[n], week))
 
 
+def with_fetch_anchors(chain: sb.TagChain, statuses: Mapping[str, str], anchor: date) -> sb.TagChain:
+    """TA1: the line's chain with every OTHER chain-tagged player in `statuses`
+    anchored at the fetch date `anchor` -- a free agent's or a pending claim's
+    tag, which no line has priced, keeps the anchor advice always gave it (a
+    line anchors a tag it first sees at its own as_of, the run's league day:
+    week_state.reconcile_tags). The line's anchors are kept as they are."""
+    have = PlayerIndex(dict(chain.anchors))
+    extra = {n: anchor for n, t in statuses.items()
+             if absence.chain_tag(t) is not None and have.get(n) is None}
+    return replace(chain, anchors={**extra, **dict(chain.anchors)})
+
+
+def check_chain(chain: sb.TagChain, statuses: Mapping[str, str], anchor: date, world: "World",
+                first: date) -> None:
+    """TA1: refuse a chain the draws would misread -- one not of the fetch
+    date's week, a world whose current week is not the chain's (the baseline's
+    rate anchor, hazard_anchor, reads it), an as_of or an anchor after the
+    horizon's first day, or a chain-tagged player with no anchor (tag_blocks
+    would anchor him at the week's first day without a word)."""
+    w, ds = chain.week_info
+    if world.week_of(anchor) != int(w):
+        raise ValueError(f"the line's chain is week {w}'s but the tags were fetched {anchor} "
+                         f"(week {world.week_of(anchor)})")
+    if int(world.current_week) != int(w):
+        raise ValueError(f"the world's current week is {world.current_week}, not the chain's week {w}: "
+                         "the baseline's rate anchor would not be the pass's")
+    if chain.as_of > first:
+        raise ValueError(f"the line's chain is as of {chain.as_of}, after the horizon's first day {first}")
+    late = sorted(n for n, a in chain.anchors.items() if a > first)
+    if late:
+        raise ValueError(f"the line's chain anchors {late} after the horizon's first day {first}")
+    have = PlayerIndex(dict(chain.anchors))
+    bare = sorted(n for n, t in statuses.items() if absence.chain_tag(t) is not None and have.get(n) is None)
+    if bare:
+        raise ValueError(f"{bare} carry chain tags the line's chain does not anchor (with_fetch_anchors)")
+
+
 def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_weeks: Sequence[dict],
              durability_prior, anchor: date, projections: Mapping[str, PlayerProjection],
              statuses: Mapping[str, str], rosters: Mapping[str, tuple], shape: tuple,
@@ -665,17 +727,29 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
              stakes: Mapping = None, drop_config: Optional[injured_drop.Config] = None,
              tie_value: Mapping = None, nba_outs: Mapping = None,
              weekly_sd: Mapping = None, plan: Optional[PlanSpec] = None,
-             decided: Mapping = None, fa_decided: Mapping = None) -> MondayInputs:
+             decided: Mapping = None, fa_decided: Mapping = None,
+             tag_chain: Optional[sb.TagChain] = None) -> MondayInputs:
     """MondayInputs from explicit parts, checked. rosters: {manager:
     (active, il)} in the horizon's first week, the ledger's pending moves
     applied; later: the same for the second week where it differs. The World's
     current week is the one before the anchor's, so the week engine reads the
-    tags as the anchor's week's (simulator_betting.tag_week)."""
+    tags as the anchor's week's (simulator_betting.tag_week).
+
+    tag_chain (TA1): the live line's chain for the week in progress
+    (advice_live.line_chain), or None. With it the World's current week is the
+    chain's week -- the season pass's data.current_week mid-week, so
+    simulator_betting.hazard_anchor gives the baseline the pass's rate anchor --
+    and every other chain tag is anchored at `anchor` (with_fetch_anchors)."""
     probe = World(nba_schedule, schedule_weeks, 0, durability_prior)
     aw = probe.week_of(anchor)
     if aw is None:
         raise ValueError(f"the tags' anchor {anchor} is in no fantasy week")
-    world = World(nba_schedule, schedule_weeks, aw - 1, durability_prior)
+    if tag_chain is not None:
+        if int(tag_chain.week_info[0]) != int(aw):
+            raise ValueError(f"the line's chain is week {tag_chain.week_info[0]}'s but the tags were fetched "
+                             f"{anchor} (week {aw})")
+        tag_chain = with_fetch_anchors(tag_chain, statuses, anchor)
+    world = World(nba_schedule, schedule_weeks, aw if tag_chain is not None else aw - 1, durability_prior)
     later = dict(later or {})
     joining = dict(joining or {})
     weeks = [w for w in horizon.weeks if w is not None]
@@ -692,7 +766,7 @@ def assemble(*, horizon: "Horizon", season: str, nba_schedule: dict, schedule_we
                        kind=horizon.kind, il_eligible=frozenset(il_eligible),
                        tie_value=dict(tie_value or {}), nba_outs=dict(nba_outs or {}),
                        decided=dict(decided or {}), reserved=frozenset(reserved), weekly_sd=dict(weekly_sd or {}), plan=plan,
-                       fa_decided=dict(fa_decided or {}))
+                       fa_decided=dict(fa_decided or {}), tag_chain=tag_chain)
     inp.check()
     return inp
 
@@ -1005,7 +1079,9 @@ def _mv_ctx(inputs: MondayInputs, weeks: Sequence[int], sims: int, seed: int):
     the tags are anchored at inputs.anchor (their fetch date, on or before the
     horizon's first day: MVContext.tag_anchor), so a chat move's horizon sees
     only what is left of a tag's games. Callers read the weeks they want off
-    roster_totals' by_week."""
+    roster_totals' by_week. TA1: with the line's chain (inputs.tag_chain) the
+    tags are its, and the baseline's rate anchor is simulator_betting.
+    hazard_anchor of the same world -- exactly what _scores' week engine draws."""
     last = max([int(w) for w in weeks] + [int(w) for w in inputs.weeks()])
     span = list(range(int(inputs.horizon[0]), last + 1))
     ck = (tuple(span), sims, seed)
@@ -1023,11 +1099,20 @@ def _mv_ctx(inputs: MondayInputs, weeks: Sequence[int], sims: int, seed: int):
                            "this_week", span[0] - 1, injury_statuses=inputs.statuses,
                            extra_players=names, durability_prior=inputs.world.durability_prior,
                            sims=sims, seed=seed, season=inputs.season, tag_anchor=inputs.anchor,
-                           decided=screen_decided(inputs))
+                           decided=screen_decided(inputs), **chain_kw(inputs))
     ctx.weeks = span
     ctx.days = [(d, w, inputs.world.teams_on(d)) for w in span for d in inputs.world.dates(w)]
     inputs._ctx[ck] = ctx
     return ctx
+
+
+def chain_kw(inputs: MondayInputs) -> dict:
+    """TA1: marginal_value.build_context's chain arguments -- the line's chain
+    and the baseline's rate anchor simulate_week_matrix takes with it
+    (hazard_anchor of the same world) -- or none."""
+    if inputs.tag_chain is None:
+        return {}
+    return {"tag_chain": inputs.tag_chain, "baseline_anchor": sb.hazard_anchor(inputs.world)}
 
 
 def screen_decided(inputs: MondayInputs) -> dict:
@@ -1319,9 +1404,10 @@ def _scores(inputs: MondayInputs, manager: str, players: frozenset, il: frozense
     extra = {"nba_outs": dict(inputs.nba_outs)} if inputs.nba_outs else {}
     if inputs.decided:                                 # IA1, as nba_outs
         extra["decided"] = dict(inputs.decided)
+    # TA1: the line's chain when there is one (the season pass's own call), else the fetch date
+    tags = {"tag_chain": inputs.tag_chain} if inputs.tag_chain is not None else {"tag_anchor": inputs.anchor}
     res = sb.simulate_week_matrix(inputs.world, tp, inputs.world.week(week), inputs.statuses, draws,
-                                  tag_anchor=inputs.anchor, managers=[manager],
-                                  il_mask={manager: set(il)}, **extra)[manager]
+                                  managers=[manager], il_mask={manager: set(il)}, **tags, **extra)[manager]
     out = (res["score"] + float(inputs.banked.get((manager, week), 0.0)), res["games"])
     inputs._sims[key] = out
     return out

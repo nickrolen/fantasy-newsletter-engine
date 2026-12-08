@@ -174,11 +174,12 @@ class Fixture:
 
     def inputs(self, horizon=(1, 2), opponents=None, adds_left=3, stakes=True, banked=None,
                active_capacity=15, il_capacity=2, sched_weeks=None, balance=True, edge=None,
-               now=None, close=None, reserved=(), il_eligible=None, adds=None):
+               now=None, close=None, reserved=(), il_eligible=None, adds=None, tag_chain=None):
         """balance: each of Nick's horizon opponents is re-projected so his
         expected score that week equals Nick's with no move (plus edge[week]
         points for the opponent), so the matchups are close and a win-chance
-        gain is visible. now (and close): the live path -- the horizon from the
+        gain is visible. tag_chain (TA1): the live line's chain, passed to
+        advice_v2.assemble. now (and close): the live path -- the horizon from the
         clock (horizon_for), the tags anchored at now's day; otherwise a
         Monday move over `horizon` anchored at its first day. adds: {manager:
         adds left}, else adds_left for everyone."""
@@ -214,11 +215,11 @@ class Fixture:
                           reserved=frozenset(reserved), stakes=st or {m: None for m in MANAGERS},
                           drop_config=injured_drop.Config(2.0, 1.0, 0.05, 0.05, 4, 6, 0.25, 0.04, 0.075),
                           plan=self.plan_spec(sw, anchor, active_capacity, il_capacity, st,
-                                              open_window=hz.kind == av.MONDAY))
+                                              open_window=hz.kind == av.MONDAY), tag_chain=tag_chain)
         inp.banked = dict(banked or {})
         if balance:
             inp = self._balanced(inp, inp.horizon, opponents, edge or {}, now=now, close=close,
-                                 reserved=reserved, il_eligible=il_eligible, adds=adds)
+                                 reserved=reserved, il_eligible=il_eligible, adds=adds, tag_chain=tag_chain)
         return inp
 
     def _balanced(self, inp, horizon, opponents, edge, **live):
