@@ -179,11 +179,37 @@ PART_SECTIONS = {1: [1, 2, 3, 4], 2: [5, 6, 7, 8], 3: [9, 10]}
 TITLE_RE = re.compile(r"^#{1,4}\s*\**\s*CHS Alumni", re.M)
 
 
+# 12-08 (the first preview run, week 6): Part 3's reply came back with no
+# "**Dek:**" line the pattern could see. A label the model wrote another way
+# ("**Dek**:", "Dek:", "__Dek:__") is put back in the template's form; a dek
+# given above Section 9 is moved to the end; with none at all, Draft asks for
+# the dek line alone (DEK_ONLY), once.
+DEK_LABEL = re.compile(r"^[ \t]*(?:\*\*|__|\*|_)?[ \t]*Dek[ \t]*(?:\*\*|__|\*|_)?[ \t]*:[ \t]*(?:\*\*|__|\*|_)?[ \t]*(?=\S)",
+                       re.M | re.I)
+DEK_ONLY = ("Your reply above has no dek line. Give only the dek now, exactly in this form, on one line, and "
+            "nothing else: **Dek:** <your sentence>. The rules from the prompt still hold: one plain sentence, "
+            "at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report.")
+
+
+def normalize_dek(text: str) -> str:
+    """Any line labelled as the dek, in the template's own form (**Dek:** ...)."""
+    return DEK_LABEL.sub("**Dek:** ", text)
+
+
+def dek_shape(text: str) -> str:
+    """For the log, with no newsletter text: how many lines mention a dek, and
+    each one's first characters (its label)."""
+    hits = [ln.strip()[:9] for ln in text.split("\n") if "dek" in ln.lower()]
+    return f"{len(hits)} line(s) mention a dek" + (f", starting {hits!r}" if hits else "")
+
+
 def extract_part(text: str, part: int) -> str:
     """The part's newsletter text from the model's reply: from its first line
     (the title for Part 1, its first section's heading otherwise) on; for Part
     3, through the dek line. Refuses a reply that isn't the part asked for."""
     t = strip_fence(text.replace("\r\n", "\n"))
+    if part == 3:
+        t = normalize_dek(t)
     if part == 1:
         m = TITLE_RE.search(t)
     else:
@@ -192,13 +218,17 @@ def extract_part(text: str, part: int) -> str:
         raise Refused(f"Part {part}'s reply has no "
                       + ("title line" if part == 1 else f"Section {PART_SECTIONS[part][0]} heading")
                       + ": it isn't the part asked for")
-    t = t[m.start():]
+    head, t = t[:m.start()], t[m.start():]
     got = sections_in(t)
     if got != PART_SECTIONS[part]:
         raise Refused(f"Part {part}'s reply has sections {got}, not {PART_SECTIONS[part]}")
     if part == 3:
         from .newsletter_page import DEK_RE
         deks = list(DEK_RE.finditer(t))
+        above = list(DEK_RE.finditer(head))
+        if not deks and len(above) == 1:                 # given above Section 9: moved to the end
+            t = t.rstrip("\n") + "\n\n" + above[0].group(0).strip() + "\n"
+            deks = list(DEK_RE.finditer(t))
         if len(deks) != 1:
             raise Refused(f"Part 3's reply has {len(deks)} **Dek:** lines, not 1 (the prompt asks for it last)")
         t = t[:deks[0].end()]
@@ -781,7 +811,16 @@ class Pipeline:
         parts = []
         for i, prompt in enumerate((p1, p2, p3), 1):
             self.echo(f"Part {i}:")
-            parts.append(extract_part(conv.ask(prompt, f"part {i}", "draft"), i))
+            reply = conv.ask(prompt, f"part {i}", "draft")
+            if i == 3:
+                from .newsletter_page import DEK_RE
+                if not DEK_RE.search(normalize_dek(reply)):    # 12-08: ask for it alone, once
+                    self.echo(f"  no dek line ({dek_shape(reply)}): asking for the dek alone")
+                    dek = normalize_dek(strip_fence(conv.ask(DEK_ONLY, "part 3 dek", "fix")))
+                    m = DEK_RE.search(dek)
+                    if m:
+                        reply = reply.rstrip("\n") + "\n\n" + m.group(0).strip() + "\n"
+            parts.append(extract_part(reply, i))
         return assemble(*parts)
 
     def report(self) -> dict:

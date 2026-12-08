@@ -772,3 +772,39 @@ def pipeline(tmp_path, *, config=None, check=None, editor=None, fix=None, table_
     p.engine_check = lambda: "test engine"
     p.ran = ran
     return p, client
+
+
+# =============================================================================
+# 12-08: the first preview run (week 6) failed on Part 3's dek line
+# =============================================================================
+
+@pytest.mark.parametrize("label", ["**Dek**:", "Dek:", "__Dek:__", "*Dek*:", "**dek:**"])
+def test_a_dek_labelled_another_way_is_put_back_in_the_template_form(label):
+    p3 = an.extract_part(part(3).replace("**Dek:**", label), 3)
+    assert p3.rstrip().endswith(DEK)
+
+
+def test_a_dek_given_above_section_9_is_moved_to_the_end():
+    reply = DEK + "\n\n" + part(3).replace(DEK, "")
+    assert an.extract_part(reply, 3).rstrip().endswith(DEK)
+
+
+def test_dek_shape_names_labels_only():
+    s = an.dek_shape("x\n**Dek**: Marcus beats Tyler by 99.90 and takes first\ny")
+    assert s.startswith("1 line(s)") and "Tyler" not in s and "99.90" not in s
+
+
+def test_no_dek_at_all_asks_for_it_alone_once(tmp_path):
+    asked = []
+
+    def answer(req):
+        last = req["messages"][-1]["content"][-1]["text"]
+        if last == an.DEK_ONLY:
+            asked.append(1)
+            return DEK, {"output_tokens": 20}
+        n = sum(1 for m in req["messages"] if m["role"] == "user")
+        return (part(3).replace(DEK, "") if n == 3 else part(n)), {"input_tokens": 100, "output_tokens": 1000}
+    p, _ = pipeline(tmp_path, client=api.FakeClient(answer))
+    conv = p.conversation(p.uploads())
+    d = p.draft(conv)
+    assert asked == [1] and d.count("**Dek:**") == 1
