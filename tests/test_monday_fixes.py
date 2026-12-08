@@ -60,6 +60,9 @@ def test_the_step_order_of_every_mode_is_pinned():
         # step 3b: the afternoon tag check
         "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
                       "line", "title_odds", "advice", "actuals", "hub"),
+        # G3d: the window's 12:01 AM run, before the nightly on a window Monday: what the
+        # checklist reads, then the ledger step that publishes it (no pricing, no hub)
+        "window": ("engine", "logs", "sync", "settings", "tags", "nba_report", "ledger"),
     }
     # actuals sits right before the hub wherever a hub is built
     for mode, steps in nightly.STEPS.items():

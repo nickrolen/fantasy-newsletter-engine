@@ -7,8 +7,10 @@
 name: Nightly
 
 # FIRED BY cron-job.org ONLY (task 6f, Nick 11-11): the "Nightly" job, daily at
-# 00:05, 00:35, 01:05 and 01:35 America/Los_Angeles (deploy/state-repo/
-# cron-job-org.json). GitHub's own cron was removed: it delayed and dropped
+# 00:01, 00:35, 01:01 and 01:35 America/Los_Angeles (deploy/state-repo/
+# cron-job-org.json; G3d, 12-08: minutes 1 and 35, was 5 and 35, so a window
+# Monday's run publishes the checklist and runs the bot minutes after 12:01).
+# GitHub's own cron was removed: it delayed and dropped
 # firings (11-05/06), and every firing billed a minute. The guard
 # (scripts/run_guard.py) admits the first firing after midnight on the league
 # clock that finds tonight's run hasn't happened (output/nightly_last.json);

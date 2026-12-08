@@ -43,7 +43,7 @@ export function doneText(code, ms) {
 const QUEUE_HEAD = /^\s*[A-Za-z][A-Za-z .'-]*?\s+queue(\s+cancel)?\s*:\s*/i;
 export const isQueue = (text) => QUEUE_HEAD.test(String(text || ""));
 const isQueueCancel = (text) => { const m = QUEUE_HEAD.exec(String(text || "")); return !!(m && m[1]); };
-export const QUEUED_NOTE = "The bot makes it at the window; it's checked again there.";
+export const QUEUED_NOTE = "The bot makes it at the window, about 12:05 AM; it's checked again there.";
 export function queuedText(code, text) {
   return isQueueCancel(text) ? `Cancelled: GM #${code}. The bot won't make it.` : `Queued: GM #${code}. ${QUEUED_NOTE}`;
 }

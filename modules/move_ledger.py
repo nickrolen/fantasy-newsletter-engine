@@ -1483,7 +1483,12 @@ def recheck(world: World, rows: list, states: list) -> list:
 
 # =============================================================================
 # G3c: the commissioner's queued window moves (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_
-# 2026-12-07.md; LEAGUE_RULES rule 18 as proposed in claude/G3C_RESULT_2026-12-07.md)
+# 2026-12-07.md). Not a league rule (Nick, 12-08: "We're not breaking any rule, we don't need to
+# add a new one"): his own tool as commissioner, for his own window moves.
+# G3d (claude/HANDOFF_G3D_QUEUE_AT_1201_2026-12-08.md): the bot makes them from the window's
+# 12:01 AM run (modules/nightly.py --window), a few minutes after the window opens, and checks
+# a queued move's add (or backup) is still there before it makes the queued drop
+# (yahoo_bot.apply_lines).
 #
 # A QUEUED MOVE is a WINDOW move the commissioner (only he: Nick, 12-07) writes ahead, for
 # the bot to make at the next Monday window. It is NOT a chat claim:
@@ -1606,9 +1611,9 @@ def commissioner_of(world: World) -> str:
 
 
 def not_commissioner_text(manager: str, comm: str) -> str:
-    return (f"only the commissioner ({comm}) queues window moves for the bot (LEAGUE_RULES rule 18): "
-            f"{manager}'s window moves are made in Yahoo at the window, and a chat claim is "
-            f"`{manager} move: ...`")
+    return (f"only the commissioner ({comm}) queues window moves for the bot: the queue is his own "
+            f"tool as commissioner. {manager}'s window moves are made in Yahoo at the window, and a "
+            f"chat claim is `{manager} move: ...`")
 
 
 def queue_rows(rows: list) -> list:

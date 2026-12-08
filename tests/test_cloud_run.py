@@ -128,7 +128,7 @@ def test_no_github_cron_anywhere_and_cron_job_org_fires_both():
     for name, text in WORKFLOWS.items():
         assert crons(text) == [], name
     assert _plan_job("Nightly")["workflow"] == "nightly.yml"
-    assert _plan_job("Nightly")["times"] == ["00:05", "00:35", "01:05", "01:35"]
+    assert _plan_job("Nightly")["times"] == ["00:01", "00:35", "01:01", "01:35"]     # G3d (was :05 and :35)
     assert _plan_job("Nightly")["days"] == ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     p = _plan_job("Pre-tip")
     assert (p["workflow"], p["days"], p["every_minutes"], p["from"], p["to"]) == \
@@ -136,10 +136,12 @@ def test_no_github_cron_anywhere_and_cron_job_org_fires_both():
 
 
 def test_every_nightly_firing_is_inside_the_guard_window():
-    # each plan time is after midnight and well before the earliest night cutoff (06:00)
+    # each plan time is at or after 12:01 AM (the window opens and the league day's run may go:
+    # G3d, Nick 12-08, the first firing is 00:01 itself; nightly.py --window waits for 12:01 if a
+    # run ever starts early) and well before the earliest night cutoff (06:00)
     for t in _plan_job("Nightly")["times"]:
         h, m = (int(x) for x in t.split(":"))
-        assert 0 <= h < 6 and (h, m) > (0, 1), t
+        assert 0 <= h < 6 and (h, m) >= (0, 1), t
 
 
 @pytest.mark.parametrize("monday", [date(2026, 11, 9), date(2027, 3, 22)])   # PST, PDT

@@ -348,15 +348,26 @@ def test_the_bot_runs_inside_the_run_job_after_the_nights_commit_nightly_only():
                                    "steps.commit-state.outcome == 'success'")
     assert by["bot-install"]["if"] == "steps.bot-due.outputs.due == 'true'"
     assert by["bot"]["if"] == "steps.bot-due.outputs.due == 'true' && steps.bot-install.outcome == 'success'"
+    # G3d: the same five steps twice -- "Yahoo bot (12:01)" from the window's 12:01 AM run,
+    # before the nightly, and G3b's after the night's commit (the fallback)
     bot_steps = [s for s in steps if str(s.get("name", "")).startswith("Yahoo bot")]
-    assert len(bot_steps) == 5 and all(s.get("continue-on-error") is True for s in bot_steps)
-    assert by["bot"]["env"]["YAHOO_BOT_SESSION"] == "${{ secrets.YAHOO_BOT_SESSION }}"
-    assert all("YAHOO_BOT_SESSION" not in str(s.get("env", {})) for s in bot_steps if s is not by["bot"])
+    assert len(bot_steps) == 10 and all(s.get("continue-on-error") is True for s in bot_steps)
+    early = [s for s in bot_steps if str(s["name"]).startswith("Yahoo bot (12:01)")]
+    late = [s for s in bot_steps if s not in early]
+    assert len(early) == len(late) == 5
+    assert max(steps.index(s) for s in early) < ids.index("run") < ids.index("commit-state") \
+        < min(steps.index(s) for s in late)
+    for b in ("bot", "bot-early"):
+        assert by[b]["env"]["YAHOO_BOT_SESSION"] == "${{ secrets.YAHOO_BOT_SESSION }}"
+    assert all("YAHOO_BOT_SESSION" not in str(s.get("env", {})) for s in bot_steps
+               if s is not by["bot"] and s is not by["bot-early"])
     assert "bot_apply.py due --base-path ." in by["bot-due"]["run"]
-    assert 'bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json' in by["bot"]["run"]
+    assert 'bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json --phase nightly' in by["bot"]["run"]
+    assert 'bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json --phase window' \
+        in by["bot-early"]["run"]
     assert "playwright install --with-deps chromium" in by["bot-install"]["run"]
-    issue = bot_steps[-1]
-    assert "--label bot-run" in issue["run"] and "bot_apply.py issue" in issue["run"]
+    for issue in (early[-1], late[-1]):
+        assert "--label bot-run" in issue["run"] and "bot_apply.py issue" in issue["run"]
 
 
 def test_the_bot_never_prints_its_session_in_the_workflow():

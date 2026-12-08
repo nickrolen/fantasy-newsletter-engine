@@ -213,6 +213,30 @@ STEP 1c-ii (HANDOFF_STEP1C2):
     force input, workflow_dispatch only. It skips the night's guard, nothing else;
   - --no-closing-line --week N --reason TEXT: Nick records by hand that week N
     has no closing line, when its refusal is permanent.
+
+G3d (claude/HANDOFF_G3D_QUEUE_AT_1201_2026-12-08.md; Nick, 12-08: "At 12:01 AM, ~10 min
+earlier"), THE WINDOW'S 12:01 AM RUN:
+
+    python scripts\\nightly.py --window
+
+  The nightly fires at 12:01 AM (cron-job.org's Nightly job, every night, since G3d).
+  On a window Monday the run job runs this BEFORE the nightly itself: the window's
+  checklist first, so the Yahoo bot (scripts/bot_apply.py) makes the window's lines --
+  Nick's queued moves first in each phase -- a few minutes after the window opens,
+  instead of after the whole night (about 12:15).
+  - It decides for itself (window_night_decision): today is a window day; the window
+    has opened (a run up to WINDOW_WAIT_S early waits for 12:01); it hasn't closed; and
+    its checklist isn't published yet. Any other time it exits 0 at once and writes no
+    run row.
+  - Its steps (STEPS["window"]): engine, logs, sync, settings, tags (no PLAYERLIST
+    fetch: that stays the nightly's), the NBA report (the latest stored read, as a
+    refresh reads it; it writes the tag record, the window's 12:01 record that
+    tag_records.window_record and the ledger read), then the ledger step, which
+    publishes the checklist exactly as the nightly's would (queue_at_window included).
+  - It writes no night's marker: the nightly after it is the night. Under the workflow
+    it writes checklist=true when it published one, and ledger_flags=true on a flag.
+  - If it fails, nothing is lost: the nightly's own ledger step publishes the checklist
+    and the bot runs after the night's commit (G3b's steps: the fallback).
 """
 
 from __future__ import annotations
@@ -227,8 +251,10 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 RUNS_FILE = Path("output") / "nightly_runs.jsonl"
-MODES = ("nightly", "pretip", "closing", "refresh", "poll", "afternoon")
-NIGHT_CAUSE = {"nightly": "nightly", "pretip": "Monday pre-tip"}
+MODES = ("nightly", "pretip", "closing", "refresh", "poll", "afternoon", "window")
+NIGHT_CAUSE = {"nightly": "nightly", "pretip": "Monday pre-tip", "window": "the window's 12:01 AM run"}
+# G3d: how early a --window run may start and still wait for the window to open (12:01 AM)
+WINDOW_WAIT_S = 180
 # step 3b: the runs that are a refresh (no log pull, no clock guard of their
 # own here, the lock judged before pricing, last night's paragraph reused)
 REFRESH_MODES = ("refresh", "poll", "afternoon")
@@ -262,6 +288,10 @@ STEPS = {
     "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
                   "line", "title_odds", "advice", "actuals", "hub"),
     "closing": ("engine", "window", "sync", "closing"),
+    # G3d: the window's 12:01 AM run (`nightly.py --window`), before the nightly on a window
+    # Monday: what the checklist reads, then the ledger step that publishes it. No pricing,
+    # no hub; the tag record comes from the nba_report step (the stored read, as a refresh)
+    "window": ("engine", "logs", "sync", "settings", "tags", "nba_report", "ledger"),
     # H52: the cloud's closing run, right after Monday's window closes
     # (`nightly.py --closing --scheduled`, run_guard's "closing" firings): the
     # closing line, then the hub, so the win-% charts show the closing line
@@ -1060,7 +1090,7 @@ class Run:
                 f"{len(rep['pending'])} pending, {len(rep['unmatched'])} outside a window"]
         wk = world.current_week()
         cl_block = None
-        if self.mode == "nightly" and self.today == world.window_day(wk):
+        if self.mode in ("nightly", "window") and self.today == world.window_day(wk):
             path = ml.checklist_path(self.base, wk)
             if path.is_file():
                 bits.append(f"week {wk} checklist already published")
@@ -1852,6 +1882,10 @@ def main(argv=None) -> int:
                         "with the transactions as the cause")
     g.add_argument("--afternoon", action="store_true",
                    help="Step 3b: the afternoon tag check (tags, the NBA report, a refresh)")
+    g.add_argument("--window", action="store_true",
+                   help="G3d: on a window Monday, before the nightly: publish the window's checklist "
+                        "(Nick's queued moves included) so the bot goes first; any other time it "
+                        "does nothing")
     ap.add_argument("--cause", help="with --refresh: what triggered it, one short line")
     ap.add_argument("--facts-only", action="store_true",
                     help="with --refresh (task 49): rebuild the hub's facts and price nothing "
@@ -1893,9 +1927,14 @@ def main(argv=None) -> int:
         ap.error("--refresh has no clock guard: it runs whenever an entry lands")
     if (a.poll or a.afternoon) and a.scheduled:
         ap.error("--poll and --afternoon are admitted by the workflow's guard job, not here")
+    if a.window and (a.scheduled or a.ignore_clock or a.sims or a.title_sims):
+        ap.error("--window decides for itself (a window day, the window open, no checklist yet) "
+                 "and prices nothing")
     from datetime import timezone
     if a.no_closing_line:
         return _no_closing_line(a)
+    if a.window:
+        return _window_run(a)
     if a.scheduled and a.closing:
         return _scheduled_closing_run(a)
     if a.scheduled:
@@ -2019,6 +2058,94 @@ def main(argv=None) -> int:
             print(f"  {f_}")
         _schedule_flags(True)
     return _ran(True, row["exit"]) if a.scheduled else row["exit"]
+
+
+def window_night_decision(base_path=".", *, clock=None, sleep=None) -> dict:
+    """G3d: does the window's 12:01 AM run publish the checklist now? {"due", "why",
+    "week", "now"}. Due when today (the league clock) is a fantasy week's first day (its
+    window day, SCHEDULE.json), the window has opened (rule 4: 12:01 AM; a run up to
+    WINDOW_WAIT_S early waits for it, so a checklist is never built before the queue can
+    join it), the window hasn't closed (price_lock.window_close), and the week's checklist
+    isn't on file yet (a retried night finds it and leaves it to the bot's own due()).
+    clock and sleep are the tests'."""
+    from . import move_ledger as ml, price_lock
+    from .data_loader import load_nba_schedule, load_schedule
+    from .league_clock import league_now, league_tz
+    from .nba_schedule import schedule_path
+    base = Path(base_path)
+    clock = clock or league_now
+    tz = league_tz()
+    now = clock()
+    today = now.date()
+    sched = load_schedule(base / "config" / "SCHEDULE.json")
+    week = next((int(w["week"]) for w in sched.get("weeks", [])
+                 if str(w["start_date"])[:10] == today.isoformat()), None)
+    out = {"due": False, "why": "", "week": week, "now": now}
+    if week is None:
+        out["why"] = f"{today} is not a window day"
+        return out
+    opens = datetime.combine(today, ml.WINDOW_OPENS, tzinfo=tz)
+    if now < opens:
+        gap = (opens - now).total_seconds()
+        if gap > WINDOW_WAIT_S:
+            out["why"] = (f"week {week}'s window opens at 12:01 AM, {int(gap)} s from now: "
+                          "the nightly publishes its checklist")
+            return out
+        (sleep or time.sleep)(gap + 2)
+        now = clock()
+        out["now"] = now
+        if now < opens:
+            out["why"] = f"waited for 12:01 AM, and the clock reads {now:%H:%M:%S}"
+            return out
+    close = price_lock.window_close(today, load_nba_schedule(schedule_path(base)))
+    if now >= close:
+        out["why"] = f"week {week}'s window closed at {close:%H:%M}"
+        return out
+    if ml.checklist_path(base, week).is_file():
+        out["why"] = (f"week {week}'s checklist is already published (an earlier run tonight): "
+                      "the bot's own due() decides whether it has run")
+        return out
+    out["due"] = True
+    out["why"] = f"week {week}'s window opened at 12:01 AM and closes at {close:%H:%M}"
+    return out
+
+
+def _gh_out(pairs: dict) -> None:
+    """Under the workflow: each key=value for a later step."""
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            for k, v in pairs.items():
+                f.write(f"{k}={v}\n")
+
+
+def _window_run(a) -> int:
+    """G3d: `nightly.py --window` (the module's notes). Exit 0 when there is nothing to do
+    or the checklist is published; 1 when a step refused (the workflow's step is soft: the
+    nightly then publishes it, and G3b's bot steps after the night apply it)."""
+    from . import move_ledger as ml
+    d = window_night_decision(a.base_path)
+    if not d["due"]:
+        print(f"--window: {d['why']}; nothing to do here (the nightly runs as ever).")
+        _gh_out({"checklist": "false"})
+        return 0
+    run = Run(a.base_path, "window", now=d["now"], allow_dirty_engine=a.allow_dirty_engine)
+    print(f"window run {run.run_id}: {d['why']}")
+    row = run.execute()
+    published = row["exit"] == 0 and ml.checklist_path(a.base_path, d["week"]).is_file()
+    print(f"window run {row['outcome'].upper()} in {row['seconds']} s"
+          + (f": {row['error']}" if row["error"] else "")
+          + f" (recorded in {RUNS_FILE.as_posix()}); week {d['week']}'s checklist "
+          + ("published: the bot goes before the nightly" if published else
+             "NOT published here: the nightly publishes it, and the bot runs after the night"))
+    flags = (row.get("ledger") or {}).get("flags") or []
+    if flags:
+        print(f"MOVE LEDGER: {len(flags)} flag(s) to look at:")
+        for f_ in flags:
+            print(f"  {f_}")
+        _ledger_flags(True)
+    _gh_out({"checklist": "true" if published else "false"})
+    return row["exit"]
 
 
 def _gh_flag(name: str) -> None:

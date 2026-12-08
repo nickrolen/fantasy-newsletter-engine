@@ -55,6 +55,18 @@
 #   YAHOO_BOT_SESSION  the bot account's saved sign-in (scripts/bot_login.py), for the
 #                      bot's step only
 #
+# G3d (claude/HANDOFF_G3D_QUEUE_AT_1201_2026-12-08.md; Nick, 12-08: "At 12:01 AM, ~10 min
+# earlier"): the nightly fires at 12:01 AM (cron-job.org), and ON A WINDOW MONDAY the run job
+# publishes the window's checklist FIRST (`nightly.py --window`: sync, tags, the ledger step),
+# commits it, and runs the bot's steps ("Yahoo bot (12:01)") BEFORE the nightly, so Nick's
+# queued moves are made a few minutes after the window opens. Then the nightly runs as ever.
+# Still the one job and the one concurrency group: nothing new can be pending or cancelled.
+# Every one of these steps is soft. If the window's run fails, the nightly publishes the
+# checklist and G3b's bot steps after the night's commit run the bot (the fallback); due()
+# and the bot's result file keep it to once a window. A run the group cancelled while it
+# waited is re-fired by the Nightly job's later firings (00:35, 01:01, 01:35), which the
+# guard admits until the night's marker says it ran (tests/test_g3d_window_night.py).
+#
 # H52 (claude/HANDOFF_52_CLOSING_AT_CLOSE_2026-11-17.md; Nick, 11-17):
 #   - THE CLOSING RUN: a pre-tip firing the guard marks closing=true (the first
 #     firings in the 30 minutes after Monday's window closes, while the week's
@@ -483,6 +495,135 @@ jobs:
           printf '%s\n' "**Not answered by the engine:** the entry step failed before it could apply or refuse this entry ($RUN_URL). Check the move ledger or the injury entries before entering it again; the failure issue has the details." > "$RUNNER_TEMP/entry-failed.md"
           gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/entry-failed.md"
 
+      # -- G3d, the window's 12:01 AM run: on a window Monday, BEFORE the nightly (and after
+      #    the entry catch-up above, so a missed claim is in the checklist), publish the
+      #    window's checklist with Nick's queued moves (nightly.py --window decides: a window
+      #    day, the window open, no checklist yet; any other night it exits 0 in about a second
+      #    and writes no run row). Soft: a failure here never stops the night -- the nightly's
+      #    ledger step then publishes the checklist and G3b's bot steps below run the bot.
+      - name: "Window night (12:01): the checklist first"
+        id: window
+        if: inputs.mode == 'nightly'
+        continue-on-error: true
+        working-directory: engine
+        env:
+          ENGINE_COMMIT: ${{ steps.pin.outputs.commit }}
+        run: |
+          s=$(date +%s)
+          python scripts/nightly.py --window 2>&1 | tee "$RUNNER_TEMP/window.log"
+          rc=${PIPESTATUS[0]}
+          echo "window run: $(( $(date +%s) - s )) s"
+          exit "$rc"
+
+      - name: "Window night (12:01): commit the checklist"
+        id: window-commit
+        if: steps.window.outputs.checklist == 'true'
+        continue-on-error: true
+        working-directory: engine
+        run: |
+          {
+            python scripts/state_overlay.py out --state-dir ../state || exit 1
+            cd ../state
+            git config user.name "newsletter-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if git diff --cached --quiet; then echo "the window's run changed no state file"; exit 1; fi
+            git commit -q -m "window run $RUN_ID: the checklist" -m "$RUN_URL"
+            if git push -q origin HEAD; then echo "the checklist committed: $(git rev-parse --short HEAD)"; exit 0; fi
+            b="rescue/run-$RUN_ID-window"
+            git push -q origin "HEAD:refs/heads/$b"
+            echo "the private repo moved: the checklist is on branch $b, not merged; ask before merging it"
+            exit 1
+          } 2>&1 | tee "$RUNNER_TEMP/window-commit.log"
+          exit "${PIPESTATUS[0]}"
+
+      # G3d: the bot, from the window's run (G3b's steps below, --phase window). Only once the
+      # checklist is committed; bot_apply.py due decides as ever (auto_apply not off; today's
+      # window open; no result file yet). An install that fails leaves no result file, so the
+      # steps after the night try again.
+      - name: "Yahoo bot (12:01): due?"
+        id: bot-early-due
+        if: steps.window.outputs.checklist == 'true' && steps.window-commit.outcome == 'success'
+        continue-on-error: true
+        working-directory: engine
+        run: python scripts/bot_apply.py due --base-path .
+
+      - name: "Yahoo bot (12:01): Playwright and Chromium (measured)"
+        id: bot-early-install
+        if: steps.bot-early-due.outputs.due == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          s=$(date +%s)
+          {
+            python -m pip install -q "playwright>=1.40,<2" && python -m playwright install --with-deps chromium
+          } 2>&1 | tail -n 5 | tee "$RUNNER_TEMP/bot-early-install.log"
+          rc=${PIPESTATUS[0]}
+          echo "bot install: $(( $(date +%s) - s )) s"
+          exit "$rc"
+
+      - name: "Yahoo bot (12:01): the checklist"
+        id: bot-early
+        if: steps.bot-early-due.outputs.due == 'true' && steps.bot-early-install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: engine
+        env:
+          YAHOO_BOT_SESSION: ${{ secrets.YAHOO_BOT_SESSION }}
+          BOT_WEEK: ${{ steps.bot-early-due.outputs.week }}
+        run: |
+          s=$(date +%s)
+          python scripts/bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json --phase window 2>&1 | tee "$RUNNER_TEMP/bot-early.log"
+          rc=${PIPESTATUS[0]}
+          echo "bot run: $(( $(date +%s) - s )) s"
+          exit "$rc"
+
+      - name: "Yahoo bot (12:01): commit its result"
+        id: bot-early-commit
+        if: always() && steps.bot-early.outcome != 'skipped' && steps.bot-early-due.outputs.due == 'true'
+        continue-on-error: true
+        working-directory: engine
+        run: |
+          {
+            python scripts/state_overlay.py out --state-dir ../state || exit 1
+            cd ../state
+            git config user.name "newsletter-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if git diff --cached --quiet; then echo "the bot wrote no state file"; exit 1; fi
+            git commit -q -m "bot run $RUN_ID (12:01)" -m "$RUN_URL"
+            if git push -q origin HEAD; then echo "bot run committed: $(git rev-parse --short HEAD)"; exit 0; fi
+            b="rescue/run-$RUN_ID-bot"
+            git push -q origin "HEAD:refs/heads/$b"
+            echo "the private repo moved: the bot's run is on branch $b, not merged; ask before merging it"
+            exit 1
+          } 2>&1 | tee "$RUNNER_TEMP/bot-early-commit.log"
+          exit "${PIPESTATUS[0]}"
+
+      - name: "Yahoo bot (12:01): the window's issue"
+        if: always() && steps.bot-early.outcome != 'skipped' && steps.bot-early-due.outputs.due == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_WEEK: ${{ steps.bot-early-due.outputs.week }}
+          COMMITTED: ${{ steps.bot-early-commit.outcome }}
+        run: |
+          python engine/scripts/bot_apply.py issue --base-path engine --week "$BOT_WEEK" \
+            --run-url "$RUN_URL" --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --committed "$COMMITTED" \
+            --title-out "$RUNNER_TEMP/bot_title.txt" --body-out "$RUNNER_TEMP/bot_body.md"
+          title="$(cat "$RUNNER_TEMP/bot_title.txt")"
+          echo "$title"
+          gh label create bot-run --repo "$GITHUB_REPOSITORY" --color 5319E7 \
+            --description "The Yahoo bot's run at a Monday window (dry run or on)" --force
+          n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label bot-run --state all --limit 100 \
+                --json number,title --jq '.[] | "\(.number)\t\(.title)"' | awk -F'\t' -v t="$title" '$2 == t {print $1; exit}')"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/bot_body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label bot-run \
+              --body-file "$RUNNER_TEMP/bot_body.md"
+          fi
+
       - name: Run
         id: run
         working-directory: engine
@@ -644,8 +785,10 @@ jobs:
           GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
         run: python scripts/gm_pack.py --push
 
-      # -- G3b, the Yahoo bot (claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md): on a
-      #    window Monday's nightly, after this run committed the day's checklist (step 5b),
+      # -- G3b, the Yahoo bot (claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md). G3d: THE
+      #    FALLBACK -- the bot normally ran already, from the window's 12:01 run above, and
+      #    due() then says so (its result file) and these steps skip. On a window Monday's
+      #    nightly, after this run committed the day's checklist (step 5b),
       #    the bot applies it, or in dry_run walks it to each submit. It runs INSIDE this
       #    job, so it holds the one newsletter-state concurrency group, and it fires only
       #    when the nightly did: no firing, no cron-job.org job, no workflow of its own.
@@ -684,7 +827,7 @@ jobs:
           BOT_WEEK: ${{ steps.bot-due.outputs.week }}
         run: |
           s=$(date +%s)
-          python scripts/bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json 2>&1 | tee "$RUNNER_TEMP/bot.log"
+          python scripts/bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json --phase nightly 2>&1 | tee "$RUNNER_TEMP/bot.log"
           rc=${PIPESTATUS[0]}
           echo "bot run: $(( $(date +%s) - s )) s"
           exit "$rc"
@@ -876,7 +1019,7 @@ jobs:
       # -- the move ledger's flags (step 2): their own issue, never the failure
       #    issue -- a flag does not fail the run, and a good run does not close it
       - name: Open or comment on the ledger issue
-        if: always() && steps.run.outputs.ledger_flags == 'true'
+        if: always() && (steps.run.outputs.ledger_flags == 'true' || steps.window.outputs.ledger_flags == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
           ROWS: ${{ steps.before.outputs.rows }}

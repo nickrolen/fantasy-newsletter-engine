@@ -990,6 +990,43 @@ class YahooBot:
     def il_activate(self, player: str, player_id=None) -> ActionOutcome:
         return self._act("il_activate", player, player_id)
 
+    def available(self, player: str, player_id=None) -> tuple:
+        """G3d (Nick, 12-08: "check the add before the drop"). READ-ONLY, in both modes: open
+        the chosen team's Add Player page and walk the add's own steps up to its availability
+        check (the `require` the table marks "race"). (True, "", screenshots) when the player
+        is in Yahoo's list of players this team can add; (False, the table's reason,
+        screenshots) when he isn't. Nothing is selected, ticked or submitted. Any other
+        surprise (the marker, the form's date, a sign-in page) RAISES, as in an action.
+        dry_run screenshots the page (the check is walked like any page); "on" doesn't."""
+        gp = self._need_open()
+        if self.team is None:
+            raise BotError("no team chosen (edit_rosters first)")
+        team = self.team
+        f = {**self.allow.fields[team], "player": player,
+             "player_id": None if player_id is None else str(player_id),
+             "date": self.window_date}
+        spec = self._open("add", f)
+        steps = spec["steps"]
+        k = next((i for i, st in enumerate(steps) if st["do"] == "require" and st.get("race")), None)
+        if k is None:
+            raise BotNotConfigured("the add action has no availability check (a require marked race)")
+        for st in steps[:k]:
+            gp.step(st["do"], _fill(st["selector"], f),
+                    _fill(st["value"], f) if st.get("value") is not None else None,
+                    _fill(st["why"], f) if st.get("why") else "")
+        req = steps[k]
+        gp.landed()
+        try:
+            here = bool(self._raw.has(_fill(req["selector"], f)))
+        except BotError:
+            raise
+        except Exception as e:                      # the page, not the player: as an action's step
+            gp._after_failure(e)
+        gp.landed()
+        shots = [self.screenshot(f"{team}_check_add_{player}")] if self.mode == "dry_run" else []
+        log.info("add-before-drop check: %s %s for %s", player, "available" if here else "gone", team)
+        return here, ("" if here else _fill(req.get("why") or "", f)), shots
+
     def _second_stage(self, spec: dict, f: dict) -> str:
         """After a submit: the same form back at another stage (Yahoo wants a second
         step), or ""."""
@@ -1216,7 +1253,17 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     its backup line ("backup_for": that line's n) then runs in its place. A backup runs
     ONLY then: when its add was made, skipped as done, walked (dry_run) or may have gone
     through, the backup is `backup_unused`; when its add was not reached, neither is it.
-    Never both, and nothing is retried."""
+    Never both, and nothing is retried.
+
+    G3d (Nick, 12-08: "check the add before the drop"). Before the bot makes a QUEUED DROP
+    (a drop line with "queue": n, not yet in Yahoo), it checks on Yahoo's Add Player page
+    (YahooBot.available, read-only) that the queued move's add, or else its backup, can
+    still be added (or is already on his roster). If one can, the drop goes ahead and its
+    line says which. If neither can, the drop is NOT made: the line is `stopped` with
+    "both adds gone before the drop: the drop wasn't made" ("its add" when there is no
+    backup), the queued add lines are `stopped` without being tried again, and the rest of
+    his team goes on. A page surprise during the check stops his team (as an action's
+    would). dry_run walks the check like any page and reports it."""
     check_mode(mode)
     lines = check_lines(lines)
     res = ApplyResult(mode=mode, lines=[])
@@ -1245,6 +1292,14 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     has_backup = {int(x["backup_for"]) for x in lines if x.get("backup_for") is not None}
     unfreed = []                     # players whose drop was not applied (a later add of them waits)
     dry_dropped = {}                 # dry_run: player -> the line whose drop was only walked
+    gone = {}                        # G3d: queue n -> the drop line whose add-before-drop check found both gone
+    checked = {}                     # G3d: drop line n -> (what the check found, its screenshots)
+    drop_lines = [y for y in lines if y["phase"] in ("drop", "drop_after_join")]
+
+    def dropped_by_other(name, team_):
+        """G3d: another team's drop line of this player in tonight's checklist, or None. A
+        queued add may rely on a chat drop (rule 11: that player is in the pool; G3c)."""
+        return next((y for y in drop_lines if y["team"] != team_ and _on(name, [y["player"]])), None)
 
     for x in lines:
         team, phase, player, n = x["team"], x["phase"], x["player"], int(x["n"])
@@ -1267,6 +1322,10 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 unfreed.append(player)
             log.warning("line %d stopped (%s): %s", n, team, reason)
 
+        if phase == "add" and x.get("queue") is not None and x["queue"] in gone:   # G3d
+            line(x, STOPPED, f"gone before the queued drop (line {gone[x['queue']]}): not tried again; "
+                             "the drop wasn't made")
+            continue
         bf = x.get("backup_for")
         if bf is not None and int(bf) not in lost:   # G3c: only in place of a lost queued add
             p = by_n.get(int(bf))
@@ -1308,6 +1367,72 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         if why:
             stop_team(why)
             continue
+
+        # --- G3d: a queued drop waits on its add (or backup) still being there ---
+        if phase in ("drop", "drop_after_join") and x.get("queue") is not None:
+            qadds = [y for y in lines if y.get("queue") == x["queue"] and y["phase"] == "add"
+                     and y["team"] == team]
+            if qadds:
+                found, tried, pshots, fail = "", [], [], None
+                for y in qadds:
+                    ypid = y.get("player_id")
+                    if shows_done("add", y["player"], before, ypid):
+                        found = f"+{y['player']} is already on his roster"
+                        break
+                    od = dropped_by_other(y["player"], team)
+                    if od is not None:
+                        odr = by_n.get(int(od["n"]))
+                        if odr is None:
+                            found = (f"+{y['player']} is dropped by {od['team']} at line {od['n']}, "
+                                     "later tonight (rule 11)")
+                            break
+                        if odr.status == DRY_RUN:
+                            found = (f"+{y['player']} is dropped by {od['team']} at line {od['n']} "
+                                     "(walked: a dry run makes no drop)")
+                            break
+                        if odr.status not in (APPLIED, SKIPPED):
+                            tried.append(f"+{y['player']}: {od['team']}'s drop of him (line {od['n']}) "
+                                         "wasn't made")
+                            continue
+                    try:
+                        driver.edit_rosters(team)
+                        ok, ywhy, ys = driver.available(y["player"], ypid)
+                    except BotSessionExpired as e:
+                        fail = e
+                        res.session_expired = FRESH_SIGNIN_TEXT
+                        run_stop = "the bot's session ran out: " + FRESH_SIGNIN_TEXT
+                        break
+                    except (BotNotConfigured, NotAllowed, SubmitRefused) as e:
+                        fail = e
+                        run_stop = f"run stopped: {type(e).__name__}: {e}"
+                        res.aborted = run_stop
+                        break
+                    except BotError as e:
+                        fail = e
+                        break
+                    except Exception as e:           # a bug: stop everything, loudly
+                        fail = e
+                        run_stop = f"run stopped: unexpected {type(e).__name__}"
+                        res.aborted = run_stop
+                        break
+                    pshots += ys
+                    if ok:
+                        found = f"+{y['player']} is still available"
+                        break
+                    tried.append(f"+{y['player']}: {ywhy}")
+                if fail is not None:
+                    stop_team(f"the add-before-drop check could not be made, so the drop wasn't: "
+                              f"{type(fail).__name__}: {fail}", pshots)
+                    continue
+                if not found:
+                    words = "both adds" if len(qadds) > 1 else "its add"
+                    line(x, STOPPED, f"{words} gone before the drop: the drop wasn't made ("
+                                     + "; ".join(tried) + ")", pshots)
+                    unfreed.append(player)
+                    gone[x["queue"]] = n
+                    log.warning("line %d: a queued drop not made: its adds are gone (%s)", n, team)
+                    continue
+                checked[n] = (found, pshots)
 
         # --- the move -----------------------------------------------------------
         submits_before = driver.submits
@@ -1380,6 +1505,11 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                   + (f"; the last read failed ({read_error})" if read_error else "")
                   + ". Not resubmitted: a person checks Yahoo")
         stop_team(reason, shots)
+    for n_, (found, pshots) in checked.items():      # G3d: what the add-before-drop check found
+        r = by_n.get(n_)
+        if r is not None:
+            r.reason = (f"{r.reason}; " if r.reason else "") + f"checked first: {found}"
+            r.screenshots = list(pshots) + list(r.screenshots)
     return res
 
 

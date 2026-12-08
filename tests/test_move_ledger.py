@@ -688,7 +688,9 @@ def test_the_workflow_opens_the_ledger_issue_without_failing_the_run():
     wf = (ROOT / "deploy" / "state-repo" / ".github" / "workflows" / "run.yml").read_text(encoding="utf-8")
     i = wf.index("name: Open or comment on the ledger issue")
     block = wf[i:wf.index("- name:", i + 10)]
-    assert "if: always() && steps.run.outputs.ledger_flags == 'true'" in block
+    # G3d: the window's 12:01 run's flags too (it writes the checklist's CHECKLIST STOPPED now)
+    assert ("if: always() && (steps.run.outputs.ledger_flags == 'true' || "
+            "steps.window.outputs.ledger_flags == 'true')") in block
     assert "--label move-ledger" in block and "run-failed" not in block
 
 

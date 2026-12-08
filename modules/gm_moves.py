@@ -301,7 +301,7 @@ def describe_queue(manager: str, row: dict, adds_left, ml) -> dict:
     wday = date.fromisoformat(row["window"])
     body = row["text"].split(":", 1)[1].strip()
     adds = ml.entry_adds(row["parsed"])
-    when = (f"the bot makes it at the {_md(wday)} window"
+    when = (f"the bot makes it at the {_md(wday)} window, about 12:05 AM"
             + (f" · uses a week-{row['window_week']} add ({adds_left} left)" if adds else " · no add used")
             + " · cancellable until it opens")
     if row["parsed"].get("add_il"):

@@ -281,12 +281,15 @@ def queue_comment(row: dict) -> str:
                 "the hub never shows the queue.")
     wday = date.fromisoformat(row["window"])
     lines = [f"**Applied:** queued move {lab}: `{row['text']}`.", "",
-             f"The bot makes it at the Mon {wday:%m-%d} window (week {row['window_week']}), about 12:15 AM Pacific, "
-             f"after the nightly run; it's checked again there. It uses week {row['window_week']}'s adds (a window "
+             f"The bot makes it at the Mon {wday:%m-%d} window (week {row['window_week']}), about 12:05 AM Pacific, "
+             f"a few minutes after the window opens; it's checked again there. It uses week {row['window_week']}'s adds (a window "
              "move, rule 6). It reserves nobody: first come, first served at the window (rule 8)."]
     if row.get("backup"):
         lines.append(f"If {row['parsed']['add'][0]} is gone at the window, the bot adds {row['backup']} instead "
                      "(never both).")
+    if row["parsed"].get("drop") and row["parsed"].get("add"):
+        lines.append("Before it makes the drop, the bot checks the add" + (" or its backup" if row.get("backup") else "")
+                     + " can still be added: if " + ("both are" if row.get("backup") else "it's") + " gone, the drop isn't made.")
     if row["parsed"].get("add_il"):
         lines.append("A stash (+X to IL) is made by a person at the window: the bot stops at it.")
     lines += ["", "Checks: " + "; ".join(row["checks"]), "",

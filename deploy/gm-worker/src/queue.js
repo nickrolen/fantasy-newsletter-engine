@@ -1,5 +1,6 @@
-// G3c (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md; LEAGUE_RULES rule 18 as proposed): the
-// commissioner's QUEUED WINDOW MOVES. Only his GM has the tool (Nick, 12-07: "Only Nick"). A queued move is a
+// G3c (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md): the commissioner's QUEUED WINDOW MOVES,
+// his own tool as commissioner (not a league rule: Nick, 12-08). G3d: the bot makes them a few minutes after the
+// window opens (the window's 12:01 AM run, before the nightly), and checks the add before the drop. Only his GM has the tool (Nick, 12-07: "Only Nick"). A queued move is a
 // Monday WINDOW move (not a chat claim): the bot makes it at the next window, first come, first served; it uses the
 // window week's adds, reserves nobody, and can be cancelled until the window opens. The pure parts (src/index.js
 // holds the routes):
@@ -83,8 +84,8 @@ export function queueText(stored, recent = []) {
 }
 
 export const QUEUE_RULES = `His queued window moves (only you, his GM, can queue them; he's the commissioner):
-- A queued move is a Monday WINDOW move the bot makes for him at the next window (about 12:15 AM Pacific, after the nightly run), not a chat claim. It uses the window week's adds, reserves nobody (another manager may add the player in Yahoo first: first come, first served), and can be cancelled until the window opens at 12:01 AM. It's checked now and again at the window.
-- When he asks to queue one, use propose_queue in the ledger grammar with full names: "+Chet Holmgren -Marcus Smart", with one backup for the add written out in full if he wants one: "+Chet Holmgren -Marcus Smart; if gone: +Jalen Duren" (the bot adds the backup only if the first add can't be made; never both). A stash ("+X to IL") can be queued, but a person makes it at the window. To cancel: "cancel Q3" (his queue below has the ids). A card shows him the move; only his tap queues it (about a minute). Never say it's queued until the card says so.
+- A queued move is a Monday WINDOW move the bot makes for him at the next window (a few minutes after it opens at 12:01 AM Pacific, about 12:05, before the nightly run), not a chat claim. It uses the window week's adds, reserves nobody (another manager may add the player in Yahoo first: first come, first served), and can be cancelled until the window opens at 12:01 AM. It's checked now and again at the window.
+- When he asks to queue one, use propose_queue in the ledger grammar with full names: "+Chet Holmgren -Marcus Smart", with one backup for the add written out in full if he wants one: "+Chet Holmgren -Marcus Smart; if gone: +Jalen Duren" (the bot adds the backup only if the first add can't be made; never both). Before it makes his queued drop the bot checks that the add or its backup can still be added: if both are gone, it doesn't make the drop. A stash ("+X to IL") can be queued, but a person makes it at the window. To cancel: "cancel Q3" (his queue below has the ids). A card shows him the move; only his tap queues it (about a minute). Never say it's queued until the card says so.
 - It's one proposal: not in an answer that proposes a pricing, a move or a journal line. Chat claims still go through propose_move once moves are live.`;
 
 export const QUEUE_DEF = {

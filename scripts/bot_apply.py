@@ -28,10 +28,16 @@ MODES (config roster_moves.auto_apply, required: modules/yahoo_bot.auto_apply_mo
              no lines still shows whether the session works from the runner.
     on       submits, confirms through the API, stops a team at its first surprise.
 
+G3d (Nick, 12-08: "At 12:01 AM, ~10 min earlier"): on a window Monday the bot runs from the
+window's 12:01 AM run (`nightly.py --window`, before the nightly; `run --phase window`), a few
+minutes after the window opens. If that run didn't publish the checklist, the nightly does and
+G3b's steps after the night's commit run the bot (`--phase nightly`, the fallback). due() and the
+result file keep it to once a window either way; the issue says which phase it ran in.
+
 It prints the checklist's own lines and nothing else of the league; never the session.
 
     python scripts/bot_apply.py due   --base-path .
-    python scripts/bot_apply.py run   --base-path . --week 8 --oauth oauth2.json
+    python scripts/bot_apply.py run   --base-path . --week 8 --oauth oauth2.json [--phase window]
     python scripts/bot_apply.py issue --base-path . --week 8 --run-url URL --repo-url URL \
         --title-out t.txt --body-out b.md
 """
@@ -57,6 +63,7 @@ CHECKLIST_GLOB = "move_checklist_week*.json"            # modules/move_ledger.ch
 RESULT_NAME = "result.json"
 SCHEMA = 1
 LABEL = "bot-run"
+PHASES = ("window", "nightly")       # G3d: the window's 12:01 AM run, or after the nightly (the fallback)
 
 MODE_WORDS = {
     "dry_run": ("Dry run", "the bot walked each line to Yahoo's submit button and stopped there. "
@@ -221,10 +228,14 @@ def _rel(base, p) -> str:
 
 def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None,
         launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None,
-        confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S) -> dict:
+        confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S,
+        phase: str = "nightly") -> dict:
     """Apply week `week`'s checklist (see the module's doc). The keyword arguments after
-    `cfg` are the tests' fakes; the workflow passes none of them. Returns the result."""
+    `cfg` are the tests' fakes; the workflow passes none of them but `phase` (G3d: "window",
+    the 12:01 AM run, or "nightly", after the night). Returns the result."""
     from modules.league_clock import league_now
+    if phase not in PHASES:
+        raise BotApplyError(f"phase must be one of {PHASES}, not {phase!r}")
     base = Path(base)
     cfg = read_config(base) if cfg is None else cfg
     d = due(base, now=now, cfg=cfg)
@@ -238,7 +249,7 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
     out_dir = run_dir(base, week)
     stamp = (now if isinstance(now, str) else (now or league_now()).isoformat(timespec="seconds"))
     record = {"schema": SCHEMA, "week": int(week), "window": cl["window"], "mode": mode,
-              "status": "started", "started_at": stamp, "finished_at": None,
+              "phase": phase, "status": "started", "started_at": stamp, "finished_at": None,
               "checklist_built_at": cl.get("built_at"), "checklist_run_id": cl.get("run_id"),
               "checklist_stopped": [{"team": s["team"], "reason": s["reason"]}
                                     for s in cl.get("stopped") or []],
@@ -349,6 +360,19 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
     mode = record["mode"]
     head, say = MODE_WORDS[mode]
     out = [f"**{head}** (`roster_moves.auto_apply` = `{mode}`): {say}", ""]
+    st = record.get("started_at")
+    when = ""
+    if st:
+        try:
+            t = datetime.fromisoformat(st)
+            when = f" at {t.strftime('%I').lstrip('0')}:{t.strftime('%M')} {t.strftime('%p')} Pacific"
+        except ValueError:
+            when = ""
+    if record.get("phase") == "window":            # G3d
+        out += [f"Ran from the window's 12:01 AM run{when}, before the nightly.", ""]
+    elif record.get("phase") == "nightly":
+        out += [f"Ran after the nightly{when}: the window's 12:01 AM run didn't publish the checklist "
+                "(its log in the run says why), so the nightly did.", ""]
     if record.get("status") != "done":
         out += ["**The bot's run stopped before it finished** (see the run log). It will not run "
                 "again for this window. **A person checks every line below in Yahoo.**", ""]
@@ -444,6 +468,8 @@ def main(argv=None) -> int:
     a.add_argument("--base-path", default=".")
     a.add_argument("--week", type=int, required=True)
     a.add_argument("--oauth", required=True, help="the read-only API's oauth2.json")
+    a.add_argument("--phase", choices=PHASES, default="nightly",
+                   help="G3d: window (the 12:01 AM run, before the nightly) or nightly (after it)")
     a = sub.add_parser("issue", help="write the window's issue title and body")
     a.add_argument("--base-path", default=".")
     a.add_argument("--week", type=int, required=True)
@@ -459,7 +485,7 @@ def main(argv=None) -> int:
         _gh_output({"due": str(d["due"]).lower(), "week": d["week"] or "", "mode": d["mode"]})
         return 0
     if args.cmd == "run":
-        run(args.base_path, args.week, oauth=args.oauth)
+        run(args.base_path, args.week, oauth=args.oauth, phase=args.phase)
         return 0
     write_issue(args.base_path, args.week, run_url=args.run_url, repo_url=args.repo_url,
                 title_out=args.title_out, body_out=args.body_out, committed=args.committed)
