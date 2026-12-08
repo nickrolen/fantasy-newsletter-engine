@@ -80,6 +80,12 @@ outcomes; after the commit, `gm-finish` opens Nick's issue (its title is the
 group-chat post; "NEEDS NICK: ..." when the ledger refused it) and tells the
 Worker "applied" or "needs Nick". Nick's own issues are unchanged.
 
+G3c (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md): "Nick queue: ..." and "Nick queue
+cancel: Q3" (modules/phone_entries' queue forms) are the commissioner's QUEUED WINDOW MOVES: written
+through move_ledger.add_queue (its rows, never a chat entry), facts-only, cause "commissioner's entry
+#<n>" (the move is private until the window: never in a cause). A queue receipt from his hub GM comes
+through the second door (gm_moves.apply_queue), cause "GM queue #K7Q2"; gm-finish opens no issue for it.
+
 GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md): a JOURNAL receipt (a line
 the commissioner's hub GM proposed and he saved) comes through the same door:
 gm_moves.apply_journal writes it to config/GM_JOURNAL.md with the receipt's code as
@@ -127,9 +133,13 @@ def applied_as(base: Path, issue: int):
     if r is not None:
         return (f"trade block {r['action']} for {', '.join(sorted(r['after']))} "
                 f"({r['at'][:16].replace('T', ' ')} Pacific)")
-    for e in ml.entries(ml.read_rows(base)):
+    rows = ml.read_rows(base)
+    for e in ml.entries(rows):
         if e.get("issue") is not None and e.get("issue") == int(issue):
             return f"ledger entry {e['id']}: {e['text']}"
+    for r in rows:                                          # G3c: a queued window move or its cancel
+        if r.get("row") in ("queue", "queue_cancel") and r.get("issue") == int(issue):
+            return f"queued move {ml.queue_label(r['q'])}" + (" (cancelled)" if r["row"] == "queue_cancel" else "")
     j = gm_journal.applied_issue(base, issue)               # G1: the GM journal
     if j is not None:
         return f"journal entry ({j['at']} Pacific)"
@@ -177,6 +187,16 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
                            "refreshes now; its effect follows in a second comment.")
             return {"verdict": "applied", "cause": p["text"], "comment": comment,
                     "facts_only": False}
+        if p["kind"] == "queue":                         # G3c: changes no price; never on the hub
+            row = ml.add_queue(base, p["text"], now=now, queued_at=min(created_at, now),
+                               entered_by=f"Nick (issue #{issue})", issue=issue)
+            try:
+                comment = queue_comment(row)
+            except Exception as e:                       # noqa: BLE001 -- the row is saved
+                comment = (f"**Applied:** queued move {ml.queue_label(row['q'])}. (The full comment could not "
+                           f"be written: {type(e).__name__}: {e}.)")
+            return {"verdict": "applied", "cause": f"commissioner's entry #{issue}", "comment": comment,
+                    "facts_only": True, "queue": True}
         if p["kind"] == "block":
             ch = tb.apply(base, p, issue=issue, created_at=created_at, now=now)
             try:
@@ -252,6 +272,29 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
     return {"verdict": "applied", "cause": cause, "comment": comment, "facts_only": False}
 
 
+def queue_comment(row: dict) -> str:
+    """G3c: the Applied comment for a queued window move (or its cancel)."""
+    from modules import move_ledger as ml
+    lab = ml.queue_label(row["q"])
+    if row["row"] == "queue_cancel":
+        return (f"**Applied:** {lab} is cancelled (`{row['text']}`). The bot won't make it. No prices change; "
+                "the hub never shows the queue.")
+    wday = date.fromisoformat(row["window"])
+    lines = [f"**Applied:** queued move {lab}: `{row['text']}`.", "",
+             f"The bot makes it at the Mon {wday:%m-%d} window (week {row['window_week']}), about 12:15 AM Pacific, "
+             f"after the nightly run; it's checked again there. It uses week {row['window_week']}'s adds (a window "
+             "move, rule 6). It reserves nobody: first come, first served at the window (rule 8)."]
+    if row.get("backup"):
+        lines.append(f"If {row['parsed']['add'][0]} is gone at the window, the bot adds {row['backup']} instead "
+                     "(never both).")
+    if row["parsed"].get("add_il"):
+        lines.append("A stash (+X to IL) is made by a person at the window: the bot stops at it.")
+    lines += ["", "Checks: " + "; ".join(row["checks"]), "",
+              f"Cancel it before the window opens with an issue titled `{row['text'].split(' queue:')[0]} queue "
+              f"cancel: {lab}`. No prices change; the hub never shows the queue."]
+    return "\n".join(lines)
+
+
 def block_comment(ch: dict) -> str:
     """The Applied comment for a trade-block entry: the team before and after
     (equal to the file's diff: only his team changes), and any player moved
@@ -322,6 +365,7 @@ def snapshot(base: Path, now: datetime) -> dict:
 
 FACTS_ONLY_OK = "No prices change; the hub's trade block is updated."
 JOURNAL_OK = "No prices change; the journal entry is saved (the hub does not show the journal)."   # G1
+QUEUE_OK = "No prices change; the queued move is saved (the hub never shows the queue)."            # G3c
 NO_ENTRY_OK = "No prices change; the hub's flags are updated."                                     # HF1
 
 
@@ -503,6 +547,11 @@ def cmd_apply(a) -> int:
                 actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
                                 "label": None, "unlabel": False, "facts_only": True, "journal": True,
                                 "gm": res["code"]})
+            elif res["verdict"] == "applied" and res.get("queue"):    # G3c: Nick's queue; private, no price
+                causes.append(f"GM queue #{res['code']}")
+                actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                "label": None, "unlabel": False, "facts_only": True, "queue": True,
+                                "gm": res["code"]})
             elif res["verdict"] == "applied":
                 causes.append(f"GM move #{res['code']}")
                 if res.get("cause_block"):
@@ -531,6 +580,8 @@ def cmd_apply(a) -> int:
                 act["facts_only"] = bool(res["facts_only"])
                 if res.get("journal"):
                     act["journal"] = True                # G1: the effect comment says so
+                if res.get("queue"):
+                    act["queue"] = True                  # G3c: the effect comment says so
                 if res.get("no_entry"):
                     act["no_entry"] = True               # HF1: the effect comment says so
                 causes.append(res["cause"])
@@ -581,6 +632,8 @@ def cmd_effect(a) -> int:
                if x.get("verdict") == "applied"]
     if text == FACTS_ONLY_OK and applied and all(x.get("journal") for x in applied):
         text = JOURNAL_OK
+    elif text == FACTS_ONLY_OK and applied and all(x.get("queue") for x in applied):
+        text = QUEUE_OK
     elif text == FACTS_ONLY_OK and applied and all(x.get("no_entry") for x in applied):
         text = NO_ENTRY_OK
     (out / "effect.md").write_text(text + "\n", encoding="utf-8")

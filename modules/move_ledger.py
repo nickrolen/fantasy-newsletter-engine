@@ -28,6 +28,10 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                + "gm": <receipt code> for a move made through a manager's hub GM
                  (GM4, LEAGUE_RULES rule 17): binding from its receipt's time, which
                  is its claimed_at; "entered_by" reads "GM #K7Q2 (<manager>)"
+      {"row": "queue", "q": n, ...} / {"row": "queue_cancel", "q": n, ...}
+          G3c: the COMMISSIONER's queued WINDOW moves, for the bot at the next
+          Monday window (rows of their own kind: entries() never returns them,
+          so no chat-entry reader sees one). See "G3c" below the re-check.
       {"row": "void", "entry": id, "by", "on", "reason"}
           Nick's ruling on a MISTAKEN ENTRY (he typed what was not posted). The
           entry stays; it does nothing and counts nowhere. This is not a cancel:
@@ -213,6 +217,15 @@ def tag_il_eligible(tag, eligible_tags=None) -> bool:
         return False
     eligible = set(eligible_tags if eligible_tags is not None else il_eligible_tags())
     return absence.normalised_tag(tag) in eligible or (absence.season_out(tag) and "OFS" in eligible)
+
+
+def commissioner(cfg=None) -> str:
+    """G3c: league_config.json's commissioner (the only manager whose window moves are
+    queued for the bot). Missing RAISES (never a default name)."""
+    c = _cfg(cfg).get("commissioner")
+    if not isinstance(c, str) or not c.strip():
+        raise LedgerError("league_config.json names no commissioner: nobody's window moves can be queued")
+    return c
 
 
 def trade_deadline(cfg=None) -> date:
@@ -442,7 +455,7 @@ def _validate_entry_rows(rows: list, where: str) -> None:
             if "gm" in r:                              # GM4: a hub GM receipt's code
                 if not (isinstance(r["gm"], str) and GM_CODE_RE.match(r["gm"])) or r["kind"] != "move":
                     raise LedgerError(f"{where} row {i}: gm {r['gm']!r} is not a GM receipt code on a move")
-                if sum(1 for x in rows[:i - 1] if x.get("row") == "entry" and x.get("gm") == r["gm"]):
+                if sum(1 for x in rows[:i - 1] if x.get("gm") == r["gm"]):
                     raise LedgerError(f"{where} row {i}: GM #{r['gm']} is entered twice")
             if r["kind"] == "move" and "add_il" in (r["parsed"] or {}):
                 q = r["parsed"]                        # S5: a stash, one part only
@@ -461,8 +474,50 @@ def _validate_entry_rows(rows: list, where: str) -> None:
                 raise LedgerError(f"{where} row {i}: void of entry {r['entry']}, not above it")
             if sum(1 for x in rows[:i - 1] if x.get("row") == "void" and x["entry"] == r["entry"]):
                 raise LedgerError(f"{where} row {i}: entry {r['entry']} is voided twice")
+        elif kind in ("queue", "queue_cancel"):         # G3c: the commissioner's queued window moves
+            _validate_queue_row(rows, i, r, where)
         else:
             raise LedgerError(f"{where} row {i}: unknown row kind {kind!r}")
+
+
+def _validate_queue_row(rows: list, i: int, r: dict, where: str) -> None:
+    """G3c: a "queue" row (q runs 1, 2, 3 ... with no gaps, its own count) or a "queue_cancel"
+    row (of a queue row above it, once)."""
+    before = rows[:i - 1]
+    qs = [x["q"] for x in before if x.get("row") == "queue"]
+    if r["row"] == "queue":
+        need = ("q", "text", "parsed", "backup", "queued_at", "window_week", "window", "budget_week",
+                "entered_at", "entered_by", "checks")
+        miss = [k for k in need if k not in r]
+        if miss:
+            raise LedgerError(f"{where} row {i}: queue row missing {miss}")
+        if r["q"] != len(qs) + 1:
+            raise LedgerError(f"{where} row {i}: queue Q{r['q']}, expected Q{len(qs) + 1} "
+                              "(queued moves run Q1, Q2, Q3 ... with no gaps)")
+        q = r["parsed"]
+        if not isinstance(q, dict) or not isinstance(q.get("manager"), str) or any(
+                not isinstance(q.get(k), list) for k in ("add", "drop", "il_place", "il_activate")):
+            raise LedgerError(f"{where} row {i}: Q{r['q']}'s parsed move is malformed")
+        if int(r["window_week"]) != int(r["budget_week"]):
+            raise LedgerError(f"{where} row {i}: Q{r['q']} uses week {r['budget_week']}'s adds, not its "
+                              f"window week {r['window_week']}'s (rule 6: a window move)")
+        if r["backup"] is not None and not (isinstance(r["backup"], str) and r["backup"] and q.get("add")):
+            raise LedgerError(f"{where} row {i}: Q{r['q']}'s backup must replace its add")
+    else:
+        for k in ("q", "by", "on", "text"):
+            if k not in r:
+                raise LedgerError(f"{where} row {i}: queue_cancel missing {k!r}")
+        if r["q"] not in qs:
+            raise LedgerError(f"{where} row {i}: a cancel of Q{r['q']}, not above it")
+        if sum(1 for x in before if x.get("row") == "queue_cancel" and x["q"] == r["q"]):
+            raise LedgerError(f"{where} row {i}: Q{r['q']} is cancelled twice")
+    if "gm" in r:
+        if not (isinstance(r["gm"], str) and GM_CODE_RE.match(r["gm"])):
+            raise LedgerError(f"{where} row {i}: gm {r['gm']!r} is not a GM receipt code")
+        if sum(1 for x in before if x.get("gm") == r["gm"]):
+            raise LedgerError(f"{where} row {i}: GM #{r['gm']} is entered twice")
+    if "issue" in r and not (isinstance(r["issue"], int) and not isinstance(r["issue"], bool)):
+        raise LedgerError(f"{where} row {i}: issue {r['issue']!r} is not an issue number")
 
 
 def read_rows(base_path=".") -> list:
@@ -628,6 +683,9 @@ class World:
     window_tags: Optional[Callable[[int], Optional[dict]]] = None
     close_il: Optional[Callable[[int], Optional[dict]]] = None
     yahoo_max_adds: Optional[int] = None      # roster_moves.yahoo_max_adds_setting (the S6 flag)
+    # G3c: the league config's commissioner, the only manager whose window moves are queued
+    # for the bot. None (a world built in memory) reads data_loader.COMMISSIONER; neither: raises
+    commissioner: Optional[str] = None
     _tag_idx: object = field(default=None, repr=False)
 
     # -- the calendar
@@ -806,7 +864,7 @@ class World:
                    yahoo_adds=yahoo_adds, transactions=txs, active_spots=active, il_slots=il_n,
                    budget=budget, deadline=trade_deadline(), eligible_tags=il_eligible_tags(),
                    verify_from=verify_from(), window_tags=window_tags, close_il=close_il,
-                   yahoo_max_adds=int(rm["yahoo_max_adds_setting"]))
+                   yahoo_max_adds=int(rm["yahoo_max_adds_setting"]), commissioner=commissioner())
 
 
 # =============================================================================
@@ -1214,6 +1272,64 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
     return out
 
 
+def pool_checks(world: World, lv: list, adds: list) -> list:
+    """Each added player is in the coming week's pool (rules 10-11): the checks' lines, or
+    EntryRefused (reserved by a chat claim, rostered, not in PLAYERLIST, not a free agent).
+    make_entry and a queued window move (G3c) both check through here."""
+    from .data_loader import roster_index
+    checks = []
+    fa = pool(world, lv)
+    rostered = roster_index(world.rosters)
+    for n in adds:
+        hit = _in(n, fa)
+        if hit is not None:
+            dropped_by = fa[hit]
+            checks.append(f"{n} is in the coming week's pool"
+                          + (f" (dropped in the chat, entry {dropped_by})" if dropped_by else ""))
+            continue
+        r = reserved_by(lv, n)
+        if r is not None:
+            if r.get("gm"):                         # GM4: the receipt that reserved him
+                t = datetime.fromisoformat(r["claimed_at"])
+                hm = f"{t:%I:%M %p}".lstrip("0")
+                raise EntryRefused(f"{n} was claimed by {r['parsed']['manager']} at {hm} on "
+                                   f"{t:%a %m-%d} (GM #{r['gm']}; rule 10)")
+            raise EntryRefused(f"{n} is reserved: {r['parsed']['manager']} claimed him "
+                               f"(entry {r['id']}, {r['claimed_at'][:16].replace('T', ' ')}; rule 10)")
+        owner = rostered.get(n)
+        if owner is not None:
+            raise EntryRefused(f"{n} is on {owner}'s roster")
+        if _in(n, world.playerlist) is None:
+            raise EntryRefused(f"{n} is not in data/PLAYERLIST.xlsx (Yahoo's player list): the "
+                               "engine cannot place or price him; refetch PLAYERLIST or ask")
+        raise EntryRefused(f"{n} is not a free agent for the coming week")
+    return checks
+
+
+def after_checks(world: World, sim_ents: list, new: dict, full: dict, ww: int, wday: date, *,
+                 at_entry: bool = True, check_day: date = None) -> tuple:
+    """The roster after window `ww` with `new` applied (rules 1-3, 15): (the simulation, the
+    checks' lines, the warnings), or EntryRefused. make_entry and a queued window move (G3c)
+    both check through here."""
+    after = simulate(world, sim_ents, ww, strict={new["id"]}, at_entry=at_entry, check_day=check_day)
+    mine = [p for p in after["problems"] if p[0] == new["id"]]
+    if mine:
+        raise EntryRefused(mine[0][2])
+    touched_ = [full["manager"]] if full["kind"] == "move" else [s["manager"] for s in full["sides"]]
+    for m, t in after["teams"].items():
+        if len(t.active) > world.active_spots or len(t.il) > world.il_slots:
+            if m in touched_:
+                raise EntryRefused(f"{m} would have {len(t.active)} active and {len(t.il)} IL after "
+                                   f"the {wday:%m-%d} window ({world.active_spots} and "
+                                   f"{world.il_slots} allowed): enter the drop first")
+    checks = []
+    for m in touched_:
+        t = after["teams"][m]
+        checks.append(f"{m} after the {wday:%m-%d} window: {len(t.active)} active, {len(t.il)} IL")
+    warns = [w_ for eid, _m, w_ in after["warnings"] if eid == new["id"]]
+    return after, checks, warns
+
+
 def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at: datetime = None,
                entered_by: str = "Nick", issue: int = None, gm: str = None) -> dict:
     """The entry row for `text`, every check passed, or EntryRefused. Writes
@@ -1284,32 +1400,10 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
     # adds: in the coming week's pool (rules 10-11), and the claim week's budget (rule 7)
     adds = entry_adds(full) if full["kind"] == "move" else []
     if adds:
-        fa = pool(world, lv)
-        rostered = roster_index(world.rosters)
-        for n in adds:
-            hit = _in(n, fa)
-            if hit is not None:
-                dropped_by = fa[hit]
-                checks.append(f"{n} is in the coming week's pool"
-                              + (f" (dropped in the chat, entry {dropped_by})" if dropped_by else ""))
-                continue
-            r = reserved_by(lv, n)
-            if r is not None:
-                if r.get("gm"):                         # GM4: the receipt that reserved him
-                    t = datetime.fromisoformat(r["claimed_at"])
-                    hm = f"{t:%I:%M %p}".lstrip("0")
-                    raise EntryRefused(f"{n} was claimed by {r['parsed']['manager']} at {hm} on "
-                                       f"{t:%a %m-%d} (GM #{r['gm']}; rule 10)")
-                raise EntryRefused(f"{n} is reserved: {r['parsed']['manager']} claimed him "
-                                   f"(entry {r['id']}, {r['claimed_at'][:16].replace('T', ' ')}; rule 10)")
-            owner = rostered.get(n)
-            if owner is not None:
-                raise EntryRefused(f"{n} is on {owner}'s roster")
-            if _in(n, world.playerlist) is None:
-                raise EntryRefused(f"{n} is not in data/PLAYERLIST.xlsx (Yahoo's player list): the "
-                                   "engine cannot place or price him; refetch PLAYERLIST or ask")
-            raise EntryRefused(f"{n} is not a free agent for the coming week")
-        used = adds_used(world, ents, states, cw).get(full["manager"], [])
+        checks += pool_checks(world, lv, adds)
+        # G3c: the commissioner's queued adds for this week's window count in it too (rule 6)
+        used = adds_used(world, ents, states, cw).get(full["manager"], []) + [
+            f"{n} (queued {queue_label(q)})" for n, q in queue_adds(world, rows, cw).get(full["manager"], [])]
         if len(used) + len(adds) > world.budget:
             raise EntryRefused(f"{full['manager']} has used {len(used)} of {world.budget} adds in week "
                                f"{cw} ({', '.join(used)}): a claim posted now counts in week {cw} "
@@ -1318,22 +1412,8 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
         checks.append(f"week {cw} adds: {len(used)} used before, {len(used) + len(adds)} of "
                       f"{world.budget} with this one")
     # the roster after the window: rules 1-3, 15
-    after = simulate(world, lv + [new], ww, strict={new["id"]}, at_entry=True)
-    mine = [p for p in after["problems"] if p[0] == new["id"]]
-    if mine:
-        raise EntryRefused(mine[0][2])
-    for m, t in after["teams"].items():
-        if len(t.active) > world.active_spots or len(t.il) > world.il_slots:
-            touched = m in ([full["manager"]] if full["kind"] == "move"
-                            else [s["manager"] for s in full["sides"]])
-            if touched:
-                raise EntryRefused(f"{m} would have {len(t.active)} active and {len(t.il)} IL after "
-                                   f"the {wday:%m-%d} window ({world.active_spots} and "
-                                   f"{world.il_slots} allowed): enter the drop first")
-    for m in ([full["manager"]] if full["kind"] == "move" else [s["manager"] for s in full["sides"]]):
-        t = after["teams"][m]
-        checks.append(f"{m} after the {wday:%m-%d} window: {len(t.active)} active, {len(t.il)} IL")
-    warns = [w_ for eid, _m, w_ in after["warnings"] if eid == new["id"]]
+    _after, more, warns = after_checks(world, lv + [new], new, full, ww, wday, at_entry=True)
+    checks += more
     if full["kind"] == "move" and full["il_place"]:
         for n in full["il_place"]:
             checks.append(f"IL+{n}: {world.il_entry_check(n, wday)[1]} now; only his Yahoo tag counts "
@@ -1402,6 +1482,407 @@ def recheck(world: World, rows: list, states: list) -> list:
 
 
 # =============================================================================
+# G3c: the commissioner's queued window moves (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_
+# 2026-12-07.md; LEAGUE_RULES rule 18 as proposed in claude/G3C_RESULT_2026-12-07.md)
+#
+# A QUEUED MOVE is a WINDOW move the commissioner (only he: Nick, 12-07) writes ahead, for
+# the bot to make at the next Monday window. It is NOT a chat claim:
+#   - it uses the WINDOW week's add budget (rule 6), not the week it was queued in (rule 7);
+#   - it reserves nobody (rule 10 is the chat claim's), and it frees nobody (a queued drop
+#     is not a chat drop, rule 11): the pool and every other manager's check ignore it;
+#   - first come, first served at the window (rule 8): another manager may add the player in
+#     Yahoo first. That is a lost race: the line stops, its backup (if any) runs in its place,
+#     and nothing is ever retried;
+#   - it can be CANCELLED until its window opens (12:01 AM), unlike a claim (rule 12).
+#
+#   "Nick queue: +<add> -<drop> IL+<p> IL-<p>"      (move_ledger's own move grammar after "queue:")
+#   "Nick queue: +<add> to IL"                      a stash: the bot leaves it to a person (G3a d1)
+#   "Nick queue: +<add> -<drop>; if gone: +<backup>" one backup, for the add, written out in full
+#   "Nick queue cancel: Q3"
+#
+# Rows in config/MOVE_LEDGER.json, a kind of their own (entries() never returns them, so no
+# reader of chat entries -- the hub, the plan, the budget counts, the GM snapshot -- sees one):
+#   {"row": "queue", "q": 3, "text": <canonical, full names>, "parsed": {"manager", "add", "drop",
+#    "il_place", "il_activate"[, "add_il"]}, "backup": <full name> | null, "queued_at", "window_week",
+#    "window", "budget_week" (= window_week), "entered_at", "entered_by", "checks"[, "warnings",
+#    "issue", "gm"]}
+#   {"row": "queue_cancel", "q": 3, "text", "by", "on"[, "issue", "gm"]}
+#
+# THE CHECKS, one definition (make_entry's own pieces: resolve, pool_checks, after_checks):
+#   at queue time  (make_queue) for the next window: every name resolved; each add (and the
+#                  backup) a free agent and NOT RESERVED BY A CHAT CLAIM (pool_checks); not twice
+#                  in his queue; the window week's adds left (rule 6), counting his other queued
+#                  adds for it; the roster after the window legal with the chat entries and his
+#                  other queued moves applied (after_checks; IL eligibility as an entry's: the
+#                  window's tags are unknown, so it is checked again there). The backup gets the
+#                  same checks, as the move with its add replaced.
+#   at the window  (queue_at_window, from checklist() once the window has opened) the same
+#                  checks on the window day's state, IL eligibility by the tag alone. A move
+#                  refused there is stopped with the ledger's words and its BACKUP is checked
+#                  and used in its place; never both.
+# =============================================================================
+
+QUEUE_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+queue\s*:\s*(?P<rest>.*)$", re.IGNORECASE)
+QUEUE_CANCEL_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+queue\s+cancel\s*:\s*(?P<rest>.*?)\s*$",
+                             re.IGNORECASE)
+QUEUE_ID_RE = re.compile(r"^Q(?P<q>[1-9]\d*)$", re.IGNORECASE)
+BACKUP_SPLIT_RE = re.compile(r"\s*;\s*if\s+gone\s*:\s*", re.IGNORECASE)
+QUEUE_GRAMMAR = ('"<Commissioner> queue: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]" (a window move, '
+                 'at least one part), "<Commissioner> queue: +<add> -<drop>; if gone: +<backup>" (one '
+                 'backup, for the add), "<Commissioner> queue: +<add> to IL" (a stash: a person makes it) '
+                 'or "<Commissioner> queue cancel: Q<n>"')
+
+
+def is_queue_text(text) -> bool:
+    """A queued window move or its cancel ("<Manager> queue: ..." / "... queue cancel: Q3")."""
+    return isinstance(text, str) and bool(QUEUE_RE.match(text) or QUEUE_CANCEL_RE.match(text))
+
+
+def queue_label(q) -> str:
+    return f"Q{int(q)}"
+
+
+def parse_queue(text: str, managers) -> dict:
+    """{"kind": "queue", "manager", "move": parse()'s move, "backup": as typed or None} or
+    {"kind": "queue_cancel", "manager", "q": n}. Names AS TYPED. Refuses with the reason."""
+    if not isinstance(text, str) or not text.strip():
+        raise EntryRefused(f"an empty entry: write {QUEUE_GRAMMAR}")
+    if "\n" in text.strip():
+        raise EntryRefused("one entry per line")
+    c = QUEUE_CANCEL_RE.match(text)
+    if c:
+        mgr = _manager(c.group("mgr"), managers)
+        qm = QUEUE_ID_RE.match(c.group("rest").strip())
+        if not qm:
+            raise EntryRefused(f"{c.group('rest').strip()!r} is not a queued move's id: write "
+                               f"`{mgr} queue cancel: Q<n>` (Q1, Q2 ...)")
+        return {"kind": "queue_cancel", "manager": mgr, "q": int(qm.group("q"))}
+    m = QUEUE_RE.match(text)
+    if not m:
+        raise EntryRefused(f"not a queued window move: write {QUEUE_GRAMMAR}")
+    mgr = _manager(m.group("mgr"), managers)
+    bits = BACKUP_SPLIT_RE.split(m.group("rest"))
+    if len(bits) > 2:
+        raise EntryRefused("one backup per queued move: '; if gone: +<backup>' once")
+    if ";" in bits[0]:
+        raise EntryRefused("after ';' a queued move takes only its backup: '; if gone: +<backup>'")
+    move = parse(f"{mgr} move: {bits[0].strip()}", managers)
+    backup = None
+    if len(bits) == 2:
+        b = bits[1].strip()
+        bm = re.fullmatch(r"\+\s*(?P<n>\S.*?)", b)
+        if not bm or PART_RE.search(bm.group("n")) or TO_IL_TAIL_RE.search(bm.group("n")) or ";" in b:
+            raise EntryRefused(f"{b!r}: a backup is one add, written out in full: '; if gone: +<player>'")
+        backup = bm.group("n").strip()
+        if move.get("add_il"):
+            raise EntryRefused(f"+{move['add_il'][0]} to IL is a stash, which a person makes at the window "
+                               "(the bot never does): a queued stash takes no backup")
+        if not move["add"]:
+            raise EntryRefused("a backup replaces the queued move's add (+<player>), and this move adds nobody")
+        named = [n for k in ("add", "drop", "il_place", "il_activate") for n in move[k]]
+        if any(_same(backup, n) for n in named):
+            raise EntryRefused(f"{backup} is named twice in one queued move")
+    return {"kind": "queue", "manager": mgr, "move": move, "backup": backup}
+
+
+def format_queue(manager: str, parsed: dict, backup: Optional[str]) -> str:
+    """The canonical queued move: "Nick queue: +A -B IL+C IL-D[; if gone: +E]" / "+A to IL"."""
+    if parsed.get("add_il"):
+        return f"{manager} queue: +{parsed['add_il'][0]} to IL"
+    parts = [f"{PART_LABEL[k]}{n}" for k in ("add", "drop", "il_place", "il_activate") for n in parsed[k]]
+    return f"{manager} queue: {' '.join(parts)}" + (f"; if gone: +{backup}" if backup else "")
+
+
+def commissioner_of(world: World) -> str:
+    """The world's commissioner (from_base: the config's), else the config's. Neither RAISES."""
+    c = world.commissioner
+    if c is None:
+        from .data_loader import COMMISSIONER as c
+    if not isinstance(c, str) or not c.strip():
+        raise LedgerError("league_config.json names no commissioner: nobody's window moves can be queued")
+    if c not in world.managers:
+        raise LedgerError(f"the commissioner {c!r} is not one of the league's managers")
+    return c
+
+
+def not_commissioner_text(manager: str, comm: str) -> str:
+    return (f"only the commissioner ({comm}) queues window moves for the bot (LEAGUE_RULES rule 18): "
+            f"{manager}'s window moves are made in Yahoo at the window, and a chat claim is "
+            f"`{manager} move: ...`")
+
+
+def queue_rows(rows: list) -> list:
+    """Every queue row (copies), each with "cancelled" (its cancel row or None), in Q order."""
+    cancels = {r["q"]: r for r in rows if r.get("row") == "queue_cancel"}
+    return [dict(r, cancelled=cancels.get(r["q"])) for r in rows if r.get("row") == "queue"]
+
+
+def pending_queue(rows: list, week: int = None) -> list:
+    """The queued moves not cancelled (for window `week` only, if given), in Q order."""
+    return [r for r in queue_rows(rows) if not r["cancelled"]
+            and (week is None or int(r["window_week"]) == int(week))]
+
+
+def queue_status(world: World, r: dict) -> str:
+    """"cancelled", "queued" (before its window opens), "at the window" (open), or "window closed"."""
+    if r.get("cancelled"):
+        return "cancelled"
+    wday = date.fromisoformat(r["window"])
+    if world.now < world.window_open(int(r["window_week"])):
+        return "queued"
+    return "at the window" if world.now < world.window_close(wday) else "window closed"
+
+
+def _made(world: World, r: dict) -> Optional[str]:
+    """The add of queue row `r` (its own, or its backup) already in Yahoo's log on its window day,
+    or None."""
+    m = r["parsed"]["manager"]
+    for n in entry_adds(r["parsed"]) + ([r["backup"]] if r.get("backup") else []):
+        if claim_in_log(world.transactions, {"manager": m, "player": n, "window": r["window"]}):
+            return n
+    return None
+
+
+def queue_view(rows: list, now: datetime) -> list:
+    """The commissioner's queue as his own GM reads it (gm_snapshot.journal_payload -> his block only, never
+    the snapshot or the hub): each queued move not cancelled whose window day is today or later (league clock),
+    in Q order. "Q3: +A -B; if gone: +C (the Mon 12-14 window; queued Sun 12-13 9:05 PM)"."""
+    from .league_clock import league_tz
+    out = []
+    for r in pending_queue(rows):
+        wday = date.fromisoformat(r["window"])
+        if wday < now.date():
+            continue
+        t = datetime.fromisoformat(r["queued_at"])
+        opened = now >= datetime.combine(wday, WINDOW_OPENS, tzinfo=league_tz())
+        out.append(f"{queue_label(r['q'])}: {r['text'].split(':', 1)[1].strip()} (the {wday:%a %m-%d} window"
+                   + ("; at the window today: the bot makes it after the nightly run" if opened
+                      else f"; queued {t:%a %m-%d} {t:%I:%M %p}".replace(" 0", " ")) + ")")
+    return out
+
+
+def queue_adds(world: World, rows: list, week: int) -> dict:
+    """{manager: [(player, q)]}: the queued adds that count against budget week `week` (rule 6:
+    a window move uses its window week's adds) and are not yet Yahoo's own adds -- not cancelled,
+    their window (week `week`'s) not yet closed, not in the transaction log. One per queued add
+    (a backup replaces it). After the window closes only Yahoo's log counts."""
+    out = {}
+    for r in pending_queue(rows, week):
+        if world.now >= world.window_close(date.fromisoformat(r["window"])) or _made(world, r):
+            continue
+        for n in entry_adds(r["parsed"]):
+            out.setdefault(r["parsed"]["manager"], []).append((n, r["q"]))
+    return out
+
+
+def _queue_entry(label: str, full: dict, ww: int, wday: date, at: datetime, q=None) -> dict:
+    """A queued move as simulate() reads an entry (id: its label, "Q3"). Never written."""
+    return {"row": "entry", "id": label, "kind": "move", "text": label,
+            "parsed": {k: v for k, v in full.items() if k != "kind"}, "claimed_at": at.isoformat(timespec="seconds"),
+            "claim_week": ww, "window_week": ww, "window": wday.isoformat(), "voided": None, "queue": q}
+
+
+def _queue_check(world: World, rows: list, states: list, lv: list, prior: list, parsed: dict, ww: int, *,
+                 at_window: bool, label: str, at: datetime) -> dict:
+    """One queued move's checks for window `ww` (module notes): {"full", "checks", "warnings",
+    "entry"} or EntryRefused. `prior`: his other queued moves for that window (as _queue_entry),
+    applied first; `lv`: the live chat entries."""
+    wday = world.window_day(ww)
+    before = simulate(world, lv + prior, ww, strict=set())
+    coming = dict(before["teams"])
+    claims = {}
+    for e in lv:
+        if e["kind"] == "move" and int(e["window_week"]) == ww:
+            claims.setdefault(e["parsed"]["manager"], []).extend(entry_adds(e["parsed"]))
+    coming["_claims"] = claims
+    full = resolve(world, dict(parsed, kind="move"), coming)
+    m = full["manager"]
+    adds = entry_adds(full)
+    checks = []
+    for n in adds:
+        for p in prior:
+            if any(_same(n, x) for x in entry_adds(p["parsed"])):
+                raise EntryRefused(f"{n} is already in {m}'s queue for the {wday:%a %m-%d} window "
+                                   f"({p['id']})")
+    if adds:
+        checks += pool_checks(world, lv, adds)
+        used = adds_used(world, entries(rows), states, ww).get(m, []) + [
+            f"{n} (queued {p['id']})" for p in prior for n in entry_adds(p["parsed"])]
+        if len(used) + len(adds) > world.budget:
+            raise EntryRefused(f"{m} has used {len(used)} of {world.budget} adds in week {ww} "
+                               f"({', '.join(used)}): a queued move is a window move, made at the "
+                               f"{wday:%a %m-%d} window, so it uses week {ww}'s adds (rule 6), and the "
+                               f"league's limit is {world.budget}")
+        checks.append(f"week {ww} adds (the window's week, rule 6): {len(used)} used before, "
+                      f"{len(used) + len(adds)} of {world.budget} with this one")
+    new = _queue_entry(label, full, ww, wday, at)
+    _after, more, warns = after_checks(world, lv + prior + [new], new, full, ww, wday,
+                                       at_entry=not at_window, check_day=wday if at_window else None)
+    checks += more
+    if not at_window:
+        for n in full["il_place"]:
+            checks.append(f"IL+{n}: {world.il_entry_check(n, wday)[1]} now; only his Yahoo tag counts at "
+                          "the window, where this move is checked again")
+        for n in full.get("add_il") or []:
+            checks.append(f"+{n} to IL: {world.stash_entry_check(n, ww)[1]}; a person makes a stash at the "
+                          "window (the bot never does)")
+    return {"full": full, "checks": checks, "warnings": warns, "entry": new}
+
+
+def _with_backup(full: dict, backup: str) -> dict:
+    return dict(full, add=[backup])
+
+
+def make_queue(world: World, text: str, rows: list, states: list, *, queued_at: datetime = None,
+               entered_by: str = "Nick", issue: int = None, gm: str = None) -> dict:
+    """The row for a queued window move or its cancel (module notes), every check passed, or
+    EntryRefused. Writes nothing (add_queue writes). queued_at: the issue's or the GM receipt's
+    time (it decides the window: the next Monday after it); its window must not have opened by
+    `world.now`. THE ONE CHECK: the phone entry, the GM's dry run and its apply all come here."""
+    comm = commissioner_of(world)
+    q = parse_queue(text, world.managers)
+    if q["manager"] != comm:
+        raise EntryRefused(not_commissioner_text(q["manager"], comm))
+    now = world.now
+    at = queued_at or now
+    if at.tzinfo is None:
+        raise EntryRefused("the queue time must be on the league clock")
+    if at > now:
+        raise EntryRefused(f"the queue time {at:%Y-%m-%d %H:%M} is in the future")
+    qrows = queue_rows(rows)
+    if issue is not None and any(r.get("issue") == int(issue) for r in rows if r.get("row") in
+                                 ("queue", "queue_cancel", "entry")):
+        raise EntryRefused(f"issue #{issue} is already applied in the ledger")
+    if gm is not None:
+        if not (isinstance(gm, str) and GM_CODE_RE.match(gm)):
+            raise EntryRefused(f"{gm!r} is not a GM receipt code")
+        if any(r.get("gm") == gm for r in rows):
+            raise EntryRefused(f"GM #{gm} is already in the ledger")
+    extra = {**({"issue": int(issue)} if issue is not None else {}), **({"gm": gm} if gm is not None else {})}
+    if q["kind"] == "queue_cancel":
+        hit = next((r for r in qrows if r["q"] == q["q"]), None)
+        if hit is None:
+            raise EntryRefused(f"there is no queued move {queue_label(q['q'])}")
+        if hit["cancelled"]:
+            raise EntryRefused(f"{queue_label(q['q'])} is already cancelled")
+        wday = date.fromisoformat(hit["window"])
+        if now >= world.window_open(int(hit["window_week"])):
+            raise EntryRefused(f"{queue_label(q['q'])}'s window (Mon {wday:%m-%d}) opened at 12:01 AM: a queued "
+                               "move can be cancelled only before its window opens. The bot makes it, or has "
+                               "made it; undo it in Yahoo")
+        return {"row": "queue_cancel", "q": q["q"], "text": f"{comm} queue cancel: {queue_label(q['q'])}",
+                "by": entered_by, "on": now.isoformat(timespec="seconds"), **extra}
+    cw = world.week_of(at.date())
+    if cw is None:
+        first = min(a for a, _ in world.weeks.values())
+        if at.date() < first:
+            raise EntryRefused("a pre-season move is made in Yahoo and counts nowhere (rule 14): nothing to queue")
+        raise EntryRefused(f"{at.date()} is after the last fantasy week: no window is left")
+    ww = cw + 1
+    if ww not in world.weeks:
+        raise EntryRefused(f"the next window would be week {ww}'s, which is not in the schedule")
+    wday = world.window_day(ww)
+    if now >= world.window_open(ww):
+        raise EntryRefused(f"the Mon {wday:%m-%d} window opened at 12:01 AM: a move is queued only before its "
+                           "window opens. Make it in Yahoo yourself")
+    ents = entries(rows)
+    lv = live(world, ents, states)
+    prior = [_queue_entry(queue_label(r["q"]), dict(r["parsed"], kind="move"), ww, wday,
+                          datetime.fromisoformat(r["queued_at"]), r["q"]) for r in pending_queue(rows, ww)]
+    label = queue_label(len(qrows) + 1)
+    res = _queue_check(world, rows, states, lv, prior, q["move"], ww, at_window=False, label=label, at=at)
+    backup, bchecks = None, []
+    if q["backup"] is not None:
+        try:
+            bres = _queue_check(world, rows, states, lv, prior, _with_backup(q["move"], q["backup"]), ww,
+                                at_window=False, label=label, at=at)
+        except EntryRefused as e:
+            raise EntryRefused(f"its backup +{q['backup']}: {e}") from None
+        backup = bres["full"]["add"][0]
+        if _same(backup, res["full"]["add"][0]):
+            raise EntryRefused(f"{backup} is both the add and its backup")
+        bchecks = [f"backup +{backup}: {c}" for c in bres["checks"]]
+    full = res["full"]
+    parsed = {k: v for k, v in full.items() if k != "kind"}
+    warns = list(res["warnings"])
+    row = {"row": "queue", "q": len(qrows) + 1, "text": format_queue(comm, parsed, backup), "parsed": parsed,
+           "backup": backup, "queued_at": at.isoformat(timespec="seconds"), "window_week": ww,
+           "window": wday.isoformat(), "budget_week": ww, "entered_at": now.isoformat(timespec="seconds"),
+           "entered_by": entered_by,
+           "checks": res["checks"] + bchecks + [f"WARNING: {w_}" for w_ in warns], **extra}
+    if warns:
+        row["warnings"] = warns
+    return row
+
+
+def add_queue(base_path, text: str, *, now: datetime = None, queued_at: datetime = None,
+              entered_by: str = "Nick", world: World = None, issue: int = None, gm: str = None) -> dict:
+    """Check a queued window move (or its cancel) and append its row to config/MOVE_LEDGER.json."""
+    from .league_clock import league_now
+    base = Path(base_path)
+    rows = read_rows(base)
+    states = read_states(base)
+    world = world or World.from_base(base, now=now or league_now())
+    row = make_queue(world, text, rows, states, queued_at=queued_at, entered_by=entered_by, issue=issue, gm=gm)
+    write_entries(base, rows, [row])
+    return row
+
+
+def queue_at_window(world: World, rows: list, states: list, week: int) -> dict:
+    """The queued moves for week `week`'s window, checked again on the window day's state (the
+    module notes), in Q order, each against the chat entries and the queued moves accepted before
+    it. {"accepted": [{"q", "label", "text", "entry": as simulate reads it, "used": "primary" |
+    "backup", "backup": the backup still to try if the primary's add is lost at Yahoo, or None,
+    "primary_refused": the reason the backup is used, or None}], "stopped": [{"q", "label", "team",
+    "text", "reason"}], "made": [{"q", "label", "player"}], "notes": [...]}."""
+    wday = world.window_day(week)
+    ents = entries(rows, states)
+    lv = live(world, ents, states)
+    out = {"accepted": [], "stopped": [], "made": [], "notes": []}
+    for r in pending_queue(rows, week):
+        label = queue_label(r["q"])
+        m = r["parsed"]["manager"]
+        done = _made(world, r)
+        if done:
+            out["made"].append({"q": r["q"], "label": label, "player": done})
+            continue
+        prior = [a["entry"] for a in out["accepted"]]
+        base_move = dict(r["parsed"], kind="move")
+
+        def attempt(parsed, prior=prior, label=label):
+            return _queue_check(world, rows, states, lv, prior, parsed, int(week), at_window=True, label=label,
+                                at=world.now)
+        primary_why = None
+        try:
+            res, used = attempt(base_move), "primary"
+        except EntryRefused as e1:
+            primary_why = str(e1)
+            if not r.get("backup"):
+                out["stopped"].append({"q": r["q"], "label": label, "team": m, "text": r["text"],
+                                       "reason": f"refused at the {wday:%m-%d} window: {e1}"})
+                continue
+            try:
+                res, used = attempt(_with_backup(base_move, r["backup"])), "backup"
+            except EntryRefused as e2:
+                out["stopped"].append({"q": r["q"], "label": label, "team": m, "text": r["text"],
+                                       "reason": f"refused at the {wday:%m-%d} window: {e1}; its backup "
+                                                 f"+{r['backup']}: {e2}"})
+                continue
+        backup = None
+        if used == "primary" and r.get("backup"):
+            try:
+                attempt(_with_backup(base_move, r["backup"]))
+                backup = r["backup"]
+            except EntryRefused as e3:
+                out["notes"].append(f"{label}'s backup +{r['backup']} can't be made at the {wday:%m-%d} window "
+                                    f"({e3}): it gets no line")
+        res["entry"]["queue"] = r["q"]
+        out["accepted"].append({"q": r["q"], "label": label, "text": r["text"], "entry": res["entry"],
+                                "used": used, "backup": backup, "primary_refused": primary_why})
+    return out
+
+
+# =============================================================================
 # the Monday checklist (design s.6.4)
 # =============================================================================
 
@@ -1442,16 +1923,28 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
     IL placements, drops, adds, IL activations; across teams every drop before
     every add (one global order by phase). A team whose lines cannot be
     ordered stops with the reason; Nick decides, the engine never substitutes.
-    A claim carried here (rule 16) is one of this window's entries."""
+    A claim carried here (rule 16) is one of this window's entries.
+
+    G3c: once the window has OPENED (never before: the queue is the commissioner's
+    private plan until then), his queued window moves for it are checked again
+    (queue_at_window) and join the checklist in the same global order, FIRST
+    within each phase (they race; a chat claim's player is reserved), each line
+    carrying "queue": n. A queued add with a backup is followed by the backup's
+    line ("backup_for": the add's line number), which the bot makes only when
+    that add can't be made. A queued move refused at the window is listed under
+    "queue"["stopped"] (with the ledger's words), and its backup used instead."""
     ents = entries(rows, states)
     lv = live(world, ents, states)
     mine = [e for e in lv if int(e["window_week"]) == int(week)]
-    sim = simulate(world, lv, int(week), strict={e["id"] for e in mine},
+    qa = (queue_at_window(world, rows, states, int(week))
+          if world.now >= world.window_open(int(week)) else None)
+    qents = [a["entry"] for a in qa["accepted"]] if qa else []
+    sim = simulate(world, lv + qents, int(week), strict={e["id"] for e in mine + qents},
                    check_day=world.window_day(week))
     block = sim["lines"].get(int(week), {"lines": [], "stopped": {}})
     stopped = {}
     for eid, m, why in sim["problems"]:
-        if any(e["id"] == eid for e in mine):
+        if any(e["id"] == eid for e in mine + qents):
             stopped.setdefault(m, {"team": m, "reason": why, "entries": []})
             if eid not in stopped[m]["entries"]:
                 stopped[m]["entries"].append(eid)
@@ -1463,7 +1956,7 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
         for n in world.il.get(m, []):
             ok, why = world.il_eligible(n, wday_)
             if not ok:
-                ids = sorted({x["entry"] for x in block["lines"] if x["team"] == m})
+                ids = sorted({x["entry"] for x in block["lines"] if x["team"] == m}, key=_entry_key)
                 stopped[m] = {"team": m, "entries": ids,
                               "reason": f"{n} sits in an IL slot and is not O or OFS on "
                                         f"{wday_:%a %m-%d}: Yahoo allows {m} no moves until he leaves it "
@@ -1473,20 +1966,52 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
     order = {ph: i for i, ph in enumerate(("il_place", "il_swap", "drop", "trade", "add",
                                            "drop_after_join", "il_activate", "add_il"))}
     lines = [x for x in block["lines"] if x["team"] not in stopped]
-    lines.sort(key=lambda x: (order[x["phase"]], world.managers.index(x["team"])
-                              if x["team"] in world.managers else 99, x["entry"]))
+    queued = {a["label"]: a for a in (qa or {}).get("accepted", [])}
+    lines.sort(key=lambda x: (order[x["phase"]], 0 if x["entry"] in queued else 1,
+                              world.managers.index(x["team"]) if x["team"] in world.managers else 99,
+                              _entry_key(x["entry"])))
     wday = world.window_day(week)
+    out_lines = []
+    for x in lines:
+        a = queued.get(x["entry"])
+        ln = {"n": len(out_lines) + 1, "phase": x["phase"], "team": x["team"], "player": x["player"],
+              "other": x.get("other"), "entry": x["entry"], "text": _line_text(x)}
+        if a is not None:
+            ln["queue"] = a["q"]
+            ln["text"] += f" (queued {a['label']}" + (", its backup" if a["used"] == "backup" else "") + ")"
+        out_lines.append(ln)
+        if a is not None and a["backup"] and x["phase"] == "add":
+            out_lines.append({"n": len(out_lines) + 1, "phase": "add", "team": x["team"], "player": a["backup"],
+                              "other": None, "entry": x["entry"], "queue": a["q"], "backup_for": ln["n"],
+                              "text": f"{x['team']}: add {a['backup']} (queued {a['label']}'s backup: only if "
+                                      f"line {ln['n']}'s add of {x['player']} can't be made)"})
+    qblock = None
+    if qa is not None:
+        qblock = {"accepted": [{"q": a["q"], "label": a["label"], "text": a["text"], "used": a["used"],
+                                "backup": a["backup"], "primary_refused": a["primary_refused"]}
+                               for a in qa["accepted"] if a["entry"]["parsed"]["manager"] not in stopped],
+                  "stopped": list(qa["stopped"]) + [
+                      {"q": a["q"], "label": a["label"], "team": a["entry"]["parsed"]["manager"], "text": a["text"],
+                       "reason": f"its team stopped in the checklist: {stopped[a['entry']['parsed']['manager']]['reason']}"}
+                      for a in qa["accepted"] if a["entry"]["parsed"]["manager"] in stopped],
+                  "made": list(qa["made"]), "notes": list(qa["notes"])}
     return {"schema": 1, "week": int(week), "window": wday.isoformat(),
             "closes": world.window_close(wday).isoformat(timespec="minutes"),
             "built_at": world.now.isoformat(timespec="seconds"), "run_id": run_id,
-            "lines": [{"n": i + 1, "phase": x["phase"], "team": x["team"], "player": x["player"],
-                       "other": x.get("other"), "entry": x["entry"], "text": _line_text(x)}
-                      for i, x in enumerate(lines)],
+            "lines": out_lines,
             "stopped": sorted(stopped.values(), key=lambda s: s["team"]),
             "order": ("IL placements, then drops, trades, adds, then drops of players who join in "
                       "this window (rule 12), then IL activations, then adds straight into an IL slot; "
                       "every drop before every add."),
-            "notes": sim["notes"]}
+            "notes": sim["notes"], "queue": qblock}
+
+
+def _entry_key(eid) -> tuple:
+    """A line's entry id for sorting: chat entries (ints) by number, then queued moves ("Q3") by Q."""
+    if isinstance(eid, str):
+        m_ = QUEUE_ID_RE.match(eid)
+        return (1, int(m_.group("q")) if m_ else 0, eid)
+    return (0, int(eid), "")
 
 
 def checklist_path(base_path, week: int) -> Path:
@@ -1502,6 +2027,8 @@ def format_checklist(cl: dict, states_by_entry: dict = None) -> list:
         out.append(f"  {x['n']:2d}. [{st}] {x['text']}  (entry {x['entry']})")
     for s in cl["stopped"]:
         out.append(f"  STOPPED {s['team']} (entries {', '.join(map(str, s['entries']))}): {s['reason']}")
+    for s in (cl.get("queue") or {}).get("stopped") or []:            # G3c
+        out.append(f"  QUEUED {s['label']} NOT MADE ({s['text']}): {s['reason']}")
     return out
 
 
@@ -2085,7 +2612,7 @@ def checklist_for_nick(cl: dict, rows: list, states: list, *, ids=None,
            f"{close.strftime('%I:%M %p').lstrip('0')} Pacific.",
            f"Do the numbered steps in this order, across teams: {cl['order']}", ""]
     teams = []
-    for x in list(cl["lines"]) + list(cl["stopped"]):
+    for x in list(cl["lines"]) + list(cl["stopped"]) + list((cl.get("queue") or {}).get("stopped") or []):
         if x["team"] not in teams:
             teams.append(x["team"])
     for t in teams:
@@ -2100,7 +2627,9 @@ def checklist_for_nick(cl: dict, rows: list, states: list, *, ids=None,
             out.append(f"  BLOCKED: {s_['reason']}")
             for eid in s_["entries"]:
                 e = by_id.get(eid)
-                out.append(f"      entry {eid}: {e['text'] if e else '?'}")
+                out.append(f"      entry {eid}: {e['text'] if e else ('your queued move' if isinstance(eid, str) else '?')}")
+        for s_ in [s_ for s_ in ((cl.get("queue") or {}).get("stopped") or []) if s_["team"] == t]:   # G3c
+            out.append(f"  QUEUED {s_['label']} NOT MADE: {s_['text']} -- {s_['reason']}")
     idle = [m for m in (managers or []) if m not in teams]
     if idle:
         out.append(f"{', '.join(idle)}: nothing to do.")

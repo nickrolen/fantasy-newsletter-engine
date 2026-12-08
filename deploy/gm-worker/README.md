@@ -212,3 +212,21 @@ nobody gets the journal or the commissioner's lines; never a default name). Live
   Once applied or refused, the row's text is blanked (the file has it; his encrypted chat keeps the card).
 - **Never** in another GM's pending list, never a move's conflict, never in a log line. No D1 migration (the `moves`
   table takes the new kind as it is).
+
+## G3c: Nick's queued window moves
+
+`claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md`. The commissioner's GM can queue his own Monday WINDOW
+moves for the Yahoo bot (`src/queue.js`). Live at deploy, whatever `MOVES_LIVE` says (a window move isn't a chat move).
+No D1 migration: a queue row is a `moves` row of kind `queue` (`kind` is free text).
+
+- **The tool:** `propose_queue({move, why})`, in the commissioner's tool list only (beside `propose_journal`).
+  `normQueue` checks the shape only ("+A -B; if gone: +C", "+A to IL", "cancel Q3"); everything else is the engine's
+  (`gm_moves.check` -> `move_ledger.make_queue`).
+- **The flow is GM4's:** a check job (ask.yml, the id only); the card "Queue this window move?"; his Confirm
+  (`/move_confirm` and `/move_check` accept his queue rows while moves are off); the receipt; entry.yml's apply
+  (`gm_moves.apply_queue`). The card waits for the apply ("Queueing") and then reads "Queued: GM #K7Q2. The bot makes
+  it at the window; it's checked again there." or "Not queued: <the reason>" (the callback's `refused`).
+- **Private:** a queue row is never in any GM's pending list (it reserves nobody) and never another manager's
+  conflict; no group-chat post and no issue (only a NEEDS NICK one). His queue reaches his block only: the runs push it
+  with his journal (`POST /journal`'s `queue`, KV key `queue:<commissioner>`), plus his queue receipts since.
+- **Tests:** `test/g3c.test.js` (8).

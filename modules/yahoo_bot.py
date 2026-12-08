@@ -105,7 +105,8 @@ SKIPPED = "skipped_already"          # the API already showed the move before th
 STOPPED = "stopped"                  # this line hit the surprise; reason says what
 NOT_REACHED = "not_reached"          # an earlier stop (team or run) kept it from running
 DRY_RUN = "dry_run"                  # dry_run only: walked to the submit, submitted nothing
-STATUSES = (APPLIED, SKIPPED, STOPPED, NOT_REACHED, DRY_RUN)
+UNUSED = "backup_unused"             # G3c: a queued add's backup, not needed (its add was made or walked)
+STATUSES = (APPLIED, SKIPPED, STOPPED, NOT_REACHED, DRY_RUN, UNUSED)
 
 # Confirming a submit through the read-only API: Yahoo's API can lag the website by a
 # few seconds, so the roster is re-read (reads only; never a second submit).
@@ -147,6 +148,12 @@ class NotAllowed(BotError):
 
 class PageMismatch(BotError):
     """A page that isn't what the table says it should be."""
+
+
+class LostRace(PageMismatch):
+    """G3c: an add whose player isn't in Add Player's list before any submit (a step marked "race": another
+    team added him first). Nothing was submitted. A queued add's line stops and its backup (if any) runs
+    in its place; the team goes on. Any other line: as PageMismatch (that team stops)."""
 
 
 class SubmitRefused(BotError):
@@ -373,7 +380,7 @@ BOT_PAGES = {
             "marker": _MARKER % ("commishaddplayer", "commishaddplayer"),
             "steps": [_date_step("commishaddplayer"),
                       {"do": "require", "selector": (_FORM % "commishaddplayer")
-                       + ' select#apid option[value="{player_id}"]',
+                       + ' select#apid option[value="{player_id}"]', "race": True,
                        "why": "{player} is not in Yahoo's list of players this team can add: "
                               "another team may have added him first (a lost race; rule 10 "
                               "reserves him). Not retried"},
@@ -1008,9 +1015,14 @@ class YahooBot:
              "date": self.window_date}
         spec = self._open(action, f)
         for st in spec["steps"]:
-            gp.step(st["do"], _fill(st["selector"], f),
-                    _fill(st["value"], f) if st.get("value") is not None else None,
-                    _fill(st["why"], f) if st.get("why") else "")
+            try:
+                gp.step(st["do"], _fill(st["selector"], f),
+                        _fill(st["value"], f) if st.get("value") is not None else None,
+                        _fill(st["why"], f) if st.get("why") else "")
+            except PageMismatch as e:
+                if st.get("race") and st["do"] == "require" and not isinstance(e, LostRace):
+                    raise LostRace(str(e)) from None          # G3c: before any submit
+                raise
         out = ActionOutcome(action, player, submitted=False)
         out.screenshots.append(self.screenshot(f"{team}_{action}_{player}_at_submit"))
         if self.mode == "dry_run":
@@ -1156,6 +1168,17 @@ def check_lines(lines: list) -> list:
     ns = [x["n"] for x in lines]
     if len(set(ns)) != len(ns):
         raise ValueError("two checklist lines share a number")
+    by_n = {x["n"]: x for x in lines}
+    for x in lines:                                  # G3c: a backup follows its own queued add
+        bf = x.get("backup_for")
+        if bf is None:
+            continue
+        p = by_n.get(bf)
+        if x["phase"] != "add" or p is None or p["phase"] != "add" or p["team"] != x["team"] \
+                or p.get("queue") is None or p.get("queue") != x.get("queue") or not bf < x["n"] \
+                or p.get("backup_for") is not None:
+            raise ValueError(f"line {x['n']}: a backup must be an add following its own queued add "
+                             f"(backup_for {bf!r})")
     out = sorted(lines, key=lambda x: x["n"])
     last = {}
     for x in out:
@@ -1185,15 +1208,25 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     in "on", confirm it through the API. At the first surprise that team stops: the
     line is `stopped` with the reason, the team's later lines `not_reached`. A line that
     may have gone through is re-read and reported, never submitted again. A lost
-    session (or a run-level refusal) stops every remaining line."""
+    session (or a run-level refusal) stops every remaining line.
+
+    G3c, the commissioner's queued window moves (a line with "queue": n). A queued add
+    that loses the race BEFORE any submit (LostRace: he isn't in Add Player's list) is
+    `stopped` and the team goes on (a lost race is the queue's expected outcome, rule 8);
+    its backup line ("backup_for": that line's n) then runs in its place. A backup runs
+    ONLY then: when its add was made, skipped as done, walked (dry_run) or may have gone
+    through, the backup is `backup_unused`; when its add was not reached, neither is it.
+    Never both, and nothing is retried."""
     check_mode(mode)
     lines = check_lines(lines)
     res = ApplyResult(mode=mode, lines=[])
+    by_n = {}                        # G3c: n -> its LineResult (a backup reads its add's)
 
     def line(x, status, reason="", shots=()):
         r = LineResult(int(x["n"]), x["team"], x["phase"], x["player"], x.get("entry"), status,
                        reason, list(shots))
         res.lines.append(r)
+        by_n[int(x["n"])] = r
         return r
 
     if mode == "off":
@@ -1208,6 +1241,8 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
 
     stopped_teams = {}               # team -> "team stopped at line n: reason"
     run_stop = ""                    # every remaining line, any team
+    lost = set()                     # G3c: queued adds lost before any submit (their backups run)
+    has_backup = {int(x["backup_for"]) for x in lines if x.get("backup_for") is not None}
     unfreed = []                     # players whose drop was not applied (a later add of them waits)
     dry_dropped = {}                 # dry_run: player -> the line whose drop was only walked
 
@@ -1232,6 +1267,17 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 unfreed.append(player)
             log.warning("line %d stopped (%s): %s", n, team, reason)
 
+        bf = x.get("backup_for")
+        if bf is not None and int(bf) not in lost:   # G3c: only in place of a lost queued add
+            p = by_n.get(int(bf))
+            ps = p.status if p is not None else NOT_REACHED
+            if ps == NOT_REACHED:
+                line(x, NOT_REACHED, f"its add (line {bf}) was not reached")
+            else:
+                line(x, UNUSED, f"not needed: line {bf}'s add was "
+                                + {APPLIED: "made", SKIPPED: "already in Yahoo",
+                                   DRY_RUN: "walked to the submit (dry run)"}.get(ps, "not lost before a submit"))
+            continue
         if phase in PERSON_PHASES:
             stop_team(f"a person applies this line ({PERSON_PHASES[phase]})")
             continue
@@ -1285,6 +1331,15 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             res.aborted = run_stop
         may_have_gone = driver.submits > submits_before
         shots = list(outcome.screenshots) if outcome else []
+
+        if isinstance(failure, LostRace) and not may_have_gone and x.get("queue") is not None:
+            lost.add(n)                              # G3c: the team goes on; the backup (if any) runs
+            tail = ("; its backup runs in its place" if n in has_backup
+                    else "; it was the backup, so neither add was made" if x.get("backup_for") is not None
+                    else "; no backup was queued")
+            line(x, STOPPED, f"a lost race: {failure}{tail}", shots)
+            log.warning("line %d: a queued add lost the race (%s)", n, team)
+            continue
 
         if mode == "dry_run":
             if failure is None:

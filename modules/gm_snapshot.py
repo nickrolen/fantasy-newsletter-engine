@@ -477,7 +477,8 @@ def push(snap: dict, url: str, token: str, timeout: float = 30.0) -> dict:
 
 def journal_payload(base_path=".", now: datetime = None) -> dict:
     """GM5: {"schema", "manager", "lines", "built_at"}: the commissioner's journal entries as the file writes
-    them (gm_journal.line), newest first. The manager is the league config's commissioner. RAISES
+    them (gm_journal.line), newest first. G3c: plus "queue": {"lines", "built_at"}, his queued window moves
+    (move_ledger.queue_view), which the Worker keeps under their own key for his block only. The manager is the league config's commissioner. RAISES
     SnapshotError, never with the journal's text (a bad line is named by its number only)."""
     import re
     from . import gm_journal as gj
@@ -494,7 +495,15 @@ def journal_payload(base_path=".", now: datetime = None) -> dict:
     if now is None:
         from .league_clock import league_now
         now = league_now()
-    return {"schema": 1, "manager": COMMISSIONER, "lines": lines, "built_at": now.isoformat(timespec="seconds")}
+    # G3c: his queued window moves ride with his journal, to their own KV key (his block only)
+    from . import move_ledger as ml
+    try:
+        queue = ml.queue_view(ml.read_rows(base_path), now)
+    except Exception as e:                           # noqa: BLE001 -- never the queue's text
+        raise SnapshotError(f"{ml.LEDGER_FILE.as_posix()}'s queue can't be read ({type(e).__name__})") from None
+    built = now.isoformat(timespec="seconds")
+    return {"schema": 1, "manager": COMMISSIONER, "lines": lines, "built_at": built,
+            "queue": {"lines": queue, "built_at": built}}
 
 
 def push_journal(payload: dict, url: str, token: str, timeout: float = 30.0) -> dict:

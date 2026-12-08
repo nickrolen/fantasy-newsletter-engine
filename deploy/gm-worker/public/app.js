@@ -876,6 +876,7 @@ async function confirmMove(c, box) {
     if (r.move) mviews.set(c.mid, r.move);
     drawMove(c, box);
     await storeOutcome(c, r.move);
+    if (r.move?.kind === "queue") { clearTimeout(mpollT); mpollT = setTimeout(mpoll, MPOLL_MS); }   // G3c: until it's queued
   } catch (e) {
     if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
     await mpoll(true);
@@ -960,7 +961,8 @@ async function mpoll(once = false) {
   redrawMoves();
   for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
   if (once) return;
-  if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed"))) mpollT = setTimeout(mpoll, MPOLL_MS);
+  if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed")
+    || (v.kind === "queue" && v.state === "confirmed"))) mpollT = setTimeout(mpoll, MPOLL_MS);     // G3c: his queue too
   else if (list.some((v) => v.state === "checked")) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
 }
 

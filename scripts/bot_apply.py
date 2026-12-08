@@ -70,6 +70,7 @@ STATUS_WORDS = {
     yb.SKIPPED: "already in Yahoo",
     yb.STOPPED: "STOPPED",
     yb.NOT_REACHED: "not reached",
+    yb.UNUSED: "backup not needed",
 }
 
 
@@ -241,6 +242,9 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
               "checklist_built_at": cl.get("built_at"), "checklist_run_id": cl.get("run_id"),
               "checklist_stopped": [{"team": s["team"], "reason": s["reason"]}
                                     for s in cl.get("stopped") or []],
+              # G3c: the commissioner's queued moves the checklist itself refused at the window
+              "queue_stopped": [{"label": s["label"], "text": s["text"], "reason": s["reason"]}
+                                for s in (cl.get("queue") or {}).get("stopped") or []],
               "page_check": None, "session_expired": "", "aborted": "", "lines": []}
     # written FIRST: a run that dies after this is never run again (due() sees the file)
     _write_json(result_path(base, week), record)
@@ -250,7 +254,11 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
             r = res.to_dict()
             for x in r["lines"]:
                 x["screenshots"] = [_rel(base, p) for p in x["screenshots"]]
-                x["text"] = next((y.get("text") for y in lines if int(y["n"]) == x["n"]), "")
+                src = next((y for y in lines if int(y["n"]) == x["n"]), {})
+                x["text"] = src.get("text") or ""
+                for k in ("queue", "backup_for"):        # G3c
+                    if src.get(k) is not None:
+                        x[k] = src[k]
             record.update({"session_expired": r["session_expired"], "lines": r["lines"],
                            "aborted": r["aborted"] or aborted})
         else:
@@ -365,15 +373,20 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
             word = STATUS_WORDS.get(x["status"], x["status"])
             text = x.get("text") or f"{x['team']}: {x['phase']} {x['player']}"
             reason = ""
-            if x["status"] in (yb.STOPPED, yb.NOT_REACHED) or \
+            if x["status"] in (yb.STOPPED, yb.NOT_REACHED, yb.UNUSED) or \
                     (x["status"] == yb.DRY_RUN and x["reason"] != "walked to the submit; nothing submitted"):
                 reason = f" -- {x['reason']}"
             out.append(f"{x['n']}. **{word}:** {text}{reason}{_shot_links(x['screenshots'], repo_url)}")
         out.append("")
     elif record.get("status") == "done" and not record.get("aborted"):
         out += ["The checklist has no lines for the bot.", ""]
-    left = [x for x in lines if x["status"] in (yb.STOPPED, yb.NOT_REACHED, yb.DRY_RUN)]
+    # G3c: a queued add lost to the race whose backup was made is settled, not a person's
+    covered = {int(x["backup_for"]) for x in lines if x.get("backup_for") is not None
+               and x["status"] in (yb.APPLIED, yb.SKIPPED)}
+    left = [x for x in lines if x["status"] in (yb.STOPPED, yb.NOT_REACHED, yb.DRY_RUN)
+            and int(x["n"]) not in covered]
     stopped_teams = record.get("checklist_stopped") or []
+    qstop = record.get("queue_stopped") or []
     if mode == "on" and (left or stopped_teams or record.get("status") != "done"):
         out.append("**Still for a person, in the checklist's order:**")
         out += [f"- {x['n']}. {x.get('text') or x['player']}" for x in left]
@@ -382,6 +395,11 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
     elif stopped_teams:
         out.append("Stopped in the checklist itself (the bot never had these):")
         out += [f"- {s['team']}: {s['reason']}" for s in stopped_teams]
+        out.append("")
+    if qstop:
+        out.append("Queued moves the checklist refused at the window (the bot never had these; nothing to do "
+                   "unless you still want them):")
+        out += [f"- {s['label']} `{s['text']}`: {s['reason']}" for s in qstop]
         out.append("")
     if committed != "success":
         out += ["The run's result and screenshots were **not** committed to the private repo "

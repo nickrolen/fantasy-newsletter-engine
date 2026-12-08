@@ -30,6 +30,12 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]
                                              the move ledger (move_ledger's grammar)
 
+  Nick queue: +<add> -<drop> [IL+<p>] [IL-<p>]   G3c: the commissioner's WINDOW move, queued
+  Nick queue: +<add> -<drop>; if gone: +<backup>  for the bot at the next Monday window (one
+  Nick queue: +<add> to IL                       backup, for the add; a stash is a person's);
+  Nick queue cancel: Q<n>                        cancellable until the window opens
+                                                 (move_ledger.parse_queue; the commissioner only)
+
   Block: <Manager> untouchable <p1>[, <p2>...]   add to his untouchables    (the trade block,
   Block: <Manager> on the block <p1>[, <p2>...]  add to his block            modules/trade_block;
   Block: <Manager> remove <p1>[, <p2>...]        off either list             task 49, 11-11)
@@ -81,6 +87,9 @@ FORMS = (
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
     "<Manager> move: +<add> to IL  (a stash: no drop, into an open IL slot; nothing else in the entry)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
+    "Nick queue: +<add> -<drop> IL+<player> IL-<player>  (the commissioner's window move, for the bot at the next window)",
+    "Nick queue: +<add> -<drop>; if gone: +<backup>  (one backup, for the add)",
+    "Nick queue cancel: Q<n>  (before its window opens)",
     "Block: <Manager> untouchable <player>[, ...]",
     "Block: <Manager> on the block <player>[, ...]",
     "Block: <Manager> remove <player>[, ...]",
@@ -130,7 +139,8 @@ def parse_title(title: str, managers=None) -> dict:
     """The title's parsed form, names AS TYPED. {"kind": "injury", "form":
     "add" | "season" | "set-return" | "set-notes" | "remove", ...} or
     {"kind": "ledger", "text": <the title, stripped>, "parsed": move_ledger's}
-    or {"kind": "journal", "tag", "text"} (G1, modules/gm_journal).
+    or {"kind": "journal", "tag", "text"} (G1, modules/gm_journal)
+    or {"kind": "queue", "text", "parsed": move_ledger.parse_queue's} (G3c).
     Raises TitleRefused."""
     if not isinstance(title, str) or not title.strip():
         raise _refuse("An empty title.")
@@ -193,6 +203,15 @@ def parse_title(title: str, managers=None) -> dict:
             managers = list(MANAGERS)
         return parse_block(t, managers)
     from . import move_ledger as ml
+    if ml.is_queue_text(t):                              # G3c: the commissioner's queued window move
+        if managers is None:
+            from .data_loader import MANAGERS
+            managers = list(MANAGERS)
+        try:
+            parsed = ml.parse_queue(t, managers)
+        except ml.EntryRefused as e:
+            raise _refuse(str(e)) from None
+        return {"kind": "queue", "text": t, "parsed": parsed}
     if ml.MOVE_RE.match(t) or ml.TRADE_RE.match(t):
         if managers is None:
             from .data_loader import MANAGERS
@@ -253,6 +272,12 @@ def format_title(p: dict) -> str:
         if p["action"] == "clear":
             return f"Block: {p['manager']} clear"
         return f"Block: {p['manager']} {BLOCK_TEXT[p['action']]} {', '.join(p['players'])}"
+    if p["kind"] == "queue":                             # G3c
+        from .move_ledger import format_queue, queue_label
+        q = p["parsed"]
+        if q["kind"] == "queue_cancel":
+            return f"{q['manager']} queue cancel: {queue_label(q['q'])}"
+        return format_queue(q["manager"], q["move"], q["backup"])
     if p["kind"] == "ledger":
         q = p["parsed"]
         if q["kind"] == "trade":

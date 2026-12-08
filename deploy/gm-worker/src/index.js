@@ -42,6 +42,8 @@
 //                                                        its own KV key, read only into HIS prompt
 //   POST /journal_save {manager, token, move}            GM5: his Save on a journal card: the receipt, the apply
 //                                                        dispatched (the commissioner only; live whatever MOVES_LIVE says)
+//                                                        G3c: /journal may also carry {queue: {lines, built_at}}, his
+//                                                        queued window moves, to their own KV key (his prompt only)
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -69,6 +71,7 @@ import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold } from "./
 import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkOf, claimedText, pendingText,
   checkDispatch, moveDispatch, CHECK_TIMEOUT_S, VALID_S, PENDING_DAYS, LIST_DAYS, REDISPATCH_S, MAX_DISPATCHES,
   RECEIPT_STATES, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
+import { QUEUE, QUEUE_DEF, QueueRefused, normQueue, checkQueuePush, queueText, queueKey, QUEUE_RULES } from "./queue.js";
 import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
   JOURNAL_BYTES } from "./journal.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
@@ -89,6 +92,14 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // three still share one cached prefix; his own tool list differs, so his cache is his own). propose_journal is in his
 // tool list only; a journal card's Save (POST /journal_save) is GM4's receipt and apply, with no post and no issue.
 // A journal row is never in any GM's pending list, never a conflict for a move, and its text is blanked once applied.
+
+// G3c (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md): the commissioner's QUEUED WINDOW MOVES
+// (src/queue.js). propose_queue is in his tool list only, live whatever MOVES_LIVE says (a window move isn't a chat
+// move). It is GM4's flow with kind "queue": the check job (gm_moves.check -> move_ledger.make_queue), his Confirm
+// (/move_confirm and /move_check accept his queue rows while moves are off), the receipt and the apply
+// (gm_moves.apply_queue). It reserves nobody: never in any GM's pending list; its conflicts are his own queue's. A
+// queue receipt the ledger refuses at the apply is "refused" (the card: "Not queued"). His queue reaches only his
+// block: the runs push it with his journal (POST /journal's "queue", its own KV key), plus his receipts since.
 
 // GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
 // switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
@@ -339,8 +350,28 @@ async function handleJournal(request, env) {
     if (e instanceof JournalRefused) throw new HttpError(400, e.message);
     throw e;
   }
+  let q = null;
+  if (b.queue !== undefined && b.queue !== null) {                 // G3c: his queued window moves, their own key
+    try { q = checkQueuePush(b.queue); } catch (e) {
+      if (e instanceof QueueRefused) throw new HttpError(400, e.message);
+      throw e;
+    }
+  }
   await env.KV.put(journalKey(comm), JSON.stringify(j), { metadata: { built_at: j.built_at, entries: j.lines.length } });
-  return { stored: j.lines.length, chars: j.lines.reduce((n, l) => n + l.length, 0) };
+  if (q) await env.KV.put(queueKey(comm), JSON.stringify(q), { metadata: { built_at: q.built_at, entries: q.lines.length } });
+  return { stored: j.lines.length, chars: j.lines.reduce((n, l) => n + l.length, 0), ...(q ? { queue: q.lines.length } : {}) };
+}
+
+// G3c: his queued window moves for his block (the commissioner only; "" for anyone else, whatever is stored): the
+// pushed queue, and his queue receipts confirmed since (not in the ledger yet).
+export async function queueFor(env, m) {
+  const comm = commissioner(env);
+  if (!comm || m !== comm) return "";
+  let stored = null;
+  try { stored = JSON.parse((await env.KV.get(queueKey(comm))) || "null"); } catch { stored = null; }
+  const rows = (await env.DB.prepare("SELECT text, code FROM moves WHERE manager = ? AND kind = 'queue' AND state = 'confirmed' "
+    + "ORDER BY confirmed_ms LIMIT 10").bind(comm).all()).results || [];
+  return `${QUEUE_RULES}\n\n${queueText(stored, rows.map((r) => `${r.text} (GM #${r.code})`))}`;
 }
 
 // His journal's block (the commissioner only; "" for anyone else, whatever is stored).
@@ -661,7 +692,8 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     ],
     // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live.
     // GM5: propose_journal for the commissioner only (so his cached prefix is his own; the other three share one)
-    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : []), ...(isComm ? [JOURNAL_DEF] : [])],
+    // G3c: propose_queue for the commissioner only, beside his journal tool
+    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : []), ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -813,6 +845,27 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
+          if (u.name === QUEUE) {                   // G3c: his queued window move's check; the commissioner only
+            let content, isError = false;
+            try {
+              const comm = commissioner(env);
+              if (!comm || ctx.manager !== comm) throw new ToolError("Not here: only the commissioner queues window moves.");
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't queue a move.");
+              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              const row = await queueProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
+              st.moveProposed = true;
+              await send("move", { mid: row.id, text: row.text, kind: row.kind });
+              content = `The check is running: "${row.text}". In about a minute a card (or the engine's refusal, in the ledger's `
+                + "words) appears on his screen. Only his tap queues it for the bot at the window. Until then never say it's "
+                + "queued. Say in a sentence what you proposed and that it's being checked.";
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the queued move's check failed to start";
+              if (!(e instanceof ToolError)) console.error("gm-worker queue:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (u.name === JOURNAL) {                 // GM5: a journal line for his Save; the commissioner only
             let content, isError = false;
             try {
@@ -930,7 +983,9 @@ async function handleChat(request, env, ctx, body, ip) {
     try { snapObj = JSON.parse(snap); } catch { /* no ledger mark: every recent receipt is listed */ }
     pending = pendingText(await pendingReceipts(env, snapObj));
   }
-  const journal = await journalFor(env, m);                    // GM5: "" for everyone but the commissioner
+  const notes = await journalFor(env, m);                      // GM5: "" for everyone but the commissioner
+  const q = await queueFor(env, m);                            // G3c: likewise
+  const journal = notes && q ? `${notes}\n\n${q}` : notes;
   const messages = [...turns, { role: "user", content: message }];
   const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal }));
   if (!up.ok || !up.body) {
@@ -1202,7 +1257,7 @@ async function moveSweep(env) {
 // The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
 // snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
 export async function pendingReceipts(env, snap) {
-  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind != 'journal' AND confirmed_ms > ? `
+  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue') AND confirmed_ms > ? `
     + "ORDER BY confirmed_ms")
     .bind(Date.now() - LIST_DAYS * 86400e3).all()).results || [];
   const last = Number(snap?.ledger?.last_entry);
@@ -1265,6 +1320,25 @@ async function moveProposal(env, m, input, chatId, snap) {
   }
 }
 
+// G3c: the commissioner's propose_queue: the shape only (normQueue); the engine checks everything else.
+async function queueProposal(env, m, input, chatId, snap) {
+  let norm;
+  try { norm = normQueue(commissioner(env), m, input?.move); } catch (e) {
+    if (e instanceof QueueRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+  if (typeof input?.why !== "string" || !input.why.trim() || input.why.length > MOVE_WHY_CHARS * 4) {
+    throw new ToolError("Not proposed: say in a sentence what he asked for (why).");
+  }
+  try { return await startCheck(env, m, chatId, norm, snap); } catch (e) {
+    if (e instanceof HttpError) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+}
+
+// G3c: moves are off, but the commissioner's queue is live whatever MOVES_LIVE says.
+const queueLive = (env, m, row) => !!row && row.kind === "queue" && !!commissioner(env) && m === commissioner(env);
+
 // A receipt confirmed since this check that touches the same player, or the same manager's moves (or block), and
 // that the check didn't see: his card can't stand (the oldest such receipt, with the player they share).
 const CONFLICT = `o.id != ?1 AND o.kind = ?2 AND o.state IN ${RECEIPTS} AND o.confirmed_ms > ?3 `
@@ -1302,7 +1376,7 @@ async function handleMoveStatus(env, body, ip) {
   await moveSweep(env);
   let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND (created > ? OR state IN ('checking', 'checked', 'confirmed')) "
     + "ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
-  if (!live) rows = rows.filter((r) => r.kind === "journal");
+  if (!live) rows = rows.filter((r) => r.kind === "journal" || r.kind === "queue");     // G3c: his queue too
   for (const r of rows) {
     if (r.state !== "checked" || r.kind === "journal") continue;
     const c = await conflictOf(env, r);                   // his card expires as soon as a receipt makes it stale
@@ -1313,10 +1387,12 @@ async function handleMoveStatus(env, body, ip) {
 
 async function handleMoveConfirm(env, body, ip) {
   const m = await authenticate(env, body, ip);
-  needLive(env, m);
+  const comm = commissioner(env);
+  if (!(comm && m === comm)) needLive(env, m);                       // G3c: his queue is live whatever MOVES_LIVE says
   const id = jobIdOf(body.move);
   await moveSweep(env);
   const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind != 'journal'").bind(id, m).first();
+  if (!queueLive(env, m, row)) needLive(env, m);
   if (!row) throw new HttpError(404, "no such move");
   if (row.state !== "checked") throw new HttpError(409, stateText(row));
   const c = await conflictOf(env, row);
@@ -1368,9 +1444,11 @@ async function handleMoveCancel(env, body, ip) {
 
 async function handleMoveCheck(env, body, ip) {
   const m = await authenticate(env, body, ip);
-  needLive(env, m);
+  const comm = commissioner(env);
+  if (!(comm && m === comm)) needLive(env, m);                       // G3c: his queue is live whatever MOVES_LIVE says
   const id = jobIdOf(body.move);
   const old = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
+  if (!queueLive(env, m, old)) needLive(env, m);
   if (!old || old.kind === "journal") throw new HttpError(404, "no such move");
   if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
   let snap = null;
@@ -1392,7 +1470,7 @@ async function handleMoveJob(request, env, id) {
       throw new HttpError(409, "the check timed out");
     }
     const pend = (await env.DB.prepare(`SELECT id, code, manager, kind, text, confirmed_at FROM moves WHERE state IN ${RECEIPTS} `
-      + "AND kind = 'move' AND confirmed_ms > ? ORDER BY confirmed_ms LIMIT 200").bind(Date.now() - PENDING_DAYS * 86400e3).all()).results || [];
+      + "AND kind IN ('move', 'queue') AND confirmed_ms > ? ORDER BY confirmed_ms LIMIT 200").bind(Date.now() - PENDING_DAYS * 86400e3).all()).results || [];
     // the receipts this check saw: any other one confirmed later makes its card stale (conflictOf)
     await env.DB.prepare("UPDATE moves SET fetched = COALESCE(fetched, ?), pending_codes = ? WHERE id = ? AND state = 'checking'")
       .bind(nowSec(), JSON.stringify(pend.map((x) => x.code)), id).run();
@@ -1432,7 +1510,7 @@ async function handleMoveChecked(request, env) {
     return { stored: b.verdict === "refused" ? "refused" : "failed" };
   }
   // the engine's text is his own team's (the same rule the apply enforces), and its kind is the proposal's
-  const head = row.kind === "block" ? `Block: ${row.manager} ` : `${row.manager} move: `;
+  const head = row.kind === "block" ? `Block: ${row.manager} ` : row.kind === "queue" ? `${row.manager} queue` : `${row.manager} move: `;
   if (res.kind !== row.kind || res.manager !== row.manager || typeof res.text !== "string" || !res.text.startsWith(head)
     || res.text.length > 400 || /[\u0000-\u001f]/.test(res.text)) throw new HttpError(400, "the result isn't this move's");
   const players = Array.isArray(res.players) ? res.players : [];
@@ -1475,8 +1553,9 @@ async function handleMoveApplied(request, env) {
   const row = await env.DB.prepare("SELECT state, kind FROM moves WHERE id = ?").bind(id).first();
   if (!row) throw new HttpError(404, "no such move");
   const journal = row.kind === "journal";
-  if (b.verdict === "refused" && !journal) throw new HttpError(400, "only a journal entry is refused at the apply");
-  if (journal && row.state === "refused") return { stored: "refused" };          // GM5: final, like applied
+  const refusable = journal || row.kind === "queue";                             // G3c: a queued move, too
+  if (b.verdict === "refused" && !refusable) throw new HttpError(400, "only a journal entry or a queued move is refused at the apply");
+  if (refusable && row.state === "refused") return { stored: "refused" };        // GM5: final, like applied
   if (!RECEIPT_STATES.includes(row.state)) throw new HttpError(409, `the move is ${row.state}`);
   if (b.verdict === "applied") {
     // GM5: a journal line's text goes once it's in the file (the file has it; his encrypted chat keeps the card)
@@ -1487,8 +1566,8 @@ async function handleMoveApplied(request, env) {
   }
   if (b.verdict === "refused") {                          // GM5: gm_journal refused the line: "Not saved: <why>"
     if (row.state === "applied") return { stored: "applied" };
-    await env.DB.prepare("UPDATE moves SET state = 'refused', reason = ?, finished = ?, text = '' WHERE id = ?")
-      .bind(String(b.reason || "not saved").slice(0, 600), nowSec(), id).run();
+    await env.DB.prepare(`UPDATE moves SET state = 'refused', reason = ?, finished = ?${journal ? ", text = ''" : ""} WHERE id = ?`)
+      .bind(String(b.reason || (journal ? "not saved" : "not queued")).slice(0, 600), nowSec(), id).run();
     return { stored: "refused" };
   }
   if (row.state === "applied") {                          // applied is final; only a missing issue number is kept

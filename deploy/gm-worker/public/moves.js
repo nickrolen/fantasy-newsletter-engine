@@ -8,6 +8,10 @@
 //          code, at (ms), reason}. It shows nothing itself (the move card shows it) and keeps the outcome
 //          after the Worker's 2-day window, and tells the GM what happened.
 // The Confirm card is UI, never model text: the model can't write a card (pricing.js clean).
+//
+// G3c: the commissioner's QUEUED WINDOW MOVES use the same cards ("Nick queue: ...", "Nick queue cancel: Q3"): the
+// card asks "Queue this window move?", and after his tap waits for the apply ("Queueing") before it reads
+// "Queued: GM #K7Q2 ..." (or "Not queued: <the reason>" when the ledger refused it at the apply). No group-chat post.
 
 export const MPOLL_MS = 10000;        // while a check runs
 export const MPOLL_IDLE_MS = 30000;   // while a Confirm card waits (it can expire)
@@ -17,6 +21,7 @@ export const DONE_NOTE = "Nick will post it in the group chat.";
 export function moveBody(text) {
   const t = String(text || "").trim();
   let m;
+  if ((m = QUEUE_HEAD.exec(t))) return m[1] ? `Cancel queued move ${t.slice(m[0].length).trim()}` : t.slice(m[0].length);   // G3c
   if ((m = /^\s*block\s*:\s*[A-Za-z][A-Za-z .'-]*?\s+(untouchable|on the block|remove|buying|selling|neutral|clear)\b\s*(.*)$/i.exec(t))) {
     return `Trade block: ${m[1].toLowerCase()}${m[2] ? ` ${m[2]}` : ""}`;
   }
@@ -34,6 +39,15 @@ export function doneText(code, ms) {
   return `Done: GM #${code}, ${hmOf(ms)}. ${DONE_NOTE}`;
 }
 
+// G3c
+const QUEUE_HEAD = /^\s*[A-Za-z][A-Za-z .'-]*?\s+queue(\s+cancel)?\s*:\s*/i;
+export const isQueue = (text) => QUEUE_HEAD.test(String(text || ""));
+const isQueueCancel = (text) => { const m = QUEUE_HEAD.exec(String(text || "")); return !!(m && m[1]); };
+export const QUEUED_NOTE = "The bot makes it at the window; it's checked again there.";
+export function queuedText(code, text) {
+  return isQueueCancel(text) ? `Cancelled: GM #${code}. The bot won't make it.` : `Queued: GM #${code}. ${QUEUED_NOTE}`;
+}
+
 const sentence = (s) => {
   s = String(s || "").trim();
   if (!s) return "";
@@ -46,6 +60,7 @@ const sentence = (s) => {
 export function moveCardView(card, v, done = null, nowS = Date.now() / 1000, again = false) {
   const text = moveBody(v?.text || card?.text || "");
   const base = { head: "", text, line: "", note: "", reason: "", spin: false, buttons: [], tone: "" };
+  if (isQueue(v?.text || card?.text)) return queueCardView(card, v, done, nowS, again, base);   // G3c
   if (done?.state === "confirmed" || (v && ["confirmed", "applied", "needs_nick"].includes(v.state))) {
     const code = done?.code || v?.code, ms = done?.at || v?.confirmed_ms;
     return { ...base, head: "Move confirmed", note: doneText(code, ms), tone: "ok" };
@@ -69,9 +84,46 @@ export function moveCardView(card, v, done = null, nowS = Date.now() / 1000, aga
   return { ...base, head: "Not confirmed", reason: sentence(why), buttons: ["again"], tone: "off" };
 }
 
+// G3c: a queued window move's card. Like a move's until his tap; then it waits for the apply.
+function queueCardView(card, v, done, nowS, again, base) {
+  const raw = v?.text || card?.text || "";
+  if (done?.state === "queued" || (v?.state === "applied" && v.code)) {
+    return { ...base, head: isQueueCancel(raw) ? "Queue updated" : "Queued for the window",
+      note: queuedText(done?.code || v.code, raw), tone: "ok" };
+  }
+  if (done?.state === "refused" || (v && ["refused", "needs_nick"].includes(v.state))) {
+    const head = v?.code || done?.code ? "Not queued" : "Not allowed";
+    return { ...base, head, reason: sentence(done?.reason || v?.reason || "The engine refused it."), tone: "no" };
+  }
+  if (done?.state === "cancelled" || v?.state === "cancelled") return { ...base, head: "Cancelled", tone: "off" };
+  if (!v) return { ...base, head: "Queued move", note: "Not queued." };
+  if (v.state === "checking") {
+    return { ...base, head: "Checking", spin: true, note: "About a minute. You can keep chatting; the card lands here." };
+  }
+  if (v.state === "confirmed") return { ...base, head: "Queueing", spin: true, note: "About a minute." };
+  if (v.state === "checked" && (!v.expires || nowS <= v.expires)) {
+    const until = v.expires ? hmOf(v.expires * 1000) : "";
+    return { ...base, head: isQueueCancel(raw) ? "Cancel this queued move?" : "Queue this window move?",
+      line: v.when || "", reason: (v.warnings || []).map(sentence).join(" "),
+      note: until ? `Good until ${until}.` : "", buttons: ["cancel", "confirm"] };
+  }
+  const why = v.state === "failed" ? (v.reason || "The check didn't come back.") : (v.reason || "This check has expired.");
+  if (again) return { ...base, head: "Not queued", reason: sentence(why), note: "Checked again below.", tone: "off" };
+  return { ...base, head: "Not queued", reason: sentence(why), buttons: ["again"], tone: "off" };
+}
+
 // The outcome to store once (an mdone turn), or null while it's still open.
 export function outcomeOf(card, v) {
   if (!v) return null;
+  if (isQueue(v.text || card.text)) {                      // G3c: stored once the apply settles it
+    const text = v.text || card.text;
+    if (v.state === "applied" && v.code) return { kind: "mdone", mid: card.mid, text, state: "queued", code: v.code, at: v.confirmed_ms };
+    if (["refused", "needs_nick"].includes(v.state)) {
+      return { kind: "mdone", mid: card.mid, text, state: "refused", code: v.code || null, reason: String(v.reason || "").slice(0, 600) };
+    }
+    if (v.state === "cancelled") return { kind: "mdone", mid: card.mid, text, state: "cancelled" };
+    return null;
+  }
   if (["confirmed", "applied", "needs_nick"].includes(v.state) && v.code) {
     return { kind: "mdone", mid: card.mid, text: v.text || card.text, state: "confirmed", code: v.code, at: v.confirmed_ms };
   }
@@ -83,6 +135,12 @@ export function outcomeOf(card, v) {
 // What the GM sees of a move card in the history.
 export function moveCardText(c) {
   const t = moveBody(c.text);
+  if (isQueue(c.text)) {                                    // G3c
+    if (c.kind === "move") return `[Proposed a queued window move: ${t}]`;
+    if (c.state === "queued") return `[He queued it (GM #${c.code}): ${t}. The bot makes it at the window, checked again there; first come, first served]`;
+    if (c.state === "refused") return `[Not queued (${t}): ${c.reason || ""}]`;
+    return `[He cancelled the queued move ${t}]`;
+  }
   if (c.kind === "move") return `[Proposed a move through the GM: ${t}]`;
   if (c.state === "confirmed") return `[He confirmed the move ${t}: GM #${c.code} at ${hmOf(c.at)} Pacific. It binds from then; Nick will post it in the group chat]`;
   if (c.state === "refused") return `[The engine refused the move ${t}: ${c.reason || ""}]`;

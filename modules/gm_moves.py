@@ -55,6 +55,18 @@ manager's: NEEDS NICK, nothing written); gm_journal.parse refuses a bad line
 idempotent. The journal is private: no group-chat post and no issue (only a NEEDS
 NICK one, whose title and body never carry the line), and the line is never in a
 result's "post", a log line or the Worker callback.
+
+G3c (claude/HANDOFF_G3C_NICKS_QUEUED_WINDOW_MOVES_2026-12-07.md): THE QUEUE. The commissioner's GM
+proposes a queued WINDOW move ("Nick queue: +A -B; if gone: +C", or "Nick queue cancel: Q3") with
+propose_queue (his tool only, live whatever MOVES_LIVE says: it is not a chat move). It goes through
+GM4's check job: check() runs move_ledger.make_queue (the queue's one check: the next window's week,
+its adds left, not reserved by a chat claim, the roster after that window) and writes nothing. His
+Confirm is GM4's receipt; the apply (apply_queue) writes the queue row through move_ledger.add_queue
+with the receipt's time, only when its manager is the commissioner (any other: NEEDS NICK, nothing
+written). A queued move is private until the window: no group-chat post, no issue (only a NEEDS NICK
+one, whose title never carries the move), and a refusal at the apply (its window opened since the
+check) is "refused": the card reads "Not queued: <the reason>". It reserves nobody, so a queue
+receipt is never in another GM's pending list and never another manager's conflict.
 """
 
 from __future__ import annotations
@@ -114,6 +126,8 @@ def parse_text(text: str, manager: str, managers) -> dict:
     if p["kind"] == "ledger":
         if p["parsed"]["kind"] != "move":
             raise GmMoveRefused(NOT_THROUGH_GM)
+        owner = p["parsed"]["manager"]
+    elif p["kind"] == "queue":                         # G3c: the commissioner's queued window move
         owner = p["parsed"]["manager"]
     elif p["kind"] == "block":
         owner = p["manager"]
@@ -203,16 +217,19 @@ def _week_end(world, week: int) -> datetime:
 
 
 def _pending_rows(ml, world, rows, states, pending, have) -> tuple:
-    """The rows with the Worker's pending receipts entered, oldest first, as the ledger will hold them."""
+    """The rows with the Worker's pending receipts entered, oldest first, as the ledger will hold them
+    (G3c: a queue receipt as its queue row, through make_queue)."""
     seen, skipped = [], []
     for r in sorted(pending or [], key=lambda r: str(r.get("confirmed_at") or "")):
         code = r.get("code")
-        if r.get("kind") != "move" or code in have or not CODE_RE.match(str(code or "")):
+        if r.get("kind") not in ("move", "queue") or code in have or not CODE_RE.match(str(code or "")):
             continue
         try:
-            row = ml.make_entry(world, r["text"], rows, states, claimed_at=league_time(r["confirmed_at"]),
-                                entered_by=f"GM #{code} ({r.get('manager')})", gm=code)
-        except (ml.EntryRefused, ValueError, KeyError):
+            make = ml.make_queue if r["kind"] == "queue" else ml.make_entry
+            kw = ({"queued_at": league_time(r["confirmed_at"])} if r["kind"] == "queue"
+                  else {"claimed_at": league_time(r["confirmed_at"])})
+            row = make(world, r["text"], rows, states, entered_by=f"GM #{code} ({r.get('manager')})", gm=code, **kw)
+        except (ml.EntryRefused, ml.LedgerError, ValueError, KeyError):
             skipped.append(code)
             continue
         rows = rows + [row]
@@ -242,8 +259,10 @@ def check(base_path, manager: str, text: str, pending=(), now: datetime = None, 
                     "valid_until": (now + VALID_FOR).isoformat(timespec="seconds")}
         rows, states = ml.read_rows(base), ml.read_states(base)
         world = world or ml.World.from_base(base, now=now)
-        have = {e.get("gm") for e in ml.entries(rows) if e.get("gm")}
+        have = {r.get("gm") for r in rows if r.get("gm")}
         rows, seen, skipped = _pending_rows(ml, world, rows, states, pending, have)
+        if p["kind"] == "queue":                     # G3c
+            return check_queue(ml, world, manager, text, rows, states, now, seen, skipped)
         first = ml.make_entry(world, text.strip(), rows, states, claimed_at=now,
                               entered_by=f"GM check ({manager})")
         canon = canonical_move(manager, first["parsed"])
@@ -273,6 +292,56 @@ def check(base_path, manager: str, text: str, pending=(), now: datetime = None, 
             "valid_until": until.isoformat(timespec="seconds")}
 
 
+def describe_queue(manager: str, row: dict, adds_left, ml) -> dict:
+    """G3c: {"body", "what", "when"} for a queue row (or its cancel): the card's line. Never a post."""
+    from datetime import date
+    if row["row"] == "queue_cancel":
+        return {"body": f"cancel {ml.queue_label(row['q'])}", "what": "queue",
+                "when": f"cancels your queued move {ml.queue_label(row['q'])} · the bot won't make it"}
+    wday = date.fromisoformat(row["window"])
+    body = row["text"].split(":", 1)[1].strip()
+    adds = ml.entry_adds(row["parsed"])
+    when = (f"the bot makes it at the {_md(wday)} window"
+            + (f" · uses a week-{row['window_week']} add ({adds_left} left)" if adds else " · no add used")
+            + " · cancellable until it opens")
+    if row["parsed"].get("add_il"):
+        when += " · a stash: a person makes it at the window, the bot stops at it"
+    return {"body": body, "what": f"queued for the {_md(wday)} window", "when": when}
+
+
+def check_queue(ml, world, manager: str, text: str, rows: list, states: list, now: datetime, seen: list,
+                skipped: list) -> dict:
+    """G3c: check()'s queued window move (or cancel): move_ledger.make_queue, twice (as written and as
+    re-written in full); writes nothing. RAISES EntryRefused / LedgerError for check() to answer."""
+    first = ml.make_queue(world, text.strip(), rows, states, queued_at=now, entered_by=f"GM check ({manager})")
+    canon = first["text"]
+    row = ml.make_queue(world, canon, rows, states, queued_at=now, entered_by=f"GM check ({manager})")
+    if row.get("parsed") != first.get("parsed") or row.get("backup") != first.get("backup"):
+        raise ml.EntryRefused("the queued move's names resolve differently once written out in full: write each "
+                              "player's full name")
+    left, adds, names, until = None, [], [], now + VALID_FOR
+    if row["row"] == "queue":
+        q = row["parsed"]
+        adds = ml.entry_adds(q)
+        if adds:
+            used = ml.adds_used(world, ml.entries(rows), states, row["window_week"]).get(manager, [])
+            queued = ml.queue_adds(world, rows, row["window_week"]).get(manager, [])
+            left = world.budget - len(used) - len(queued) - len(adds)
+        names = [n for k in ("add", "drop", "il_place", "il_activate", "add_il") for n in q.get(k) or []] + (
+            [row["backup"]] if row.get("backup") else [])
+        until = min(until, world.window_open(int(row["window_week"])))
+    else:
+        hit = next(r for r in ml.queue_rows(rows) if r["q"] == row["q"])
+        until = min(until, world.window_open(int(hit["window_week"])))
+    d = describe_queue(manager, row, left, ml)
+    return {"verdict": "ok", "kind": "queue", "manager": manager, "text": canon, **d,
+            "post_body": f"{manager}: queued window move", "joins": row.get("window"),
+            "claim_week": None, "window_week": row.get("window_week"), "adds": adds, "adds_left": left,
+            "il_slot": [], "players": names, "checks": row.get("checks") or [], "warnings": row.get("warnings") or [],
+            "pending_seen": seen, "pending_skipped": skipped, "checked_at": now.isoformat(timespec="seconds"),
+            "valid_until": until.isoformat(timespec="seconds")}
+
+
 def _receipt(r: dict, managers) -> tuple:
     """(id, code, manager, kind, text, time) of a receipt the Worker sent. RAISES GmMoveRefused."""
     if not isinstance(r, dict):
@@ -280,7 +349,7 @@ def _receipt(r: dict, managers) -> tuple:
     mid, code, m, kind, text = r.get("id"), r.get("code"), r.get("manager"), r.get("kind"), r.get("text")
     if not JOB_RE.match(str(mid or "")) or not CODE_RE.match(str(code or "")):
         raise GmMoveRefused("not a GM receipt (its id or code)")
-    if m not in managers or kind not in ("move", "block", "journal") or not isinstance(text, str):
+    if m not in managers or kind not in ("move", "block", "journal", "queue") or not isinstance(text, str):
         raise GmMoveRefused("not a GM receipt (its manager, kind or text)")
     try:
         at = league_time(r.get("confirmed_at"))
@@ -306,12 +375,14 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
                 "reason": str(e)}
     if kind == "journal":                            # GM5: never a post with the line in it
         return apply_journal(base, mid, code, m, text, at)
+    if kind == "queue":                              # G3c: private until the window: no post
+        return apply_queue(base, mid, code, m, text, at, now)
     pb = str(receipt.get("post_body") or f"{m}: {text.split(':', 1)[-1].strip()}")
     out = {"job": mid, "code": code, "manager": m, "kind": kind, "at": at.isoformat(timespec="seconds"),
            "entry_id": None, "reason": None, "post": post_text(pb, code, at)}
     try:
         p = parse_text(text, m, list(MANAGERS))      # authorization: his own team, a move or his block
-        if (p["kind"] == "block") != (kind == "block"):
+        if (p["kind"] == "block") != (kind == "block") or p["kind"] == "queue":
             raise GmMoveRefused("the receipt's kind and its text disagree")
         if kind == "block":
             if tb.applied_gm(base, code) is not None:
@@ -376,6 +447,41 @@ def apply_journal(base_path, mid: str, code: str, manager: str, text: str, at: d
     return {**out, "verdict": "applied"}
 
 
+def apply_queue(base_path, mid: str, code: str, manager: str, text: str, at: datetime, now: datetime) -> dict:
+    """G3c: a queue receipt into config/MOVE_LEDGER.json (move_ledger.add_queue, queued_at = the receipt's
+    time, gm = its code). Only the commissioner's (data_loader.COMMISSIONER): any other manager's is NEEDS
+    NICK and nothing is written. A queued move the ledger refuses now (its window opened since the check) is
+    "refused": the card reads "Not queued: <the reason>". Never raises; never a post with the move in it."""
+    from . import move_ledger as ml
+    from .data_loader import COMMISSIONER, MANAGERS
+    base = Path(base_path)
+    out = {"job": mid, "code": code, "manager": manager, "kind": "queue", "queue": True,
+           "at": at.isoformat(timespec="seconds"), "entry_id": None, "reason": None,
+           "post": post_text(f"{manager}: queued window move", code, at)}
+    if not COMMISSIONER:
+        return {**out, "verdict": "needs_nick", "reason": "the league config names no commissioner: nothing was written"}
+    if manager != COMMISSIONER:
+        return {**out, "verdict": "needs_nick",
+                "reason": f"only the commissioner queues window moves: this receipt is {manager}'s, and nothing "
+                          "was written"}
+    try:
+        p = parse_text(text, manager, list(MANAGERS))
+        if p["kind"] != "queue":
+            raise GmMoveRefused("the receipt's kind and its text disagree")
+        done = next((r for r in ml.read_rows(base) if r.get("gm") == code), None)
+        if done is not None:
+            return {**out, "verdict": "already", "entry_id": done.get("q")}
+        row = ml.add_queue(base, text, now=now, queued_at=at, entered_by=f"GM #{code} ({manager})", gm=code)
+    except GmMoveRefused as e:
+        return {**out, "verdict": "needs_nick", "reason": _strip_forms(e)}
+    except ml.EntryRefused as e:
+        return {**out, "verdict": "refused", "reason": _strip_forms(e)}
+    except Exception as e:                           # noqa: BLE001 -- Nick rules; never silent
+        return {**out, "verdict": "needs_nick",
+                "reason": f"the engine failed while queueing it ({type(e).__name__}); nothing was written"}
+    return {**out, "verdict": "applied", "entry_id": row["q"], "window": row.get("window")}
+
+
 # =============================================================================
 # Nick's issue
 # =============================================================================
@@ -386,6 +492,16 @@ def issue_payload(act: dict) -> dict:
     when = f"{at:%a %m-%d} {at:%I:%M:%S %p}".replace(" 0", " ") + " Pacific" if at else "(no time)"
     post = act.get("post") or f"GM move job {act.get('job')}"
     head = f"**GM receipt:** #{act.get('code')}, confirmed {when}. It binds from then (LEAGUE_RULES rule 17)."
+    if act.get("kind") == "queue":                   # G3c: only a NEEDS NICK one; never the move itself
+        reason = str(act.get("reason") or "not queued")
+        title = f"{NEEDS}: {post}"
+        body = [f"**GM receipt:** #{act.get('code')}, confirmed {when}: a queued window move from "
+                f"{act.get('manager')}'s GM.",
+                f"**Not queued:** {reason}",
+                "",
+                "Nothing was written. Only the commissioner's GM queues window moves for the bot; if this was yours, "
+                "queue it again (or make it in Yahoo at the window). Close this issue."]
+        return {"title": title[:TITLE_CHARS], "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
     if act.get("kind") == "journal":                 # GM5: only a NEEDS NICK one; never the line itself
         reason = str(act.get("reason") or "not saved")
         title = f"{NEEDS}: {post} — {reason.split(chr(10))[0]}"
@@ -466,7 +582,7 @@ def fetch_receipts(url: str, token: str) -> list:
 
 def post_applied(url: str, token: str, act: dict, issue) -> dict:
     v = ("applied" if act["verdict"] in ("applied", "already")
-         else "refused" if act["verdict"] == "refused" and act.get("kind") == "journal" else "needs_nick")
+         else "refused" if act["verdict"] == "refused" and act.get("kind") in ("journal", "queue") else "needs_nick")
     return _worker("POST", url, token, "/move_applied", {
         "move": act["job"], "verdict": v, "entry_id": act.get("entry_id"),
         "issue": int(issue) if issue is not None else None, "reason": act.get("reason")})
@@ -529,7 +645,7 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         v = act.get("verdict")
         if v not in ("applied", "already", "needs_nick", "refused") or not act.get("job"):
             continue
-        if v == "refused" and act.get("kind") != "journal":
+        if v == "refused" and act.get("kind") not in ("journal", "queue"):
             continue
         tag = f"GM #{act.get('code')}" if act.get("code") else f"GM move job {act['job']}"
         if v == "applied" and committed != "success":
@@ -537,7 +653,8 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
             continue
         issue = None
         journal = act.get("kind") == "journal"
-        if not journal or v == "needs_nick":         # GM5: the journal is private: a NEEDS NICK issue only
+        private = journal or act.get("kind") == "queue"   # G3c: the queue is private too
+        if not private or v == "needs_nick":         # GM5: the journal is private: a NEEDS NICK issue only
             try:
                 if not labelled:
                     _ensure_labels(repo, gh_token)
@@ -552,8 +669,9 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         try:
             post_applied(url, token, act, issue)
             done += 1
-            said = ("saved to the journal" if journal else "applied") if v in ("applied", "already") \
-                else "not saved" if v == "refused" else "needs Nick"
+            said = ("saved to the journal" if journal else "queued" if private else "applied") \
+                if v in ("applied", "already") else ("not saved" if journal else "not queued") \
+                if v == "refused" else "needs Nick"
             log(f"{tag}: {said}" + (f", issue #{issue}" if issue is not None else ""))
         except JobError as e:
             log(f"{tag}: the Worker wasn't told ({e}); the next run tells it")

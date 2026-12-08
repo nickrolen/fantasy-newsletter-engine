@@ -596,7 +596,9 @@ def _calls(path, name):
 def test_only_ledger_py_writes_the_ledger_and_only_the_nightly_writes_its_states():
     files = sorted((ROOT / "modules").glob("*.py")) + sorted((ROOT / "scripts").glob("*.py"))
     writers = sorted({c for p in files for c in _calls(p, "write_entries")})
-    assert writers == ["ledger.py:cmd_add", "move_ledger.py:add", "move_ledger.py:void"]
+    # G3c: add_queue writes the commissioner's queued window moves (their own row kinds)
+    assert writers == ["ledger.py:cmd_add", "move_ledger.py:add", "move_ledger.py:add_queue",
+                       "move_ledger.py:void"]
     adders = sorted({c for p in files for c in _calls(p, "add") if p.name == "ledger.py"})
     # step 3a: Nick's phone entries come through move_ledger.add too (the same
     # checks); apply_entry.py is its only caller outside ledger.py

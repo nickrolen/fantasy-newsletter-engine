@@ -822,8 +822,8 @@ def test_the_push_trigger_never_loops():
     # every commit any workflow makes is newsletter-bot's, with the workflow token
     run = (WF / "run.yml").read_text(encoding="utf-8")
     commits = [ln for ln in run.splitlines() if re.search(r"\bgit commit\b", ln)]
-    assert len(commits) == 3                                # the entry, the state, the hub
-    assert run.count('git config user.name "newsletter-bot"') == 3
+    assert len(commits) == 4                                # the entry, the state, the hub, the bot (G3b)
+    assert run.count('git config user.name "newsletter-bot"') == 4      # G3b's bot commit too
     assert "secrets.GITHUB_TOKEN" not in run
 
 

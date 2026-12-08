@@ -110,6 +110,7 @@ def test_a_line_ending_in_an_id_is_refused(title):
         gj.parse(title)
 
 
+@pytest.mark.real          # G3c: journal_payload also reads the real ledger's queue (conftest's live-ledger guard)
 def test_the_real_journal_parses_unchanged_read_only():
     p = ROOT / gj.JOURNAL
     if not p.is_file():
