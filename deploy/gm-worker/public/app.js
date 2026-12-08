@@ -32,7 +32,7 @@ import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
-  failedText, refundText } from "./pricing.js";
+  failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES } from "./pricing.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 import { journalCardView, journalOutcome } from "./journal.js";
 
@@ -498,7 +498,8 @@ async function ask(raw) {
   const r = await stream({ manager: who.manager, token: who.token, chat_id: open0.id, turns: prior, message: text }, bubble, {
     onPropose: (d) => {                   // GP1: the confirm card, under the GM's answer
       if (proposed) return;
-      proposed = { kind: "propose", pid: d.pid, moves: String(d.moves).slice(0, 400), when: String(d.when || "").slice(0, 120) };
+      proposed = { kind: "propose", pid: d.pid, moves: String(d.moves).slice(0, 400), when: String(d.when || "").slice(0, 120),
+        ...(d.trade === true ? { trade: true } : {}) };          // G2: a trade's confirm card
       propEl = cardEl(proposed);
       bubble.after(propEl);
       scrollEnd();
@@ -571,6 +572,14 @@ function setLeft() {
   for (let i = 0; i < cap; i++) dots.append(el("u", i < left ? null : "used"));
 }
 
+// G2: a trade's sides, a line each ("Nick gets …", "Benton gets …", "Benton drops …")
+function tradeEl(moves) {
+  const d = el("div", "tsides");
+  for (const line of tradeSides(moves)) d.append(el("p", "mv", line));
+  return d;
+}
+const movesEl = (moves) => (isTradeText(moves) ? tradeEl(moves) : partsEl(moves));
+
 function partsEl(moves) {
   const p = el("p", "mv");
   for (const x of partsLayout(moves)) {          // LC1: "claim; weeks 8-10" (no space before the "; ")
@@ -605,7 +614,7 @@ function footFor(card, box) {
   no.addEventListener("click", () => notNow(card, box));
   go.addEventListener("click", () => priceIt(card, box));
   row.append(no, go);
-  box.append(row, el("p", "psm", `Uses 1 of your ${Number(pricing.cap) || 3} today · about a minute`));
+  box.append(row, el("p", "psm", `Uses 1 of your ${Number(pricing.cap) || 3} today · ${card.trade ? `about ${TRADE_MINUTES}` : "about a minute"}`));
 }
 
 const proposeEls = new Map();   // pid -> [card, footer]
@@ -617,12 +626,15 @@ function cardEl(c) {
   const wrap = el("div", "gmcard");
   const box = el("div", "pcard");
   if (c.kind === "propose") {
-    box.append(el("p", "ph", "Price this move?"), partsEl(c.moves));
+    box.append(el("p", "ph", c.trade ? "Price this trade?" : "Price this move?"), c.trade ? tradeEl(c.moves) : partsEl(c.moves));
     if (c.when) box.append(el("p", "pwhen", c.when));
     const foot = el("div", "pfoot");
     box.append(foot);
     proposeEls.set(c.pid, [c, foot]);
     footFor(c, foot);
+  } else if (c.kind === "result" && c.trade) {               // G2: the engine's trade card (its own strings)
+    box.classList.add("pres", "tres");
+    box.append(tradeResultEl(c));
   } else if (c.kind === "result") {
     box.classList.add("pres");
     const h = el("p", "ph", `${c.head || "Engine price"} · `);
@@ -639,13 +651,55 @@ function cardEl(c) {
     box.append(tbl);
     for (const f of c.flags || []) box.append(el("span", "flag", f));
   } else if (c.kind === "refused") {
-    box.append(el("p", "ph", "Not priced"), partsEl(c.moves), el("p", "preason", c.reason || ""),
+    box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", c.reason || ""),
       el("p", "psm", refundText(Number(pricing.cap) || 3)));
   } else if (c.kind === "failed") {
-    box.append(el("p", "ph", "Not priced"), partsEl(c.moves), el("p", "preason", failedText(Number(pricing.cap) || 3)));
+    box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", failedText(Number(pricing.cap) || 3)));
   } else return document.createDocumentFragment();          // declined: shown on its proposal
   wrap.append(box);
   return wrap;
+}
+
+// G2: the trade's result card: the head and when, the two sides, the two-column table, the picks' bars with each
+// slot's history, the footer. Every string is the engine's (gm_trade.card); drawn with textContent only.
+function tradeResultEl(c) {
+  const t = c.trade || {};
+  const f = document.createDocumentFragment();
+  f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""));
+  for (const s of [...(t.sides || []), ...(t.drops || [])]) f.append(el("p", "mv", s));
+  const tbl = el("table", "ttab");
+  const hr = el("tr");
+  hr.append(el("th"), ...(t.cols || []).map((x) => el("th", "n", x)));
+  tbl.append(hr);
+  for (const r of t.rows || []) {
+    const tr = el("tr");
+    tr.append(el("td", null, r.label));
+    for (const x of r.cells || []) {
+      const td = el("td", "n", x.v ? `${x.v} ` : "");
+      if (x.d) td.append(el("span", x.dir === "up" ? "up" : x.dir === "down" ? "dn" : null, x.d));
+      if (x.noise) td.append(el("span", "tnz", " ~"));
+      if (x.sub) td.append(el("span", "tsub", x.sub));
+      tr.append(td);
+    }
+    tbl.append(tr);
+  }
+  f.append(tbl);
+  for (const p of t.picks || []) {
+    const box = el("div", "tpick");
+    box.append(el("p", "tph", p.h), el("p", "psm", p.sub));
+    for (const b of p.bars || []) {
+      const row = el("div", "tbar");
+      const lab = el("span", "tbk", b.k), track = el("span", "tbt"), fill = el("i");
+      if (b.w && /^\d+(\.\d+)?%$/.test(b.w)) fill.style.width = b.w;
+      track.append(fill);
+      row.append(lab, track, el("span", "tbp", b.p || ""));
+      box.append(row, el("p", "thist", b.h));
+    }
+    f.append(box);
+  }
+  for (const x of t.foot || []) f.append(el("p", "psm", x));
+  f.append(el("p", "psm", `1 of ${Number(pricing.cap) || 3} today`));
+  return f;
 }
 
 function pendingEl(j) {
@@ -655,9 +709,12 @@ function pendingEl(j) {
   const sp = el("span", "spin");
   sp.setAttribute("aria-hidden", "true");
   const t = el("div");
-  const h = el("p", "ph", "Pricing ");
-  h.append(...partsEl(j.moves || "").childNodes, document.createTextNode("…"));
-  t.append(h, el("p", "psm", "About a minute. You can keep chatting; the numbers land here."));
+  const trade = j.kind === "trade" || isTradeText(j.moves);
+  const h = el("p", "ph", trade ? "Pricing the trade" : "Pricing ");
+  if (!trade) h.append(...partsEl(j.moves || "").childNodes);
+  h.append(document.createTextNode("…"));
+  t.append(h, el("p", "psm", trade ? "A few minutes. You can keep chatting; the numbers land here."
+    : "About a minute. You can keep chatting; the numbers land here."));
   box.append(sp, t);
   wrap.append(box);
   return wrap;
@@ -679,7 +736,8 @@ async function priceIt(card, foot) {
   const who = me;
   for (const b of foot.querySelectorAll("button")) b.disabled = true;
   try {
-    const r = await api("/price", { manager: who.manager, token: who.token, chat_id: chat.id, moves: card.moves, pid: card.pid });
+    const r = await api("/price", { manager: who.manager, token: who.token, chat_id: chat.id, moves: card.moves, pid: card.pid,
+      ...(card.trade ? { kind: "trade" } : {}) });
     if (me !== who) return;
     if (r.pricings) pricing = r.pricings;
     setLeft();
@@ -723,7 +781,8 @@ async function deliver(j) {
     if (me !== who) return;
     removePending(j.id);
     const moves = String(j.moves || "");
-    const card = j.state === "done" ? resultCard(j.result, moves, j.pid, j.id)
+    const trade = j.kind === "trade" || isTradeText(moves);        // G2
+    const card = j.state === "done" ? (trade ? tradeResultCard(j.result, moves, j.pid, j.id) : resultCard(j.result, moves, j.pid, j.id))
       : j.state === "refused" ? { kind: "refused", pid: j.pid, job: j.id, moves, reason: refusalReason(j.result?.summary) }
         : { kind: "failed", pid: j.pid, job: j.id, moves };
     const target = chat;
@@ -747,7 +806,8 @@ async function deliver(j) {
     }
     if (me !== who) return;
     const body = { manager: who.manager, token: who.token, chat_id: target.id, turns: await sealTurns(who, add) };
-    const title = target.stored ? "" : titleOf(`Price ${moves.replace(/^[^:]*:\s*/, "")}`);
+    const title = target.stored ? "" : titleOf(trade ? `Trade: ${moves.replace(/:.*$/, "").replace(/\s+trades?\s+/i, " and ").trim()}`
+      : `Price ${moves.replace(/^[^:]*:\s*/, "")}`);
     if (title) body.title = await sealTitle(who.key, who.manager, target.id, title);
     await api("/store", body);
     if (!target.stored) { target.stored = true; target.title = title; if (chat === target) setTitle(); }

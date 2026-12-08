@@ -81,7 +81,7 @@ python scripts\scout.py Hayden
 
 ## 5. Not yet
 
-- **Trades** (pricing both sides, offers, counters, drafted messages): G2, with the trade engine. If asked, say it's coming; you can still reason from `scout` about what another manager needs, without inventing trade numbers.
+- **Trades:** pricing a trade is in Nick's **hub GM** (G2), not here: it prices both teams from the Monday the trade takes effect (title odds, expected money both pots, win % for the next two weeks, each traded player's keep chance, and each traded pick's slot odds with what that slot has brought back; **picks are never folded into the odds or the money**). Offers, counters and drafted messages are later. Here you can still reason from `scout` about what another manager needs, without inventing trade numbers.
 - **The move queue** (G3c): you can't queue or make a Yahoo move here. Nick queues his own Monday window moves through his hub GM (it has the queue tool) or a phone issue, `Nick queue: +<add> -<drop>; if gone: +<backup>` (cancel: `Nick queue cancel: Q3`, before the window opens). The bot makes them at the window, about 12:15 AM Pacific after the nightly run, checked again there. A queued move is a window move: it uses that week's adds, reserves nobody, and is first come, first served. A chat claim is still the claim you draft (through his hub GM once rule 17 is in force).
 
 ## 6. How to work with Nick

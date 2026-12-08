@@ -199,7 +199,7 @@ test("propose_price draws a confirm card (an event), counts as no lookup and no 
   assert.equal(env.DB.raw.prepare("SELECT COUNT(*) n FROM price_jobs").get().n, 0);
   // the manager block says how many are left (not cached), the tools list is the same as ever
   assert.match(seen.anthropic[0].system[2].text, /Pricings he has left today: 3\./);
-  assert.equal(seen.anthropic[0].tools.at(-1).name, "propose_price");
+  assert.deepEqual(seen.anthropic[0].tools.slice(-2).map((t) => t.name), ["propose_price", "propose_trade"]);   // G2
   assert.deepEqual(seen.anthropic[0].tools, seen.anthropic[1].tools);
 });
 
@@ -314,7 +314,7 @@ test("/price_job and /price_result: the upload token, never a browser; unknown, 
   assert.equal((await getJob("ZZZZZZZZZZZZZZZZZZZZZZ")).status, 404);
   assert.equal((await getJob("bad id")).status, 400);
   let [s, j] = await jsonOf(await getJob(id));
-  assert.equal(s, 200); assert.deepEqual(j, { id, manager: "Marcus", moves: "Marcus: +Jalen Okoro -Marcus Vance" });
+  assert.equal(s, 200); assert.deepEqual(j, { id, manager: "Marcus", moves: "Marcus: +Jalen Okoro -Marcus Vance", kind: "moves" });   // G2: kind
   assert.equal(job(id).state, "running"); assert.ok(job(id).fetched);
   assert.equal((await getJob(id)).status, 200);                    // a retried step may fetch again
   assert.equal((await postResult({ job: id, verdict: "answered", summary: "x" }, { origin: null })).status, 401);
@@ -536,7 +536,8 @@ test("the page: the counter under the chat box, polling only while one runs (and
 test("the prompt: the GM proposes and never prices on its own; it never guesses while one runs", async () => {
   const { GENERAL, managerBlock } = await import("../src/prompt.js");
   assert.ok(!/You can't price a new move yet/.test(GENERAL));
-  assert.match(GENERAL, /propose_price/); assert.match(GENERAL, /Never for trades/);
+  assert.match(GENERAL, /propose_price/); assert.match(GENERAL, /Not for a trade: that's propose_trade/);   // G2
+  assert.ok(!/Never for trades/.test(GENERAL));
   assert.match(GENERAL, /You never start a pricing/); assert.match(GENERAL, /no estimate, no guess/);
   assert.match(GENERAL, /At most one proposal an answer/);
   assert.match(managerBlock("Marcus", "2026-12-03", "Nick", 2), /Pricings he has left today: 2\.$/);

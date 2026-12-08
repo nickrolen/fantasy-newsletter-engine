@@ -158,6 +158,20 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .pres td{padding:6px 2px;border-top:1px solid var(--sunken);vertical-align:top}
 .pres td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pres .up{color:var(--up);font-weight:800}.pres .dn{color:var(--down);font-weight:800}
+/* G2: the trade card */
+.tsides .mv{margin:2px 0!important}
+.tres .ttab th{font-size:12px;color:var(--ink3);font-weight:800;text-align:right;padding:4px 2px}
+.tres .ttab td.n{white-space:normal}
+.tres .tsub{display:block;font-size:11px;color:var(--ink3)}
+.tres .tnz{color:var(--ink3)}
+.tpick{margin-top:10px;border-top:1px solid var(--sunken);padding-top:8px}
+.tph{font-size:13px;font-weight:800}
+.tbar{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px}
+.tbk{flex:none;width:54px;color:var(--ink2)}
+.tbt{flex:1;height:8px;border-radius:999px;background:var(--sunken);overflow:hidden}
+.tbt i{display:block;height:100%;background:var(--bluei)}
+.tbp{flex:none;width:36px;text-align:right;font-variant-numeric:tabular-nums;font-weight:800}
+.thist{font-size:11px;color:var(--ink3);margin:2px 0 0 62px!important}
 .flag{display:inline-block;margin:8px 6px 0 0;font-size:12px;font-weight:800;background:var(--qt);color:var(--q);border-radius:999px;padding:3px 9px}
 .preason{font-size:14px;color:var(--ink2);white-space:pre-wrap}
 .perr{margin:6px 0 0!important;font-size:13px;font-weight:700;color:var(--down)}

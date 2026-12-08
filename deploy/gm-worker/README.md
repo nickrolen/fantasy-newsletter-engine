@@ -171,6 +171,17 @@ Run everything in Command Prompt. Where a step prints something to send the revi
 - **Tests:** `test/gp1.test.js` (the routes, the tool, refunds, the migration, the cards' pure parts) and
   `test/gp1_page.test.js` (the real page on a tiny fake DOM, `test/fake_dom.js`, against the real Worker).
 
+## G2: the GM prices trades (12-08)
+
+`propose_trade({trade, why})` is in every manager's tool list (whatever `MOVES_LIVE` says: a pricing records
+nothing). The flow is GP1's: the confirm card ("Price this trade?", the two sides, "about a few minutes"), his tap
+POSTs `/price` with `kind: "trade"`, ask.yml gets the job id only, `scripts/ask.py gm-price` sees the job's kind
+(`/price_job` returns it, from the text's head) and prices it with `modules/gm_trade.py`, and the result card draws
+the engine's own strings (`gm_trade.public`'s `card`). Same counter (1 of 3 a day), same give-back on a refusal or a
+timeout; a trade's timeout is 7 minutes (`TRADE_TIMEOUT_S`), a move's still 5. The Worker checks the shape only
+(his name on one side, the grammar's characters); the engine checks the rules. No D1 change: the kind is read off
+the job's text.
+
 ## GM4: moves through the GM (LEAGUE_RULES rule 17)
 
 `claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md`. Off until Nick announces rule 17: `MOVES_LIVE = "false"`

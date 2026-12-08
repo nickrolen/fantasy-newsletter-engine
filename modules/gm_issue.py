@@ -31,6 +31,12 @@ same gm_price.price_live as a Price: issue, the manager the JOB's, never the tex
     job_text(manager, moves, managers) -> str     "<manager>: <steps>" (another manager's prefix refused)
     price_job(base, manager, moves) -> dict       {"verdict": "answered" | "refused" | "error", "summary", "result", "run"}
     fetch_job(url, token, job) / post_result(url, token, job, res)
+
+G2 (12-08, claude/HANDOFF_G2_TRADE_PRICING_2026-12-08.md): a job of kind "trade" carries a trade in gm_trade's
+grammar (`Nick trade Benton: gives ...; gets ...`) in its "moves". price_trade_job prices it the same way
+(gm_trade.price_live, seen by the JOB's manager: a trade not involving him is refused) and returns the same shape.
+
+    price_trade_job(base, manager, text) -> dict  {"verdict", "summary", "result", "run"}
 """
 
 from __future__ import annotations
@@ -213,6 +219,36 @@ def price_job(base_path, manager: str, moves: str, now: datetime = None, ctx=Non
                 "result": None, "run": None}
 
 
+def price_trade_job(base_path, manager: str, text: str, now: datetime = None, ctx=None, sims: int = None) -> dict:
+    """One trade job's pricing (G2): {"verdict", "summary", "result", "run"}, as price_job. The grammar and
+    every rule are gm_trade's; the trade is seen by the JOB's manager (gm_trade.seen_by), never the text's
+    first name. Refused before anything is loaded when the text doesn't parse. Never raises."""
+    from . import gm_context, gm_trade
+    from .data_loader import MANAGERS
+    if manager not in list(MANAGERS):
+        return {"verdict": "refused", "summary": f"{manager!r} is not a manager.", "result": None, "run": None}
+    try:
+        t = (text or "").strip() if isinstance(text, str) else ""
+        req = gm_trade.seen_by(gm_trade.parse(t, list(MANAGERS)), manager)
+    except gm_trade.TradeRefused as e:
+        return {"verdict": "refused", "summary": str(e), "result": None, "run": None}
+    try:
+        if ctx is None:
+            ctx = gm_context.load(base_path, now)
+        res = gm_trade.price_live(base_path, gm_trade.format_request(req), manager=manager, ctx=ctx, sims=sims)
+        pub = gm_trade.public(res)
+        return {"verdict": "answered", "summary": gm_trade.summary_text(pub),
+                "result": json.loads(json.dumps(pub, default=str)),
+                "run": run_label((res.get("sources") or {}).get("tags_run"))}
+    except gm_trade.TradeRefused as e:
+        return {"verdict": "refused", "summary": str(e), "result": None, "run": None}
+    except gm_context.GMError as e:
+        return {"verdict": "error", "summary": f"Not answered: {e}"[:2000], "result": None, "run": None}
+    except Exception as e:                       # noqa: BLE001 -- answered, never silent
+        return {"verdict": "error", "summary": f"the engine failed ({type(e).__name__}: {e})"[:2000],
+                "result": None, "run": None}
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None                                   # never follow a redirect with the token
@@ -244,13 +280,20 @@ def _call(method: str, url: str, token: str, path: str, body: dict = None, timeo
         raise JobError(f"could not reach the Worker ({type(e).__name__})") from None
 
 
+JOB_KINDS = ("moves", "trade")
+
+
 def fetch_job(url: str, token: str, job: str) -> dict:
-    """{"id", "manager", "moves"} for a running job (the Worker marks it running)."""
+    """{"id", "manager", "moves", "kind"} for a running job (the Worker marks it running). kind (G2): "moves"
+    (GP1's, and any job without one) or "trade"."""
     if not JOB_RE.match(str(job or "")):
         raise JobError("not a job id")
     j = _call("GET", url, token, f"/price_job/{job}")
     if j.get("id") != job or not isinstance(j.get("manager"), str) or not isinstance(j.get("moves"), str):
         raise JobError("the Worker's job is malformed")
+    j["kind"] = j.get("kind") or "moves"
+    if j["kind"] not in JOB_KINDS:
+        raise JobError("the Worker's job is malformed (kind)")
     return j
 
 

@@ -9,6 +9,8 @@
 //   failed    it didn't come back: {pid, job, moves}
 // The model can never write a card: the page drops CARD's first character (\u0001) from every answer it
 // streams. A card goes back to the GM as plain text (cardText), never as its JSON.
+// G2: a trade's proposal is a "propose" card with trade: true; its result a "result" card with trade: the
+// engine's card strings (gm_trade.public's "card": the Worker and the page format nothing of it).
 // GM4: two more kinds, a move through the GM ("move") and how it ended ("mdone"): public/moves.js.
 // GM5: two more, the commissioner's journal line ("journal") and how it ended ("jdone"): public/journal.js.
 
@@ -37,6 +39,10 @@ export function cardText(c) {
   if (c.kind === "move" || c.kind === "mdone") return moveCardText(c);          // GM4
   if (c.kind === "journal" || c.kind === "jdone") return journalCardText(c);    // GM5
   const mv = String(c.moves || "");
+  if (c.trade && c.kind === "propose") return `[Proposed a trade pricing: ${mv}]`;                        // G2
+  if (c.trade && c.kind === "result") {
+    return `[Engine price of the trade ${mv}${c.sub ? `, ${c.sub}` : ""}]\n${String(c.summary || "").slice(0, 6000)}`;
+  }
   switch (c.kind) {
     case "propose": return `[Proposed a pricing: ${mv}]`;
     case "declined": return `[He chose not to price: ${mv}]`;
@@ -203,3 +209,52 @@ export function counterText(left, cap) { return `Pricings left today: ${left} of
 
 // The model's text never carries a card (a card starts with \u0001).
 export const clean = (s) => String(s || "").replace(/\u0001/g, "");
+
+// ---------------------------------------------------------------- G2: trades
+// claude/HANDOFF_G2_TRADE_PRICING_2026-12-08.md; the mock Nick saw 12-08 (made-up teams).
+const TRADE_HEAD = /^\s*([A-Za-z][A-Za-z .'-]*?)\s+trades?\s+([A-Za-z][A-Za-z .'-]*?)\s*:\s*([\s\S]*)$/i;
+export const isTradeText = (t) => TRADE_HEAD.test(String(t || ""));
+export const TRADE_MINUTES = "a few minutes";          // ~2.5 min measured (12-08, 20,000 sims)
+
+// The trade as the confirm card shows it: who gets what, then any drops.
+// "Nick trade Benton: gives A, 2027 1st; gets 2027 1st (Benton); Benton drops C"
+//   -> ["Nick gets 2027 1st (Benton)", "Benton gets A, 2027 1st", "Benton drops C"]
+export function tradeSides(moves) {
+  const h = TRADE_HEAD.exec(String(moves || ""));
+  if (!h) return [];
+  const a = h[1].trim(), b = h[2].trim();
+  let gives = "", gets = "";
+  const drops = [];
+  for (const seg of h[3].split(";").map((x) => x.trim()).filter(Boolean)) {
+    let m;
+    if ((m = /^gives\s+(.+)$/i.exec(seg))) gives = m[1];
+    else if ((m = /^gets\s+(.+)$/i.exec(seg))) gets = m[1];
+    else drops.push(seg);
+  }
+  return [`${a} gets ${gets || "nothing"}`, `${b} gets ${gives || "nothing"}`, ...drops];
+}
+
+const str = (x, n = 300) => (typeof x === "string" ? x.slice(0, n) : "");
+// The engine's card, kept to its strings (it is drawn with textContent only; this keeps a malformed result small).
+function tradeCardOf(c) {
+  if (!c || typeof c !== "object") return null;
+  const arr = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
+  const cell = (x) => ({ v: str(x?.v, 60), d: str(x?.d, 30), dir: str(x?.dir, 6), noise: str(x?.noise, 10), sub: str(x?.sub, 40) });
+  return {
+    head: str(c.head, 60) || "Trade priced", from: str(c.from, 60), cols: arr(c.cols, 2).map((x) => str(x, 40)),
+    sides: arr(c.sides, 2).map((x) => str(x)), drops: arr(c.drops, 2).map((x) => str(x)),
+    rows: arr(c.rows, 16).map((r) => ({ k: str(r?.k, 20), label: str(r?.label, 80), cells: arr(r?.cells, 2).map(cell) })),
+    picks: arr(c.picks, 8).map((p) => ({ h: str(p?.h, 80), sub: str(p?.sub, 120),
+      bars: arr(p?.bars, 6).map((b) => ({ k: str(b?.k, 20), p: str(b?.p, 10), w: str(b?.w, 10), h: str(b?.h, 400) })) })),
+    foot: arr(c.foot, 6).map((x) => str(x)),
+  };
+}
+
+// The trade's result card, from gm_trade.public's JSON: the engine's own card strings (nothing formatted here),
+// the priced-at clock, and the summary the GM reads.
+export function tradeResultCard(res, moves, pid = null, job = null) {
+  const t = tradeCardOf(res?.result?.card) || tradeCardOf({});
+  const at = clock(res?.priced_at);
+  return { kind: "result", trade: t, pid, job, moves, head: t.head, sub: `${t.from}${at ? ` · priced ${at}` : ""}`,
+    summary: String(res?.summary || "") };
+}

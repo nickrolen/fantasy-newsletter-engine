@@ -153,14 +153,17 @@ def cmd_gm_price(a) -> int:
     t1 = time.perf_counter()
     sink = io.StringIO()                         # the engine's own output names players: never in the log
     with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
-        res = gm_issue.price_job(Path(a.base_path), j["manager"], j["moves"])
+        if j.get("kind") == "trade":             # G2: a trade, both teams priced
+            res = gm_issue.price_trade_job(Path(a.base_path), j["manager"], j["moves"])
+        else:
+            res = gm_issue.price_job(Path(a.base_path), j["manager"], j["moves"])
     t2 = time.perf_counter()
     try:
         gm_issue.post_result(url, token, job, res)
     except gm_issue.JobError as e:
         print(f"gm-price job {job}: {res['verdict']}, but the result wasn't taken ({e})")
         return 1
-    print(f"gm-price job {job}: {res['verdict']} (fetch {t1 - t0:.1f} s, pricing {t2 - t1:.1f} s, "
+    print(f"gm-price job {job}{' (trade)' if j.get('kind') == 'trade' else ''}: {res['verdict']} (fetch {t1 - t0:.1f} s, pricing {t2 - t1:.1f} s, "
           f"post {time.perf_counter() - t2:.1f} s)")
     return 0
 

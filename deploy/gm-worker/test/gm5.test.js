@@ -229,7 +229,8 @@ test("GENERAL (GM5): the desk GM's habits every GM shares", () => {
   assert.match(GENERAL, /When the engine calls a change within the noise \(or flat\), never call it a gain\./);
   assert.match(GENERAL, /Playoff Champion odds move only through the bracket weeks' points, and the Cup isn't priced/);
   assert.match(GENERAL, /After he makes a move in Yahoo, the snapshot and a pricing still show his old roster until a run syncs Yahoo/);
-  assert.match(GENERAL, /The engine doesn't price trades yet\. You can still reason from the snapshot about what another manager needs/);
+  assert.match(GENERAL, /Pricing a trade \(propose_trade\)/);                                   // G2 replaced "doesn't price trades yet"
+  assert.match(GENERAL, /You can still reason from the snapshot about what another manager needs/);
   assert.match(GENERAL, /When you need to ask him something, ask one question at a time\./);
   assert.match(GENERAL, /Show the exact moves, in order, with what each does, before anything he'll act on\./);
   assert.ok(!/journal/i.test(GENERAL));                    // the journal is never in the shared, cached block

@@ -21,6 +21,9 @@ export const JOB_ID_RE = /^[A-Za-z0-9_-]{22}$/;      // 16 random bytes, base64u
 export const MOVES_CHARS = 400;
 export const WHY_CHARS = 400;
 export const PRICE_TIMEOUT_S = 300;                  // no result 5 minutes after the tap: failed, refunded
+// G2: a trade is two season passes (~1.5 min of engine time at 20,000 sims, ~2.5 min tap to card measured
+// 12-08), so its job gets 7 minutes before it is failed and given back.
+export const TRADE_TIMEOUT_S = 420;
 export const RESULT_TTL_S = 86400;                   // an undelivered result's plain text: 24 hours at most
 
 export class MovesRefused extends Error {}
@@ -52,8 +55,46 @@ export function normMoves(managers, m, text) {
     if (hh && isMgr(hh[1])) throw new MovesRefused(`only ${m}'s own moves can be priced here`);
   }
   if (!BODY_RE.test(t)) throw new MovesRefused("that isn't the price grammar (+add -drop, IL+, to IL, claim, hold, weeks)");
-  if (!/\+|^\s*hold\b|;\s*hold\b/i.test(t)) throw new MovesRefused("every pricing adds a player or holds one (trades aren't priced here)");
+  if (!/\+|^\s*hold\b|;\s*hold\b/i.test(t)) throw new MovesRefused("every pricing adds a player or holds one (a trade is priced with propose_trade)");
   return `${m}: ${t.replace(/\s+/g, " ")}`;
+}
+
+// ---------------------------------------------------------------- G2: trades
+// claude/HANDOFF_G2_TRADE_PRICING_2026-12-08.md. The GM proposes a trade (propose_trade): the same confirm
+// card, /price with kind "trade", the same counter, give-back and dispatch (the job id only); the engine
+// (modules/gm_trade.py) checks every rule and prices both teams. Here, the SHAPE only:
+//   normTrade(managers, m, text)   "<A> trade <B>: gives ...; gets ...[; <X> drops ...]" with HIS name on one
+//                                  side (either: the engine prices it from his side); one line; the grammar's
+//                                  characters. Refused with TradeShapeRefused.
+//   isTrade(text)                  a trade's head (the job's kind, from its text)
+//   timeoutFor(text)               TRADE_TIMEOUT_S for a trade, else PRICE_TIMEOUT_S
+export const PROPOSE_TRADE = "propose_trade";
+export class TradeShapeRefused extends Error {}
+const TRADE_HEAD_RE = /^\s*([A-Za-z][A-Za-z .'-]*?)\s+trades?\s+([A-Za-z][A-Za-z .'-]*?)\s*:\s*([\s\S]*)$/i;
+const TRADE_BODY_RE = /^[\p{L}\p{M}0-9 .,'’+\-;()]+$/u;
+
+export function isTrade(text) { return TRADE_HEAD_RE.test(String(text || "")); }
+export function timeoutFor(text) { return isTrade(text) ? TRADE_TIMEOUT_S : PRICE_TIMEOUT_S; }
+
+export function normTrade(managers, m, text) {
+  if (typeof text !== "string") throw new TradeShapeRefused("no trade given");
+  const t = text.replace(/^\s*price\s*:/i, "").trim();
+  if (!t) throw new TradeShapeRefused("no trade given");
+  if (t.length > MOVES_CHARS) throw new TradeShapeRefused(`a trade is limited to ${MOVES_CHARS} characters`);
+  if (/[\u0000-\u001f\u007f]/.test(t)) throw new TradeShapeRefused("one trade, on one line");
+  const h = t.match(TRADE_HEAD_RE);
+  if (!h) throw new TradeShapeRefused(`start with the two managers ("${m} trade <Manager>: gives ...; gets ...")`);
+  const isMgr = (s) => managers.find((x) => x.toLowerCase() === String(s).trim().toLowerCase()) || null;
+  const a = isMgr(h[1]), b = isMgr(h[2]);
+  if (!a || !b) throw new TradeShapeRefused(`name two of the league's managers (${managers.join(", ")})`);
+  if (a === b) throw new TradeShapeRefused("a trade needs two different managers");
+  if (a !== m && b !== m) throw new TradeShapeRefused(`only trades involving ${m}'s own team can be priced here`);
+  const body = h[3].trim();
+  if (!TRADE_BODY_RE.test(body)) throw new TradeShapeRefused("that isn't the trade grammar (gives ...; gets ...; <Manager> drops ...)");
+  if (!/(^|;)\s*gives\s+\S/i.test(body) || !/(^|;)\s*gets\s+\S/i.test(body)) {
+    throw new TradeShapeRefused("name both sides: gives ...; gets ...");
+  }
+  return `${a} trade ${b}: ${body.replace(/\s+/g, " ").replace(/\s*;\s*/g, "; ")}`;
 }
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -114,6 +155,14 @@ export function rateLimited(r) {
 export function readMessage(moves, res) {
   const head = "(Automatic message from the chat page, not typed by him: the pricing he asked for came back. "
     + "The text below is the engine's.)";
+  if (isTrade(moves) && res?.verdict === "answered") {                 // G2
+    return `${head}\nTrade: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
+      + "He can see the result card above. Give your read in 2-4 short sentences: what the trade does for each team "
+      + "from the Monday it takes effect (title odds, expected money, the next two weeks), whether each change clears "
+      + "the noise, and, for any pick, where it's likely to land and what that slot has brought back. The picks are "
+      + "never in the odds or the money: don't add them in or put a number on them. Use only these numbers and the "
+      + "snapshot's; don't repeat the whole card.";
+  }
   if (res?.verdict === "answered") {
     return `${head}\nRequest: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
       + "He can see the result card above. Give your read in 2-4 short sentences: what it does week by week, "
@@ -130,7 +179,7 @@ export const PROPOSE_DEF = {
   description: "Offer to have the engine price his moves (the same pricing Advice uses, on the last run's data). "
     + "It draws a confirm card on his screen; HIS tap on Price it starts it (about a minute; it uses 1 of his "
     + "daily pricings), and the numbers land in this chat later. Use it only when the answer needs an engine "
-    + "number the snapshot doesn't have. Never for trades. At most one an answer.",
+    + "number the snapshot doesn't have. Not for a trade (that's propose_trade). At most one an answer.",
   input_schema: { type: "object", properties: {
     moves: { type: "string", description: "His moves in the price grammar, his name first: \"Nick: +Jalen Okoro -Marcus Vance\". "
       + "Steps separated by \"; \" and priced in order; \"claim\" at a step's end for a chat claim; \"claim week N\" "
@@ -142,4 +191,21 @@ export const PROPOSE_DEF = {
       + "\"; weeks 8-10\" for the weeks to report." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
   required: ["moves", "why"] },
+};
+
+export const PROPOSE_TRADE_DEF = {
+  name: PROPOSE_TRADE,
+  description: "Offer to have the engine price a trade involving his team, for BOTH teams: title odds, expected money "
+    + "(both pots) and win % for the two weeks from the Monday it takes effect, each traded player's keep chance, and "
+    + "each traded pick's draft-slot odds with what that slot has brought back. It draws a confirm card on his screen; "
+    + "HIS tap on Price it starts it (a few minutes; it uses 1 of his daily pricings), and the numbers land in this chat "
+    + "later. Use it only when the answer needs a trade's numbers. At most one proposal an answer.",
+  input_schema: { type: "object", properties: {
+    trade: { type: "string", description: "The trade, his side first: \"Nick trade Benton: gives Pascal Siakam, 2027 1st; "
+      + "gets 2027 1st (Benton)\". Players by full name, comma-separated; a pick as \"<draft year> <round>\" with its "
+      + "original owner in brackets when it isn't the giving side's own (\"2027 2nd (Hayden)\"). The pick rules hold: "
+      + "picks only for picks, the same number each way, no keeper-round picks. A team over 15 active players after "
+      + "the trade names its drop: \"; Benton drops <player>\"." },
+    why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
+  required: ["trade", "why"] },
 };

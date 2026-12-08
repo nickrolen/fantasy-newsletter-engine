@@ -23,7 +23,8 @@
 //                                     (encrypted) to a chat, made on its first store; keeps his newest 30
 //   POST /delete_chat {manager, token, chat_id}          GC1: delete one chat and its turns
 //   POST /clear      {manager, token}                    delete all his chats and turns
-//   POST /price      {manager, token, chat_id, moves, pid?}   GP1: start a pricing (his tap on Price it)
+//   POST /price      {manager, token, chat_id, moves, pid?, kind?}   GP1: start a pricing (his tap on Price it);
+//                                     G2: kind "trade" prices a trade (moves: the trade in gm_trade's grammar)
 //   POST /price_status {manager, token}                  GP1: his pricings left today and his undelivered jobs
 //   POST /price_ack  {manager, token, job}               GP1: the page stored the result: its plain text goes
 //   GET  /price_job/<id>    (upload token)               GP1: the runner fetches the job's moves by its id
@@ -75,7 +76,8 @@ import { QUEUE, QUEUE_DEF, QueueRefused, normQueue, checkQueuePush, queueText, q
 import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
   JOURNAL_BYTES } from "./journal.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
-  whenLabel, dispatchRequest, rateLimited, readMessage } from "./pricing.js";
+  whenLabel, dispatchRequest, rateLimited, readMessage, PROPOSE_TRADE, PROPOSE_TRADE_DEF, TradeShapeRefused, normTrade,
+  isTrade, timeoutFor } from "./pricing.js";
 
 // GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md): the GM prices moves. The GM proposes (the
 // propose_price tool: the page draws a confirm card; it never starts a pricing itself); his tap POSTs
@@ -693,7 +695,9 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live.
     // GM5: propose_journal for the commissioner only (so his cached prefix is his own; the other three share one)
     // G3c: propose_queue for the commissioner only, beside his journal tool
-    tools: [...toolDefs(managers(env)), PROPOSE_DEF, ...(live ? [MOVE_DEF] : []), ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : [])],
+    // G2: propose_trade for every manager, whatever MOVES_LIVE says (a pricing records nothing)
+    tools: [...toolDefs(managers(env)), PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
+      ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -886,15 +890,21 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
-          if (u.name === PROPOSE) {                 // GP1: a proposal, never a lookup and never a pricing
+          if (u.name === PROPOSE || u.name === PROPOSE_TRADE) {   // GP1, G2: a proposal, never a lookup and never a pricing
             let content, isError = false;
+            const trade = u.name === PROPOSE_TRADE;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
               if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
-              const p = await proposal(env, ctx.manager, u.input, await snapshot());
+              const p = await proposal(env, ctx.manager, u.input, await snapshot(), trade);
               st.proposed = true;
               await send("propose", p);
-              content = `The confirm card is on his screen: "${p.moves}" (${p.when || "the next window"}). He taps Price it `
+              content = trade
+                ? `The confirm card is on his screen: "${p.moves}". He taps Price it (it uses 1 of his ${p.left} pricings `
+                  + "left today) or Not now. The engine checks the trade's rules and prices both teams; the numbers land in "
+                  + "this chat in a few minutes, as a card; until then give no number for it. Now say in a sentence or two "
+                  + "why it needs pricing."
+                : `The confirm card is on his screen: "${p.moves}" (${p.when || "the next window"}). He taps Price it `
                 + `(it uses 1 of his ${p.left} pricings left today) or Not now. The numbers land in this chat in about a `
                 + "minute, as a card; until then give no number for it. Now say in a sentence or two why it needs pricing.";
             } catch (e) {
@@ -1043,9 +1053,11 @@ async function settle(env, id, state, resultText = null, delivered = false) {
 // Pricings with no result 5 minutes after the tap fail (given back); plain text older than 24 hours goes.
 async function sweep(env) {
   const now = nowSec();
-  const stale = await env.DB.prepare(`SELECT id FROM price_jobs WHERE state IN ${LIVE} AND created < ?`)
+  const stale = await env.DB.prepare(`SELECT id, moves, created FROM price_jobs WHERE state IN ${LIVE} AND created < ?`)
     .bind(now - PRICE_TIMEOUT_S).all();
-  for (const r of stale.results || []) await settle(env, r.id, "failed");
+  for (const r of stale.results || []) {
+    if (r.created < now - timeoutFor(r.moves)) await settle(env, r.id, "failed");   // G2: a trade has longer
+  }
   await env.DB.prepare("UPDATE price_jobs SET moves = NULL, result = NULL, pid = NULL, chat_id = NULL, "
     + `delivered = COALESCE(delivered, ?) WHERE state NOT IN ${LIVE} AND COALESCE(finished, created) < ? `
     + "AND (moves IS NOT NULL OR result IS NOT NULL OR delivered IS NULL)").bind(now, now - RESULT_TTL_S).run();
@@ -1055,14 +1067,15 @@ function jobView(r) {
   let result = null;
   if (r.result) { try { result = JSON.parse(r.result); } catch { result = null; } }
   return { id: r.id, chat_id: r.chat_id || null, pid: r.pid || null, moves: r.moves || null, state: r.state,
-    created: r.created, finished: r.finished || null, result };
+    created: r.created, finished: r.finished || null, result, kind: isTrade(r.moves) ? "trade" : "moves" };
 }
 
 // The GM's propose_price, checked lightly: his own moves in the grammar's shape, pricings left, none running.
-async function proposal(env, m, input, snap) {
+// G2: propose_trade (trade = true) the same way, the trade's shape (normTrade) in place of the moves'.
+async function proposal(env, m, input, snap, trade = false) {
   let moves;
-  try { moves = normMoves(managers(env), m, input?.moves); } catch (e) {
-    if (e instanceof MovesRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+  try { moves = trade ? normTrade(managers(env), m, input?.trade) : normMoves(managers(env), m, input?.moves); } catch (e) {
+    if (e instanceof MovesRefused || e instanceof TradeShapeRefused) throw new ToolError(`Not proposed: ${e.message}.`);
     throw e;
   }
   if (typeof input?.why !== "string" || !input.why.trim()) throw new ToolError("Not proposed: say why it needs pricing (why).");
@@ -1074,15 +1087,19 @@ async function proposal(env, m, input, snap) {
   }
   const run = await env.DB.prepare(`SELECT id FROM price_jobs WHERE manager = ? AND state IN ${LIVE}`).bind(m).first();
   if (run) throw new ToolError("Not proposed: a pricing is already running for him; its numbers land in this chat soon.");
-  return { pid: newChatId(), moves, when: whenLabel(snap, moves), left: c.left, cap: c.cap,
+  return { pid: newChatId(), moves, when: trade ? "" : whenLabel(snap, moves), left: c.left, cap: c.cap,
+    ...(trade ? { trade: true } : {}),
     why: input.why.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, WHY_CHARS) };
 }
 
 async function handlePrice(env, body, ip) {
   const m = await authenticate(env, body, ip);
   let moves;
-  try { moves = normMoves(managers(env), m, body.moves); } catch (e) {
-    if (e instanceof MovesRefused) throw new HttpError(400, e.message);
+  if (body.kind !== undefined && body.kind !== null && body.kind !== "moves" && body.kind !== "trade") {
+    throw new HttpError(400, "kind is moves or trade");
+  }
+  try { moves = body.kind === "trade" ? normTrade(managers(env), m, body.moves) : normMoves(managers(env), m, body.moves); } catch (e) {
+    if (e instanceof MovesRefused || e instanceof TradeShapeRefused) throw new HttpError(400, e.message);
     throw e;
   }
   const chatId = chatIdOf(body.chat_id);
@@ -1143,14 +1160,15 @@ async function handlePriceJob(request, env, id) {
   const row = await env.DB.prepare("SELECT id, manager, moves, state, created FROM price_jobs WHERE id = ?").bind(id).first();
   if (!row) throw new HttpError(404, "no such job");
   if (row.state === "pending" || row.state === "running") {
-    if (row.created < nowSec() - PRICE_TIMEOUT_S) {
+    if (row.created < nowSec() - timeoutFor(row.moves)) {
       await settle(env, id, "failed");
       throw new HttpError(409, "the job timed out");
     }
   } else throw new HttpError(409, `the job is ${row.state}`);
   await env.DB.prepare("UPDATE price_jobs SET state = 'running', fetched = COALESCE(fetched, ?) WHERE id = ? AND state IN "
     + LIVE).bind(nowSec(), id).run();
-  return { id: row.id, manager: row.manager, moves: row.moves };
+  // G2: the kind, from the job's own text (a trade's head): the runner prices a trade with gm_trade
+  return { id: row.id, manager: row.manager, moves: row.moves, kind: isTrade(row.moves) ? "trade" : "moves" };
 }
 
 // The runner's result: answered -> done; refused -> refused (given back); error -> failed (given back).
@@ -1166,10 +1184,10 @@ async function handlePriceResult(request, env) {
     throw new HttpError(400, "bad result");
   }
   const run = typeof b.run === "string" ? b.run.slice(0, 120) : null;
-  const row = await env.DB.prepare("SELECT state, created FROM price_jobs WHERE id = ?").bind(id).first();
+  const row = await env.DB.prepare("SELECT state, created, moves FROM price_jobs WHERE id = ?").bind(id).first();
   if (!row) throw new HttpError(404, "no such job");
   if (row.state !== "pending" && row.state !== "running") throw new HttpError(409, `the job is ${row.state}: dropped`);
-  if (row.created < nowSec() - PRICE_TIMEOUT_S) {
+  if (row.created < nowSec() - timeoutFor(row.moves)) {
     await settle(env, id, "failed");
     throw new HttpError(409, "too late: the job timed out (given back)");
   }

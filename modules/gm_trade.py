@@ -1,0 +1,909 @@
+"""
+gm_trade.py -- a trade, priced on demand for both teams (G2; claude/HANDOFF_G2_TRADE_PRICING_2026-12-08.md,
+Nick's answers claude/G2_TRADE_PRICING_DECISIONS_2026-12-08.md).
+
+    parse(text, managers) -> TradeRequest      the grammar below (refuses with the reason)
+    format_request(req) -> str                 parse(format_request(r)) == r (names as typed)
+    seen_by(req, manager) -> TradeRequest      the same trade from his side (the job's manager first)
+    check(req, tw) -> Trade                    PURE: every rule, on a TradeWorld (refuses with the rule's words)
+    price(data, trade, ...) -> dict            the two season passes (no trade / the trade), common random numbers
+    pick_slots(sp, pick, ...) / slot_history(lines, rnd, slot)   the picks' (a) and (b)
+    price_live(base, text, manager, now=None)  the files -> check -> price -> the result
+    public(res) -> dict                        the card's strings (the Worker formats nothing)
+    summary_text(res) -> str                   the plain text (the GM's read, a log, a desk check)
+
+THE QUESTION: what does this trade do to BOTH teams, from the Monday it takes effect (rule 13: a trade
+agreed midweek joins the following Monday; agreed while a Monday window is open, that window), against
+no trade. READ-ONLY: nothing is written anywhere.
+
+THE GRAMMAR (one line; the manager whose GM asks first):
+
+    Nick trade Benton: gives Pascal Siakam, 2027 1st; gets 2027 1st (Benton)
+    Nick trade Benton: gives Siakam; gets Jalen Duren, Ausar Thompson; Nick drops Kevin Love
+    Nick trade Hayden: gives 2027 2nd (Nick), 2028 1st; gets 2027 1st (Garrett), 2028 1st (Hayden)
+
+  - "gives" and "gets" are his side and the other side; both are required, each a comma list.
+  - A player is named as typed (resolved by move_ledger.resolve_name: PlayerIndex, then a unique last
+    name; never plain equality). A pick is "<draft year> <round> [(<original owner>)]": "2027 1st",
+    "2027 3rd (Hayden)"; without an owner it is the giving side's own pick.
+  - "; <Manager> drops <player>[, ...]": the drop a roster over its active spots after the trade must
+    make (asked for, never chosen: V3 chooses drops; this prices a trade someone names).
+  - "trades" for "trade" and "round" after the ordinal are accepted; format_request writes neither.
+
+THE CHECKS (refused with the rule's words, nothing priced), all in check():
+  a manager who doesn't exist; the same manager both sides; (the job's manager on neither side: seen_by);
+  a player not on that side's roster as of the window (move_ledger.simulate's coming rosters, the
+  ledger's own view: Yahoo now plus every pending entry), or ambiguous; a player in an IL slot (the
+  ledger's own rule: "trading an IL player is not modelled"); the same player or pick twice;
+  picks not equal in number each way, or a pick added to a player-only trade (LEAGUE_RULES "Traded
+  draft picks": pick for pick, in equal numbers each way; players may ride along); a keeper-round
+  pick (round past the draft's live rounds: draft_history.live_rounds); a pick the side doesn't own
+  (gm_snapshot.draft_picks: config/TRADES.json's tracker); a draft the tracker doesn't hold, or one
+  already made; past the trade deadline (yahoo_settings.trade_deadline: move_ledger.trade_deadline);
+  the roster after the trade over its active spots (league_structure: 15 active + 2 IL = 17) without the
+  named drops, or a drop named for a team that needs none, or more drops than it needs.
+
+HOW IT IS PRICED (one definition each; nothing recounted):
+  - two season passes, season_sim.run_season through the Cup, exactly the nightly's call (title_odds_run.
+    run_pass's arguments: the tag record, the week's live-line seed, title_odds_run.line_anchors, the
+    plan's clock): the BASELINE with the ledger's known moves (move_ledger.known_moves), the TRADE with
+    the trade added as known moves at its window (advice_v2.merge_known; the ledger's own trade encoding:
+    a drop for the giver, an add for the getter -- move_ledger.known_moves -- plus the named drops). The
+    draws are keyed by player, date and week (crn.py), so the two passes share every draw: a manager the
+    trade does not touch scores bit-identically, a traded player carries his draws with him, and the
+    changes are paired (common random numbers);
+  - title odds = P(League Champion) per pass (title_result: the nightly's readout);
+  - expected money, both pots = League > Money's own computation: title_odds_run.readouts (ledger_block)
+    shaped as a title-odds run and read by hub_v2.money_view.build (its "check" expected nets) -- the
+    same payouts and pots, never re-derived;
+  - win % for the trade's first two weeks: the pass's week_results (a regular-season T is half a win);
+  - each traded (and dropped) player's keep chance: advice's ManagerState.keep (keepability v3, the
+    R0 keep chances advice and GP1 show);
+  - THE NOISE: each change's paired standard error over the iterations (title: the champion indicator;
+    money: the net dollars; win %: the week's result), and "within the noise" when |change| <= the goals'
+    bar (advice_goals.NoiseRules: z x SE, at least title_floor for a probability; z x SE for dollars).
+
+THE PICKS (Nick 12-08: (a) + (b); never folded into the odds or the money -- the card says so):
+  (a) each traded pick's slot odds in its round from THIS pricing's after-trade pass: the draft order is
+      the reverse of the regular-season finish (4th picks first), the same every round. A round that
+      holds fewer picks than teams (2027-28's 10th: draft_history.picks_in_round) loses the Cup winner's
+      pick (his 6th keeper takes it), so its slot odds come off the same iterations' Cup winner, with
+      "no pick" as an outcome. A draft after the next has no odds (its order is a later season's finish).
+  (b) per slot, what it brought back in the keeper era's trusted drafts (draft_history: order trusted,
+      keeper era): the player taken there and his first-season FPPG over his drafter's regular-season
+      starts (draft_values.pick_game, the round values' one game set; DRAFT_ROUND_VALUES.json's lines for
+      the finished drafts, this season's log "so far"), with how many drafts back it.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from pathlib import Path
+from typing import Callable, Mapping, Optional, Sequence
+
+from .gm_price import PriceRefused
+
+GRAMMAR = ("<Manager> trade <Manager>: gives <player or pick>[, ...]; gets <player or pick>[, ...]"
+           "[; <Manager> drops <player>[, ...]]")
+FORMS = (
+    "Nick trade Benton: gives <player>, 2027 1st; gets 2027 1st (Benton)",
+    "Nick trade Benton: gives <player>; gets <player>, <player>; Nick drops <player>   (a roster over its "
+    "active spots names its drop)",
+    "Nick trade Hayden: gives 2027 2nd, 2028 1st; gets 2027 1st (Garrett), 2028 1st   (picks: <draft year> "
+    "<round> [(<original owner>)]; without an owner, the giving side's own)",
+)
+NAME = r"[A-Za-z][A-Za-z .'-]*?"
+HEAD_RE = re.compile(rf"^\s*(?P<mgr>{NAME})\s+trades?\s+(?P<other>{NAME})\s*:\s*(?P<rest>.*)$", re.I)
+SIDE_RE = re.compile(r"^(?P<kind>gives|gets)\s+(?P<items>\S.*)$", re.I)
+DROPS_RE = re.compile(rf"^(?P<mgr>{NAME})\s+drops?\s+(?P<names>\S.*)$", re.I)
+PICK_RE = re.compile(r"^(?P<y>\d{4})\s+(?P<r>\d{1,2})(?P<suf>st|nd|rd|th)(?:\s+round)?"
+                     rf"(?:\s*\(\s*(?P<o>{NAME})\s*\))?$", re.I)
+HAS_TRADE_RE = re.compile(rf"^\s*{NAME}\s+trades?\s+{NAME}\s*:", re.I)
+MINUS = "−"
+ARROW = "→"
+
+
+class TradeRefused(PriceRefused):
+    """The trade cannot be priced; the message says why (the rule's words)."""
+
+
+def forms_text() -> str:
+    return "Accepted forms:\n" + "\n".join(f"- `{f}`" for f in FORMS)
+
+
+def _refuse(why: str, forms: bool = False) -> TradeRefused:
+    return TradeRefused(why + (f"\n\n{forms_text()}" if forms else ""))
+
+
+def ordinal(n: int) -> str:
+    n = int(n)
+    suf = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suf}"
+
+
+def is_trade(text) -> bool:
+    """A trade request (`<Manager> trade <Manager>: ...`), as opposed to gm_price's moves."""
+    return isinstance(text, str) and HAS_TRADE_RE.match(text) is not None
+
+
+# =============================================================================
+# the grammar
+# =============================================================================
+
+@dataclass(frozen=True)
+class Pick:
+    year: int
+    round: int
+    owner: Optional[str] = None       # the ORIGINAL owner as typed (canonical manager); None: the giver's own
+
+    def text(self) -> str:
+        return f"{self.year} {ordinal(self.round)}" + (f" ({self.owner})" if self.owner else "")
+
+
+@dataclass(frozen=True)
+class TradeRequest:
+    manager: str                      # whose GM asks (his side first)
+    other: str
+    gives: tuple                      # items: str (a player as typed) or Pick
+    gets: tuple
+    drops: tuple = ()                 # ((manager, (names as typed)), ...) in the order typed
+    text: str = field(default="", compare=False)
+
+
+def _manager(typed: str, managers) -> str:
+    hit = [m for m in managers if m.casefold() == typed.strip().casefold()]
+    if not hit:
+        raise _refuse(f"{typed.strip()!r} is not a manager ({', '.join(managers)}).", forms=True)
+    return hit[0]
+
+
+def _item(s: str, managers):
+    p = PICK_RE.match(s)
+    if p is None:
+        if re.match(r"^\d{4}\b", s):
+            raise _refuse(f"{s!r} is not a pick: write `<draft year> <round> [(<original owner>)]`, "
+                          "e.g. `2027 1st` or `2027 2nd (Hayden)`.", forms=True)
+        return s
+    r = int(p["r"])
+    if r < 1 or ordinal(r)[-2:].lower() != p["suf"].lower():
+        raise _refuse(f"{s!r}: {p['r']}{p['suf']} is not a round (write {ordinal(max(r, 1))}).", forms=True)
+    return Pick(int(p["y"]), r, _manager(p["o"], managers) if p["o"] else None)
+
+
+def parse(text: str, managers) -> TradeRequest:
+    """The request's parsed form, names AS TYPED. Raises TradeRefused."""
+    if not isinstance(text, str) or not text.strip():
+        raise _refuse("An empty request.", forms=True)
+    if "\n" in text.strip():
+        raise _refuse("One trade, on one line.", forms=True)
+    h = HEAD_RE.match(text)
+    if not h:
+        raise _refuse(f"{text.strip()!r}: start with `<Manager> trade <Manager>:`.", forms=True)
+    mgr, other = _manager(h["mgr"], managers), _manager(h["other"], managers)
+    if mgr == other:
+        raise _refuse(f"A trade needs two different managers, not {mgr} twice.")
+    sides, drops = {}, []
+    for seg in [x.strip() for x in h["rest"].split(";")]:
+        if not seg:
+            raise _refuse(f"{text.strip()!r}: an empty part between semicolons.", forms=True)
+        s = SIDE_RE.match(seg)
+        if s:
+            k = s["kind"].lower()
+            if k in sides:
+                raise _refuse(f"`{k}` is given twice: list every item in one `{k}`, separated by commas.",
+                              forms=True)
+            if drops:
+                raise _refuse("Put the drops after `gives` and `gets`.", forms=True)
+            items = [x.strip() for x in s["items"].split(",")]
+            if any(not x for x in items):
+                raise _refuse(f"{seg!r}: an empty item between commas.", forms=True)
+            sides[k] = tuple(_item(x, managers) for x in items)
+            continue
+        d = DROPS_RE.match(seg)
+        if d:
+            who = _manager(d["mgr"], managers)
+            if who not in (mgr, other):
+                raise _refuse(f"{who} is not in this trade: only {mgr} or {other} can have a drop here.")
+            names = tuple(x.strip() for x in d["names"].split(","))
+            if any(not x for x in names) or any(PICK_RE.match(x) for x in names):
+                raise _refuse(f"{seg!r}: a drop names players.", forms=True)
+            if any(w == who for w, _ in drops):
+                raise _refuse(f"{who}'s drops are given twice: list them in one part.", forms=True)
+            drops.append((who, names))
+            continue
+        raise _refuse(f"{seg!r} is not `gives ...`, `gets ...` or `<Manager> drops ...`.", forms=True)
+    for k in ("gives", "gets"):
+        if k not in sides:
+            raise _refuse(f"Name what {mgr if k == 'gives' else other} gives: both `gives` and `gets` are "
+                          "required.", forms=True)
+    return TradeRequest(mgr, other, sides["gives"], sides["gets"], tuple(drops), text.strip())
+
+
+def format_request(req: TradeRequest) -> str:
+    """The canonical text (parse(format_request(r)) == r, names as typed)."""
+    it = lambda xs: ", ".join(x.text() if isinstance(x, Pick) else x for x in xs)
+    parts = [f"gives {it(req.gives)}", f"gets {it(req.gets)}"]
+    parts += [f"{m} drops {', '.join(ns)}" for m, ns in req.drops]
+    return f"{req.manager} trade {req.other}: " + "; ".join(parts)
+
+
+def seen_by(req: TradeRequest, manager: str) -> TradeRequest:
+    """The same trade from `manager`'s side (each manager's GM prices trades involving his own team
+    only: G2 decision 3). Refused when he is on neither side."""
+    if req.manager == manager:
+        return req
+    if req.other != manager:
+        raise _refuse(f"Only trades involving {manager}'s own team are priced here ({req.manager} and "
+                      f"{req.other} are named).")
+    flip = lambda xs: tuple(Pick(x.year, x.round, x.owner or req.other) if isinstance(x, Pick) else x for x in xs)
+    gets = tuple(Pick(x.year, x.round, x.owner or req.manager) if isinstance(x, Pick) else x for x in req.gives)
+    gives = flip(req.gets)
+    return TradeRequest(manager, req.manager, gives, gets, req.drops, req.text)
+
+
+# =============================================================================
+# the checks (pure, on a TradeWorld)
+# =============================================================================
+
+@dataclass
+class TradeWorld:
+    """What check() reads. rosters: {manager: (active, il)} as of the trade's window (the ledger's
+    coming rosters); universe: every name a typed player may resolve among (to say whose he is);
+    owners: {(year, round, original owner): current owner} for the picks that changed hands (every other
+    pick is its original team's); drafts: the draft years the tracker holds (the next draft first);
+    live_rounds(year) -> int and picks_in_round(year, round) -> int (draft_history's);
+    deadline, today (the league clock's date); active_spots, il_slots (league_structure); window_week,
+    window_day: the trade's Monday (rule 13)."""
+    managers: Sequence[str]
+    rosters: Mapping[str, tuple]
+    universe: Sequence[str]
+    owners: Mapping[tuple, str]
+    drafts: Sequence[int]
+    live_rounds: Callable
+    picks_in_round: Callable
+    deadline: date
+    today: date
+    active_spots: int
+    il_slots: int
+    window_week: int
+    window_day: date
+
+
+@dataclass
+class Trade:
+    """A checked trade: full names; each side's players and picks (picks with their original owner);
+    the drops; the window."""
+    a: str
+    b: str
+    a_gets: tuple                     # players b gives a
+    b_gets: tuple
+    a_picks: tuple                    # picks a GETS (Pick with owner = the original owner)
+    b_picks: tuple
+    drops: Mapping[str, tuple]
+    window_week: int
+    window_day: date
+    request: str
+
+    def known(self) -> dict:
+        """The trade as the roster plan's known moves at its window: a drop for the giver, an add for the
+        getter (move_ledger.known_moves' own encoding of a trade), plus each side's named drops."""
+        out = {}
+        for m, gets, gives in ((self.a, self.a_gets, self.b_gets), (self.b, self.b_gets, self.a_gets)):
+            out[m] = {"il_place": [], "drop": list(gives) + list(self.drops.get(m, ())), "add": list(gets),
+                      "il_activate": []}
+        return {int(self.window_week): out}
+
+
+def _res(typed: str, names, where: str) -> str:
+    from . import move_ledger as ml
+    try:
+        return ml.resolve_name(typed, names, where)
+    except ml.EntryRefused as e:
+        raise _refuse(str(e) + ".") from None
+
+
+def _same(a: str, b: str) -> bool:
+    from .data_loader import PlayerIndex
+    return PlayerIndex({a: a}).canonical(b) is not None
+
+
+def _in(name: str, names) -> Optional[str]:
+    from .data_loader import PlayerIndex
+    return PlayerIndex({n: n for n in names}).canonical(name)
+
+
+def _players_of(m: str, typed: Sequence[str], tw: TradeWorld) -> list:
+    """Each typed player, resolved on m's roster as of the window; whose he is when he isn't."""
+    act, il = tw.rosters[m]
+    out = []
+    for t in typed:
+        try:
+            n = _res(t, list(act) + list(il), f"({m}'s roster as of the {tw.window_day:%m-%d} window)")
+        except TradeRefused:
+            who = _res(t, tw.universe, "")
+            own = next((o for o in tw.managers if _in(who, list(tw.rosters[o][0]) + list(tw.rosters[o][1]))), None)
+            raise _refuse(f"{who} is not on {m}'s roster as of the {tw.window_day:%a %m-%d} window"
+                          + (f" (he is {own}'s)." if own else " (he is not on any roster).")) from None
+        if _in(n, il) is not None:
+            raise _refuse(f"{n} is in {m}'s IL slot: trading an IL player is not modelled (the ledger's rule). "
+                          "Price it after he is activated, or ask Nick.")
+        out.append(n)
+    return out
+
+
+def _picks_of(giver: str, picks: Sequence, tw: TradeWorld) -> list:
+    out = []
+    for p in picks:
+        orig = p.owner or giver
+        if p.year not in tw.drafts:
+            if tw.drafts and p.year < min(tw.drafts):
+                raise _refuse(f"The {p.year} draft is already made: its picks can't be traded.")
+            raise _refuse(f"The league's pick tracker holds the {', '.join(map(str, tw.drafts))} drafts, not "
+                          f"{p.year}: a pick for it can't be checked (picks beyond the next draft are agreed in "
+                          "the chat and recorded in config/TRADES.json).")
+        live = int(tw.live_rounds(p.year))
+        if not 1 <= p.round <= live:
+            raise _refuse(f"Keeper rounds can't be traded (LEAGUE_RULES): the {p.year} draft has {live} live "
+                          f"rounds, and round {p.round} holds keepers.")
+        holder = tw.owners.get((p.year, p.round, orig), orig)
+        if holder != giver:
+            raise _refuse(f"{giver} doesn't own {orig}'s {p.year} {ordinal(p.round)}: {holder} holds it.")
+        out.append(Pick(p.year, p.round, orig))
+    return out
+
+
+def check(req: TradeRequest, tw: TradeWorld) -> Trade:
+    """Every rule (the module's THE CHECKS). Raises TradeRefused with the rule's words."""
+    a, b = req.manager, req.other
+    for m in (a, b):
+        if m not in tw.managers:
+            raise _refuse(f"{m} is not a manager ({', '.join(tw.managers)}).")
+    if tw.today > tw.deadline:
+        raise _refuse(f"The trade deadline was {tw.deadline:%Y-%m-%d} (rule 13): no trade is priced after it.")
+    pl = lambda xs: [x for x in xs if not isinstance(x, Pick)]
+    pk = lambda xs: [x for x in xs if isinstance(x, Pick)]
+    a_gives, b_gives = _players_of(a, pl(req.gives), tw), _players_of(b, pl(req.gets), tw)
+    names = a_gives + b_gives
+    if any(_same(x, y) for i, x in enumerate(names) for y in names[i + 1:]):
+        raise _refuse("The same player is named twice in the trade.")
+    na, nb = len(pk(req.gives)), len(pk(req.gets))
+    if na != nb:
+        if min(na, nb) == 0:
+            raise _refuse("A pick is never added to a player-only trade on its own (LEAGUE_RULES \"Traded draft "
+                          f"picks\": a pick is traded only for a pick, in equal numbers each way). "
+                          f"{a if na else b} gives {max(na, nb)} pick{'s' if max(na, nb) > 1 else ''} and gets none: "
+                          "a pick sweetener is a swap of a better pick for a worse one.")
+        raise _refuse(f"A pick is traded only for a pick, in equal numbers each way (LEAGUE_RULES \"Traded draft "
+                      f"picks\"): {a} gives {na} and gets {nb}. Two picks for one is not allowed.")
+    a_picks_given = _picks_of(a, pk(req.gives), tw)
+    b_picks_given = _picks_of(b, pk(req.gets), tw)
+    allp = a_picks_given + b_picks_given
+    if len(set(allp)) != len(allp):
+        raise _refuse("The same pick is named twice in the trade.")
+    drops = {}
+    for m, gets, gives in ((a, b_gives, a_gives), (b, a_gives, b_gives)):
+        act, il = tw.rosters[m]
+        after = [n for n in act if not any(_same(n, g) for g in gives)] + list(gets)
+        typed = next((ns for w, ns in req.drops if w == m), ())
+        dd = []
+        for t in typed:
+            n = _res(t, after, f"({m}'s roster after the trade)")
+            if any(_same(n, x) for x in dd):
+                raise _refuse(f"{n} is named twice in {m}'s drops.")
+            dd.append(n)
+        over = len(after) - int(tw.active_spots)
+        if over > 0 and len(dd) < over:
+            need = over - len(dd)
+            raise _refuse(f"{m} would have {len(after) - len(dd)} players for {tw.active_spots} active spots after "
+                          f"the trade (a {tw.active_spots + tw.il_slots}-man roster, {tw.il_slots} of them IL slots; "
+                          f"{len(il)} in IL): {need} over. Name {'his drop' if need == 1 else f'his {need} drops'} "
+                          f"(`; {m} drops <player>`): the engine never chooses one.")
+        if len(dd) > max(over, 0):
+            raise _refuse(f"{m} needs {'no drop' if over <= 0 else f'{over} drop' + ('s' if over > 1 else '')} after "
+                          f"the trade ({len(after)} for {tw.active_spots} active spots): "
+                          f"{'leave his drops out' if over <= 0 else 'name only that many'}.")
+        if dd:
+            drops[m] = tuple(dd)
+    return Trade(a=a, b=b, a_gets=tuple(b_gives), b_gets=tuple(a_gives),
+                 a_picks=tuple(b_picks_given), b_picks=tuple(a_picks_given), drops=drops,
+                 window_week=int(tw.window_week), window_day=tw.window_day, request=format_request(req))
+
+
+# =============================================================================
+# the pricing (two season passes, common random numbers)
+# =============================================================================
+
+def _r(x, k=6):
+    return None if x is None else round(float(x), k)
+
+
+def _paired(after: "np.ndarray", base: "np.ndarray") -> tuple:
+    """(change, its paired SE) over the iterations with a value in both (NaN: no game)."""
+    import numpy as np
+    a, b = np.asarray(after, float), np.asarray(base, float)
+    ok = ~(np.isnan(a) | np.isnan(b))
+    if not ok.any():
+        return None, None
+    d = a[ok] - b[ok]
+    se = float(d.std(ddof=1) / np.sqrt(d.size)) if d.size > 1 else None
+    return float(d.mean()), se
+
+
+def money_expected(sp, *, as_of: datetime, kind: str = "gm-trade") -> dict:
+    """{manager: expected net, both pots} as League > Money computes it: the pass's readouts (title_odds_run.
+    readouts: ledger_block) shaped as a title-odds run, read by hub_v2.money_view.build ("check").
+    RAISES TradeRefused when the pass gives no money (a pass not through the Cup, or a ledger that fails
+    its checks): the money is never approximated."""
+    from . import title_odds_run as tor
+    from .hub_v2 import money_view as mv
+    ro = tor.readouts(sp)
+    latest = {**ro, "as_of": as_of.isoformat(timespec="seconds"), "kind": kind,
+              "num_simulations": int(sp.num_simulations), "through": sp.through}
+    try:
+        money = mv.build(latest, list(sp.managers))
+    except mv.MoneyViewError as e:
+        raise _refuse(f"The money can't be priced on this pass: {e}") from None
+    if not money.get("check"):
+        raise _refuse(f"The money can't be priced on this pass: {money.get('why') or 'no ledger'}")
+    return {m: float(v) for m, v in money["check"]["expected"].items()}, ro
+
+
+def run_passes(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, known_base: dict,
+               team_projections=None) -> tuple:
+    """(baseline pass, trade pass): season_sim.run_season through the Cup, the nightly's call, with the
+    ledger's known moves and with the trade added (advice_v2.merge_known). Same seed, sims, tags and
+    anchors: common random numbers. data.known_moves is restored after."""
+    from . import advice_v2 as av
+    from .projections import load_all_team_projections
+    from .season_sim import run_season
+    tps = team_projections if team_projections is not None else load_all_team_projections(data)
+    had = "known_moves" in data.__dict__
+    prev = data.__dict__.get("known_moves")
+    out = []
+    try:
+        for known in (av.merge_known(known_base), av.merge_known(known_base, trade.known())):
+            data.known_moves = {int(w): v for w, v in known.items()}
+            out.append(run_season(data, num_simulations=int(sims), seed=int(seed), injury_statuses=statuses,
+                                  team_projections=tps, through="cup", tag_anchors=tag_anchors))
+    finally:
+        if had:
+            data.known_moves = prev
+        else:
+            data.__dict__.pop("known_moves", None)
+    return out[0], out[1]
+
+
+def _place_of(sp) -> "np.ndarray":
+    """[n, managers]: each manager's regular-season place, 1-based."""
+    import numpy as np
+    n, k = sp.reg_finish.shape
+    pos = np.zeros((n, k), dtype=int)
+    for p in range(k):
+        pos[np.arange(n), sp.reg_finish[:, p]] = p + 1
+    return pos
+
+
+def pick_slots(sp, pick: Pick, picks_in_round: int) -> dict:
+    """{"slots": [P(pick 1), ..., P(pick N)], "none": P(no pick)} for a NEXT-draft pick from the pass's
+    regular-season finish: the reverse order (the last place picks first). A round with fewer picks than
+    teams loses the Cup winner's pick (2027-28's 10th: his 6th keeper takes it): read off the same
+    iterations' Cup winner (cup_finish[:, 0])."""
+    import numpy as np
+    k = len(sp.managers)
+    j = sp.managers.index(pick.owner)
+    pos = _place_of(sp)
+    if int(picks_in_round) >= k:
+        slot = k + 1 - pos[:, j]
+        none = np.zeros(slot.shape, bool)
+    else:
+        if k - int(picks_in_round) != 1:
+            raise _refuse(f"a round of {picks_in_round} picks for {k} teams: only the Cup winner's pick is "
+                          "known to leave a round")
+        if sp.through != "cup" or (sp.cup_finish[:, 0] < 0).any():
+            raise _refuse("the pass did not play the Cup: the 10th round's order can't be priced")
+        cw = sp.cup_finish[:, 0]
+        none = cw == j
+        below = (pos > pos[:, [j]]) & (np.arange(k)[None, :] != cw[:, None])
+        slot = 1 + below.sum(axis=1)
+    n = slot.size
+    out = [float(((slot == s) & ~none).sum()) / n for s in range(1, int(picks_in_round) + 1)]
+    return {"slots": [_r(x) for x in out], "none": _r(float(none.sum()) / n)}
+
+
+def slot_history(lines: Sequence[dict], rnd: int, slot: int, min_gp: int) -> dict:
+    """(b): every keeper-era trusted draft's pick at round `rnd`, slot `slot` (its place in the round, by pick
+    number), with the player and his first-season FPPG over his drafter's regular-season starts. lines:
+    [{season, round, pick_number, player, starts, fp, so_far}] (live picks only). {"picks": [...], "drafts": N}."""
+    by = {}
+    for x in lines:
+        if int(x["round"]) == int(rnd):
+            by.setdefault(x["season"], []).append(x)
+    out = []
+    for s in sorted(by):
+        ps = sorted(by[s], key=lambda x: int(x["pick_number"]))
+        if len(ps) >= slot:
+            x = ps[slot - 1]
+            st = int(x["starts"])
+            out.append({"season": s, "player": x["player"], "starts": st, "so_far": bool(x.get("so_far")),
+                        "fppg": _r(float(x["fp"]) / st, 1) if st >= int(min_gp) else None})
+    return {"picks": out, "drafts": len(out)}
+
+
+def history_lines(base, inputs=None) -> list:
+    """lines for slot_history: DRAFT_ROUND_VALUES.json's (the finished trusted drafts, draft_values' one game
+    set) plus this season's draft "so far" (draft_values.pick_game over this season's live log, drafter's
+    starts). keeper_history.live_inputs is the season's log as the rollup will file it."""
+    from . import draft_history as DH, draft_values as dv, keeper_history as kh
+    from .data_loader import CURRENT_SEASON
+    table = dv.load(base)
+    lines = [{**x, "so_far": False} for x in table["lines"]]
+    done = {x["season"] for x in lines}
+    if CURRENT_SEASON not in done and DH.order_trusted(CURRENT_SEASON) and DH.keeper_era(CURRENT_SEASON):
+        if inputs is None:
+            inputs, _s = kh.live_inputs(base)
+        rows = inputs.log.get(CURRENT_SEASON, [])
+        reg = dv.regular_through(CURRENT_SEASON)
+        names = kh.Names(rows)
+        starts = {}
+        for r in rows:
+            if dv.pick_game(r, reg):
+                starts.setdefault((r["player_name"], r["manager"]), []).append(r)
+        live = DH.live_rounds(CURRENT_SEASON)
+        for p in DH.order(CURRENT_SEASON, inputs.picks.get(CURRENT_SEASON, [])):
+            if p.get("is_keeper") or int(p["round"]) > live:
+                continue
+            n = names.canon(p["player_name"], p.get("player_key")) or p["player_name"]
+            g = starts.get((n, p["manager"]), [])
+            lines.append({"season": CURRENT_SEASON, "round": int(p["round"]), "pick_number": int(p["pick_number"]),
+                          "manager": p["manager"], "player": p["player_name"], "starts": len(g),
+                          "fp": round(sum(float(r["fantasy_points"]) for r in g), 3), "so_far": True})
+    return lines
+
+
+def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, known_base: dict, now: datetime,
+          keep: Mapping[str, Mapping[str, float]], lines: Sequence[dict], picks_in_round: Callable,
+          next_draft: int, rules=None, team_projections=None, min_gp: int = None) -> dict:
+    """The trade priced for BOTH teams (JSON-able numbers; public() makes the strings). keep: {manager:
+    {player: keep chance}} (advice's ManagerState.keep); lines: history_lines'. RAISES TradeRefused when
+    the money can't be priced."""
+    import numpy as np
+    from . import draft_values as dv
+    t0 = time.perf_counter()
+    data.plan_now = now
+    base, aft = run_passes(data, trade, seed=seed, sims=sims, statuses=statuses, tag_anchors=tag_anchors,
+                           known_base=known_base, team_projections=team_projections)
+    t_pass = time.perf_counter() - t0
+    mb, ro_b = money_expected(base, as_of=now)
+    ma, ro_a = money_expected(aft, as_of=now)
+    tb, ta = base.title_result().title_odds, aft.title_result().title_odds
+    z = rules.z if rules is not None else None
+    pfloor = rules.title_floor if rules is not None else 0.0
+
+    def bar(se, prob):
+        if z is None or se is None:
+            return None
+        return max(z * se, pfloor) if prob else z * se
+
+    weeks = [w for w in (trade.window_week, trade.window_week + 1) if w in base.week_results]
+    teams = {}
+    for m in (trade.a, trade.b):
+        j = base.managers.index(m)
+        rows = {}
+        # title odds: the readout's numbers (percent in title_result); the SE from the champion indicator
+        d, se = _paired((aft.reg_finish[:, 0] == j).astype(float), (base.reg_finish[:, 0] == j).astype(float))
+        before, after = float(tb[m]) / 100.0, float(ta[m]) / 100.0
+        rows["title"] = {"before": _r(before), "after": _r(after), "change": _r(after - before), "se": _r(se),
+                         "bar": _r(bar(se, True))}
+        d, se = _paired(aft.dollars[:, j], base.dollars[:, j])
+        rows["money"] = {"before": _r(mb[m], 2), "after": _r(ma[m], 2), "change": _r(ma[m] - mb[m], 2),
+                         "se": _r(se, 2), "bar": _r(bar(se, False), 2)}
+        wk = []
+        for w in weeks:
+            xb, xa = base.week_results[w][:, j], aft.week_results[w][:, j]
+            d, se = _paired(xa, xb)
+            opp = _opponent(base, w, m)
+            wk.append({"week": int(w), "opponent": opp,
+                       "before": None if np.isnan(xb).all() else _r(np.nanmean(xb)),
+                       "after": None if np.isnan(xa).all() else _r(np.nanmean(xa)),
+                       "change": _r(d), "se": _r(se), "bar": _r(bar(se, True))})
+        rows["weeks"] = wk
+        for k in ("title", "money"):
+            x = rows[k]
+            x["within"] = None if x["bar"] is None or x["change"] is None else bool(abs(x["change"]) <= x["bar"])
+        for x in wk:
+            x["within"] = None if x["bar"] is None or x["change"] is None else bool(abs(x["change"]) <= x["bar"])
+        teams[m] = rows
+    players = []
+    for frm, to, names in ((trade.a, trade.b, trade.b_gets), (trade.b, trade.a, trade.a_gets)):
+        for n in names:
+            players.append({"player": n, "from": frm, "to": to, "keep": _keep(keep, frm, n)})
+    for m, ns in trade.drops.items():
+        for n in ns:
+            src = m if _keep(keep, m, n) is not None else next((o for o in keep if _keep(keep, o, n) is not None), m)
+            players.append({"player": n, "from": m, "to": None, "dropped": True, "keep": _keep(keep, src, n)})
+    min_gp = dv.MIN_GP if min_gp is None else min_gp
+    picks = []
+    for to, frm, ps in ((trade.a, trade.b, trade.a_picks), (trade.b, trade.a, trade.b_picks)):
+        for p in ps:
+            n_in = int(picks_in_round(p.year, p.round))
+            odds = pick_slots(aft, p, n_in) if p.year == int(next_draft) else None
+            picks.append({"pick": {"year": p.year, "round": p.round, "owner": p.owner}, "from": frm, "to": to,
+                          "picks_in_round": n_in, "odds": odds,
+                          "odds_source": "after" if odds is not None else None,
+                          "history": [slot_history(lines, p.round, s, min_gp) for s in range(1, n_in + 1)]})
+    return {"kind": "trade", "request": trade.request, "a": trade.a, "b": trade.b,
+            "window": {"week": int(trade.window_week), "day": trade.window_day.isoformat()},
+            "gets": {trade.a: {"players": list(trade.a_gets), "picks": [p.text() for p in trade.a_picks]},
+                     trade.b: {"players": list(trade.b_gets), "picks": [p.text() for p in trade.b_picks]}},
+            "drops": {m: list(v) for m, v in trade.drops.items()},
+            "teams": teams, "players": players, "picks": picks, "weeks": weeks,
+            "sims": int(sims), "seed": int(seed),
+            "noise": {"z": z, "title_floor": pfloor if rules is not None else None},
+            "seconds": {"passes": round(t_pass, 2), "total": round(time.perf_counter() - t0, 2)},
+            "_passes": (base, aft)}
+
+
+def _opponent(sp, w: int, m: str) -> Optional[str]:
+    wd = next((x for x in (sp.data.schedule or {}).get("weeks", []) if int(x["week"]) == int(w)), None) \
+        if getattr(sp, "data", None) is not None else None
+    for mu in (wd or {}).get("matchups", []):
+        if mu["manager_a"] == m:
+            return mu["manager_b"]
+        if mu["manager_b"] == m:
+            return mu["manager_a"]
+    return None
+
+
+def _keep(keep: Mapping, m: str, n: str) -> Optional[float]:
+    from .data_loader import PlayerIndex
+    k = (keep or {}).get(m) or {}
+    hit = PlayerIndex({x: x for x in k}).canonical(n)
+    return None if hit is None or k.get(hit) is None else _r(k[hit], 4)
+
+
+# =============================================================================
+# the live path
+# =============================================================================
+
+def trade_world(ctx, window_week: int, window_day: date) -> TradeWorld:
+    """The TradeWorld on today's files: the ledger's coming rosters at the window (move_ledger.simulate on
+    the live entries, as a Trade: entry is checked), the tracker's pick ownership (gm_snapshot.draft_picks),
+    draft_history's live rounds, the deadline and the roster shape (move_ledger's readers)."""
+    from . import draft_history as DH, gm_snapshot, move_ledger as ml
+    from .data_loader import CURRENT_SEASON, NUM_TEAMS
+    teams = ml.simulate(ctx.world, ctx.live_entries(), int(window_week), strict=set())["teams"]
+    rosters = {m: (tuple(t.active), tuple(t.il)) for m, t in teams.items()}
+    dp = gm_snapshot.draft_picks(ctx.base, ctx.managers, CURRENT_SEASON)
+    owners = {}
+    for y, d in dp["drafts"].items():
+        for x in d["changed_hands"]:
+            owners[(int(y), int(x["round"]), x["from"])] = x["owner"]
+    season = lambda y: f"{int(y)}-{str(int(y) + 1)[2:]}"
+    spots, il, _budget = ml.roster_shape()
+    return TradeWorld(managers=list(ctx.managers), rosters=rosters, universe=list(ctx.world.universe), owners=owners,
+                      drafts=sorted(int(y) for y in dp["drafts"]),
+                      live_rounds=lambda y: DH.live_rounds(season(y)),
+                      picks_in_round=lambda y, r: DH.picks_in_round(season(y), int(r), NUM_TEAMS),
+                      deadline=ml.trade_deadline(), today=ctx.now.date(), active_spots=int(spots),
+                      il_slots=int(il), window_week=int(window_week), window_day=window_day)
+
+
+def window_of(ctx) -> tuple:
+    """(week, Monday) the trade takes effect: the window advice's horizon names (rule 13: the following
+    Monday for a trade agreed midweek; the open window while a Monday window is open)."""
+    hz = ctx.hz
+    return int(hz.weeks[0]), hz.effective.date() if hasattr(hz.effective, "date") else hz.effective
+
+
+def season_seed(base, week: int) -> int:
+    """The week's live-line seed: the nightly's title odds are priced at it (nightly.step_title_odds)."""
+    p = Path(base) / "output" / f"live_lines_week{int(week)}.state.json"
+    if not p.is_file():
+        raise _refuse(f"{p.relative_to(Path(base)).as_posix()} is missing: a trade is priced at the week's seed "
+                      "(price the week's line first)")
+    return int(json.loads(p.read_text(encoding="utf-8"))["seed"])
+
+
+def trade_sims(cfg: dict = None) -> int:
+    """config simulations.trade_sims (Nick, 12-08: 20,000 -- two passes at the nightly's 50,000 took ~3 min of
+    engine time; at 20,000 the paired noise is ~0.2 pts of title odds and ~$0.50 of expected money). Missing or
+    not a positive integer RAISES: never defaulted."""
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    v = ((cfg or {}).get("simulations") or {}).get("trade_sims")
+    if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+        raise _refuse(f"config simulations.trade_sims must be a positive whole number, not {v!r}: the trade "
+                      "pricing's sims are never defaulted")
+    return int(v)
+
+
+def price_live(base_path=".", text: str = "", manager: str = None, now: datetime = None, ctx=None,
+               sims: int = None) -> dict:
+    """The trade on today's files, seen by `manager` (default: the request's first). Returns the result with
+    "as_of", the run the tags came from, and the seconds."""
+    from . import advice_goals as ag, gm_context, move_ledger as ml, tag_records
+    from .title_odds_run import line_anchors
+    sims = int(sims) if sims is not None else trade_sims()
+    t0 = time.perf_counter()
+    if ctx is None:
+        ctx = gm_context.load(base_path, now)
+    t_ctx = round(time.perf_counter() - t0, 2)
+    req = parse(text, ctx.managers)
+    if manager is not None:
+        req = seen_by(req, manager)
+    ww, wday = window_of(ctx)
+    tw = trade_world(ctx, ww, wday)
+    trade = check(req, tw)
+    t1 = time.perf_counter()
+    tag_row = tag_records.latest(ctx.base)
+    statuses = tag_records.as_tags(tag_row)
+    known_base = ml.known_moves(ctx.base, now=ctx.now) if ml.mode() == "on" else {}
+    keep = {m: dict(st.keep) for m, st in ctx.inputs.managers.items()}
+    lines = history_lines(ctx.base)
+    try:
+        rules = ag.NoiseRules.from_config()
+    except ag.GoalError:
+        rules = None
+    from .data_loader import CURRENT_SEASON
+    res = price(ctx.data, trade, seed=season_seed(ctx.base, int(ctx.data.current_week)),
+                sims=sims, statuses=statuses, tag_anchors=line_anchors(ctx.base),
+                known_base=known_base, now=ctx.now, keep=keep, lines=lines, picks_in_round=tw.picks_in_round,
+                next_draft=int(CURRENT_SEASON[:4]) + 1, rules=rules)
+    res["seconds"]["context"] = t_ctx
+    res["seconds"]["checks"] = round(t1 - t0 - t_ctx, 2)
+    res["seconds"]["total"] = round(time.perf_counter() - t0, 2)
+    res["as_of"] = ctx.now.isoformat(timespec="seconds")
+    res["sources"] = {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
+                      "horizon": ctx.hz.label()}
+    return res
+
+
+def public(res: dict) -> dict:
+    """The result without the internal keys, plus "card": every string the result card shows."""
+    out = {k: v for k, v in res.items() if not k.startswith("_")}
+    out["card"] = card(out)
+    return out
+
+
+# =============================================================================
+# the text (the card's strings, and the plain summary)
+# =============================================================================
+
+def _pct(x, signed=False, k=1) -> str:
+    if x is None:
+        return "—"
+    v = 100.0 * float(x)
+    s = f"{v:+.{k}f}%" if signed else f"{v:.{k}f}%"
+    return s.replace("-", MINUS)
+
+
+def _usd(x, signed=True) -> str:
+    if x is None:
+        return "—"
+    v = int(round(float(x)))
+    if v == 0:
+        return "$0"
+    s = f"${abs(v):,}"
+    return (("+" if v > 0 else MINUS) + s) if signed else s
+
+
+def slot_pct(p) -> str:
+    """A chance on the hub's rule (hub_v2.money_view.pct, League > Money's): whole percents, "<1%" and ">99%",
+    never a 0% or 100% that the sample doesn't make exactly."""
+    from .hub_v2.money_view import pct
+    return pct(float(p))
+
+
+def _dir(x) -> str:
+    return "" if x is None or abs(float(x)) < 1e-12 else ("up" if x > 0 else "down")
+
+
+def _md(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%a} {d:%m-%d}"
+
+
+def _pick_name(p: dict) -> str:
+    return f"{p['owner']}'s {p['year']} {ordinal(p['round'])}"
+
+
+def _gets_line(m: str, g: dict, picks: list) -> str:
+    items = [_pick_name(p["pick"]) for p in picks if p["to"] == m] + list(g["players"])
+    return f"{m} gets " + (" + ".join(items) if items else "nothing")
+
+
+def card(res: dict) -> dict:
+    """The result card's strings (the mock, 12-08): the head, the window, the two sides, the two-column table
+    (title odds, expected money both pots, win % for the two weeks, each traded player's keep chance), the
+    picks' "where it lands" bars with each slot's history, and the footer lines. Numbers formatted here only."""
+    a, b = res["a"], res["b"]
+    cols = [a, b]
+    sides = [_gets_line(m, res["gets"][m], res["picks"]) for m in cols]
+    drops = [f"{m} drops {', '.join(ns)}" for m, ns in (res.get("drops") or {}).items()]
+    rows = []
+
+    def cell(x, fmt, chg):
+        if x is None or x.get("before") is None:
+            return {"v": "—", "d": "", "dir": "", "noise": ""}
+        return {"v": f"{fmt(x['before'])} {ARROW} {fmt(x['after'])}", "d": chg(x["change"]), "dir": _dir(x["change"]),
+                "noise": "within" if x.get("within") else ""}
+
+    rows.append({"k": "title", "label": "Title odds", "cells": [cell(res["teams"][m]["title"], _pct,
+                                                                    lambda c: _pct(c, True)) for m in cols]})
+    rows.append({"k": "money", "label": "Expected money, both pots",
+                 "cells": [cell(res["teams"][m]["money"], lambda v: _usd(v), lambda c: _usd(c)) for m in cols]})
+    for i, w in enumerate(res["weeks"]):
+        cells = []
+        for m in cols:
+            x = next((y for y in res["teams"][m]["weeks"] if y["week"] == w), None)
+            c = cell(x, lambda v: _pct(v, k=0), lambda c: _pct(c, True))
+            if x is not None and x.get("opponent"):
+                c["sub"] = f"vs {x['opponent']}"
+            cells.append(c)
+        rows.append({"k": f"wk{w}", "label": f"Win % wk {w}", "cells": cells})
+    for p in res["players"]:
+        cells = [{"v": "", "d": "", "dir": "", "noise": ""} for _ in cols]
+        cells[cols.index(p["from"])] = {"v": _pct(p["keep"], k=0) if p["keep"] is not None else "—",
+                                        "d": "", "dir": "", "noise": ""}
+        lab = f"Keep chance: {p['player']}" + (" (dropped)" if p.get("dropped") else "")
+        rows.append({"k": "keep", "label": lab, "cells": cells})
+    noisy = [r["label"] for r in rows if any(c.get("noise") for c in r["cells"])]
+    picks = []
+    for p in res["picks"]:
+        bars, hist = [], []
+        n = p["picks_in_round"]
+        odds = p["odds"]
+        top = max((odds["slots"] + [odds["none"]]) if odds else [0]) or 1.0
+        for s in range(1, n + 1):
+            h = p["history"][s - 1]
+            seen = [f"{x['player']} {('%.1f' % x['fppg']) if x['fppg'] is not None else str(x['starts']) + ' starts'}"
+                    f"{' so far' if x['so_far'] else ''} ({x['season'][2:]})" for x in h["picks"]]
+            nd = h["drafts"]
+            tail = ("no keeper-era draft had this pick" if nd == 0 else
+                    f"{nd} draft{'s' if nd > 1 else ''}" + (": rough" if nd < 3 else ""))
+            line = f"{p['pick']['round']}.{s:02d}: " + ("; ".join(seen) + " · " if seen else "") + tail
+            bar = {"k": f"Pick {s}", "h": line}
+            if odds:
+                v = odds["slots"][s - 1]
+                bar.update(p=slot_pct(v), w=f"{(v / top) * 100.0:.1f}%")
+            bars.append(bar)
+        if odds and odds["none"]:
+            bars.append({"k": "No pick", "p": slot_pct(odds["none"]), "w": f"{(odds['none'] / top) * 100.0:.1f}%",
+                         "h": f"if {p['pick']['owner']} wins the Cup, his 10th-round pick is his 6th keeper"})
+        head = f"{_pick_name(p['pick'])} → {p['to']}"
+        sub = ("where it lands, after the trade" if odds else
+               f"{p['pick']['year']} order: the {p['pick']['year'] - 1}-{str(p['pick']['year'])[2:]} finish, not "
+               "priced yet")
+        picks.append({"h": head, "sub": sub, "bars": bars})
+    sims = f"{res['sims']:,} sims"
+    from . import gm_issue
+    run = gm_issue.run_label((res.get("sources") or {}).get("tags_run"))
+    foot = [("Priced on " + run if run else "Priced") + f" · {sims}"]
+    if res["picks"]:
+        foot.append("Picks aren't in the odds above.")
+    if noisy:
+        foot.append("Within the noise: " + ", ".join(noisy) + ".")
+    return {"head": "Trade priced", "from": f"from {_md(res['window']['day'])}", "sides": sides, "drops": drops,
+            "cols": cols, "rows": rows, "picks": picks, "foot": foot}
+
+
+def summary_text(res: dict) -> str:
+    """The plain text: what the GM reads (and a desk check prints). The card's strings, in lines."""
+    c = res.get("card") or card(res)
+    out = [f"Trade priced, {c['from']}: {res['request']}"]
+    out += [f"- {s}" for s in c["sides"] + c["drops"]]
+    out.append(f"{'':28s} {c['cols'][0]:>24s} | {c['cols'][1]}")
+    for r in c["rows"]:
+        cl = [(x["v"] + (f" ({x['d']})" if x["d"] else "") + (" [noise]" if x.get("noise") else "")
+               + (f" {x['sub']}" if x.get("sub") else "")) for x in r["cells"]]
+        out.append(f"{r['label'][:28]:28s} {cl[0]:>24s} | {cl[1]}")
+    for p in c["picks"]:
+        out.append(f"{p['h']} ({p['sub']}):")
+        for bar in p["bars"]:
+            out.append(f"  {bar['k']}" + (f" {bar['p']}" if bar.get("p") else "") + f" -- {bar['h']}")
+    out += c["foot"]
+    return "\n".join(out)
