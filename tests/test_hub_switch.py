@@ -387,6 +387,7 @@ def test_the_growing_keys_ride_in_the_side_file_and_come_back(tmp_path):
 # parity: the banners, the header, the current hub's links
 # =============================================================================
 
+@pytest.mark.slow       # a full synthetic publish: 9-11 s on Nick's desk and the VM (12-07)
 def test_the_banners_and_the_header_reach_the_published_new_hub(tmp_path):
     p = _v2_world(tmp_path)
     p["header"]["engine_mismatch"] = "priced by engine abc1234, and the engine on disk is def5678"
