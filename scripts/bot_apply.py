@@ -1,0 +1,452 @@
+"""
+bot_apply.py -- the Yahoo bot's run at a Monday window (G3b, 2026-12-07;
+claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md, claude/SELF_RUNNING_DESIGN.md s.6.5).
+
+The window-day nightly publishes the Monday checklist (modules/nightly.py step 5b,
+output/move_checklist_week{N}.json) and commits it. Then, in the same job (run.yml, so
+inside the one newsletter-state concurrency group), this script:
+
+    due     decides whether the bot runs now: roster_moves.auto_apply is not "off"; a
+            checklist on file whose window is TODAY on the league clock; the window not
+            yet closed; and this window not run before (its result file). In "on", a
+            checklist with no lines is not due. Under the workflow it writes due=, week=
+            and mode= to $GITHUB_OUTPUT.
+    run     applies the checklist's lines through modules/yahoo_bot.apply_lines in the
+            config's mode, the session from the YAHOO_BOT_SESSION secret, each move
+            confirmed through the read-only API (--oauth). The result and the screenshots
+            go to output/bot_runs/week{N}/ (state, in the manifest). A "started" result
+            is written BEFORE the browser opens, so a run that dies half way is never
+            run again: the issue says so and a person checks Yahoo.
+    issue   the window's issue (label bot-run, one per window): what the bot did, or in
+            dry_run would have done, line by line; what is left for a person; the
+            fresh-sign-in text when the session expired.
+
+MODES (config roster_moves.auto_apply, required: modules/yahoo_bot.auto_apply_mode)
+    off      the bot never runs; the checklist is for a person.
+    dry_run  walks each line to Yahoo's submit and stops (screenshot); also opens each
+             of the commissioner's team's three pages (the page check), so a window with
+             no lines still shows whether the session works from the runner.
+    on       submits, confirms through the API, stops a team at its first surprise.
+
+It prints the checklist's own lines and nothing else of the league; never the session.
+
+    python scripts/bot_apply.py due   --base-path .
+    python scripts/bot_apply.py run   --base-path . --week 8 --oauth oauth2.json
+    python scripts/bot_apply.py issue --base-path . --week 8 --run-url URL --repo-url URL \
+        --title-out t.txt --body-out b.md
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from modules import yahoo_bot as yb                     # noqa: E402  (no Playwright at import)
+
+RUNS_DIR = Path("output") / "bot_runs"                  # state: config/STATE_MANIFEST.json dirs
+CHECKLIST_GLOB = "move_checklist_week*.json"            # modules/move_ledger.checklist_path
+RESULT_NAME = "result.json"
+SCHEMA = 1
+LABEL = "bot-run"
+
+MODE_WORDS = {
+    "dry_run": ("Dry run", "the bot walked each line to Yahoo's submit button and stopped there. "
+                           "Nothing was submitted: the checklist is still for a person."),
+    "on": ("On", "the bot made the moves below in Yahoo, each confirmed through the read-only "
+                 "API; anything not applied is for a person."),
+}
+STATUS_WORDS = {
+    yb.DRY_RUN: "would do",
+    yb.APPLIED: "applied",
+    yb.SKIPPED: "already in Yahoo",
+    yb.STOPPED: "STOPPED",
+    yb.NOT_REACHED: "not reached",
+}
+
+
+class BotApplyError(RuntimeError):
+    """Something bot_apply cannot decide (two checklists for one day, a bad file)."""
+
+
+# =============================================================================
+# files
+# =============================================================================
+
+def run_dir(base, week: int) -> Path:
+    return Path(base) / RUNS_DIR / f"week{int(week)}"
+
+
+def result_path(base, week: int) -> Path:
+    return run_dir(base, week) / RESULT_NAME
+
+
+def read_config(base) -> dict:
+    p = Path(base) / "config" / "league_config.json"
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def todays_checklist(base, today: date):
+    """(week, checklist) for the checklist whose window is `today`, or (None, None).
+    Two for one day raises."""
+    found = []
+    for p in sorted((Path(base) / "output").glob(CHECKLIST_GLOB)):
+        m = re.fullmatch(r"move_checklist_week(\d+)\.json", p.name)
+        if not m:
+            continue
+        with open(p, encoding="utf-8") as f:
+            cl = json.load(f)
+        if cl.get("window") == today.isoformat():
+            if int(cl.get("week", -1)) != int(m.group(1)):
+                raise BotApplyError(f"{p.name} says week {cl.get('week')}")
+            found.append((int(m.group(1)), cl))
+    if len(found) > 1:
+        raise BotApplyError(f"{len(found)} checklists for {today}: "
+                            + ", ".join(f"week {w}" for w, _ in found))
+    return found[0] if found else (None, None)
+
+
+def _aware(ts: str, tz) -> datetime:
+    d = datetime.fromisoformat(ts)
+    return d if d.tzinfo else d.replace(tzinfo=tz)
+
+
+def _now(now=None) -> datetime:
+    from modules.league_clock import league_now, league_tz
+    if now is None:
+        return league_now()
+    d = datetime.fromisoformat(now) if isinstance(now, str) else now
+    return d if d.tzinfo else d.replace(tzinfo=league_tz())
+
+
+# =============================================================================
+# due
+# =============================================================================
+
+def due(base, now=None, cfg: dict = None) -> dict:
+    """{"due": bool, "why": str, "week": N or None, "mode": str}. Raises only on what it
+    cannot decide (the config key missing, two checklists for one day)."""
+    from modules.league_clock import league_tz
+    cfg = read_config(base) if cfg is None else cfg
+    mode = yb.auto_apply_mode(cfg)
+    now = _now(now)
+    out = {"due": False, "why": "", "week": None, "mode": mode}
+    if mode == "off":
+        out["why"] = "roster_moves.auto_apply is off: the checklist is for a person"
+        return out
+    week, cl = todays_checklist(base, now.date())
+    if cl is None:
+        out["why"] = (f"no checklist for {now.date()}: not a window day, or the nightly did not "
+                      "publish one")
+        return out
+    out["week"] = week
+    closes = _aware(cl["closes"], league_tz())
+    if now >= closes:
+        out["why"] = f"week {week}'s window closed at {cl['closes']}"
+        return out
+    if result_path(base, week).exists():
+        out["why"] = f"week {week}'s window has a bot run already ({RUNS_DIR.as_posix()}/week{week})"
+        return out
+    if mode == "on" and not cl.get("lines"):
+        out["why"] = f"week {week}'s checklist has no lines"
+        return out
+    out["due"] = True
+    out["why"] = (f"week {week}'s window ({cl['window']}): {len(cl.get('lines') or [])} line(s), "
+                  f"mode {mode}")
+    return out
+
+
+def _gh_output(pairs: dict) -> None:
+    path = os.environ.get("GITHUB_OUTPUT")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as f:
+        for k, v in pairs.items():
+            f.write(f"{k}={v}\n")
+
+
+# =============================================================================
+# run
+# =============================================================================
+
+def _team_keys(base, cfg: dict, lines: list) -> dict:
+    from modules.data_loader import team_key_managers
+    need = sorted({x["team"] for x in lines} | {cfg["commissioner"]})
+    return yb.team_keys_from(team_key_managers(base_path=base), managers=need)
+
+
+def _id_pairs(base) -> list:
+    from modules.move_ledger import yahoo_id_pairs
+    from modules.transaction_log import transactions
+    return [(n, y) for _src, n, y in yahoo_id_pairs(base, transactions(base))]
+
+
+def _league(oauth_file):
+    """The read-only API's League (as check_rosters.live_rosters builds it)."""
+    from modules.fetch_injury_statuses import OAuth2, YAHOO_API_AVAILABLE, get_league
+    from modules.yahoo_auth import build_oauth
+    if not YAHOO_API_AVAILABLE:
+        raise RuntimeError("yahoo_oauth / yahoo_fantasy_api are not installed")
+    p = Path(oauth_file)
+    if not p.is_file():
+        raise RuntimeError(f"no {p.name} (the read-only API's credentials)")
+    return get_league(build_oauth(str(p), OAuth2=OAuth2))
+
+
+def _rel(base, p) -> str:
+    try:
+        return Path(p).resolve().relative_to(Path(base).resolve()).as_posix()
+    except ValueError:
+        return Path(p).as_posix()
+
+
+def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None,
+        launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None,
+        confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S) -> dict:
+    """Apply week `week`'s checklist (see the module's doc). The keyword arguments after
+    `cfg` are the tests' fakes; the workflow passes none of them. Returns the result."""
+    from modules.league_clock import league_now
+    base = Path(base)
+    cfg = read_config(base) if cfg is None else cfg
+    d = due(base, now=now, cfg=cfg)
+    if not d["due"] or d["week"] != int(week):
+        print(f"bot: not due ({d['why'] or 'another week is due'})")
+        return {}
+    mode = d["mode"]
+    with open(base / "output" / f"move_checklist_week{int(week)}.json", encoding="utf-8") as f:
+        cl = json.load(f)
+    lines = list(cl.get("lines") or [])
+    out_dir = run_dir(base, week)
+    stamp = (now if isinstance(now, str) else (now or league_now()).isoformat(timespec="seconds"))
+    record = {"schema": SCHEMA, "week": int(week), "window": cl["window"], "mode": mode,
+              "status": "started", "started_at": stamp, "finished_at": None,
+              "checklist_built_at": cl.get("built_at"), "checklist_run_id": cl.get("run_id"),
+              "checklist_stopped": [{"team": s["team"], "reason": s["reason"]}
+                                    for s in cl.get("stopped") or []],
+              "page_check": None, "session_expired": "", "aborted": "", "lines": []}
+    # written FIRST: a run that dies after this is never run again (due() sees the file)
+    _write_json(result_path(base, week), record)
+
+    def finish(res=None, page_check=None, aborted=""):
+        if res is not None:
+            r = res.to_dict()
+            for x in r["lines"]:
+                x["screenshots"] = [_rel(base, p) for p in x["screenshots"]]
+                x["text"] = next((y.get("text") for y in lines if int(y["n"]) == x["n"]), "")
+            record.update({"session_expired": r["session_expired"], "lines": r["lines"],
+                           "aborted": r["aborted"] or aborted})
+        else:
+            record["aborted"] = aborted
+        record["page_check"] = page_check
+        record["status"] = "done"
+        record["finished_at"] = league_now().isoformat(timespec="seconds") if now is None else stamp
+        _write_json(result_path(base, week), record)
+        if res is not None:
+            for ln in yb.format_result(res):
+                print(ln)
+        if record["aborted"]:
+            print(f"bot: {record['aborted']}")
+        return record
+
+    # -- the ids, before anything opens: a name with no id, or two, refuses the run
+    try:
+        lines = yb.resolve_player_ids(lines, _id_pairs(base) if pairs is None else pairs)
+    except yb.PlayerIdError as e:
+        return finish(aborted=str(e))
+    try:
+        keys = _team_keys(base, cfg, lines) if key_managers is None else \
+            yb.team_keys_from(key_managers,
+                              managers=sorted({x["team"] for x in lines} | {cfg["commissioner"]}))
+    except (ValueError, KeyError) as e:
+        return finish(aborted=f"the team keys: {e}")
+
+    # -- the session (the secret); an expired or missing one stops every line
+    try:
+        st = yb.storage_state_from_env() if session is None else session
+    except yb.BotSessionExpired:
+        res = yb.ApplyResult(mode=mode, lines=[], session_expired=yb.FRESH_SIGNIN_TEXT)
+        for x in sorted(lines, key=lambda x: x["n"]):
+            res.lines.append(yb.LineResult(int(x["n"]), x["team"], x["phase"], x["player"],
+                                           x.get("entry"), yb.NOT_REACHED,
+                                           "the bot's session ran out: " + yb.FRESH_SIGNIN_TEXT))
+        return finish(res)
+    if read_roster is None:
+        try:
+            read_roster = yb.make_read_roster(_league(oauth), keys)
+        except Exception as e:                       # never the credentials' contents
+            return finish(aborted=f"the read-only API could not be reached ({type(e).__name__})")
+    bot = yb.YahooBot(mode=mode, team_keys=keys, out_dir=out_dir, pages=pages, launcher=launcher,
+                      window_date=cl["window"])
+    page_check = None
+    try:
+        bot.open_session(st)
+        if mode == "dry_run":
+            try:
+                shots = bot.page_check(cfg["commissioner"])
+                page_check = {"team": cfg["commissioner"], "ok": True, "reason": "",
+                              "screenshots": [_rel(base, p) for p in shots]}
+            except yb.BotSessionExpired:
+                page_check = {"team": cfg["commissioner"], "ok": False,
+                              "reason": yb.FRESH_SIGNIN_TEXT, "screenshots": []}
+                res = yb.ApplyResult(mode=mode, lines=[], session_expired=yb.FRESH_SIGNIN_TEXT)
+                for x in sorted(lines, key=lambda x: x["n"]):
+                    res.lines.append(yb.LineResult(int(x["n"]), x["team"], x["phase"], x["player"],
+                                                   x.get("entry"), yb.NOT_REACHED,
+                                                   "the bot's session ran out: " + yb.FRESH_SIGNIN_TEXT))
+                return finish(res, page_check)
+            except yb.BotError as e:
+                page_check = {"team": cfg["commissioner"], "ok": False,
+                              "reason": f"{type(e).__name__}: {e}", "screenshots": []}
+        res = yb.apply_lines(lines, mode, read_roster, bot, confirm_reads=confirm_reads,
+                             confirm_wait_s=confirm_wait_s)
+    finally:
+        bot.close()
+    return finish(res, page_check)
+
+
+# =============================================================================
+# the issue
+# =============================================================================
+
+def issue_title(record: dict) -> str:
+    wd = date.fromisoformat(record["window"])
+    return f"Yahoo bot: week {record['week']} window ({wd:%a %m-%d})"
+
+
+def _shot_links(paths, repo_url: str) -> str:
+    if not paths:
+        return ""
+    return " " + " ".join(f"[screenshot {i}]({repo_url}/blob/main/{p})" for i, p in enumerate(paths, 1))
+
+
+def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "success") -> str:
+    mode = record["mode"]
+    head, say = MODE_WORDS[mode]
+    out = [f"**{head}** (`roster_moves.auto_apply` = `{mode}`): {say}", ""]
+    if record.get("status") != "done":
+        out += ["**The bot's run stopped before it finished** (see the run log). It will not run "
+                "again for this window. **A person checks every line below in Yahoo.**", ""]
+    if record.get("session_expired"):
+        out += [f"**{record['session_expired']}**", "",
+                "Then paste the new session into the `YAHOO_BOT_SESSION` secret (the script prints "
+                "the steps). If Yahoo asked the runner itself to verify (a new address), that is a "
+                "decision for Nick, not a retry.", ""]
+    if record.get("aborted"):
+        out += [f"**Stopped:** {record['aborted']}", ""]
+    pc = record.get("page_check")
+    if pc:
+        if pc["ok"]:
+            out += [f"Page check: {pc['team']}'s Edit Roster, Add Player and Drop Player pages "
+                    f"opened as the bot, with today's date.{_shot_links(pc['screenshots'], repo_url)}", ""]
+        else:
+            out += [f"**Page check failed** ({pc['team']}'s pages): {pc['reason']}", ""]
+    lines = record.get("lines") or []
+    if lines:
+        out.append("**The checklist, line by line:**")
+        for x in lines:
+            word = STATUS_WORDS.get(x["status"], x["status"])
+            text = x.get("text") or f"{x['team']}: {x['phase']} {x['player']}"
+            reason = ""
+            if x["status"] in (yb.STOPPED, yb.NOT_REACHED) or \
+                    (x["status"] == yb.DRY_RUN and x["reason"] != "walked to the submit; nothing submitted"):
+                reason = f" -- {x['reason']}"
+            out.append(f"{x['n']}. **{word}:** {text}{reason}{_shot_links(x['screenshots'], repo_url)}")
+        out.append("")
+    elif record.get("status") == "done" and not record.get("aborted"):
+        out += ["The checklist has no lines for the bot.", ""]
+    left = [x for x in lines if x["status"] in (yb.STOPPED, yb.NOT_REACHED, yb.DRY_RUN)]
+    stopped_teams = record.get("checklist_stopped") or []
+    if mode == "on" and (left or stopped_teams or record.get("status") != "done"):
+        out.append("**Still for a person, in the checklist's order:**")
+        out += [f"- {x['n']}. {x.get('text') or x['player']}" for x in left]
+        out += [f"- {s['team']} (stopped in the checklist itself): {s['reason']}" for s in stopped_teams]
+        out.append("")
+    elif stopped_teams:
+        out.append("Stopped in the checklist itself (the bot never had these):")
+        out += [f"- {s['team']}: {s['reason']}" for s in stopped_teams]
+        out.append("")
+    if committed != "success":
+        out += ["The run's result and screenshots were **not** committed to the private repo "
+                f"(commit step: {committed}); the screenshot links may not open.", ""]
+    res = yb.ApplyResult(mode=mode, lines=[yb.LineResult(x["n"], x["team"], x["phase"], x["player"],
+                                                         x.get("entry"), x["status"], x["reason"])
+                                           for x in lines],
+                         session_expired=record.get("session_expired") or "",
+                         aborted=record.get("aborted") or "")
+    out += ["<details><summary>The bot's log</summary>", "", "```"] + yb.format_result(res) + \
+           ["```", "", "</details>", "", f"Run: {run_url}"]
+    return "\n".join(out) + "\n"
+
+
+def write_issue(base, week: int, *, run_url: str, repo_url: str, title_out, body_out,
+                committed: str = "success") -> None:
+    p = result_path(base, week)
+    if not p.is_file():
+        record = {"week": int(week), "mode": read_config(base)["roster_moves"]["auto_apply"],
+                  "status": "missing", "lines": [], "aborted": "the bot left no result file"}
+        with open(Path(base) / "output" / f"move_checklist_week{int(week)}.json", encoding="utf-8") as f:
+            record["window"] = json.load(f)["window"]
+    else:
+        with open(p, encoding="utf-8") as f:
+            record = json.load(f)
+    Path(title_out).write_text(issue_title(record) + "\n", encoding="utf-8")
+    Path(body_out).write_text(issue_body(record, run_url=run_url, repo_url=repo_url,
+                                         committed=committed), encoding="utf-8")
+
+
+# =============================================================================
+# the command line
+# =============================================================================
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="The Yahoo bot's run at a Monday window (G3b).")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("due", help="is the bot due now? (writes due=, week=, mode= under the workflow)")
+    a.add_argument("--base-path", default=".")
+    a.add_argument("--now", help="an ISO time on the league clock (tests and by hand)")
+    a = sub.add_parser("run", help="apply the window's checklist")
+    a.add_argument("--base-path", default=".")
+    a.add_argument("--week", type=int, required=True)
+    a.add_argument("--oauth", required=True, help="the read-only API's oauth2.json")
+    a = sub.add_parser("issue", help="write the window's issue title and body")
+    a.add_argument("--base-path", default=".")
+    a.add_argument("--week", type=int, required=True)
+    a.add_argument("--run-url", required=True)
+    a.add_argument("--repo-url", required=True)
+    a.add_argument("--committed", default="success")
+    a.add_argument("--title-out", required=True)
+    a.add_argument("--body-out", required=True)
+    args = ap.parse_args(argv)
+    if args.cmd == "due":
+        d = due(args.base_path, now=args.now)
+        print(f"bot: {'due' if d['due'] else 'not due'}: {d['why']}")
+        _gh_output({"due": str(d["due"]).lower(), "week": d["week"] or "", "mode": d["mode"]})
+        return 0
+    if args.cmd == "run":
+        run(args.base_path, args.week, oauth=args.oauth)
+        return 0
+    write_issue(args.base_path, args.week, run_url=args.run_url, repo_url=args.repo_url,
+                title_out=args.title_out, body_out=args.body_out, committed=args.committed)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -46,6 +46,15 @@
 #     report Out Yahoo does not show, one per player per game) and o-no-entry
 #     (the O-past-3-games nudge, nightly, one per player).
 #
+# G3b (claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md): THE YAHOO BOT. On a window
+# Monday's nightly, after the night's state commit (which carries the day's checklist),
+# the run job's "Yahoo bot" steps apply the checklist (scripts/bot_apply.py, config
+# roster_moves.auto_apply: off / dry_run / on), commit output/bot_runs/, and open the
+# window's bot-run issue. Inside the run job: the one concurrency group, no firing of
+# its own. Soft (continue-on-error): the night never fails for the bot.
+#   YAHOO_BOT_SESSION  the bot account's saved sign-in (scripts/bot_login.py), for the
+#                      bot's step only
+#
 # H52 (claude/HANDOFF_52_CLOSING_AT_CLOSE_2026-11-17.md; Nick, 11-17):
 #   - THE CLOSING RUN: a pre-tip firing the guard marks closing=true (the first
 #     firings in the 30 minutes after Monday's window closes, while the week's
@@ -634,6 +643,103 @@ jobs:
           GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
           GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
         run: python scripts/gm_pack.py --push
+
+      # -- G3b, the Yahoo bot (claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md): on a
+      #    window Monday's nightly, after this run committed the day's checklist (step 5b),
+      #    the bot applies it, or in dry_run walks it to each submit. It runs INSIDE this
+      #    job, so it holds the one newsletter-state concurrency group, and it fires only
+      #    when the nightly did: no firing, no cron-job.org job, no workflow of its own.
+      #    bot_apply.py due decides (roster_moves.auto_apply not off; a checklist whose
+      #    window is today; the window open; this window not run before). Soft: a bot
+      #    failure never fails the night; it reports on its own issue (bot-run).
+      - name: "Yahoo bot: due?"
+        id: bot-due
+        if: inputs.mode == 'nightly' && steps.run.outcome == 'success' && steps.commit-state.outcome == 'success'
+        continue-on-error: true
+        working-directory: engine
+        run: python scripts/bot_apply.py due --base-path .
+
+      - name: "Yahoo bot: Playwright and Chromium (measured)"
+        id: bot-install
+        if: steps.bot-due.outputs.due == 'true'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          s=$(date +%s)
+          {
+            python -m pip install -q "playwright>=1.40,<2" && python -m playwright install --with-deps chromium
+          } 2>&1 | tail -n 5 | tee "$RUNNER_TEMP/bot-install.log"
+          rc=${PIPESTATUS[0]}
+          echo "bot install: $(( $(date +%s) - s )) s"
+          exit "$rc"
+
+      - name: "Yahoo bot: the checklist"
+        id: bot
+        if: steps.bot-due.outputs.due == 'true' && steps.bot-install.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: engine
+        env:
+          YAHOO_BOT_SESSION: ${{ secrets.YAHOO_BOT_SESSION }}
+          BOT_WEEK: ${{ steps.bot-due.outputs.week }}
+        run: |
+          s=$(date +%s)
+          python scripts/bot_apply.py run --base-path . --week "$BOT_WEEK" --oauth oauth2.json 2>&1 | tee "$RUNNER_TEMP/bot.log"
+          rc=${PIPESTATUS[0]}
+          echo "bot run: $(( $(date +%s) - s )) s"
+          exit "$rc"
+
+      # the bot's result and screenshots (output/bot_runs/, state): copied back and
+      # committed on their own, after the night's commit; never the session
+      - name: "Yahoo bot: commit its result"
+        id: bot-commit
+        if: always() && steps.bot-due.outputs.due == 'true'
+        continue-on-error: true
+        working-directory: engine
+        run: |
+          {
+            python scripts/state_overlay.py out --state-dir ../state || exit 1
+            cd ../state
+            git config user.name "newsletter-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if git diff --cached --quiet; then echo "the bot wrote no state file"; exit 1; fi
+            git commit -q -m "bot run $RUN_ID" -m "$RUN_URL"
+            if git push -q origin HEAD; then echo "bot run committed: $(git rev-parse --short HEAD)"; exit 0; fi
+            b="rescue/run-$RUN_ID-bot"
+            git push -q origin "HEAD:refs/heads/$b"
+            echo "the private repo moved: the bot's run is on branch $b, not merged; ask before merging it"
+            exit 1
+          } 2>&1 | tee "$RUNNER_TEMP/bot-commit.log"
+          exit "${PIPESTATUS[0]}"
+
+      # one issue per window (label bot-run, matched by its title), whatever the bot did:
+      # dry_run says what it would have done; on, what it applied and what is left for a
+      # person; an expired session says to sign in again
+      - name: "Yahoo bot: the window's issue"
+        if: always() && steps.bot-due.outputs.due == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT_WEEK: ${{ steps.bot-due.outputs.week }}
+          COMMITTED: ${{ steps.bot-commit.outcome }}
+        run: |
+          # the venv's python: bot_apply imports the engine's modules (pandas and the rest)
+          python engine/scripts/bot_apply.py issue --base-path engine --week "$BOT_WEEK" \
+            --run-url "$RUN_URL" --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --committed "$COMMITTED" \
+            --title-out "$RUNNER_TEMP/bot_title.txt" --body-out "$RUNNER_TEMP/bot_body.md"
+          title="$(cat "$RUNNER_TEMP/bot_title.txt")"
+          echo "$title"
+          gh label create bot-run --repo "$GITHUB_REPOSITORY" --color 5319E7 \
+            --description "The Yahoo bot's run at a Monday window (dry run or on)" --force
+          n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label bot-run --state all --limit 100 \
+                --json number,title --jq '.[] | "\(.number)\t\(.title)"' | awk -F'\t' -v t="$title" '$2 == t {print $1; exit}')"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/bot_body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label bot-run \
+              --body-file "$RUNNER_TEMP/bot_body.md"
+          fi
 
       # -- the failure issue: one open at a time; the next good run closes it
       # -- step 3a: the entry's effect, once the refresh has priced (or not)

@@ -3,8 +3,10 @@ claude/SELF_RUNNING_DESIGN.md s.6.5 and s.10 invariant 15).
 
 No network, no Playwright: everything runs through the driver's page interface with a
 recording fake page and a fake Yahoo (the rosters the read-only API would return). The
-page table here is a FAKE (host fy.example); the real BOT_PAGES stays placeholders until
-Nick's recon.
+page table here is a FAKE (host fy.example, one page per team). G3b filled the real
+BOT_PAGES from Nick's recon: tests/test_bot_pages.py runs it through the guard and
+against fakes of the recon's three forms; G3a's placeholder refusals run here on
+yb.placeholder_pages().
 
 Pinned:
   - the allowlist: a URL outside it raises before it happens; a submit outside the four
@@ -13,7 +15,8 @@ Pinned:
     unconfirmed line with the rest not_reached; never a second submit; dry_run submits
     nothing; off does nothing; a captcha or sign-in page stops the run with
     BotSessionExpired's text;
-  - BOT_PAGES: every value a placeholder that raises BotNotConfigured naming bot_recon.py;
+  - the unfilled table (placeholder_pages): every value raises BotNotConfigured naming
+    bot_recon.py;
   - secrets: the session is never logged, printed, put in a result or a screenshot's
     folder; every log/print call in the bot's three files is checked.
 """
@@ -36,14 +39,14 @@ TEAM_KEYS = {"Nick": "478.l.16778.t.1", "Hayden": "478.l.16778.t.2",
 TEAM_OF_ID = {"1": "Nick", "2": "Hayden", "3": "Garrett", "4": "Benton"}
 
 FAKE_PAGES = {
-    "edit_rosters_url": "https://fy.example/l/{league_id}/edit/{team_id}",
     "allowed_url_patterns": [r"https://fy\.example/l/{league_id}/edit/{team_id}"],
+    "landing_url_patterns": [],
     "write_url_patterns": [r"https://fy\.example/l/{league_id}/save"],
     "session_expired_url_patterns": [r"/challenge"],
     "session_expired_text": ["Verify it's you"],
-    "edit_rosters_marker": "#edit-rosters",
-    "team_marker": "#team-{team_id}",
-    "actions": {a: {"steps": [{"do": "click", "selector": "#row-{player}"},
+    "actions": {a: {"page": "https://fy.example/l/{league_id}/edit/{team_id}",
+                    "marker": "#team-{team_id}",
+                    "steps": [{"do": "click", "selector": "#row-{player}"},
                               {"do": "select", "selector": "#pos-{team_id}", "value": a}],
                     "submit": f"#save-{a}-{{player}}"} for a in yb.ACTIONS},
 }
@@ -99,6 +102,7 @@ class FakePage:
         self.raise_on_click = set(raise_on_click)        # a step's selector that isn't there
         self.missing_team_marker = missing_team_marker
         self.closed = False
+        self.waits = []
 
     def goto(self, url):
         self.navigations.append(url)
@@ -140,6 +144,21 @@ class FakePage:
 
     def wait_for(self, selector):
         self.steps.append(("wait", selector))
+
+    def tick(self, selector):
+        self.steps.append(("tick", selector))
+
+    def value_of(self, selector):
+        return "1"
+
+    def is_checked(self, selector):
+        return True
+
+    def count(self, selector):
+        return 1
+
+    def wait(self, ms):
+        self.waits.append(ms)
 
     def submit(self, selector):
         m = re.match(r"#save-(il_place|drop|add|il_activate)-(.+)$", selector)
@@ -210,31 +229,30 @@ def _leaves(v):
         yield v
 
 
-def test_every_bot_pages_value_is_a_placeholder_never_a_guess():
-    leaves = list(_leaves(yb.BOT_PAGES))
-    assert len(leaves) == 7 + len(yb.ACTIONS)
+def test_the_unfilled_table_is_every_value_a_placeholder():
+    leaves = list(_leaves(yb.placeholder_pages()))
+    assert len(leaves) == 5 + len(yb.ACTIONS)
     assert all(isinstance(v, yb.Placeholder) for v in leaves)
-    assert set(yb.BOT_PAGES["actions"]) == set(yb.ACTIONS)
+    assert set(yb.placeholder_pages()["actions"]) == set(yb.ACTIONS)
 
 
-@pytest.mark.parametrize("key", ["edit_rosters_url", "allowed_url_patterns", "write_url_patterns",
-                                 "session_expired_url_patterns", "session_expired_text",
-                                 "edit_rosters_marker", "team_marker"])
+@pytest.mark.parametrize("key", ["allowed_url_patterns", "landing_url_patterns", "write_url_patterns",
+                                 "session_expired_url_patterns", "session_expired_text"])
 def test_a_placeholder_raises_bot_not_configured_naming_bot_recon(key):
     with pytest.raises(yb.BotNotConfigured, match=r"bot_recon\.py"):
-        yb.BotPages().get(key)
+        yb.BotPages(yb.placeholder_pages()).get(key)
 
 
 @pytest.mark.parametrize("action", yb.ACTIONS)
 def test_each_actions_placeholder_raises(action):
     with pytest.raises(yb.BotNotConfigured, match=r"bot_recon\.py"):
-        yb.BotPages().action(action)
+        yb.BotPages(yb.placeholder_pages()).action(action)
 
 
 def test_the_unconfigured_driver_raises_before_any_navigation(tmp_path):
     page = FakePage(FakeYahoo(rosters()))
     b = yb.YahooBot(mode="dry_run", team_keys=TEAM_KEYS, out_dir=tmp_path,
-                    launcher=lambda s, d: page)
+                    launcher=lambda s, d: page, pages=yb.placeholder_pages())
     b.open_session(session())
     with pytest.raises(yb.BotNotConfigured, match=r"bot_recon\.py"):
         b.edit_rosters("Nick")
@@ -244,7 +262,8 @@ def test_the_unconfigured_driver_raises_before_any_navigation(tmp_path):
 def test_apply_lines_with_unconfigured_pages_stops_the_run_and_submits_nothing(tmp_path):
     y = FakeYahoo(rosters())
     page = FakePage(y)
-    b = yb.YahooBot(mode="on", team_keys=TEAM_KEYS, out_dir=tmp_path, launcher=lambda s, d: page)
+    b = yb.YahooBot(mode="on", team_keys=TEAM_KEYS, out_dir=tmp_path, launcher=lambda s, d: page,
+                    pages=yb.placeholder_pages())
     b.open_session(session())
     res = run([L(1, "Nick", "drop", "Mikal Bridges"), L(2, "Hayden", "drop", "Bam Adebayo")], "on", y, b)
     assert statuses(res) == [(1, "stopped"), (2, "not_reached")]
@@ -306,6 +325,7 @@ def test_a_form_outside_the_four_actions_raises():
 def test_a_submit_outside_the_allowlist_raises_before_the_click(tmp_path):
     b, page, _ = bot(tmp_path, FakeYahoo(rosters()))
     b.edit_rosters("Nick")
+    b.page.goto("https://fy.example/l/16778/edit/1")
     f = {**yb.team_fields(TEAM_KEYS["Nick"]), "player": "Desmond Bane"}
     with pytest.raises(yb.NotAllowed):
         b.page.submit("trade", "#save-drop-Desmond Bane", f)
@@ -317,6 +337,7 @@ def test_a_submit_outside_the_allowlist_raises_before_the_click(tmp_path):
 def test_a_step_that_lands_off_the_allowlist_stops(tmp_path):
     b, page, _ = bot(tmp_path, FakeYahoo(rosters()))
     b.edit_rosters("Nick")
+    b.page.goto("https://fy.example/l/16778/edit/1")
     page._url = "https://fy.example/l/16778/settings"          # a click that navigated away
     with pytest.raises(yb.PageMismatch):
         b.page.step("click", "#x")
@@ -376,11 +397,14 @@ def test_team_keys_are_checked():
 # the driver
 # =============================================================================
 
-def test_edit_rosters_checks_the_page_and_the_team(tmp_path):
+def test_an_action_checks_its_page_shows_the_team(tmp_path):
+    # G3b: edit_rosters chooses the team; each action opens its own page and checks it
     b, page, _ = bot(tmp_path, FakeYahoo(rosters()), missing_team_marker=True)
+    b.edit_rosters("Nick")
+    assert page.navigations == []
     with pytest.raises(yb.PageMismatch, match="Nick"):
-        b.edit_rosters("Nick")
-    assert page.navigations == ["https://fy.example/l/16778/edit/1"]
+        b.drop("Mikal Bridges")
+    assert page.navigations == ["https://fy.example/l/16778/edit/1"] and page.submits == []
 
 
 def test_an_action_needs_an_open_page_and_a_team(tmp_path):
@@ -689,7 +713,7 @@ def test_no_secret_reaches_the_log_the_result_or_the_screenshots(tmp_path, caplo
 
 
 BOT_FILES = [ROOT / "modules" / "yahoo_bot.py", ROOT / "scripts" / "bot_login.py",
-             ROOT / "scripts" / "bot_recon.py"]
+             ROOT / "scripts" / "bot_recon.py", ROOT / "scripts" / "bot_apply.py"]
 SECRETISH = re.compile(r"storage|cookie|secret|session_text|state$|^state|raw", re.I)
 LOG_METHODS = {"debug", "info", "warning", "warn", "error", "exception", "critical", "log"}
 

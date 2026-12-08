@@ -16,9 +16,9 @@ THE PIECES
                     Playwright exists; Playwright is imported lazily, inside the launcher,
                     so this module and its tests import without it.
     BOT_PAGES       the ONE table of Yahoo's page details (URLs, selectors, the steps of
-                    each action). Every value is a named placeholder until Nick's recon
-                    (scripts/bot_recon.py) and G3b fill it in; reading a placeholder
-                    raises BotNotConfigured. Yahoo's markup is never guessed here.
+                    each action), filled by G3b from Nick's recon (scripts/bot_recon.py).
+                    Nothing in it is a guess at Yahoo's markup. placeholder_pages() is
+                    G3a's unfilled form: reading a placeholder raises BotNotConfigured.
     Allowlist       invariant 15: every navigation and every submit goes through it.
                     Only the Edit Rosters addresses and its four actions (IL placement,
                     drop, add, IL activation) pass; anything else raises BEFORE it
@@ -40,9 +40,20 @@ MODES (config roster_moves.auto_apply, required; G3b adds the key)
     "dry_run"  walks to each submit, screenshots it, submits nothing.
     "on"       submits, then confirms through the API.
 
-WHAT G3a DOES NOT DO (G3b): fill BOT_PAGES from the recon, the workflow and the 12:01
-firing, the ledger's queued-move kind, the checklist hookup, the config key, the issue
-on a stopped line, the rollout (dry_run, the Benton test move, on).
+G3b (2026-12-07; claude/HANDOFF_G3B_YAHOO_BOT_WIRING_2026-12-07.md) filled BOT_PAGES from
+Nick's recon of the four Commissioner pages (_to_delete/g3/recon), and wired the bot:
+    - three pages, not one: Edit Roster (lineup and IL slots, today's), Add Player, Drop
+      Player, each a server-rendered POST form keyed by the Yahoo player id ({player_id});
+    - each action checks its form's hidden date is the window day ({date}) before it
+      touches anything, and REQUIRES the player's own control (the race: a player another
+      team added is not in Add Player's list, so the line stops before any submit);
+    - the ids come from move_ledger.yahoo_id_pairs (PLAYERLIST, then the transaction log):
+      a name with no id, or with two, RAISES (resolve_player_ids);
+    - read_roster through the read-only API (make_read_roster), with each player's id;
+    - every wait while a page is open goes through the page (YahooBot.wait ->
+      page.wait_for_timeout), never time.sleep: Playwright's sync API answers the guarded
+      router only inside a Playwright call (the stall bot_recon met, 0b5babf);
+    - scripts/bot_apply.py runs it from the window-day nightly (run.yml) and opens the issue.
 """
 
 from __future__ import annotations
@@ -101,7 +112,12 @@ STATUSES = (APPLIED, SKIPPED, STOPPED, NOT_REACHED, DRY_RUN)
 CONFIRM_READS = 4
 CONFIRM_WAIT_S = 5.0
 
-STEP_KINDS = ("click", "fill", "select", "wait")              # the steps an action may take
+# The steps an action may take. G3b added four for the recon's forms:
+#   tick     check a checkbox (Drop Player's dpids[])
+#   expect   the control's value is `value` ("checked" for a checkbox); else PageMismatch
+#   require  the selector is on the page now (no waiting); else PageMismatch with `why`
+#   count    exactly `value` elements match (e.g. one ticked drop box, never two)
+STEP_KINDS = ("click", "fill", "select", "wait", "tick", "expect", "require", "count")
 
 # =============================================================================
 # errors
@@ -237,44 +253,142 @@ def _ph(key: str, what: str) -> Placeholder:
 
 # Template fields a URL, pattern or selector may use (from the team's Yahoo key, e.g.
 # 478.l.16778.t.1): {game_id} 478, {league_id} 16778, {league_key} 478.l.16778,
-# {team_id} 1, {team_key} 478.l.16778.t.1; and in an action's selectors {player}.
-#
-# Filled by G3b from Nick's recon (scripts/bot_recon.py's RECON_SUMMARY.md). NOTHING
-# here may be a guess at Yahoo's markup: a value goes in only from what the recon saw.
-BOT_PAGES = {
-    "edit_rosters_url": _ph(
-        "edit_rosters_url",
-        "the Commissioner -> Edit Rosters address for one team (a template: {league_id}, "
-        "{team_id} ...)"),
-    "allowed_url_patterns": _ph(
-        "allowed_url_patterns",
-        "regular expressions, every page the bot may be on: the Edit Rosters page and any "
-        "page its four actions pass through ({league_id}; {team_id} matches any of the "
-        "league's teams); https only"),
-    "write_url_patterns": _ph(
-        "write_url_patterns",
-        "regular expressions, the only addresses a write request (POST and the like) may "
-        "go to: the four actions' form targets"),
-    "session_expired_url_patterns": _ph(
-        "session_expired_url_patterns",
-        "regular expressions for the sign-in, captcha and verification pages, beyond "
-        f"{SIGNIN_HOST} (always one)"),
-    "session_expired_text": _ph(
-        "session_expired_text",
-        "text that only a sign-in, captcha or verification page shows"),
-    "edit_rosters_marker": _ph(
-        "edit_rosters_marker",
-        "a selector present only on the Edit Rosters page"),
-    "team_marker": _ph(
-        "team_marker",
-        "a selector (template, {team_id}/{team_key}) proving the page shows that team"),
-    "actions": {
+# {team_id} 1, {team_key} 478.l.16778.t.1; and in an action: {player} (the checklist's
+# name), {player_id} (his Yahoo id, resolve_player_ids) and {date} (the window day,
+# YYYY-MM-DD: every form carries today's date in a hidden input, and the bot refuses a
+# form whose date isn't the window's).
+TEMPLATE_FIELDS = ("game_id", "league_id", "league_key", "team_id", "team_key", "player",
+                   "player_id", "date")
+_FIELD_RE = re.compile(r"\{(" + "|".join(TEMPLATE_FIELDS) + r")\}")
+
+_TABLE_KEYS = ("allowed_url_patterns", "landing_url_patterns", "write_url_patterns",
+               "session_expired_url_patterns", "session_expired_text")
+
+
+def placeholder_pages() -> dict:
+    """G3a's unfilled table: every value a named placeholder (reading one raises
+    BotNotConfigured). Kept for the tests of that refusal; BOT_PAGES is the real one."""
+    what = {
+        "allowed_url_patterns": "regular expressions, every page the bot may open ({league_id}; "
+                                "{team_id} matches any of the league's teams); https only",
+        "landing_url_patterns": "regular expressions, the pages a submit may land on (the league's "
+                                "own pages); [] if none beyond the allowed ones",
+        "write_url_patterns": "regular expressions, the only addresses a write request (POST and "
+                              "the like) may go to: the actions' form targets",
+        "session_expired_url_patterns": "regular expressions for the sign-in, captcha and "
+                                        f"verification pages, beyond {SIGNIN_HOST} (always one)",
+        "session_expired_text": "text that only a sign-in, captcha or verification page shows",
+    }
+    table = {k: _ph(k, what[k]) for k in _TABLE_KEYS}
+    table["actions"] = {
         a: _ph(f"actions.{a}",
-               "{'steps': [{'do': 'click'|'fill'|'select'|'wait', 'selector': ..., "
-               "'value': ...}], 'submit': <the selector that saves>} -- selectors may use "
-               "{player}")
-        for a in ACTIONS},
+               "{'page': <url>, 'marker': <selector>, 'steps': [{'do': ..., 'selector': ..., "
+               "'value': ...}], 'submit': <the selector that saves>}")
+        for a in ACTIONS}
+    return table
+
+
+# ---------------------------------------------------------------------------
+# BOT_PAGES: filled by G3b from Nick's recon, 2026-12-07 (scripts/bot_recon.py's captures of
+# Commissioner -> Edit Rosters and its three pages for Luka my Balls, team 1; read on his
+# machine, never copied). What the recon showed, and nothing else:
+#   - Edit Rosters (/nba/16778/editrosters) is only the list of teams; each team has three
+#     pages, each a server-rendered form POSTing to its own address, with hidden stage
+#     (1), crumb and date (YYYY-MM-DD, today) inputs, a hidden input "s", and the save
+#     button a#ysf-commish-form-submit (an <a href="#">) inside the form:
+#       /nba/16778/<team_id>/commisheditroster   form#edit-commisheditroster-form:
+#           one <select name="<player id>"> per player; options are his positions, BN,
+#           and "IL" only when he may take an IL slot (the two in Nick's IL showed it,
+#           selected; no other player had it)
+#       /nba/16778/<team_id>/commishaddplayer    form#edit-commishaddplayer-form:
+#           a search box (apid-input) and a hidden <select id="apid" name="apid"> of every
+#           addable player, value = player id, none selected
+#       /nba/16778/<team_id>/commishdropplayer   form#edit-commishdropplayer-form:
+#           <input type="checkbox" name="dpids[]" value="<player id>">, none ticked
+#   - Nick (12-07): adds and drops go through Add Player / Drop Player; Edit Roster only
+#     changes the current day's lineup, IL slots included. Yahoo's own text there: an add
+#     or a drop overwrites lineup changes already made for later days.
+# Selectors are by id, name and value only, never by visible text or position. Where a
+# submit lands is not in the recon (no submit was made): landing_url_patterns are the
+# league's own pages the forms link to (commishhome, editrosters) and the team's pages;
+# the first "on" window shows which (G3b result s.1).
+# ---------------------------------------------------------------------------
+_HOST = r"https://basketball\.fantasysports\.yahoo\.com"
+_ACTION_PATHS = ("commisheditroster", "commishaddplayer", "commishdropplayer")
+_PAGE = "https://basketball.fantasysports.yahoo.com/nba/{league_id}/{team_id}/%s"
+_FORM = "form#edit-%s-form"
+_SUBMIT = _FORM + " a#ysf-commish-form-submit"
+_MARKER = _FORM + '[action="/nba/{league_id}/{team_id}/%s"]'
+
+
+def _date_step(path: str) -> dict:
+    return {"do": "expect", "selector": (_FORM % path) + ' input[name="date"]', "value": "{date}"}
+
+
+def _lineup_action(slot: str, why: str) -> dict:
+    p = "commisheditroster"
+    sel = (_FORM % p) + ' select[name="{player_id}"]'
+    return {"page": _PAGE % p, "marker": _MARKER % (p, p),
+            "steps": [_date_step(p),
+                      {"do": "require", "selector": sel + f' option[value="{slot}"]', "why": why},
+                      {"do": "select", "selector": sel, "value": slot},
+                      {"do": "expect", "selector": sel, "value": slot}],
+            "submit": _SUBMIT % p}
+
+
+BOT_PAGES = {
+    "allowed_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/(?:%s)" % "|".join(_ACTION_PATHS)],
+    "landing_url_patterns": [
+        _HOST + r"/nba/{league_id}/(?:commishhome|editrosters)(?:\?[^#\s]*)?",
+        _HOST + r"/nba/{league_id}/{team_id}(?:/(?:%s))?(?:\?[^#\s]*)?" % "|".join(_ACTION_PATHS)],
+    "write_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/(?:%s)" % "|".join(_ACTION_PATHS)],
+    # the sign-in host always counts (SIGNIN_HOST). The bot is a Gmail address signed in
+    # through Google (2fe4023): a runner sent to Google is the same stop (the handoff, s.2.6).
+    # No captcha page has been seen, so no text yet.
+    "session_expired_url_patterns": [r"^https://accounts\.google\.com/"],
+    "session_expired_text": [],
+    "actions": {
+        "il_place": _lineup_action(
+            "IL", "Yahoo offers {player} no IL slot today (not IL-eligible, or both slots full)"),
+        "il_activate": _lineup_action(
+            "BN", "Yahoo offers {player} no bench seat on Edit Roster"),
+        "drop": {
+            "page": _PAGE % "commishdropplayer",
+            "marker": _MARKER % ("commishdropplayer", "commishdropplayer"),
+            "steps": [_date_step("commishdropplayer"),
+                      {"do": "require", "selector": (_FORM % "commishdropplayer")
+                       + ' input[name="dpids[]"][value="{player_id}"]',
+                       "why": "{player} is not on Yahoo's Drop Player list for this team"},
+                      {"do": "count", "selector": (_FORM % "commishdropplayer")
+                       + ' input[name="dpids[]"]:checked', "value": "0"},
+                      {"do": "tick", "selector": (_FORM % "commishdropplayer")
+                       + ' input[name="dpids[]"][value="{player_id}"]'},
+                      {"do": "expect", "selector": (_FORM % "commishdropplayer")
+                       + ' input[name="dpids[]"][value="{player_id}"]', "value": "checked"},
+                      {"do": "count", "selector": (_FORM % "commishdropplayer")
+                       + ' input[name="dpids[]"]:checked', "value": "1"}],
+            "submit": _SUBMIT % "commishdropplayer"},
+        "add": {
+            "page": _PAGE % "commishaddplayer",
+            "marker": _MARKER % ("commishaddplayer", "commishaddplayer"),
+            "steps": [_date_step("commishaddplayer"),
+                      {"do": "require", "selector": (_FORM % "commishaddplayer")
+                       + ' select#apid option[value="{player_id}"]',
+                       "why": "{player} is not in Yahoo's list of players this team can add: "
+                              "another team may have added him first (a lost race; rule 10 "
+                              "reserves him). Not retried"},
+                      {"do": "select", "selector": (_FORM % "commishaddplayer") + " select#apid",
+                       "value": "{player_id}"},
+                      {"do": "expect", "selector": (_FORM % "commishaddplayer") + " select#apid",
+                       "value": "{player_id}"}],
+            "submit": _SUBMIT % "commishaddplayer"},
+    },
 }
+
+# The form's hidden stage input: 1 on every page the recon saw. A submit that lands on
+# the same form at another stage means Yahoo wants a second step (a confirm, or a drop
+# for a full roster): the bot never takes it; the line stops and a person finishes.
+STAGE_SELECTOR = 'input[name="stage"]'
 
 
 def _need(value, key: str):
@@ -302,12 +416,16 @@ def team_fields(team_key: str) -> dict:
 
 
 def _fill(template: str, fields: dict) -> str:
-    """{name} replaced for the known fields only; braces in CSS stay as they are."""
+    """{name} replaced for the known fields only; braces in CSS stay as they are. A
+    field the call cannot fill (no player id, no window date) raises."""
     out = str(template)
     for k, v in fields.items():
-        out = out.replace("{" + k + "}", str(v))
-    if re.search(r"\{(game_id|league_id|league_key|team_id|team_key|player)\}", out):
-        raise BotNotConfigured(f"template {template!r} has a field this call cannot fill")
+        if v is not None:
+            out = out.replace("{" + k + "}", str(v))
+    m = _FIELD_RE.search(out)
+    if m:
+        raise BotNotConfigured(f"template {template!r} needs {{{m.group(1)}}}, which this call "
+                               "does not have")
     return out
 
 
@@ -320,9 +438,6 @@ class BotPages:
     def get(self, key: str):
         return _need(self.table.get(key), key)
 
-    def edit_rosters_url(self, fields: dict) -> str:
-        return _fill(self.get("edit_rosters_url"), fields)
-
     def action(self, action: str) -> dict:
         if action not in ACTIONS:
             raise NotAllowed(f"{action!r} is not one of the bot's four actions {ACTIONS}")
@@ -332,10 +447,18 @@ class BotPages:
                 or not isinstance(spec.get("submit"), str) or not spec["submit"]:
             raise BotNotConfigured(f"BOT_PAGES['actions'][{action!r}] needs 'steps' (a list) "
                                    "and 'submit' (a selector)")
+        for k in ("page", "marker"):
+            if not isinstance(spec.get(k), str) or not spec[k]:
+                raise BotNotConfigured(f"BOT_PAGES['actions'][{action!r}] needs {k!r}: the "
+                                       "action's own page (a URL template) and the selector "
+                                       "proving it shows that team's form")
         for st in spec["steps"]:
             if not isinstance(st, dict) or st.get("do") not in STEP_KINDS or not st.get("selector"):
                 raise BotNotConfigured(f"BOT_PAGES['actions'][{action!r}] has a step that is not "
                                        f"one of {STEP_KINDS} with a selector: {st!r}")
+            if st["do"] in ("select", "fill", "expect", "count") and st.get("value") is None:
+                raise BotNotConfigured(f"BOT_PAGES['actions'][{action!r}]: a {st['do']!r} step "
+                                       f"needs a value: {st!r}")
         return spec
 
 
@@ -351,7 +474,7 @@ def _compile(patterns, fields_any: dict, key: str, *, may_be_empty: bool = False
         s = str(p)
         for k, alts in fields_any.items():
             s = s.replace("{" + k + "}", "(?:" + "|".join(re.escape(a) for a in alts) + ")")
-        if "{" in s and re.search(r"\{(game_id|league_id|league_key|team_id|team_key|player)\}", s):
+        if "{" in s and _FIELD_RE.search(s):
             raise BotNotConfigured(f"BOT_PAGES[{key!r}] pattern {p!r} has an unknown field")
         out.append(re.compile(s))
     return out
@@ -376,6 +499,7 @@ class Allowlist:
                     anyf[k].append(v)
         self._any = anyf
         self._allowed = None
+        self._landing = None
         self._writes = None
         self._expired = None
 
@@ -385,6 +509,18 @@ class Allowlist:
             self._allowed = _compile(self.pages.get("allowed_url_patterns"), self._any,
                                      "allowed_url_patterns")
         return self._allowed
+
+    def _landing_res(self):
+        if self._landing is None:
+            # may be []: then a submit may land only on an allowed page
+            self._landing = _compile(self.pages.get("landing_url_patterns"), self._any,
+                                     "landing_url_patterns", may_be_empty=True)
+        return self._landing
+
+    def check_ready(self) -> None:
+        """Every pattern list compiles (a placeholder raises BotNotConfigured here,
+        before anything opens a page)."""
+        self._allowed_res(), self._landing_res(), self._write_res(), self._expired_res()
 
     def _write_res(self):
         if self._writes is None:
@@ -403,6 +539,15 @@ class Allowlist:
         if urlsplit(str(url)).scheme != "https":
             return False
         return any(r.fullmatch(str(url)) for r in self._allowed_res())
+
+    def allows_landing(self, url: str) -> bool:
+        """A page a submit may land on: an allowed page, or one of the league's own pages
+        (landing_url_patterns). Never a page the bot may open itself (check_navigation)."""
+        if self.allows(url):
+            return True
+        if urlsplit(str(url)).scheme != "https":
+            return False
+        return any(r.fullmatch(str(url)) for r in self._landing_res())
 
     def allows_write(self, url: str) -> bool:
         if urlsplit(str(url)).scheme != "https":
@@ -454,13 +599,15 @@ class GuardedPage:
     """Wraps a page (Playwright's, through _PlaywrightPage, or a test's fake) so that
     every navigation and every submit passes the allowlist first, and every page the
     bot lands on is checked: a sign-in/captcha page raises BotSessionExpired; any other
-    page outside the allowlist raises PageMismatch."""
+    page outside the allowlist raises PageMismatch. After a submit (only), the league's
+    own landing pages are accepted too (landing_url_patterns)."""
 
     def __init__(self, page, allowlist: Allowlist, *, writes_allowed: bool):
         self.page = page
         self.allow = allowlist
         self.writes_allowed = bool(writes_allowed)
         self.submits = 0               # submits attempted (before the click: it may have gone)
+        self.after_submit = False      # the page is wherever the last submit landed
 
     def landed(self) -> str:
         url = self.page.url()
@@ -472,13 +619,15 @@ class GuardedPage:
         for t in texts:
             if self.page.has_text(t):
                 raise BotSessionExpired("Yahoo showed a sign-in, captcha or verification page")
-        if not self.allow.allows(url):
+        ok = self.allow.allows_landing(url) if self.after_submit else self.allow.allows(url)
+        if not ok:
             raise PageMismatch(f"the browser is on {url}, which is not an allowlisted Edit "
                                "Rosters page")
         return url
 
     def goto(self, url: str) -> None:
         self.allow.check_navigation(url)
+        self.after_submit = False
         try:
             self.page.goto(url)
         except BotError:
@@ -487,9 +636,11 @@ class GuardedPage:
             self._after_failure(e)
         self.landed()
 
-    def step(self, kind: str, selector: str, value: str = None) -> None:
+    def step(self, kind: str, selector: str, value: str = None, why: str = "") -> None:
         if kind not in STEP_KINDS:
             raise NotAllowed(f"step {kind!r} is not one of {STEP_KINDS}")
+        if self.after_submit:
+            raise BotError("a step after a submit: the action's page must be opened again")
         self.landed()
         try:
             if kind == "click":
@@ -498,6 +649,21 @@ class GuardedPage:
                 self.page.fill(selector, value)
             elif kind == "select":
                 self.page.select(selector, value)
+            elif kind == "tick":
+                self.page.tick(selector)
+            elif kind == "require":
+                if not self.page.has(selector):
+                    raise PageMismatch(why or f"the page has no {selector}")
+            elif kind == "expect":
+                got = ("checked" if self.page.is_checked(selector) else "unchecked") \
+                    if value in ("checked", "unchecked") else self.page.value_of(selector)
+                if str(got) != str(value):
+                    raise PageMismatch(f"{selector} is {got!r}, not {value!r}: nothing submitted")
+            elif kind == "count":
+                n = self.page.count(selector)
+                if n != int(value):
+                    raise PageMismatch(f"{n} elements match {selector}, not {value}: nothing "
+                                       "submitted")
             else:
                 self.page.wait_for(selector)
         except BotError:
@@ -512,6 +678,7 @@ class GuardedPage:
         if not self.writes_allowed:
             raise SubmitRefused("dry_run: the bot submits nothing")
         self.submits += 1
+        self.after_submit = True
         try:
             self.page.submit(selector)
         except BotError:
@@ -540,14 +707,18 @@ class GuardedPage:
 
 class _PlaywrightPage:
     """The real browser, behind the small page interface GuardedPage uses: goto, url,
-    has, has_text, click, fill, select, wait_for, submit, screenshot, close; plus
-    `blocked`, every request the router aborted (method, address)."""
+    has, has_text, click, fill, select, tick, value_of, is_checked, count, wait_for,
+    wait, submit, screenshot, close; plus `blocked`, every request the router aborted
+    (method, address), and `dialogs`, every dialog the page raised (accepted only
+    during a submit, in "on": the submit is already the move; dismissed otherwise)."""
 
     TIMEOUT_MS = 30_000
 
     def __init__(self, storage: StorageState, decide: Callable, *, headless: bool = True):
         from playwright.sync_api import sync_playwright    # lazy: not in the VM, not in the tests
         self.blocked = []
+        self.dialogs = []
+        self._accepting = False
         self._decide = decide
         self._pw = sync_playwright().start()
         try:
@@ -557,6 +728,7 @@ class _PlaywrightPage:
             self._ctx.route("**/*", self._route)
             self._page = self._ctx.new_page()
             self._page.set_default_timeout(self.TIMEOUT_MS)
+            self._page.on("dialog", self._dialog)
         except Exception:
             self._pw.stop()
             raise
@@ -567,6 +739,12 @@ class _PlaywrightPage:
         else:
             self.blocked.append((request.method, request.url))
             route.abort()
+
+    def _dialog(self, dialog):
+        accepted = self._accepting
+        self.dialogs.append({"type": dialog.type, "accepted": accepted,
+                             "message": str(dialog.message)[:160]})
+        dialog.accept() if accepted else dialog.dismiss()
 
     def goto(self, url):
         self._page.goto(url, wait_until="load")
@@ -588,14 +766,38 @@ class _PlaywrightPage:
         self._page.locator(selector).first.fill(value)
 
     def select(self, selector, value):
-        self._page.locator(selector).first.select_option(value)
+        # force: Add Player's select#apid is hidden (class "Hidden"; the visible search
+        # box feeds it). The expect step after it checks the value really took.
+        self._page.locator(selector).first.select_option(value=value, force=True)
+
+    def tick(self, selector):
+        self._page.locator(selector).first.check()
+
+    def value_of(self, selector):
+        return self._page.locator(selector).first.input_value()
+
+    def is_checked(self, selector):
+        return self._page.locator(selector).first.is_checked()
+
+    def count(self, selector):
+        return self._page.locator(selector).count()
 
     def wait_for(self, selector):
         self._page.locator(selector).first.wait_for()
 
+    def wait(self, ms):
+        """A wait that keeps the browser turning (the guarded router answers only inside
+        a Playwright call: time.sleep would freeze the page's requests, 0b5babf)."""
+        self._page.wait_for_timeout(ms)
+
     def submit(self, selector):
-        self._page.locator(selector).first.click()
-        self._page.wait_for_load_state("load")
+        # the save is an <a href="#"> whose script posts the form: wait for that navigation
+        self._accepting = True
+        try:
+            with self._page.expect_navigation(wait_until="load", timeout=self.TIMEOUT_MS):
+                self._page.locator(selector).first.click()
+        finally:
+            self._accepting = False
 
     def screenshot(self, path):
         self._page.screenshot(path=str(path), full_page=True)
@@ -622,27 +824,33 @@ class ActionOutcome:
     player: str
     submitted: bool
     screenshots: list = field(default_factory=list)
+    note: str = ""                     # after a submit: what the page said beyond landing
 
 
 _LABEL_RE = re.compile(r"[^A-Za-z0-9_-]+")
+_ISO_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class YahooBot:
     """The driver. mode "on" or "dry_run" (an "off" run never makes one). team_keys:
     {manager: Yahoo team key}; out_dir: where this run's screenshots go (the run's own
-    output folder in the private repo; never the sign-in page, never the session).
+    output folder in the private repo; never the sign-in page, never the session);
+    window_date: the window day, YYYY-MM-DD (every form's hidden date must equal it).
 
-        bot = YahooBot(mode="dry_run", team_keys=..., out_dir=...)
+        bot = YahooBot(mode="dry_run", team_keys=..., out_dir=..., window_date="2026-12-14")
         bot.open_session(storage_state_from_env())
-        bot.edit_rosters("Nick"); bot.drop("Some Player")
+        bot.edit_rosters("Nick"); bot.drop("Some Player", "6417")
         bot.close()
     """
 
     def __init__(self, *, mode: str, team_keys: dict, out_dir, pages: dict = None,
-                 launcher: Callable = None):
+                 launcher: Callable = None, window_date: str = None):
         if check_mode(mode) == "off":
             raise ValueError("auto_apply is off: no bot is made (every line goes to the checklist)")
+        if window_date is not None and not _ISO_DAY_RE.match(str(window_date)):
+            raise ValueError(f"window_date {window_date!r} is not YYYY-MM-DD")
         self.mode = mode
+        self.window_date = window_date
         self.pages = BotPages(pages)
         self.allow = Allowlist(self.pages, team_keys)
         self.out_dir = Path(out_dir)
@@ -668,9 +876,12 @@ class YahooBot:
         if self.page is not None:
             raise BotError("the bot's session is already open")
         allow, writes = self.allow, (self.mode == "on")
+        # a page load continues only to an allowed page; in "on", also to the league's own
+        # pages a submit lands on. dry_run never submits, so it never needs those.
+        allows_nav = allow.allows_landing if writes else allow.allows
 
         def decide(method, url, is_nav):
-            return route_decision(method, url, is_nav, allows=allow.allows,
+            return route_decision(method, url, is_nav, allows=allows_nav,
                                   allows_write=allow.allows_write, writes_allowed=writes)
 
         self._raw = self._launcher(storage_state, decide)
@@ -695,26 +906,61 @@ class YahooBot:
             raise BotError("the bot's session is not open (open_session first)")
         return self.page
 
-    # --- pages ----------------------------------------------------------------
+    def wait(self, seconds: float) -> None:
+        """Wait with the browser turning (page.wait_for_timeout), never time.sleep: the
+        guarded router is answered only inside a Playwright call (0b5babf)."""
+        if self._raw is None:
+            raise BotError("the bot's session is not open")
+        self._raw.wait(int(float(seconds) * 1000))
+
+    # --- the team ---------------------------------------------------------------
     def edit_rosters(self, team: str) -> None:
-        """Commissioner -> Edit Rosters for `team` (a manager), checked: the page's
-        marker, and the team's."""
-        gp = self._need_open()
+        """Choose the team (a manager) whose Commissioner pages the next action opens.
+        Each action opens its own page (Edit Roster, Add Player, Drop Player) and checks
+        it shows that team's form. The table is checked here, before any page opens."""
+        self._need_open()
         if team not in self.allow.fields:
             raise NotAllowed(f"{team!r} is not one of the league's teams {sorted(self.allow.fields)}")
-        f = self.allow.fields[team]
-        self.team = None
-        gp.goto(self.pages.edit_rosters_url(f))
-        if not self._raw.has(self.pages.get("edit_rosters_marker")):
-            raise PageMismatch("the page is not Edit Rosters (its marker is missing)")
-        if not self._raw.has(_fill(self.pages.get("team_marker"), f)):
-            raise PageMismatch(f"Edit Rosters is not showing {team}'s team")
+        self.allow.check_ready()
         self.team = team
         log.info("edit rosters: %s", team)
 
+    def _open(self, action: str, f: dict) -> dict:
+        """Open the action's page for the team and check it: the form (with the team's
+        own address) is there. Returns the action's spec."""
+        gp = self._need_open()
+        spec = self.pages.action(action)
+        gp.goto(_fill(spec["page"], f))
+        if not self._raw.has(_fill(spec["marker"], f)):
+            raise PageMismatch(f"the page is not {action}'s form for {self.team}'s team (its "
+                               "marker is missing)")
+        return spec
+
+    def page_check(self, team: str) -> list:
+        """dry_run only: open each of the team's three Commissioner pages, check its form
+        and its date, screenshot it. Nothing is touched or submitted. For a window with no
+        lines, so the dry run still shows the session works from the runner."""
+        if self.mode != "dry_run":
+            raise BotError("page_check is for dry_run only")
+        self.edit_rosters(team)
+        f = {**self.allow.fields[team], "date": self.window_date}
+        shots, seen = [], set()
+        for action in ACTIONS:
+            spec = self.pages.action(action)
+            if spec["page"] in seen:
+                continue
+            seen.add(spec["page"])
+            self._open(action, f)
+            date_steps = [st for st in spec["steps"] if st["do"] == "expect"
+                          and "{date}" in str(st.get("value"))]
+            for st in date_steps:
+                self.page.step("expect", _fill(st["selector"], f), _fill(st["value"], f))
+            shots.append(self.screenshot(f"page_check_{team}_{action}"))
+        return shots
+
     def screenshot(self, label: str) -> Path:
-        """A screenshot of the current page, only if it is an allowlisted Edit Rosters
-        page (never the sign-in page). Returns its path."""
+        """A screenshot of the current page, only if it is an allowlisted page (never the
+        sign-in page). Returns its path."""
         gp = self._need_open()
         gp.landed()                                  # raises on a sign-in or stray page
         self.out_dir.mkdir(parents=True, exist_ok=True)
@@ -725,38 +971,67 @@ class YahooBot:
         return path
 
     # --- the four actions -------------------------------------------------------
-    def il_place(self, player: str) -> ActionOutcome:
-        return self._act("il_place", player)
+    def il_place(self, player: str, player_id=None) -> ActionOutcome:
+        return self._act("il_place", player, player_id)
 
-    def drop(self, player: str) -> ActionOutcome:
-        return self._act("drop", player)
+    def drop(self, player: str, player_id=None) -> ActionOutcome:
+        return self._act("drop", player, player_id)
 
-    def add(self, player: str) -> ActionOutcome:
-        return self._act("add", player)
+    def add(self, player: str, player_id=None) -> ActionOutcome:
+        return self._act("add", player, player_id)
 
-    def il_activate(self, player: str) -> ActionOutcome:
-        return self._act("il_activate", player)
+    def il_activate(self, player: str, player_id=None) -> ActionOutcome:
+        return self._act("il_activate", player, player_id)
 
-    def _act(self, action: str, player: str) -> ActionOutcome:
+    def _second_stage(self, spec: dict, f: dict) -> str:
+        """After a submit: the same form back at another stage (Yahoo wants a second
+        step), or ""."""
+        try:
+            marker = _fill(spec["marker"], f)
+            if self._raw.has(marker):
+                st = self._raw.value_of(f"{marker} {STAGE_SELECTOR}")
+                if str(st) not in ("", "1"):
+                    return str(st)
+        except BotError:
+            raise
+        except Exception:
+            return ""
+        return ""
+
+    def _act(self, action: str, player: str, player_id=None) -> ActionOutcome:
         gp = self._need_open()
         if self.team is None:
-            raise BotError("no team's Edit Rosters page is open (edit_rosters first)")
+            raise BotError("no team chosen (edit_rosters first)")
         team = self.team
-        spec = self.pages.action(action)
-        f = {**self.allow.fields[team], "player": player}
+        f = {**self.allow.fields[team], "player": player,
+             "player_id": None if player_id is None else str(player_id),
+             "date": self.window_date}
+        spec = self._open(action, f)
         for st in spec["steps"]:
             gp.step(st["do"], _fill(st["selector"], f),
-                    _fill(st["value"], f) if st.get("value") is not None else None)
+                    _fill(st["value"], f) if st.get("value") is not None else None,
+                    _fill(st["why"], f) if st.get("why") else "")
         out = ActionOutcome(action, player, submitted=False)
         out.screenshots.append(self.screenshot(f"{team}_{action}_{player}_at_submit"))
         if self.mode == "dry_run":
             log.info("dry_run: %s %s for %s walked to the submit; nothing submitted",
                      action, player, team)
             return out
-        self.team = None                             # the page has changed: re-open before the next line
+        self.team = None                             # the page has changed: choose again before the next line
         gp.submit(action, _fill(spec["submit"], f), f)
         out.submitted = True
         out.screenshots.append(self.screenshot(f"{team}_{action}_{player}_after_submit"))
+        stage = self._second_stage(spec, f)
+        notes = []
+        if stage:
+            notes.append(f"Yahoo came back with the form at stage {stage} (a second step): the bot "
+                         "never takes it; a person finishes in Yahoo")
+        for d in getattr(self._raw, "dialogs", [])[-3:]:
+            notes.append(f"Yahoo's {d['type']} dialog {'accepted' if d['accepted'] else 'dismissed'}: "
+                         f"{d['message']!r}")
+        if hasattr(self._raw, "dialogs"):
+            self._raw.dialogs.clear()
+        out.note = "; ".join(notes)
         log.info("submitted: %s %s for %s (not yet confirmed)", action, player, team)
         return out
 
@@ -815,9 +1090,27 @@ def _roster(read_roster: Callable, team: str) -> dict:
     return r
 
 
-def shows_done(phase: str, player: str, roster: dict) -> bool:
+def _ids_of(roster: dict, names) -> Optional[set]:
+    """The Yahoo ids of these roster names, when read_roster gave ids ({"ids": {name: id}})."""
+    ids = roster.get("ids")
+    if not isinstance(ids, dict):
+        return None
+    return {str(ids[n]) for n in names if ids.get(n) is not None}
+
+
+def _present(player: str, player_id, names, roster: dict) -> bool:
+    """Is the player among these roster names? By his Yahoo id when both the line and the
+    roster read carry ids (the API's ids are Yahoo's own), else by name (PlayerIndex)."""
+    got = _ids_of(roster, names)
+    if player_id is not None and got is not None:
+        return str(player_id) in got
+    return _on(player, names)
+
+
+def shows_done(phase: str, player: str, roster: dict, player_id=None) -> bool:
     """Does Yahoo's roster (through the read-only API) already show this line done?"""
-    on_team, in_il = _on(player, roster["players"]), _on(player, roster["il"])
+    on_team = _present(player, player_id, roster["players"], roster)
+    in_il = _present(player, player_id, roster["il"], roster)
     action = BOT_ACTION_FOR_PHASE[phase]
     if action == "il_place":
         return in_il
@@ -828,10 +1121,24 @@ def shows_done(phase: str, player: str, roster: dict) -> bool:
     return on_team and not in_il                       # il_activate
 
 
-def _cannot_start(phase: str, player: str, roster: dict) -> str:
+def _id_mismatch(player: str, roster: dict, player_id) -> str:
+    """The name and the id must name the same player on Yahoo's roster: the reason when
+    the roster read has the name under another id, or ""."""
+    ids = roster.get("ids") if isinstance(roster.get("ids"), dict) else None
+    if player_id is None or ids is None:
+        return ""
+    named = _index(roster["players"]).canonical(player)
+    if named is not None and ids.get(named) is not None and str(ids[named]) != str(player_id):
+        return (f"Yahoo's roster has {player} as id {ids[named]}, but the bot's id for him is "
+                f"{player_id} (PLAYERLIST): a person checks which player is meant")
+    return ""
+
+
+def _cannot_start(phase: str, player: str, roster: dict, player_id=None) -> str:
     """A line not done that cannot be applied as written: the reason, or ""."""
     action = BOT_ACTION_FOR_PHASE[phase]
-    if action in ("il_place", "il_activate") and not _on(player, roster["players"]):
+    if action in ("il_place", "il_activate") \
+            and not _present(player, player_id, roster["players"], roster):
         return f"{player} is not on the team's roster in Yahoo"
     return ""
 
@@ -861,14 +1168,17 @@ def check_lines(lines: list) -> list:
 
 
 def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[YahooBot], *,
-                sleep: Callable = time.sleep, confirm_reads: int = CONFIRM_READS,
+                sleep: Callable = None, confirm_reads: int = CONFIRM_READS,
                 confirm_wait_s: float = CONFIRM_WAIT_S) -> ApplyResult:
     """Apply validated checklist lines (modules/move_ledger.checklist's "lines") in the
     checklist's order.
 
-    read_roster(team) -> {"players": [...], "il": [...]}: the team's roster through
-    the READ-ONLY API (check_rosters.live_rosters' shape). driver: an open YahooBot
-    whose mode equals `mode` (None when mode is "off").
+    read_roster(team) -> {"players": [...], "il": [...]} (and "ids": {name: Yahoo id},
+    make_read_roster's): the team's roster through the READ-ONLY API
+    (check_rosters.live_rosters' shape). driver: an open YahooBot whose mode equals
+    `mode` (None when mode is "off"). A line's "player_id" (resolve_player_ids) goes to
+    the driver's action. sleep: the wait between confirmation reads; by default the
+    driver's own (page.wait_for_timeout: the browser keeps turning), never time.sleep.
 
     Per line: re-read the roster and skip a line already done; otherwise open the
     team's Edit Rosters page and make the move (dry_run: walk to the submit and stop);
@@ -894,13 +1204,16 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         raise BotError("apply_lines needs an open YahooBot for mode " + repr(mode))
     if driver.mode != mode:
         raise ValueError(f"the driver is in {driver.mode!r} mode, the run in {mode!r}")
+    pause = sleep if sleep is not None else driver.wait
 
     stopped_teams = {}               # team -> "team stopped at line n: reason"
     run_stop = ""                    # every remaining line, any team
     unfreed = []                     # players whose drop was not applied (a later add of them waits)
+    dry_dropped = {}                 # dry_run: player -> the line whose drop was only walked
 
     for x in lines:
         team, phase, player, n = x["team"], x["phase"], x["player"], int(x["n"])
+        pid = x.get("player_id")
         if run_stop:
             line(x, NOT_REACHED, run_stop)
             if phase in ("drop", "drop_after_join"):
@@ -926,6 +1239,11 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             stop_team(f"{player} is still on the team that was to drop him (that drop was not "
                       "applied)")
             continue
+        if mode == "dry_run" and phase == "add" and dry_dropped and _on(player, list(dry_dropped)):
+            k = _index(list(dry_dropped)).canonical(player)
+            line(x, DRY_RUN, f"not walked: {player} stays on the team that drops him at line "
+                             f"{dry_dropped[k]} until that drop is made, and a dry run makes none")
+            continue
 
         # --- before: the API's roster ------------------------------------------
         try:
@@ -933,10 +1251,14 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         except Exception as e:
             stop_team(f"the roster could not be read through the API ({type(e).__name__})")
             continue
-        if shows_done(phase, player, before):
+        why = _id_mismatch(player, before, pid)
+        if why:
+            stop_team(why)
+            continue
+        if shows_done(phase, player, before, pid):
             line(x, SKIPPED, "Yahoo already shows this move")
             continue
-        why = _cannot_start(phase, player, before)
+        why = _cannot_start(phase, player, before, pid)
         if why:
             stop_team(why)
             continue
@@ -946,7 +1268,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         outcome, failure = None, None
         try:
             driver.edit_rosters(team)
-            outcome = getattr(driver, BOT_ACTION_FOR_PHASE[phase])(player)
+            outcome = getattr(driver, BOT_ACTION_FOR_PHASE[phase])(player, pid)
         except BotSessionExpired as e:
             failure = e
             res.session_expired = FRESH_SIGNIN_TEXT
@@ -967,6 +1289,8 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         if mode == "dry_run":
             if failure is None:
                 line(x, DRY_RUN, "walked to the submit; nothing submitted", shots)
+                if phase in ("drop", "drop_after_join"):
+                    dry_dropped[player] = n
             else:
                 stop_team(f"{type(failure).__name__}: {failure}", shots)
             continue
@@ -977,17 +1301,18 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
 
         # --- after: confirm through the API (reads only; never a second submit) ----
         confirmed, read_error = False, ""
+        note = outcome.note if outcome else ""
         for i in range(max(1, int(confirm_reads))):
             if i:
-                sleep(confirm_wait_s)
+                pause(confirm_wait_s)
             try:
-                if shows_done(phase, player, _roster(read_roster, team)):
+                if shows_done(phase, player, _roster(read_roster, team), pid):
                     confirmed = True
                     break
             except Exception as e:
                 read_error = type(e).__name__
         if confirmed and failure is None:
-            line(x, APPLIED, "confirmed through the API", shots)
+            line(x, APPLIED, "confirmed through the API" + (f" ({note})" if note else ""), shots)
             continue
         if confirmed:                                # it went through, but something was off
             line(x, APPLIED, f"confirmed through the API after {type(failure).__name__}: {failure}",
@@ -996,6 +1321,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             continue
         reason = ("submitted, but the API does not show the move"
                   + (f" ({type(failure).__name__}: {failure})" if failure else "")
+                  + (f"; {note}" if note else "")
                   + (f"; the last read failed ({read_error})" if read_error else "")
                   + ". Not resubmitted: a person checks Yahoo")
         stop_team(reason, shots)
@@ -1012,4 +1338,97 @@ def format_result(res: ApplyResult) -> list:
     for x in res.lines:
         out.append(f"  {x.n:2d}. [{x.status}] {x.team}: {x.phase} {x.player}"
                    + (f" -- {x.reason}" if x.reason else ""))
+    return out
+
+
+# =============================================================================
+# the wiring's inputs (G3b): player ids, the roster read, the team keys
+# =============================================================================
+
+class PlayerIdError(BotError):
+    """A checklist name with no Yahoo id on file, or with two: the run refuses before
+    any page opens (nothing is guessed)."""
+
+
+def resolve_player_ids(lines: list, pairs) -> list:
+    """The checklist's lines, each line the bot applies given its "player_id".
+
+    pairs: every (name, Yahoo id) on file, move_ledger.yahoo_id_pairs (PLAYERLIST's
+    yahoo_id, then the transaction log's player keys), duplicates kept. A name is
+    matched as the engine matches names (PlayerIndex: exact, accents and punctuation,
+    then a suffix or an initial only when it lands on one player); every pair whose name
+    is that player's counts. No id, or two different ids, RAISES PlayerIdError naming
+    every such line. Lines a person applies (trades, swaps, stashes) need no id."""
+    from .data_loader import PlayerIndex, normalize_player_name
+    pairs = [(str(n), str(int(y))) for n, y in pairs]
+    by_norm = {}
+    for n, y in pairs:
+        by_norm.setdefault(normalize_player_name(n), set()).add(y)
+    index = PlayerIndex({n: None for n, _ in pairs})
+    out, problems = [], []
+    for x in lines:
+        x = dict(x)
+        if x.get("phase") in BOT_ACTION_FOR_PHASE:
+            name = x["player"]
+            ids = by_norm.get(normalize_player_name(name))
+            if not ids:
+                hit = index.canonical(name)
+                ids = by_norm.get(normalize_player_name(hit)) if hit is not None else None
+            if not ids:
+                problems.append(f"line {x['n']}: {name} has no Yahoo id on file (PLAYERLIST, "
+                                "the transaction log)")
+            elif len(ids) > 1:
+                problems.append(f"line {x['n']}: {name} matches {len(ids)} Yahoo ids "
+                                f"({', '.join(sorted(ids))}): two players, one name")
+            else:
+                x["player_id"] = next(iter(ids))
+        out.append(x)
+    if problems:
+        raise PlayerIdError("the bot refuses: " + "; ".join(problems))
+    return out
+
+
+def make_read_roster(lg, team_keys: dict, *, strip=None, il_slots=None) -> Callable:
+    """read_roster(team) through the READ-ONLY API: lg.to_team(key).roster() for one
+    team (yahoo_fantasy_api's League), as check_rosters.live_rosters reads all four.
+    Returns {"players": [names], "il": [names in an IL slot], "ids": {name: Yahoo id}};
+    names accent-stripped as the transaction sync spells them. A player with no id, or a
+    team not in team_keys, raises."""
+    if strip is None:
+        from .fetch_injury_statuses import strip_accents as strip
+    if il_slots is None:
+        from .data_loader import IL_SLOTS as il_slots
+    slots = {str(s).upper() for s in il_slots}
+
+    def read_roster(team: str) -> dict:
+        if team not in team_keys:
+            raise ValueError(f"{team!r} is not one of the league's teams")
+        players, il, ids = [], [], {}
+        for p in lg.to_team(team_keys[team]).roster():
+            name = strip(p["name"])
+            pid = p.get("player_id")
+            if pid in (None, ""):
+                raise ValueError(f"Yahoo's roster for {team} has a player with no id")
+            players.append(name)
+            ids[name] = str(int(pid))
+            if str(p.get("selected_position", "")).upper() in slots:
+                il.append(name)
+        return {"players": players, "il": il, "ids": ids}
+    return read_roster
+
+
+def team_keys_from(key_managers: dict, managers=None) -> dict:
+    """{manager: team key}, from data_loader.team_key_managers() ({team key: manager})
+    inverted. A manager with two keys, or (given managers) a missing one, raises."""
+    out = {}
+    for key, m in key_managers.items():
+        team_fields(key)                              # a real team key, or it raises
+        if m in out:
+            raise ValueError(f"{m} has two team keys ({out[m]}, {key})")
+        out[m] = key
+    for m in managers or []:
+        if m not in out:
+            raise ValueError(f"no team key for {m} in RECORDS' team_name_history")
+    if not out:
+        raise ValueError("no team keys (RECORDS' team_name_history is empty for this season)")
     return out

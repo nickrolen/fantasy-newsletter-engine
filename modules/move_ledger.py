@@ -2033,25 +2033,40 @@ def yahoo_add_url(league_key: str, yahoo_id) -> str:
     return YAHOO_ADD_URL.format(league=m.group(1), pid=int(yahoo_id))
 
 
-def yahoo_ids(base_path, transactions: list = None):
-    """PlayerIndex {player name: Yahoo id} from PLAYERLIST's yahoo_id column
-    (written by every fetch since F8), then the transaction log's player
-    keys. A name in neither has no link; nothing is guessed."""
+def yahoo_id_pairs(base_path, transactions: list = None) -> list:
+    """Every (source, player name, Yahoo id) on file, in yahoo_ids' order:
+    PLAYERLIST's yahoo_id column (written by every fetch since F8), then the
+    transaction log's player keys. Duplicates are kept: yahoo_ids builds its
+    index from them (the first source wins a name it shares with the log), and
+    the Yahoo bot refuses a name with two ids (yahoo_bot.resolve_player_ids, G3b)."""
     import pandas as pd
-    from .data_loader import PlayerIndex
-    out = {}
+    out = []
     pl = Path(base_path) / "data" / "PLAYERLIST.xlsx"
     if pl.is_file():
         frame = pd.read_excel(pl)
         if "yahoo_id" in frame.columns:
             for n, y in zip(frame["player_name"], frame["yahoo_id"]):
                 if pd.notna(y):
-                    out[str(n)] = int(y)
+                    out.append(("playerlist", str(n), int(y)))
     for t in transactions or []:
         for pp in t.get("players", []):
             mm = re.search(r"\.p\.(\d+)$", str(pp.get("player_key") or ""))
             if mm:
-                out.setdefault(str(pp["name"]), int(mm.group(1)))
+                out.append(("transactions", str(pp["name"]), int(mm.group(1))))
+    return out
+
+
+def yahoo_ids(base_path, transactions: list = None):
+    """PlayerIndex {player name: Yahoo id} from PLAYERLIST's yahoo_id column
+    (written by every fetch since F8), then the transaction log's player
+    keys. A name in neither has no link; nothing is guessed."""
+    from .data_loader import PlayerIndex
+    out = {}
+    for src, n, y in yahoo_id_pairs(base_path, transactions):
+        if src == "playerlist":
+            out[n] = y
+        else:
+            out.setdefault(n, y)
     return PlayerIndex(out)
 
 

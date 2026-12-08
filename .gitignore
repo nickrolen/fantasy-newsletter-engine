@@ -316,6 +316,8 @@ output/hub_salt.json
 config/MOVE_LEDGER.json
 data/move_ledger_states.jsonl
 output/move_checklist_week*.json
+# G3b: the Yahoo bot's runs (state: config/STATE_MANIFEST.json dirs)
+output/bot_runs/
 
 # The filled drafting prompts (task 10a, 11-05): league state, they hold
 # managers, team names and rosters (scripts/prepare_prompts.py).
