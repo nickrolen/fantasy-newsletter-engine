@@ -855,10 +855,10 @@
         "recap": "api",
         "_recap": "AN1 decision 1: \"api\" (on approve the model writes config/LAST_WEEK_RECAP.md from the published issue, WEEKLY_WORKFLOW Step 10a's six points) or \"nick\" (Step 10a stays Nick's). Required.",
         "drafting": {
-            "_comment": "AN1: the automatic draft (Nick, 12-07: \"the best of the best model\" for the drafting stage; Claude Fable 5.2, an editor pass and the claim-check fix loop; a $50 monthly cap). Every key is required (NewsletterConfigError). model: Nick, 12-07. effort: output_config.effort, the docs' starting level for Fable 5.2. monthly_cap_usd: checked before every call against data/newsletter_usage.jsonl's month plus the call's worst case. max_tokens: each call's output ceiling (thinking plus text), also the cap's worst case. web_search_max_uses: Section 9's searches per turn. prices_usd_per_mtok: the list prices of 2026-12-07; update them when the price list changes (a model without prices refuses).",
+            "_comment": "AN1: the automatic draft (Nick, 12-07: \"the best of the best model\" for the drafting stage; Claude Fable 5.2, an editor pass and the claim-check fix loop; a $50 monthly cap, raised to $100 on 12-08 (Nick: \"We have 100$ a month to work with\"; the Newsletter workspace's Console limit too)). Every key is required (NewsletterConfigError). model: Nick, 12-07. effort: output_config.effort, the docs' starting level for Fable 5.2. monthly_cap_usd: checked before every call against data/newsletter_usage.jsonl's month plus the call's worst case. max_tokens: each call's output ceiling (thinking plus text), also the cap's worst case. web_search_max_uses: Section 9's searches per turn. prices_usd_per_mtok: the list prices of 2026-12-07; update them when the price list changes (a model without prices refuses).",
             "model": "claude-fable-5-2",
             "effort": "high",
-            "monthly_cap_usd": 50,
+            "monthly_cap_usd": 100,
             "max_tokens": {"draft": 64000, "editor": 64000, "fix": 16000, "revise": 64000, "recap": 16000},
             "web_search_max_uses": 8,
             "prices_usd_per_mtok": {"claude-fable-5-2": {"input": 8.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0,
