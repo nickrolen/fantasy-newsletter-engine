@@ -69,3 +69,115 @@ def skip_if_actuals_behind(now=None, root=ROOT):
         pytest.skip(f"config/ROSTERS.json has {', '.join(new)}, not yet in data/player_actuals.json "
                     "(a roster synced here before the next cloud run fetched them). Pull state "
                     "after the next run and re-run.")
+
+
+# =============================================================================
+# HB1 (12-07): one REAL hub build per test process
+# =============================================================================
+# hub_state.build(ROOT, ...) on today's state took 40-60 s in each of about a
+# dozen real tests (EP1 decision 3). real_hub() builds it once per process
+# (per xdist worker) and hands out copies. A test that builds under a change
+# (a monkeypatch, its own inputs, a spy) still calls hub_state.build itself.
+
+_REAL_HUB = {"builds": 0}
+
+
+def _keep_files(root):
+    """data/keepability/*: {name: (mtime_ns, sha256)}; a hub build must never
+    write a keepability snapshot (test_hub's rule, kept on the shared build)."""
+    import hashlib
+    kdir = Path(root) / "data" / "keepability"
+    if not kdir.is_dir():
+        return {}
+    return {p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
+            for p in sorted(kdir.glob("*"))}
+
+
+def _fingerprint(obj) -> str:
+    import hashlib
+    import pickle
+    return hashlib.sha256(pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)).hexdigest()
+
+
+def _build_real_hub(root):
+    import pickle
+    from modules import hub_state, keepability_v3
+    from modules.league_clock import league_now
+    _REAL_HUB["builds"] += 1
+    before = _keep_files(root)
+
+    def no_publish(*a, **k):
+        raise AssertionError("the hub build wrote a keepability snapshot")
+    orig = keepability_v3.publish_snapshot
+    keepability_v3.publish_snapshot = no_publish
+    try:
+        now = league_now()
+        po, ro, ao, co = {}, {}, {}, {}
+        p = hub_state.build(root, now=now, allow_engine_mismatch=True, echo=lambda *a, **k: None,
+                            players_out=po, ratings_out=ro, awards_out=ao, cards_out=co)
+    except BaseException as e:                      # noqa: BLE001 -- kept and raised again to every caller
+        if isinstance(e, (KeyboardInterrupt, SystemExit)):
+            raise
+        _REAL_HUB["error"] = e
+        return
+    finally:
+        keepability_v3.publish_snapshot = orig
+    shared = {"cards": {"data": co.pop("data", None), "keeper_watch": co.pop("keeper_watch", None)},
+              "basis": ro["result"].pop("basis", None) if isinstance(ro.get("result"), dict) else None}
+    _REAL_HUB["blob"] = pickle.dumps({"payload": p, "players": po, "ratings": ro, "awards": ao,
+                                      "cards_error": co.get("error"), "now": now,
+                                      "keep_before": before, "keep_after": _keep_files(root)},
+                                     protocol=pickle.HIGHEST_PROTOCOL)
+    _REAL_HUB["shared"] = shared
+    _REAL_HUB["fp"] = {k: _fingerprint(v) for k, v in shared.items()}
+
+
+def _shared(name):
+    """One of the build's shared (never copied) objects, checked unchanged."""
+    if _fingerprint(_REAL_HUB["shared"][name]) != _REAL_HUB["fp"][name]:
+        raise AssertionError(f"the shared real hub build's {name} was changed by an earlier test: it's "
+                             "shared, never copied (league_state.real_hub)")
+    return _REAL_HUB["shared"][name]
+
+
+def real_hub(*, cards: bool = False, root=ROOT) -> dict:
+    """The REAL hub build, hub_state.build(ROOT, now=league_now(),
+    allow_engine_mismatch=True, every out given) on this checkout's state,
+    built ONCE per process (per xdist worker) and handed out as a fresh copy
+    on every call (a test may change its copy freely):
+        "payload"      the build's return (the side file already cut out)
+        "players"      players_out: the side file (output/hub_players.json's object)
+        "ratings"      ratings_out;  "awards": awards_out
+        "cards_error"  cards_out's "error" (None when the cards annotated)
+        "now"          the build's clock
+        "keep_before", "keep_after"  data/keepability/* around the build
+                       (the build runs with keepability_v3.publish_snapshot refused)
+    cards=True adds "cards": {"data", "keeper_watch"}, the build's own (cards_out).
+    Those two, and ratings["result"]["basis"], are SHARED, never copied:
+    they hold data_loader.PlayerIndex objects, which can't be unpickled, and
+    whose deep copy isn't faithful (PlayerIndex re-indexes in __setitem__
+    after its state is copied, so its fallback lists come out doubled).
+    They're fingerprinted at the build and checked on every hand-out: a test
+    that changed one fails the next caller loudly.
+    A build that raised raises the same exception again on every call (each
+    caller keeps its own skip rules: HubInputError, ActualsError, ...).
+    Callers check their own needs (needed files, skip_if_actuals_behind)
+    first, as before."""
+    import pickle
+    if Path(root).resolve() != ROOT:
+        raise ValueError(f"real_hub builds this checkout only ({ROOT}), not {root}")
+    if "blob" not in _REAL_HUB and "error" not in _REAL_HUB:
+        _build_real_hub(root)
+    if "error" in _REAL_HUB:
+        raise _REAL_HUB["error"]
+    out = pickle.loads(_REAL_HUB["blob"])
+    if isinstance(out["ratings"].get("result"), dict):
+        out["ratings"]["result"]["basis"] = _shared("basis")
+    if cards:
+        out["cards"] = dict(_shared("cards"))
+    return out
+
+
+def real_hub_builds() -> int:
+    """How many times this process has run the shared real build (0 or 1)."""
+    return _REAL_HUB["builds"]

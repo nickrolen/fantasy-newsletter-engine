@@ -692,14 +692,12 @@ def test_the_charts_and_paragraphs_are_printed_as_is_and_the_page_computes_nothi
 def real_payload():
     _real("output/title_odds_latest.json", "output/tag_records.jsonl", "data/transaction_log.jsonl",
           "output/hub_archive/index.json")
-    from modules.data_loader import load_all_data
-    data = load_all_data(ROOT, current_week=None)
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        p = hs.build(ROOT, data=data, allow_engine_mismatch=True, echo=lambda *a: None)
+        r = league_state.real_hub(cards=True)   # HB1: the shared real build; data is the build's own (shared, read-only)
     except hs.HubInputError as e:
         pytest.skip(f"the real hub does not build on this checkout's state: {e}")
-    return p, data
+    return r["payload"], r["cards"]["data"]
 
 
 @pytest.mark.slow

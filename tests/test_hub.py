@@ -541,24 +541,15 @@ def real():
     if not all(p.exists() for p in needed):
         pytest.skip("league state not in this checkout (the hub's real inputs)")
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
-    kdir = ROOT / "data" / "keepability"
-    before = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in kdir.glob("*")} if kdir.is_dir() else {}
-    from modules import keepability_v3
-
-    def no_publish(*a, **k):
-        raise AssertionError("the hub build wrote a keepability snapshot")
-    orig = keepability_v3.publish_snapshot
-    keepability_v3.publish_snapshot = no_publish
+    # HB1: the shared real build (league_state.real_hub, once per worker) runs
+    # with keepability_v3.publish_snapshot refused, and records data/keepability/*
+    # (mtime and SHA-256 of each file) before and after it
     try:
-        now = league_now()
-        payload = hs.build(ROOT, now=now, allow_engine_mismatch=True)
+        r = league_state.real_hub()
     except (hs.HubInputError, player_actuals.ActualsError) as e:
         pytest.skip(f"the hub's real inputs are not current today ({e}); these tests are "
                     "state-dependent like test_grid_il_slots")
-    finally:
-        keepability_v3.publish_snapshot = orig
-    after = {p.name: (p.stat().st_mtime_ns, p.read_bytes()) for p in kdir.glob("*")} if kdir.is_dir() else {}
-    return {"payload": payload, "now": now, "keep_before": before, "keep_after": after}
+    return {"payload": r["payload"], "now": r["now"], "keep_before": r["keep_before"], "keep_after": r["keep_after"]}
 
 
 @pytest.mark.slow

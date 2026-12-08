@@ -818,6 +818,14 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("next_week", "cards"),             # next week's matchup previews (~2.5 KB)
              ("roster_cols", "cols"),            # the team pages' roster columns (~4 KB)
              ("front", "teams"))                 # FO1: Teams > Front office, every team (~10 KB)
+# HB1 (12-07, the payload back under its headroom guard again): v2's own
+# top-level keys that ride in the side file too, under their bare name. The
+# same rule as SIDE_KEYS: no reader but the page's builder after
+# attach_players (store_v2 keeps the Summary views by kind, S4).
+#   matchups: this week's matchup cards' charts and grids. The win-chance
+#   chart gains a point a pricing run (~7 a day), so it grows through the week:
+#   37.6 KB on day 8 of the 14-day week 7.
+SIDE_V2_KEYS = ("matchups",)
 # 5b: each team's roster Detailed columns (v2.teams[m].roster.detail, ~9 KB a
 # team) ride in the side file too, under this name
 DETAIL_KEY = "teams.roster.detail"
@@ -840,7 +848,8 @@ def store_v2(payload: dict) -> dict:
     payload first: python scripts/build_hub_state.py). In place; returns
     {name: bytes dropped}. S4: last week's cards ride in the side file
     (SIDE_KEYS), so the Summary views are kept by their kind too (kind
-    "summary": exactly the views those ids name, the only ones v2 reads)."""
+    "summary": exactly the views those ids name, the only ones v2 reads).
+    HB1: so do this week's (v2.matchups, SIDE_V2_KEYS): by kind as well."""
     if payload.get("v2") is None:
         return {}
     dropped = {}
@@ -885,6 +894,9 @@ def players_file(payload: dict) -> dict:
     for blk, key in SIDE_KEYS:
         if isinstance(v2.get(blk), dict) and key in v2[blk]:
             moved[f"{blk}.{key}"] = v2[blk].pop(key)
+    for key in SIDE_V2_KEYS:                   # HB1: v2's own top-level keys, by their bare name
+        if key in v2:
+            moved[key] = v2.pop(key)
     det = {m: t["roster"].pop("detail") for m, t in (v2.get("teams") or {}).items()
            if isinstance(t.get("roster"), dict) and "detail" in t["roster"]}
     if det:                                    # 5b: the roster's Detailed columns
@@ -922,6 +934,15 @@ def attach_players(payload: dict, obj: Optional[dict]) -> dict:
                 if m not in (v2.get("teams") or {}):
                     raise V2Error(f"the side file's roster Detailed columns name {m}, not a team of the payload")
                 v2["teams"][m]["roster"]["detail"] = d
+            continue
+        if "." not in name:                                                # HB1: SIDE_V2_KEYS
+            if name not in SIDE_V2_KEYS:
+                raise V2Error(f"the payload names {name} in its side file, not a key that rides there: "
+                              "rebuild both (python scripts/build_hub_state.py)")
+            if name in v2:
+                raise V2Error(f"the payload carries v2.{name} and names it in its side file: rebuild both "
+                              "(python scripts/build_hub_state.py)")
+            v2[name] = obj["moved"][name]
             continue
         blk, key = name.split(".", 1)
         if not isinstance(v2.get(blk), dict):

@@ -603,9 +603,9 @@ def real():
     if not all(x.exists() for x in needed):
         pytest.skip("no league state on this machine")
     league_state.skip_if_actuals_behind()
-    po = {}
     try:
-        p = hs.build(ROOT, now=league_now(), allow_engine_mismatch=True, echo=lambda *a, **k: None, players_out=po)
+        r = league_state.real_hub()                    # HB1: the shared real build, once per worker
+        p, po = r["payload"], r["players"]
     except (hs.HubInputError, player_actuals.ActualsError) as e:
         pytest.skip(f"the hub's real inputs are not current today ({e})")
     return p, po

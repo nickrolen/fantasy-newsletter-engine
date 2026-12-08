@@ -427,7 +427,7 @@ def test_the_real_hub_cards_carry_the_roster_rows_numbers(tmp_path, monkeypatch)
     monkeypatch.setenv("HUB_PASSPHRASE", TEST_PASS)
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        payload = hub_state.build(ROOT, allow_engine_mismatch=True, echo=lambda *a: None)
+        payload = league_state.real_hub()["payload"]    # HB1: the shared real build, once per worker
     except hub_state.HubInputError as e:
         pytest.skip(f"the real hub does not build on this checkout's state: {e}")
     sp = tmp_path / "payload.json"

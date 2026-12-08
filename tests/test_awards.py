@@ -708,8 +708,8 @@ def test_real_awards_backfill_preview_and_publish(tmp_path):
     A.append_history(tmp_path, A.pending(inp, []))
     assert len(A.read_history(tmp_path)) == 6 * len(A.finished_weeks(inp))
     assert not (ROOT / A.HISTORY_RELPATH).exists() or pend == []
-    po, ao = {}, {}
-    p = hub_state.build(ROOT, allow_engine_mismatch=True, echo=lambda *a, **k: None, players_out=po, awards_out=ao)
+    r = league_state.real_hub()                         # HB1: the shared real build, once per worker
+    p, po, ao = r["payload"], r["players"], r["awards"]
     assert p["v2_error"] is None and ao["error"] is None, (p["v2_error"], ao["error"])
     v2data.attach_players(p, po)
     assert [a["key"] for a in p["v2"]["league"]["awards"]["races"]] == list(A.KEYS)

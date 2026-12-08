@@ -940,8 +940,8 @@ def real_payload():
         pytest.skip("no league state on this machine")
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        po = {}
-        p = hs.build(ROOT, now=league_now(), allow_engine_mismatch=True, echo=lambda *a, **k: None, players_out=po)
+        r = league_state.real_hub()                    # HB1: the shared real build, once per worker
+        p, po = r["payload"], r["players"]
         if p.get("v2") is not None:
             v2data.attach_players(p, po)    # 4c2: the Players rows live in their own file
         return p

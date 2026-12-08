@@ -708,10 +708,10 @@ def test_the_real_hub_builds_with_a_card_for_every_name(tmp_path, monkeypatch):
     from modules import hub_state, live_lines_page
     # a test salt: the real one is never read here
     monkeypatch.setattr(hub_publish, "hub_salt", lambda b, create=True: b"\x02" * 16)
-    co = {}
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        payload = hub_state.build(ROOT, allow_engine_mismatch=True, echo=lambda *a: None, cards_out=co)
+        r = league_state.real_hub(cards=True)   # HB1: the shared real build; data, keeper_watch shared (read-only)
+        payload, co = r["payload"], r["cards"]
     except hub_state.HubInputError as e:
         pytest.skip(f"the real hub does not build on this checkout's state: {e}")
     shown = hc.shown_names(payload)

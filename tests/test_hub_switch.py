@@ -359,17 +359,21 @@ def test_the_growing_keys_ride_in_the_side_file_and_come_back(tmp_path):
     import hub_v2_front_fixture as FF                     # FO1: v2.front.teams rides too
     p = FF.add_front(T2.synth_payload())
     want = {f"{a}.{b}": copy.deepcopy(p["v2"][a][b]) for a, b in v2data.SIDE_KEYS}
+    want.update({k: copy.deepcopy(p["v2"][k]) for k in v2data.SIDE_V2_KEYS})       # HB1: v2's own keys, bare names
     p["engine"] = {"key": "abc"}
     obj = v2data.players_file(p)
     det = {m: copy.deepcopy(t["roster"]["detail"]) for m, t in T2.synth_payload()["v2"]["teams"].items()}
     for a, b in v2data.SIDE_KEYS:
         assert b not in p["v2"][a]
+    assert not set(v2data.SIDE_V2_KEYS) & set(p["v2"])
     assert all("detail" not in t["roster"] for t in p["v2"]["teams"].values())     # 5b: the Detailed columns too
     assert p["v2"]["players_file"]["moved"] == sorted(list(want) + [v2data.DETAIL_KEY])
     assert {k: v for k, v in obj["moved"].items() if k != v2data.DETAIL_KEY} == want
     assert obj["moved"][v2data.DETAIL_KEY] == det
     v2data.attach_players(p, obj)
-    assert {f"{a}.{b}": p["v2"][a][b] for a, b in v2data.SIDE_KEYS} == want
+    assert {f"{a}.{b}": p["v2"][a][b] for a, b in v2data.SIDE_KEYS} == \
+        {k: v for k, v in want.items() if "." in k}
+    assert {k: p["v2"][k] for k in v2data.SIDE_V2_KEYS} == {k: want[k] for k in v2data.SIDE_V2_KEYS}
     assert {m: t["roster"]["detail"] for m, t in p["v2"]["teams"].items()} == det
     p2 = T2.synth_payload()
     p2["engine"] = {"key": "abc"}
@@ -498,8 +502,8 @@ def real():
         pytest.skip("no league state on this machine")
     league_state.skip_if_actuals_behind()
     try:
-        po = {}
-        p = hs.build(ROOT, now=league_now(), allow_engine_mismatch=True, echo=lambda *a, **k: None, players_out=po)
+        r = league_state.real_hub()                    # HB1: the shared real build, once per worker
+        p, po = r["payload"], r["players"]
     except (hs.HubInputError, player_actuals.ActualsError) as e:
         pytest.skip(f"the hub's real inputs are not current today ({e})")
     size = len(json.dumps(p))
@@ -514,7 +518,8 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
     p, po, pub, size = real
     assert hub_version.v2_failures(p) == [], hub_version.v2_failures(p)
     assert size <= 300_000, f"the payload is {size:,} bytes: under 25% headroom below the 400,000 cap"
-    assert sorted(po["moved"]) == sorted([f"{a}.{b}" for a, b in v2data.SIDE_KEYS] + [v2data.DETAIL_KEY])   # 5b
+    assert sorted(po["moved"]) == sorted([f"{a}.{b}" for a, b in v2data.SIDE_KEYS] + [v2data.DETAIL_KEY]   # 5b
+                                         + list(v2data.SIDE_V2_KEYS))                                         # HB1
     assert pub["v2"]["line_text"] == p["header"]["line_text"]        # the "Closing line priced" header, one source
     cards = hub_cards.build(ROOT, p, echo=lambda *a, **k: None)
     pics, _n = team_pictures.data_uris(ROOT, list(pub["v2"]["team_order"]))

@@ -362,9 +362,8 @@ def real():
         pytest.skip("no league state on this machine")
     league_state.skip_if_actuals_behind()
     try:
-        po, ro = {}, {}
-        p = hs.build(ROOT, now=league_now(), allow_engine_mismatch=True, echo=lambda *a, **k: None,
-                     players_out=po, ratings_out=ro)
+        r = league_state.real_hub()                    # HB1: the shared real build, once per worker
+        p, po, ro = r["payload"], r["players"], r["ratings"]
     except (hs.HubInputError, player_actuals.ActualsError) as e:
         pytest.skip(f"the hub's real inputs are not current today ({e})")
     return p, po, ro
