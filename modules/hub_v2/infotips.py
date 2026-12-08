@@ -363,6 +363,12 @@ TIPS.update({
 })
 
 # FO1 (12-01): Teams > Front office's title chart (hub_v2/front_office)
+# V4 (12-08): the Advice scorecard (modules/advice_scorecard.py); for Nick's review
+TIPS["advice_scorecard"] = ("Scorecard",
+                            "Each week's Advice pick as it stood when the window opened (Monday) and when the chat "
+                            "window opened. Followed: he made that add and drop. Points: the added player's real "
+                            "points in games he'd have started on this roster, minus the dropped player's, over the "
+                            "weeks Advice priced. Pred: what Advice predicted. Every pick: all of them, followed or not.")
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
                        "odds. Under it: your chance to win that week, from the same run.")

@@ -20,6 +20,9 @@ the side-by-side table (each row's better value bold, by the engine's numbers
 and the stat's direction) -- or, across a claim week and the rest, the line
 "Priced from a different roster". The route carries the team and the goal:
 #/market/advice/<team>[/<goal>].
+
+V4 (12-08): the team's Advice scorecard closes its page (scorecard_html,
+advice_scorecard.team_card's strings): it rides in the same lazy part.
 """
 
 from __future__ import annotations
@@ -84,6 +87,19 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-cmp td.ar-best{font-weight:800}
 .ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-then{min-height:var(--tap-min)}
 .ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden]{display:none}
+.ar-sc-top{display:flex;align-items:center;gap:var(--space-6)}
+.ar-sc-rows{display:flex;flex-direction:column}
+.ar-sc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
+.ar-sc-row:last-child{border-bottom:0}
+.ar-sc-l{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;font-size:var(--type-body-size)}
+.ar-sc-l .ar-sc-when{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
+.ar-sc-l .ar-ad{color:var(--up);font-weight:800}
+.ar-sc-l .ar-dr{color:var(--down)}
+.ar-sc-l .ar-il{color:var(--status-il)}
+.ar-sc-l em{font-style:normal;font-size:var(--type-small-size);color:var(--ink-3);overflow-wrap:anywhere}
+.ar-sc-l b.ar-up{color:var(--up)}
+.ar-sc-l b{font-size:var(--type-meta-size);font-weight:800}
+.ar-v .ar-up{color:var(--up)} .ar-v .ar-down{color:var(--down)}
 """
 
 JS = r"""
@@ -316,6 +332,56 @@ def team_html(tv: dict, mark_of) -> str:
                  + (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
                     if mv.get("players") else "") + "</div>")
     o.append(f'<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
+    if tv.get("scorecard"):                       # V4: under the grid, in the team's lazy part
+        o.append(scorecard_html(tv["scorecard"], tv["m"]))
+    return "".join(o)
+
+
+SC_TITLE = "Scorecard"
+SC_LEAGUE_HEAD = ("Team", "Followed", "Followed pts", "Every pick")
+
+
+def scorecard_html(sc: dict, m: str) -> str:
+    """V4: the team's Advice scorecard (advice_scorecard.team_card's strings):
+    the season line, each week's pick (newest first), and the league's four
+    season lines. Labels and numbers; the method is in the InfoTip."""
+    from .page import INFO
+    from .infotips import tip
+    title, body = tip("advice_scorecard")
+    pid = f"ar-sc-tip-{clean(m)}"
+    o = ['<section class="lh-card v2-gap8" data-ar-sc>'
+         f'<div class="ar-sc-top"><h3 class="ar-h3">{clean(SC_TITLE)}</h3><span class="lh-info">'
+         f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(title)} means">'
+         f'{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(title)}</b>'
+         f'{clean(body)}</span></span></div>']
+    if sc.get("error"):
+        o.append(f'<p class="ar-line">{clean(sc["error"])}</p></section>')
+        return "".join(o)
+    s = sc.get("season")
+    if s:
+        o.append(f'<p class="ar-line"><b>{clean(s["head"])}</b></p><div class="ar-mini">'
+                 + "".join(f'<div class="ar-tile"><span class="lh-label">{clean(t["label"])}</span>'
+                           f'<b class="{ {"up": "ar-up", "down": "ar-down"}.get(t["dir"], "")}">{clean(t["value"])}</b></div>'
+                           for t in s["tiles"]) + "</div>")
+    if sc.get("rows"):
+        o.append('<div class="ar-sc-rows">')
+        for r in sc["rows"]:
+            mv = "".join(f' <span class="{ {"add": "ar-ad", "drop": "ar-dr", "il": "ar-il"}[x["kind"]]}">'
+                         f'{clean(x["sign"])} {clean(x["name"])}</span>' for x in r["lines"])
+            st = f'<b class="{"ar-up" if r["tone"] == "up" else ""}">{clean(r["status"])}</b>'
+            pts = {"up": "ar-up", "down": "ar-down"}.get(r["pts_dir"], "")
+            o.append(f'<div class="ar-sc-row"><span class="ar-sc-l"><span class="ar-sc-when">{clean(r["when"])}</span>'
+                     f'<span>{mv.strip()}</span>{st}' + (f'<em>{clean(r["meta"])}</em>' if r["meta"] else "")
+                     + f'</span><span class="ar-v"><span class="{pts}">{clean(r["pts"])}</span>'
+                     + (f'<em>{clean(r["pts_sub"])}</em>' if r["pts_sub"] else "") + "</span></div>")
+        o.append("</div>")
+    elif sc.get("empty"):
+        o.append(f'<p class="ar-line">{clean(sc["empty"])}</p>')
+    if sc.get("league"):
+        o.append('<table class="ar-cmp"><tr>' + "".join(f"<th>{clean(h)}</th>" for h in SC_LEAGUE_HEAD) + "</tr>"
+                 + "".join(f'<tr><td>{clean(x["team"])}</td><td>{clean(x["followed"])}</td><td>{clean(x["pts"])}</td>'
+                           f'<td>{clean(x["every"])}</td></tr>' for x in sc["league"]) + "</table>")
+    o.append("</section>")
     return "".join(o)
 
 

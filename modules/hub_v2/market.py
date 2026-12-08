@@ -35,6 +35,10 @@ view, the season's moves (hub_moves) and the advice file.
 "What they want" is not shown anywhere (4b decision 6): the trade block's
 two lists are On the block and Untouchable, with the team's stance.
 
+THE SCORECARD (V4, 12-08): ctx "scorecard" (advice_scorecard.soft's view, or
+None when Advice is off) gives each team's Advice view its card,
+tv["scorecard"] (advice_scorecard.team_card): it rides in the team's lazy part.
+
 THE ADVICE VIEW (AR1, 11-30): hub_v2/advice_page.py builds it -- one team at a
 time around the 3-week grid (the approved mock a1-a4); AC1's per-card strips,
 the per-goal card stack and Advice.html v5's cards are gone.
@@ -363,6 +367,10 @@ def build(payload: dict, ctx: dict) -> dict:
         segs.append(["advice", "Advice"])
         adv = advice_page.build(ctx["advice"], ctx, order, team_of, key_of, _keep_fn(prow),
                                 show_title=ctx["show_title"], odds_of=lambda m: odds.get(m))
+        if ctx.get("scorecard") is not None:          # V4: the scorecard, under each team's Advice
+            from ..advice_scorecard import team_card
+            for m, tv in (adv.get("teams") or {}).items():
+                tv["scorecard"] = team_card(ctx["scorecard"], m)
     segs += [["block", "Block"], ["moves", "Moves"]]
     return {"segs": segs,
             "available": available(payload["free_agents"], ctx["fa_av"], ctx["col_specs"], prow),

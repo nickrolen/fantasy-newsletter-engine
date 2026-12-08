@@ -1746,10 +1746,18 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     if payload["v2"] is not None:
         v2data.card_sched_soft(base, payload, {"ranges": rsrc, "fa_av": pctx.get("_fa_av"), "today": today,
                                                "join": fcols.get("join")}, echo=echo)
+    # V4: the Advice scorecard (modules/advice_scorecard.py), soft: a failure is the card's own
+    # line ("couldn't update") and the hub goes on; only while the Advice segment is shown
+    scorecard = None
+    if payload["v2"] is not None and advice_raw is not None:
+        from . import advice_scorecard as _asc
+        scorecard = _asc.soft(base, data, actuals, dict(MANAGER_TO_TEAM), list(payload["v2"]["team_order"]),
+                              echo=echo)
     # 4c3: the Market tab (modules/hub_v2/market.py), after the Players rows it
     # reads (card keys, FPPG, L14), before they leave the payload
     if payload["v2"] is not None:
         payload["v2"], payload["v2_error"] = v2data.market_soft(base, payload, {
+            "scorecard": scorecard,                                   # V4
             "fa_av": fa_av,
             "col_specs": [{"w": c["week"], "label": c["label"],
                            "sub": "rest" if (fcols["mode"] == "this" and i == 0) else "",
