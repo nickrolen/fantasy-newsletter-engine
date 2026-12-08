@@ -489,6 +489,7 @@ def test_the_recheck_reports_on_a_fixture():
 # real state, read-only (skips without it)
 # =============================================================================
 
+@pytest.mark.slow                       # 8.1 s on Nick's 3.14 (12-08): the real state's full read
 @pytest.mark.real
 @pytest.mark.skipif(not (ROOT / "output" / "advice_history.jsonl").is_file(), reason="no real state here")
 def test_real_state_computes_and_recounts_read_only():
