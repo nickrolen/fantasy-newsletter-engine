@@ -224,6 +224,13 @@ NEITHER_ON_PURPOSE = {
     "data/nba_schedule.json": "the schedule's fallback default name; the configured "
                               "data/nba_schedule_2026-27.json is tracked and public",
     "data/calibration": "the directory; its one file, published_lines.json, is state",
+    # AN1 (12-07): name prefixes of f"...{self.week}..." paths, each ignored and state
+    "assets/WEEK": "a name prefix of assets/WEEK*_DRAFT.md (state)",
+    "output/WEEK": "a name prefix of output/WEEK*_NEWSLETTER*.html (state)",
+    "output/claim_check_week": "a name prefix of output/claim_check_week*.md (state)",
+    "output/prompts_week": "a name prefix of output/prompts_week*.md (state)",
+    # G3b (12-07): .gitignore's output/bot_runs/ matches the directory only
+    "output/bot_runs": "the directory (output/bot_runs/ is ignored; state in the manifest)",
 }
 
 
