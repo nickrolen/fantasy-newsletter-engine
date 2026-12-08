@@ -190,7 +190,8 @@ DEK_LABEL = re.compile(r"^[ \t]*(?:\*\*|__|\*|_)?[ \t]*Dek[ \t]*(?:\*\*|__|\*|_)
                        re.M | re.I)
 DEK_ONLY = ("Your reply above has no dek line. Give only the dek now, exactly in this form, on one line, and "
             "nothing else: **Dek:** <your sentence>. The rules from the prompt still hold: one plain sentence, "
-            "at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report.")
+            "at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report; "
+            "say what happened, not where the calendar is (no filler such as how many weeks remain).")
 
 
 def normalize_dek(text: str) -> str:

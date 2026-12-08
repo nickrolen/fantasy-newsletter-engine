@@ -160,7 +160,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 **End of Week [X] Newsletter**
 ```
 
-**Dek (from issue 7; NL1):** one line, `**Dek:** <one sentence>`, directly under the two title lines. It is the issue's one-sentence summary, printed under the masthead. **Write it last**, once every section is done. Plain: no lore tag, no nickname the numbers can't back, at most 30 words, one sentence ending in a full stop. Every number in it must be in the stats report (the claim check reads it like any other line). The HTML build refuses a draft without one.
+**Dek (from issue 7; NL1):** one line, `**Dek:** <one sentence>`, directly under the two title lines. It is the issue's one-sentence summary, printed under the masthead. **Write it last**, once every section is done. Plain: no lore tag, no nickname the numbers can't back, no calendar filler ("and nine weeks remain"), at most 30 words, one sentence ending in a full stop. Every number in it must be in the stats report (the claim check reads it like any other line). The HTML build refuses a draft without one.
 
 **Pull quote (optional, rare; NL1):** one line, `**Pull quote:** <sentence>`, in Section 1, directly after the paragraph it quotes. The sentence must appear **word for word** in that matchup's paragraphs: never new writing. Use it only for a line worth repeating, at most one in an issue, and **not at all** when the stats report's FIGURES block says `PULL QUOTE: not allowed` (the previous issue had one). The build refuses any other use.
 

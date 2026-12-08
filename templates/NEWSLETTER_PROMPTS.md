@@ -177,7 +177,7 @@ Use the rumor_mill data from the stats report. Cover trade ideas, hot streaks an
 
 ### Last: the dek
 
-Now that every section is written, write the **dek**: the issue's one-sentence summary, printed under the masthead. One plain sentence, at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report. Give it on its own line, exactly in this form, after the closing line:
+Now that every section is written, write the **dek**: the issue's one-sentence summary, printed under the masthead. One plain sentence, at most 30 words, ending in a full stop; no lore tag, no nickname; every number from the stats report. Say what happened, not where the calendar is: no filler such as how many weeks remain. Give it on its own line, exactly in this form, after the closing line:
 
 **Dek:** <your sentence>
 
