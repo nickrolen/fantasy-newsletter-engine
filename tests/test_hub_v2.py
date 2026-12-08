@@ -611,6 +611,7 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)     # 5d1 s.8: past seasons' parts
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
         9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
+        + ("finish" in rep["league_parts"]["bytes"])                    # 12-08: the finish card under the chart
         + len(rep["players_parts"]) + len(rep["market_range_parts"])    # 5d2: Players groups, Market ranges
         + len(rep["advice_team_parts"])                                 # AR1: each team's Advice page
         + rep["stats_parts"]["files"]                                   # TS2: Team > Stats' frames and chips
