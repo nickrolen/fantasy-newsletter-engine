@@ -464,6 +464,19 @@ def block_lines(base, cfg: dict) -> tuple:
 # trades
 # =============================================================================
 
+def uploads_for(week: int, wcti: Optional[Path]) -> list:
+    """Part 1's uploads, relative to the base, in the template's order: UPLOADS
+    for week N, then the weekly context file when there is one."""
+    return [Path(str(u).format(week=week)) for u in UPLOADS] + ([wcti] if wcti else [])
+
+
+def upload_paths(base, week: int) -> list:
+    """The files the prompts for week N tell the drafter to upload (AN1 sends
+    exactly these to the API: scripts/auto_newsletter.py). One list, with the
+    header build() writes."""
+    return uploads_for(week, find_wcti(base, week))
+
+
 def find_wcti(base, week: int) -> Optional[Path]:
     """data/weeklycontextinput_weekN.json, or None. A copy anywhere else the
     report would read refuses: the prompts must name the file it read."""
@@ -769,7 +782,7 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
         raise PromptsRefused(str(e)) from None
     ordinal = ordinal_word(cfg["season"]["league_season_number"])
 
-    uploads = [Path(str(u).format(week=week)) for u in UPLOADS] + ([wcti] if wcti else [])
+    uploads = uploads_for(week, wcti)
     missing = [u.as_posix() for u in uploads if not (base / u).is_file()]
     if missing:
         raise PromptsRefused(f"files to upload with Part 1 are missing: {', '.join(missing)}"

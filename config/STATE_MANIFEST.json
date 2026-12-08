@@ -3,6 +3,7 @@
   "_comment": "The league's state: every path here lives in the private repo (private_repo) and is ignored and untracked by this public repo. scripts/state.py copies exactly these paths between the working tree and the private clone at .state/ (pull before a manual run, push after). Read only through modules/state_manifest.py. files: exact paths. dirs: a directory and everything below it. patterns: file names matched in ONE directory, not below it. excluded: paths the engine touches that are deliberately not state. public_exceptions: tracked files inside a manifest dir or pattern that stay public on purpose. Invariants: tests/test_state_manifest.py. Design: claude/SELF_RUNNING_DESIGN.md s.2 (P2, 2026-10-31). A file entry's \"merge\" (5g, 11-25) is how state.py pull merges that file when it changed on both sides since the last sync (modules/state_merge.py): append_jsonl, calibration_log or cloud_wins; any other file refuses.",
   "private_repo": "nickrolen/newsletter-state",
   "files": [
+    {"path": "data/newsletter_usage.jsonl", "what": "AN1: every newsletter API call's tokens, searches, prices and dollars, append-only; the monthly cap reads it (modules/auto_newsletter_api)"},
     {"path": "data/LINEUPS.xlsx", "what": "daily lineups pulled from Yahoo (update_fantasy_logs)"},
     {"path": "data/PLAYERLOG.xlsx", "what": "daily player log pulled from Yahoo (update_fantasy_logs)"},
     {"path": "data/LEAGUEHISTORY.xlsx", "what": "the honour roll and season results, updated weekly"},
@@ -61,6 +62,7 @@
     {"path": "output/bot_runs", "what": "the Yahoo bot's runs, one folder per Monday window (week{N}/): result.json (each checklist line's outcome; written as \"started\" before the browser opens, so a window is never run twice) and the screenshots of Yahoo's Commissioner pages it took (scripts/bot_apply.py; G3b). Never the session."}
   ],
   "patterns": [
+    {"dir": "output", "name": "auto_newsletter_week*.json", "what": "AN1: each issue's automatic run: state (drafting, awaiting_approval, published, stopped, failed), the checked draft's sha256, revisions, what was left for Nick, cost (modules/auto_newsletter)"},
     {"dir": "data", "name": "waivers_week*.txt", "what": "each week's adds (sync_transactions)"},
     {"dir": "data", "name": "nba_schedule_*.refetched.json", "what": "the NBA schedule as refetched by the nightly run (or fetch_nba_schedule.py on a desk), never shrinking; read instead of the engine's committed file when present (modules/nba_schedule.schedule_path; task 33, 11-05)"},
     {"dir": "data", "name": "weeklycontextinput_week*.json", "what": "Nick's weekly context input"},

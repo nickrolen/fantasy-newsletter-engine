@@ -850,6 +850,20 @@
     },
     "newsletter": {
         "_comment": "NL1 (claude/HANDOFF_NL1_NEWSLETTER_REDESIGN_2026-12-07.md s.4; Nick, 12-06: \"I would love for it to have a bunch of visuals that it COULD include, and then decide which one is the most interesting TO include every week\"). modules/nl_figures reads it; every key is required and a missing or malformed one raises.",
+        "publish": "approve",
+        "_publish": "AN1 (claude/HANDOFF_AN1_AUTOMATIC_NEWSLETTER_2026-12-07.md s.4): \"approve\" (stage 1: the drafted issue waits for Nick's approve comment) or \"auto\" (stage 2: publish when the claim check is clean after the fix loop, the table check passed and the editor's edit stood; otherwise the approval issue). Nick moves to \"auto\" after 4 clean weeks (STATUS 11-07 decision 14c). Required: missing raises (modules/auto_newsletter).",
+        "recap": "api",
+        "_recap": "AN1 decision 1: \"api\" (on approve the model writes config/LAST_WEEK_RECAP.md from the published issue, WEEKLY_WORKFLOW Step 10a's six points) or \"nick\" (Step 10a stays Nick's). Required.",
+        "drafting": {
+            "_comment": "AN1: the automatic draft (Nick, 12-07: \"the best of the best model\" for the drafting stage; Claude Fable 5.2, an editor pass and the claim-check fix loop; a $50 monthly cap). Every key is required (NewsletterConfigError). model: Nick, 12-07. effort: output_config.effort, the docs' starting level for Fable 5.2. monthly_cap_usd: checked before every call against data/newsletter_usage.jsonl's month plus the call's worst case. max_tokens: each call's output ceiling (thinking plus text), also the cap's worst case. web_search_max_uses: Section 9's searches per turn. prices_usd_per_mtok: the list prices of 2026-12-07; update them when the price list changes (a model without prices refuses).",
+            "model": "claude-fable-5-2",
+            "effort": "high",
+            "monthly_cap_usd": 50,
+            "max_tokens": {"draft": 64000, "editor": 64000, "fix": 16000, "revise": 64000, "recap": 16000},
+            "web_search_max_uses": 8,
+            "prices_usd_per_mtok": {"claude-fable-5-2": {"input": 8.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0,
+                                                         "cache_read": 0.2, "output": 40.0, "web_search_per_1000": 10.0}}
+        },
         "figures": {
             "max_per_issue": 7,
             "_max_per_issue": "At most this many figures in an issue. Over it, the weakest non-matchup figure goes first; a matchup's figure goes only once no other is left.",

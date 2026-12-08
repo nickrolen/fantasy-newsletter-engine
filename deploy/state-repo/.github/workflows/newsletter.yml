@@ -1,0 +1,473 @@
+# AN1: the automatic newsletter, stage 1, in the private repo's Actions
+# (claude/HANDOFF_AN1_AUTOMATIC_NEWSLETTER_2026-12-07.md; modules/auto_newsletter.py).
+#
+# Lives in the ENGINE at deploy/state-repo/.github/workflows/newsletter.yml and is
+# installed into the private repo by `python scripts\state.py install-workflows`.
+# Edit it in the engine, never in the private repo.
+#
+# TWO WAYS IN:
+#   workflow_dispatch  cron-job.org's "Newsletter" job (window Mondays after the close,
+#                      and the Tuesday morning: AN1_RESULT s.4), or Nick by hand:
+#                        week          the issue to draft (else: the guard's)
+#                        retry         draft again after a failed run (a failed week
+#                                      never drafts again on a firing: no firing
+#                                      spends twice)
+#                        preview_week  a past week, read-only: the model's draft for
+#                                      Nick to read (no window needed; writes only
+#                                      the usage log; never published)
+#   issue_comment      Nick's `approve`, `revise: ...` or `stop` on a "Week N draft
+#                      ready" issue (label newsletter-draft). Anyone else's comment
+#                      is ignored, here (the job's `if`) and again in the script
+#                      (invariant 12: the comment's author AND the event's sender).
+#
+# THE GUARD (seconds, the runner's own python3, a sparse checkout): a firing drafts
+# week N only when Monday's window has closed, week N+1's closing line is on file,
+# and issue N is neither archived nor drafted (modules/auto_newsletter_guard.py).
+#
+# THE DRAFT and THE COMMANDS write state (the draft, Steps 2-7's outputs, the record,
+# the usage log): they join the one queue every state-writing run shares
+# (`newsletter-state`, never cancelled) and copy back and commit as run.yml's run
+# job does. An approve that published calls run.yml (mode refresh) for the hub.
+#
+# THE KEY: ANTHROPIC_NEWSLETTER_KEY (Nick's secret, the GM chat's account, its own
+# key) is given to exactly two steps' environment and never printed.
+#
+# WALL TIME: a draft is Steps 2-6.5 (~6-10 min: Step 6's season performers alone are
+# ~3.5 min), three parts, the editor and up to three fix rounds at high effort
+# (~10-20 min), and the preview (~1 min): ~20-35 min. The timeout is 90.
+name: Newsletter
+
+on:
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "The issue to draft (the week just ended); blank: the guard's"
+        required: false
+        type: string
+        default: ''
+      retry:
+        description: "Draft again after a failed run"
+        required: false
+        type: boolean
+        default: false
+      preview_week:
+        description: "A past week, read-only, for Nick to read (never published)"
+        required: false
+        type: string
+        default: ''
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+
+env:
+  TZ: America/Los_Angeles
+  ENGINE_REPO: nickrolen/fantasy-newsletter-engine
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  guard:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.guard.outputs.go }}
+      week: ${{ steps.guard.outputs.week }}
+      mode: ${{ steps.guard.outputs.mode }}
+      refuse: ${{ steps.guard.outputs.refuse }}
+    steps:
+      - name: The inputs (digits only)
+        env:
+          WEEK: ${{ inputs.week }}
+          PREVIEW: ${{ inputs.preview_week }}
+        run: |
+          for v in "$WEEK" "$PREVIEW"; do
+            if [ -n "$v" ] && ! [[ "$v" =~ ^[0-9]{1,2}$ ]]; then echo "not a week number: '$v'"; exit 1; fi
+          done
+          if [ -n "$WEEK" ] && [ -n "$PREVIEW" ]; then echo "week or preview_week, not both"; exit 1; fi
+
+      - name: ENGINE_COMMIT, the closing lines, the archive index and the records (the private repo)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          sparse-checkout: |
+            /ENGINE_COMMIT
+            /output/closing_line_week*.json
+            /output/closing_none_week*.json
+            /output/hub_archive/index.json
+            /output/auto_newsletter_week*.json
+            /assets/WEEK*_DRAFT.md
+            /data/nba_schedule_*.refetched.json
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Pin
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ENGINE_COMMIT is not a full commit SHA: '$c'"
+            exit 1
+          fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: The guard's files, from the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          sparse-checkout: |
+            /scripts/run_guard.py
+            /scripts/auto_newsletter.py
+            /modules/auto_newsletter_guard.py
+            /config/league_config.json
+            /config/SCHEDULE.json
+            /data/nba_schedule_*.json
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Guard
+        id: guard
+        env:
+          WEEK: ${{ inputs.week }}
+          RETRY: ${{ inputs.retry }}
+          PREVIEW: ${{ inputs.preview_week }}
+        run: |
+          args=()
+          if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
+          if [ "$RETRY" = true ]; then args+=(--retry); fi
+          if [ -n "$PREVIEW" ]; then args+=(--preview-week "$PREVIEW"); fi
+          python3 engine/scripts/auto_newsletter.py --base-path engine guard --state-dir state "${args[@]}"
+
+  # A refusal the guard can name (no closing line at all; a week asked for that
+  # isn't the window's): one issue, once.
+  refused:
+    needs: guard
+    if: needs.guard.outputs.refuse != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Open the refusal issue (once)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON: ${{ needs.guard.outputs.refuse }}
+        run: |
+          title="Newsletter: not drafted: $(printf '%s' "$REASON" | head -n 1 | cut -c1-120)"
+          gh label create newsletter-failed --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "The automatic newsletter stopped" --force
+          if gh issue list --repo "$GITHUB_REPOSITORY" --label newsletter-failed --state open \
+               --json title --jq '.[].title' | grep -qxF "$title"; then
+            echo "already open"; exit 0
+          fi
+          printf '%s\n\nRun: %s\n' "$REASON" "$RUN_URL" > body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label newsletter-failed --body-file body.md
+
+  # ---------------------------------------------------------------------------
+  # The draft. One queue with every state-writing run (never cancelled).
+  draft:
+    needs: guard
+    if: needs.guard.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: newsletter-state
+      cancel-in-progress: false
+    outputs:
+      outcome: ${{ steps.draft.outputs.outcome }}
+      week: ${{ needs.guard.outputs.week }}
+    steps:
+      - name: Check out the private repo (state)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          # the branch's tip when this job starts (run.yml's reason: a queued run)
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: ENGINE_COMMIT
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then echo "ENGINE_COMMIT is not a full commit SHA: '$c'"; exit 1; fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          persist-credentials: false
+
+      - name: Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: The installed requirements (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt') }}
+
+      - name: Requirements
+        run: |
+          if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
+          "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt || exit 1
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Overlay the state onto the engine
+        id: overlay-in
+        working-directory: engine
+        run: python scripts/state_overlay.py in --state-dir ../state
+
+      - name: Credentials (Yahoo, for Step 6's tags and check_rosters)
+        working-directory: engine
+        env:
+          YAHOO_OAUTH_JSON: ${{ secrets.YAHOO_OAUTH_JSON }}
+        run: |
+          if [ -z "$YAHOO_OAUTH_JSON" ]; then echo "the secret YAHOO_OAUTH_JSON is not set"; exit 1; fi
+          umask 077
+          printf '%s' "$YAHOO_OAUTH_JSON" > oauth2.json
+          echo "oauth2.json written (mode 600); contents not shown"
+
+      # the key is in this step's environment only; the script never prints it
+      - name: Draft
+        id: draft
+        working-directory: engine
+        env:
+          ANTHROPIC_NEWSLETTER_KEY: ${{ secrets.ANTHROPIC_NEWSLETTER_KEY }}
+          ENGINE_COMMIT: ${{ steps.pin.outputs.commit }}
+          WEEK: ${{ needs.guard.outputs.week }}
+          MODE: ${{ needs.guard.outputs.mode }}
+        run: |
+          args=(--week "$WEEK" --out-dir "$RUNNER_TEMP/an1" --run-url "$RUN_URL")
+          if [ "$MODE" = preview ]; then args+=(--preview); fi
+          start=$(date +%s)
+          rc=0
+          python scripts/auto_newsletter.py draft "${args[@]}" || rc=$?
+          echo "the draft run took $(( $(date +%s) - start )) s"
+          exit "$rc"
+
+      - name: Copy the state back
+        id: overlay-out
+        if: always() && steps.overlay-in.outcome == 'success'
+        working-directory: engine
+        run: |
+          rm -f oauth2.json
+          python scripts/state_overlay.py out --state-dir ../state
+
+      - name: Commit the state to the private repo
+        if: always() && steps.overlay-out.outcome == 'success'
+        working-directory: state
+        env:
+          OUTCOME: ${{ steps.draft.outputs.outcome || steps.draft.outcome }}
+          WEEK: ${{ needs.guard.outputs.week }}
+        run: |
+          git config user.name "newsletter-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "state unchanged: nothing to commit"; exit 0; fi
+          git commit -q -m "newsletter week $WEEK run $GITHUB_RUN_ID: $OUTCOME" -m "$RUN_URL"
+          if git push -q origin HEAD; then echo "state committed: $(git rev-parse --short HEAD)"; exit 0; fi
+          b="rescue/newsletter-$GITHUB_RUN_ID"
+          git push -q origin "HEAD:refs/heads/$b"
+          echo "the private repo moved during the run: this run's state is on branch $b, not merged; ask before merging it"
+          exit 1
+
+      # plan.json: an issue (ready, preview, published or failed) and its posts
+      - name: Post the issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEEK: ${{ needs.guard.outputs.week }}
+        run: |
+          d="$RUNNER_TEMP/an1"
+          if [ ! -s "$d/plan.json" ]; then
+            mkdir -p "$d"
+            printf '{"kind": "issue", "title": "Newsletter week %s: the draft stopped", "labels": ["newsletter-failed"], "files": ["post_00.md"], "close": false}\n' "$WEEK" > "$d/plan.json"
+            printf 'The newsletter run failed before it could say why: %s\n' "$RUN_URL" > "$d/post_00.md"
+          fi
+          for l in newsletter-draft newsletter-failed newsletter-preview; do
+            gh label create "$l" --repo "$GITHUB_REPOSITORY" --color 1D76DB --force >/dev/null
+          done
+          kind="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["kind"])' "$d/plan.json")"
+          if [ "$kind" = none ]; then echo "nothing to post (a firing queued behind the draft found it done)"; exit 0; fi
+          title="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["title"])' "$d/plan.json")"
+          label="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["labels"]))' "$d/plan.json")"
+          close="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["close"]).lower())' "$d/plan.json")"
+          mapfile -t files < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["files"]))' "$d/plan.json")
+          # a failure that repeats on every firing comments on its open issue instead of opening another
+          n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label newsletter-failed --state open --json number,title \
+                --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
+          if [ "$label" = newsletter-failed ] && [ -n "$n" ]; then
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/${files[0]}"
+            echo "issue #$n (already open): $title"; exit 0
+          fi
+          url="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label "$label" --body-file "$d/${files[0]}")"
+          n="${url##*/}"
+          for f in "${files[@]:1}"; do
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"
+          done
+          if [ "$close" = true ]; then gh issue close "$n" --repo "$GITHUB_REPOSITORY"; fi
+          echo "issue #$n: $title"
+
+  # ---------------------------------------------------------------------------
+  # Nick's commands on a draft issue. Only Nick's comments start it; the script
+  # checks the author and the sender again and ignores anything else.
+  command:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request == null &&
+      contains(github.event.issue.labels.*.name, 'newsletter-draft') &&
+      github.event.comment.user.login == 'nickrolen' && github.event.sender.login == 'nickrolen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: newsletter-state
+      cancel-in-progress: false
+    outputs:
+      published: ${{ steps.command.outputs.published }}
+      week: ${{ steps.command.outputs.week }}
+    steps:
+      - name: Check out the private repo (state)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: ENGINE_COMMIT
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then echo "ENGINE_COMMIT is not a full commit SHA: '$c'"; exit 1; fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          persist-credentials: false
+
+      - name: Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: The installed requirements (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt') }}
+
+      - name: Requirements
+        run: |
+          if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
+          "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt || exit 1
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Overlay the state onto the engine
+        id: overlay-in
+        working-directory: engine
+        run: python scripts/state_overlay.py in --state-dir ../state
+
+      # the comment is read from the event file, never put in a shell line
+      - name: The command
+        id: command
+        working-directory: engine
+        env:
+          ANTHROPIC_NEWSLETTER_KEY: ${{ secrets.ANTHROPIC_NEWSLETTER_KEY }}
+          ENGINE_COMMIT: ${{ steps.pin.outputs.commit }}
+        run: python scripts/auto_newsletter.py command --event "$GITHUB_EVENT_PATH" --out-dir "$RUNNER_TEMP/an1" --run-url "$RUN_URL"
+
+      - name: Copy the state back
+        id: overlay-out
+        if: always() && steps.overlay-in.outcome == 'success'
+        working-directory: engine
+        run: python scripts/state_overlay.py out --state-dir ../state
+
+      - name: Commit the state to the private repo
+        if: always() && steps.overlay-out.outcome == 'success'
+        working-directory: state
+        env:
+          ACTION: ${{ steps.command.outputs.action }}
+          WEEK: ${{ steps.command.outputs.week }}
+        run: |
+          git config user.name "newsletter-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "state unchanged: nothing to commit"; exit 0; fi
+          git commit -q -m "newsletter week $WEEK: $ACTION (run $GITHUB_RUN_ID)" -m "$RUN_URL"
+          if git push -q origin HEAD; then echo "state committed: $(git rev-parse --short HEAD)"; exit 0; fi
+          b="rescue/newsletter-$GITHUB_RUN_ID"
+          git push -q origin "HEAD:refs/heads/$b"
+          echo "the private repo moved during the run: this run's state is on branch $b, not merged; ask before merging it"
+          exit 1
+
+      - name: Post the answer
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+          ACTION: ${{ steps.command.outputs.action }}
+        run: |
+          d="$RUNNER_TEMP/an1"
+          if [ ! -s "$d/plan.json" ]; then
+            if [ -n "$ACTION" ]; then
+              gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "**Not done:** the command's run failed: $RUN_URL"
+            fi
+            exit 0
+          fi
+          close="$(python3 -c 'import json,sys; print(str(json.load(open(sys.argv[1]))["close"]).lower())' "$d/plan.json")"
+          mapfile -t files < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["files"]))' "$d/plan.json")
+          for f in "${files[@]}"; do gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"; done
+          if [ "$close" = true ]; then gh issue close "$N" --repo "$GITHUB_REPOSITORY"; fi
+
+  # An approve (or a stage-2 publish) that published: rebuild and publish the hub,
+  # through run.yml's refresh (the same path a phone entry takes).
+  hub-after-approve:
+    needs: command
+    if: needs.command.outputs.published == 'true'
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/run.yml
+    with:
+      mode: refresh
+      cause: "newsletter issue published to the archive"
+    secrets: inherit
+
+  hub-after-auto:
+    needs: draft
+    if: needs.draft.outputs.outcome == 'published'
+    permissions:
+      contents: write
+      issues: write
+    uses: ./.github/workflows/run.yml
+    with:
+      mode: refresh
+      cause: "newsletter issue published to the archive (stage 2)"
+    secrets: inherit
+
+  close-after-hub:
+    needs: [command, hub-after-approve]
+    if: needs.hub-after-approve.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Close the draft issue with the hub's link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "The hub is rebuilt with this issue in its archive: https://nickrolen.github.io/newsletter-hub/"
+          gh issue close "$N" --repo "$GITHUB_REPOSITORY"

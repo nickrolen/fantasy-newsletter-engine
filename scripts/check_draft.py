@@ -234,6 +234,59 @@ def render(findings: list, week: int, meta: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def check_week(base: Path, week: int, draft_text: str, *, dirs=None,
+               from_capture: bool = False, refresh_lore: bool = True,
+               record_usage: bool = True, report_path: Path = None,
+               echo=print) -> tuple:
+    """The claim check of one draft, as main() runs it: (findings, report
+    text, meta). Raises FileNotFoundError when it can't run (main's exit 2).
+
+    AN1 (scripts/auto_newsletter.py) calls this for its fix loop. Its preview
+    and dry runs pass refresh_lore=False and record_usage=False, which read
+    the lore file and write nothing: the derived entries are not recomputed
+    and saved, and the lore tags used are not recorded. report_path None
+    writes output/claim_check_weekN.md, as main() always has; give a path to
+    write elsewhere (a dry run's scratch)."""
+    base = Path(base)
+    dirs = [Path(d) for d in (dirs or [])] or [base / "output"]
+    from modules.point_in_time import capture_dir, output_drift, OUTPUTS_SUBDIR
+    if from_capture:
+        dirs = [capture_dir(base, w) / OUTPUTS_SUBDIR for w in (week, week - 1)]
+    config = json.loads((base / "config" / "league_config.json")
+                        .read_text(encoding="utf-8"))
+    lore = load_lore(base, refresh=refresh_lore)
+    money = load_money_events(week, dirs)
+    findings, meta = run(draft_text, week, dirs, config, lore, bases=[base],
+                         money_events=money)
+    meta["lore"] = sum(1 for e in lore if e.get("status") == "approved")
+    meta["drift"] = [] if from_capture else output_drift(base, week)
+    for name in meta["drift"]:
+        echo(f"WARNING: output/{name} changed after this week's capture; "
+             "checked against the live file")
+    # Record which lore entries this draft actually used, so next week's
+    # export can prefer ones that have not run lately. The tags are the only
+    # record of what the drafting chat reached for; without this, every
+    # approved entry looks equally fresh in all 23 issues (Nick, 10-14).
+    # Season comes from the base's own config, not a module constant, so a
+    # replay records against the season it is replaying.
+    if record_usage:
+        try:
+            from modules.claim_check import LORE_TAG
+            from modules import lore_usage
+            season = (config.get("season") or {}).get("current")
+            if season:
+                lore_usage.record(base, season, week, LORE_TAG.findall(draft_text))
+        except Exception as e:  # never let bookkeeping fail the check
+            echo(f"  WARNING: lore usage not recorded: {type(e).__name__}: {e}")
+    text = render(findings, week, meta)
+    out = Path(report_path) if report_path is not None else (
+        base / "output" / f"claim_check_week{week}.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    meta["report_path"] = str(out)
+    return findings, text, meta
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--week", type=int, required=True)
@@ -247,48 +300,14 @@ def main(argv=None) -> int:
     base = Path(args.base)
     draft = Path(args.draft) if args.draft else (
         base / "assets" / f"WEEK{args.week}_DRAFT.md")
-    dirs = [Path(d) for d in (args.reports_dir or [])] or [base / "output"]
-    from modules.point_in_time import (capture_dir, output_drift,
-                                       OUTPUTS_SUBDIR)
-    if args.from_capture:
-        dirs = [capture_dir(base, w) / OUTPUTS_SUBDIR
-                for w in (args.week, args.week - 1)]
-    config = json.loads((base / "config" / "league_config.json")
-                        .read_text(encoding="utf-8"))
-    lore = load_lore(base)
     try:
-        money = load_money_events(args.week, dirs)
-        findings, meta = run(draft.read_text(encoding="utf-8"), args.week,
-                             dirs, config, lore, bases=[base],
-                             money_events=money)
+        findings, _text, meta = check_week(
+            base, args.week, draft.read_text(encoding="utf-8"),
+            dirs=args.reports_dir, from_capture=args.from_capture)
     except FileNotFoundError as e:
         print(f"claim check could not run: {e}")
         return 2
-    meta["lore"] = sum(1 for e in lore if e.get("status") == "approved")
-    meta["drift"] = [] if args.from_capture else output_drift(base, args.week)
-    for name in meta["drift"]:
-        print(f"WARNING: output/{name} changed after this week's capture; "
-              "checked against the live file")
-    # Record which lore entries this draft actually used, so next week's
-    # export can prefer ones that have not run lately. The tags are the only
-    # record of what the drafting chat reached for; without this, every
-    # approved entry looks equally fresh in all 23 issues (Nick, 10-14).
-    # Season comes from the base's own config, not a module constant, so a
-    # replay records against the season it is replaying.
-    try:
-        from modules.claim_check import LORE_TAG
-        from modules import lore_usage
-        season = (config.get("season") or {}).get("current")
-        if season:
-            lore_usage.record(base, season, args.week,
-                              LORE_TAG.findall(draft.read_text(encoding="utf-8")))
-    except Exception as e:  # never let bookkeeping fail the check
-        print(f"  WARNING: lore usage not recorded: {type(e).__name__}: {e}")
-
-    text = render(findings, args.week, meta)
-    out = base / "output" / f"claim_check_week{args.week}.md"
-    out.parent.mkdir(exist_ok=True)
-    out.write_text(text, encoding="utf-8")
+    out = Path(meta["report_path"])
     c = Counter(f.kind for f in findings)
     print(f"claim check week {args.week}: {len(findings)} finding(s) "
           + ", ".join(f"{k}={v}" for k, v in c.items()) + f" -> {out}")

@@ -352,3 +352,7 @@ output/nba_top_night.json
 # 4c3: each team's Yahoo picture (modules/team_pictures): league state, the
 # managers' own images, never public.
 output/team_pictures
+
+# AN1: the automatic newsletter's state (config/STATE_MANIFEST.json): each issue's run record and the API usage log
+output/auto_newsletter_week*.json
+data/newsletter_usage.jsonl
