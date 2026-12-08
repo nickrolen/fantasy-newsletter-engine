@@ -70,7 +70,9 @@ LORE_FILE = "config/LEAGUE_LORE.json"
 RECORD_REL = "output/auto_newsletter_week{week}.json"
 SECTION_HEAD = re.compile(r"^#{1,4}\s*\**\s*(\d{1,2})\.", re.M)
 LORE_TAG = re.compile(r"<!--\s*lore:([A-Za-z0-9_.-]+)\s*-->")
-NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+# a comma only as a thousands separator: "18, 4" is two numbers, never "18," (12-08: the
+# week-6 preview's editor pass was refused for "18," vs "18")
+NUMBER = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 STATES = ("drafting", "awaiting_approval", "published", "stopped", "failed")
 
 # -----------------------------------------------------------------------------

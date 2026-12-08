@@ -808,3 +808,11 @@ def test_no_dek_at_all_asks_for_it_alone_once(tmp_path):
     conv = p.conversation(p.uploads())
     d = p.draft(conv)
     assert asked == [1] and d.count("**Dek:**") == 1
+
+
+def test_a_comma_after_a_number_is_punctuation_not_part_of_it():
+    # 12-08: the week-6 preview's editor pass was refused for "18," vs "18"
+    before = "He went 18, 4 games later 1,500.25 points.\n"
+    after = "He went 18 games, then 4, scoring 1,500.25 points.\n"
+    assert an._numbers(before) == an._numbers(after)
+    assert an._numbers("12,345 and 3.5") == an._numbers("3.5 and 12,345")
