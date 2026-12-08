@@ -79,7 +79,7 @@ There is no awards section. Mention an award race only for a move listed above, 
 
 ### YOUR TASK -- SECTIONS 1-4 ONLY
 Write Sections 1-4 of the newsletter following the template's instructions for each section:
-1. Matchup Summaries -- the stats report's FIGURES block lists any chart the page draws after a matchup's first paragraph (template, "Figures"). A pull quote is optional and rare (template, "Pull quote"); follow the block's PULL QUOTE line.
+1. Matchup Summaries -- open with this week's story, never a tour of the standings everyone already knows (template rule 25: standings only when they moved). The stats report's FIGURES block lists any chart the page draws after a matchup's first paragraph (template, "Figures"). A pull quote is optional and rare (template, "Pull quote"); follow the block's PULL QUOTE line.
 2. Report Cards (ordered by `overall_score` descending, ties by `weekly_fp` -- the order `report_cards` arrives in; NOT by letter grade. Template, Section 2)
 3. Betting Lines -- the issue's whole look-ahead: per matchup, the line block, then 2 or 3 sentences on what decides it, then the template's "On the hub:" line exactly (template, Section 3). No position-by-position paragraph.
 4. Player of the Week

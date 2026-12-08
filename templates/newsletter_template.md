@@ -123,6 +123,8 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 
 24. **AWARD RACES ONLY WHEN THEY MOVED.** There is no awards block in the newsletter; the hub's Awards page carries the races. The stats report's **AWARD MOVES** block, right after the ANGLES, lists the races that moved this week (a new leader, a big change in the leader's lead, a big swing in the MVP odds) with the before and after. Mention a race only for a move listed there, once, where it fits: Power Rankings, Fun Facts, or the matchup it happened in. Every award number comes from that block (the claim check traces it). When the block says "No award race moved this week.", or that it is unavailable, the issue mentions no award race. Cite no MVP odds the block says were not compared.
 
+25. **STANDINGS ONLY WHEN THEY MOVED.** Every manager already knows the records, the games back, the Cup-seeding points and how many weeks remain: the hub shows them all, and the report's tables print them. Never open an issue, or a section, with a tour of the standings (each manager's record and games back, the Cup totals, "if the season ended today" semifinals or draft order, weeks remaining). Mention a standings fact only when this week changed it (a new leader, a tie broken or made, a clinch, an elimination, a seed or a draft slot changing hands) or when it is the stakes of a story you are telling, and then in one clause with the one number that matters, never the whole table. The opening is the week's story (rule 22), not the league's state.
+
 ---
 
 ## THE FOUR MANAGERS
