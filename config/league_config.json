@@ -458,8 +458,8 @@
         "_comment": "Nick's rest entry (IA2, 11-29; modules/absence.py REST ENTRIES): \"Rest: <player> b2b\" (he sits the second night of every back-to-back) or \"Rest: <player> 1 in N\" (each game he sits with probability 1/N). Precedence step 6: only a game OFS, an out entry, the NBA report and Yahoo's chain leave. The data only flags (modules/rest_patterns); nothing applies without Nick's entry. Every key required: a missing one raises.",
         "review_after_days": 21,
         "_review_after_days": "An entry with no review date given is due for review this many days after it is set. On the review date it KEEPS APPLYING and the nightly opens an issue (keep, change or remove); the issue closes when a new review date is set or the entry is removed. Proposed by the IA2 builder; confirmed by Nick, 11-29.",
-        "baseline": "net",
-        "_baseline": "net: the entry's expected misses come out of the projection's (the baseline rate on his other nights falls; the projection still sets how many games he misses, the entry sets which). keep: the rate is untouched on the other nights (the entry's misses come on top of a projection that already carries some rest). Measured on Kyrie Irving in claude/IA2_RESULT_2026-11-29.md. Nick confirmed net, 11-29.",
+        "baseline": "keep",
+        "_baseline": "KEEP since 12-09 (Nick, RB3: claude/RB3_RESULT_2026-12-09.md; on seven past seasons keep predicted the other nights best at every horizon, net worst in every season, and net priced Haliburton never to miss a non-b2b game). net: the entry's expected misses come out of the projection's (the baseline rate on his other nights falls; the projection still sets how many games he misses, the entry sets which). keep: the rate is untouched on the other nights (the entry's misses come on top of a projection that already carries some rest). Measured on Kyrie Irving in claude/IA2_RESULT_2026-11-29.md. Nick confirmed net, 11-29; switched to keep 12-09 (RB3). The middle rule (net only up to the short-absence share) scored second; it needs code.",
         "flag": {
             "_comment": "The data's flag (modules/rest_patterns): a rostered player with no rest entry who sat at least sat_at_least of his last last_second_nights back-to-back second nights after playing the first night. An issue with the exact phone entry; never applied. 2 of the last 4: confirmed by Nick, 11-29 (the handoff's 2 of 3 missed Kyrie).",
             "last_second_nights": 4,
@@ -543,10 +543,10 @@
         ]
     },
     "hub": {
-        "_comment": "The hub page (Step 1b, claude/HANDOFF_STEP1B_HUB_PAGE_2026-10-31.md; modules/hub_state.py). Every key required (stash_top_n added 11-05). free_agents_top_n: how many free agents the hub lists, by Yahoo projection. light_night_max: a day on the games grid with this many players or fewer playing is marked light (the approved mockup's legend: 4 or fewer).",
+        "_comment": "The hub page (Step 1b, claude/HANDOFF_STEP1B_HUB_PAGE_2026-10-31.md; modules/hub_state.py). Every key required (stash_top_n added 11-05). free_agents_top_n: how many free agents the hub lists, by Yahoo projection: Market > Available's best-available rows and each range's own list, shown 10 a page (HUB-B; Nick 12-08: 50). Every listed free agent gets a card, a Players row and the nightly stats fetch (player_actuals extras). light_night_max: a day on the games grid with this many players or fewer playing is marked light (the approved mockup's legend: 4 or fewer).",
         "version": "v2",
         "_version": "5a: which hub publishes (modules/hub_version.py). \"v1\": the current page, byte for byte as before. \"v2\": the new hub (modules/hub_v2), to the same place, URL, passphrase and salt; its soft failures (the new keys, the ratings) become hard. Required: missing or anything else raises. Nick flips it on the day he picks (commit, push, state.py set-engine); flipping back is the same one-line change. claude/5A_RESULT_2026-11-19.md has the runbook. SWITCHED TO v2 on 2026-11-20 (Nick: \"ASAP\"), after the 11-20 nightly ran clean and the real-data publish check passed.",
-        "free_agents_top_n": 10,
+        "free_agents_top_n": 50,
         "light_night_max": 4,
         "stash_top_n": 5,
         "preview": {
@@ -578,8 +578,8 @@
     },
     "actuals": {
         "_comment": "40b (claude/HANDOFF_40B_FA_ACTUALS_2026-11-13.md; modules/player_actuals.update_extras): the nightly's actuals step also fetches Yahoo's daily lines for every NON-ROSTERED player the previous hub named (the free agents, the stash, the trade block, the moves feed, advice), for the player cards. Required: missing or below 1 raises (player_actuals.extras_cap).",
-        "extra_players_max": 150,
-        "_extra_players_max": "At most this many such players with a Yahoo id; more RAISES naming the count (no name is dropped quietly; the nightly records it loudly and goes on, the cards keep their note). 150, not the handoff's 40: the moves feed lists every move of the season, so its non-rostered names grow about 4 a week (23 after week 4) to roughly 100 by April, plus about 15 free agents and stash players. Each 25 players cost 2 Yahoo calls a night (150 = 12 calls); a new name's backfill is 2 calls a day of the season so far.",
+        "extra_players_max": 200,
+        "_extra_players_max": "200 since 12-09 (Nick; HUB-B decision 3: 50 listed free agents and DS1's Advice-pick players take the extras to ~86, and the moves feed adds a few a week). At most this many such players with a Yahoo id; more RAISES naming the count (no name is dropped quietly; the nightly records it loudly and goes on, the cards keep their note). 150, not the handoff's 40: the moves feed lists every move of the season, so its non-rostered names grow about 4 a week (23 after week 4) to roughly 100 by April, plus about 15 free agents and stash players. Each 25 players cost 2 Yahoo calls a night (150 = 12 calls); a new name's backfill is 2 calls a day of the season so far.",
         "category_backfill_calls_max": 20,
         "_category_backfill_calls_max": "4a2 (claude/HANDOFF_4A2_CATEGORY_STATS_2026-11-14.md; modules/player_actuals.backfill_categories): the nightly run (not the pre-tip, refresh or afternoon runs) fills the per-day categories of days cached before 4a2, oldest first, at most this many Yahoo calls a night. Only the league-scoped request: 1 call per 25 players who played that day; a player who did not play gets zeros with no call. A day is written only when every player asked for on it came back. On 11-14's cache (95 players, 10-20..11-13) the whole backfill is 52 calls: 3 nights at 20 (about 0.2 s a call, so about 4 s a night, inside the nightly's billed minute). Must be at least the calls of the busiest day (4 today, about 6 at 150 players), or that day raises. Required: missing or below 1 raises (player_actuals.backfill_cap).",
         "recheck_days": 3,
@@ -809,8 +809,8 @@
             "tags": {"efficient": "Efficient", "turnover": "Turnover-prone", "breakout": "Breakout", "down": "Down year", "rookie": "Rookie"}
         },
         "minutes_tags": {
-            "enabled": false,
-            "_enabled": "4a5 s.3 (modules/ratings.py minutes_trend; claude/4A5_RESULT_2026-12-08.md): OFF until Nick approves the definitions and the real counts. Off, no player gets a minutes_tag at all (the ratings are byte-identical). On, a missing minutes source (data/player_actuals.json min_days) RAISES naming the fix.",
+            "enabled": true,
+            "_enabled": "4a5 s.3 (modules/ratings.py minutes_trend; claude/4A5_RESULT_2026-12-08.md): ON since 12-09 (HUB-B: the card shows the chip beside the archetype's tags; Nick approved the definitions 12-08). Off, no player gets a minutes_tag at all (the ratings are byte-identical). On, a missing minutes source (data/player_actuals.json min_days) RAISES naming the fix.",
             "_comment": "Minutes-trend tags from this season's minutes per game: his last last_games games against his earlier games this season (at least min_before_games of them). up: last games' minutes per game at least role_change_minutes above the earlier games'; breakout: up, and fantasy points per minute over the last games at least breakout_rate_share x the earlier games' (held or up); down: at least role_change_minutes below. Real state 12-07 (110 tracked players): 8 fire (4 breakout, 3 up, 1 down); 3 of the 68 rostered. Not in OVR: 4a5's back-test of minutes in OVR did not pass.",
             "last_games": 5,
             "min_before_games": 8,

@@ -401,7 +401,7 @@ def test_real_free_agents_are_ranked_by_points_then_proj_then_name(real_all_free
 
 def test_real_payload_lists_the_configured_top_n():
     from modules.hub_state import hub_config
-    assert int(hub_config()["free_agents_top_n"]) == 10
+    assert int(hub_config()["free_agents_top_n"]) == 50          # HUB-B, Nick 12-08: 50 rows, 10 a page
 
 
 # --- reviewing session, 11-04 ---------------------------------------------

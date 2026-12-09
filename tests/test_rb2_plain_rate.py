@@ -160,6 +160,8 @@ def test_source_pin_the_rate_is_built_in_one_place():
     found_rate, found_blocks = {}, {}
     for d in ("modules", "scripts"):
         for f in sorted((ROOT / d).rglob("*.py")):
+            if f.name.startswith("backtest_"):
+                continue                 # a back-test harness calls the engine's readings by design (RB3)
             text = f.read_text(encoding="utf-8")
             if "baseline_rate" not in text and "BaselineBlocks" not in text:
                 continue                 # neither name: no call (parse only the files that mention one)

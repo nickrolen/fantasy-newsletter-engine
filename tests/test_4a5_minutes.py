@@ -96,8 +96,9 @@ def test_a_bad_key_raises_naming_it(key, bad):
         ratings.config(cfg)
 
 
-def test_the_shipped_config_is_off():
-    assert ratings.config()["minutes_tags"]["enabled"] is False
+def test_the_shipped_config_is_on():
+    # on since 12-09 (HUB-B: the card shows the chip; Nick approved the definitions 12-08)
+    assert ratings.config()["minutes_tags"]["enabled"] is True
 
 
 # 3 -------------------------------------------------------------------------
