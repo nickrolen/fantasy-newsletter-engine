@@ -751,7 +751,7 @@ COLUMNS = {
     },
     "box_line": {
         "day": ("Day", "That day's fantasy points for each team; the day's winner bold. A dash: the day isn't "
-                       "banked yet (tonight's games arrive with the 12:05 AM run)."),
+                       "banked yet (tonight's games arrive with the 12:01 AM run)."),
         "tot": ("Tot", "The score so far: the days added up."),
     },
     "box_abs": {

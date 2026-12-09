@@ -85,7 +85,7 @@ HIDDEN_TEXT = "No matchup in these weeks."
 HOLD_TEXT = "Balanced keeps a returner in IL this week, which blocks every move."
 # Nick, 11-30: after the window closes, the hub (the closing run's) reuses the
 # 4 PM pricing until the nightly; its Monday moves can't be made any more
-CLOSED_TEXT = "This week’s window closed. New advice after the 12:05 AM update."
+CLOSED_TEXT = "This week’s window closed. New advice after tonight’s 12:01 AM run."
 # AR4: the "adds to use" selector (Nick's approved mock, 12-08)
 PACK_LABEL = "Adds to use"
 PACK_NEED = "{k} needs a {nth} add (you have {left})"
