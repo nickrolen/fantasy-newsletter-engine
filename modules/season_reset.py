@@ -997,17 +997,18 @@ def _age_curve_refit(ctx: Ctx):
 @step("gates", "both rating gates re-run with the finished season", "nick", ("age_curve_refit",),
       reads="NBA_SEASONS, NBA_DRAFTS, the league log, data/.cache", writes="_to_delete\\ (the gates' output)",
       cloud="any",
-      check="Nick's confirmation after reading the gates (--confirm gates)",
+      check="the POT gate ends 'POT gate: PASS' (exit 0); Nick's confirmation after reading both (--confirm gates)",
       when="after age_curve_refit; minutes on Nick's machine")
 def _gates(ctx: Ctx):
     if answer(ctx, "gates") is not None:
         return {"confirmed": answer(ctx, "gates")}
     raise StepStopped(
         "re-run both gates (4A4_RESULT s.10). The OVR gate's harness is scripts/backtest_minutes_ovr.py "
-        "(4a5: it scores the shipped model first; that line must hold). THE POT GATE HAS NO COMMITTED "
-        "HARNESS: 4a4's gate scripts were lost with _to_delete\\4a4 -- a job before April",
+        "(4a5: it scores the shipped model first; that line must hold). The POT gate's is "
+        "scripts/backtest_pot.py (PG1): it must end 'POT gate: PASS' (exit 0). It scores keeper "
+        f"decisions, so {ctx.new}'s joins only once the draft records its keepers",
         commands=["python scripts\\backtest_minutes_ovr.py",
-                  "(the POT gate: no script yet -- STATUS)",
+                  f"python scripts\\backtest_pot.py --through-season {ctx.season}",
                   "python scripts\\season_reset.py --real --confirm gates=\"<what they printed>\""],
         confirm="gates")
 
