@@ -93,6 +93,13 @@ its id ("(GM #K7Q2)") only when its manager is the commissioner (any other: NEED
 NICK, nothing written). Its cause is "GM journal #K7Q2" (never the line), it is
 facts-only (no price changes), and gm-finish opens no issue for it (the journal is
 private) and tells the Worker "applied" or "refused".
+
+ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md): a DRAFTED INJURY ENTRY the commissioner saved
+from his hub GM comes through the same door (gm_moves.apply_injury): injury_change below -- the one function
+every injury entry takes, phone issue or Save, and the drafts' dry-run pre-check -- then overrides.apply, with
+the receipt's time and `by` "GM draft #K7Q2". Its cause is the phone entry's (pe.cause_of: "injury update:
+<player> out, back 12-20"); it prices like a phone entry; gm-finish opens no issue for it (only a NEEDS NICK
+one) and tells the Worker "applied" or "refused".
 """
 
 from __future__ import annotations
@@ -164,6 +171,44 @@ def _json_block(obj) -> str:
     return "```json\n" + json.dumps(obj, indent=1, ensure_ascii=False) + "\n```"
 
 
+def injury_change(base: Path, p: dict, *, created_at: datetime, now: datetime, by: str, issue=None) -> dict:
+    """The change an injury or rest title makes (p: phone_entries.parse_title's, kind "injury"), through
+    scripts/overrides.py's own functions -- their checks are the gate. WRITES NOTHING (overrides.apply
+    writes). The one path every injury entry takes: a phone issue (apply_one), a GM receipt (ID1: Nick's
+    Save on a drafted injury entry, modules/gm_moves.apply_injury) and the drafts' dry-run pre-check
+    (modules/injury_drafts.precheck). Raises EntryRefused / TitleRefused with the reason."""
+    import overrides as ov
+    from modules import phone_entries as pe
+    if p.get("kind") != "injury":
+        raise pe.TitleRefused(f"not an injury or rest entry ({p.get('kind')})")
+    sched = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
+    f = p["form"]
+    if f in ("add", "season"):
+        ref = __import__("modules.nba_reference", fromlist=["Reference"]).Reference(base)
+        name, notes = pe.split_subject(p["subject"], lambda n: ov.resolve_player(n, ref))
+        back = pe.resolve_day(p["md"], now.date(), sched) if f == "add" else None
+        return ov.add_change(base, name, back=back, season=(f == "season"), notes=notes, now=now,
+                             out_day=created_at.date(), by=by, issue=issue, reference=ref)
+    if f == "set-return":
+        back = pe.resolve_day(p["md"], now.date(), sched)
+        return ov.set_return_change(base, p["name"], back, now=now, by=by, issue=issue)
+    if f == "set-notes":
+        return ov.set_notes_change(base, p["name"], p["notes"], now=now, by=by, issue=issue)
+    if f == "plays":
+        return ov.plays_change(base, p["name"], pe.resolve_day(p["md"], now.date(), sched), now=now,
+                               by=by, issue=issue)
+    if f == "remove-plays":
+        return ov.remove_plays_change(base, p["name"], now=now, by=by, issue=issue)
+    if f == "rest":                                      # IA2
+        review = pe.resolve_day(p["md"], now.date(), sched) if p.get("md") else None
+        return ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue)
+    if f == "rest-remove":
+        return ov.remove_rest_change(base, p["name"], now=now, by=by, issue=issue)
+    if f == "rest-no-entry":                             # HF1: changes no price
+        return ov.rest_no_entry_change(base, p["name"], now=now, by=by, issue=issue)
+    return ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
+
+
 def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: datetime) -> dict:
     """{"verdict": "applied" | "refused", "comment": text, "cause": str or None,
     "facts_only": True for a trade-block entry (no price changes)}. Writes
@@ -217,33 +262,7 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
                 comment = f"**Applied:** journal entry #{issue}. (The full comment could not be written: {ex}.)"
             return {"verdict": "applied", "cause": ch["cause"], "comment": comment, "facts_only": True,
                     "journal": True}
-        sched = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
-        f = p["form"]
-        if f in ("add", "season"):
-            ref = __import__("modules.nba_reference", fromlist=["Reference"]).Reference(base)
-            name, notes = pe.split_subject(p["subject"], lambda n: ov.resolve_player(n, ref))
-            back = pe.resolve_day(p["md"], now.date(), sched) if f == "add" else None
-            ch = ov.add_change(base, name, back=back, season=(f == "season"), notes=notes, now=now,
-                               out_day=created_at.date(), by=by, issue=issue, reference=ref)
-        elif f == "set-return":
-            back = pe.resolve_day(p["md"], now.date(), sched)
-            ch = ov.set_return_change(base, p["name"], back, now=now, by=by, issue=issue)
-        elif f == "set-notes":
-            ch = ov.set_notes_change(base, p["name"], p["notes"], now=now, by=by, issue=issue)
-        elif f == "plays":
-            ch = ov.plays_change(base, p["name"], pe.resolve_day(p["md"], now.date(), sched), now=now,
-                                 by=by, issue=issue)
-        elif f == "remove-plays":
-            ch = ov.remove_plays_change(base, p["name"], now=now, by=by, issue=issue)
-        elif f == "rest":                                # IA2
-            review = pe.resolve_day(p["md"], now.date(), sched) if p.get("md") else None
-            ch = ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue)
-        elif f == "rest-remove":
-            ch = ov.remove_rest_change(base, p["name"], now=now, by=by, issue=issue)
-        elif f == "rest-no-entry":                       # HF1: changes no price
-            ch = ov.rest_no_entry_change(base, p["name"], now=now, by=by, issue=issue)
-        else:
-            ch = ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
+        ch = injury_change(base, p, created_at=created_at, now=now, by=by, issue=issue)
         ov.apply(base, ch)
     except (pe.TitleRefused, ie.EntryRefused, ml.EntryRefused, tb.BlockRefused, gm_journal.JournalRefused) as e:
         text = str(e)
@@ -549,6 +568,11 @@ def cmd_apply(a) -> int:
                 causes.append(f"GM journal #{res['code']}")
                 actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
                                 "label": None, "unlabel": False, "facts_only": True, "journal": True,
+                                "gm": res["code"]})
+            elif res["verdict"] == "applied" and res.get("injury"):   # ID1: his saved draft; prices like a phone entry
+                causes.append(res.get("cause") or f"GM draft #{res['code']}")
+                actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                "label": None, "unlabel": False, "facts_only": False, "injury": True,
                                 "gm": res["code"]})
             elif res["verdict"] == "applied" and res.get("queue"):    # G3c: Nick's queue; private, no price
                 causes.append(f"GM queue #{res['code']}")

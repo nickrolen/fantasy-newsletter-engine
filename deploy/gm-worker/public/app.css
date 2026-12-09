@@ -181,3 +181,11 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .pdots{font-style:normal;display:inline-flex;gap:3px;align-items:center}
 .pdots u{width:8px;height:8px;border-radius:50%;background:var(--blue);display:inline-block;text-decoration:none}
 .pdots u.used{background:#CBD5E1}
+/* ID1: Nick's drafted injury entries, a line at the top of his chat that opens into the cards */
+.drafts{flex:none;background:var(--dark2);padding:0 12px 6px}
+.drafts .dsum{min-height:44px;display:flex;align-items:center;font-size:13px;font-weight:800;color:#F59E0B;cursor:pointer}
+.drafts .dlist{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;padding-bottom:4px}
+.dcard .dwho{font-size:13px;color:var(--ink2);margin:2px 0 0!important}
+.dcard .dline{font-size:15px!important;word-break:break-word}
+.dcard .dq{font-style:italic}
+.dcard .dsrc a{color:var(--bluei);text-decoration:underline;min-height:24px;display:inline-block}

@@ -25,6 +25,10 @@
 // runs; then the card becomes the Confirm card (Cancel / Confirm, "can't be undone", good for 15 minutes), the
 // ledger's refusal, or "Check again". His Confirm (/move_confirm) is the receipt: "Done: GM #K7Q2, 2:14 PM. Nick
 // will post it in the group chat." How it ended is stored once as an "mdone" card (moves.js), encrypted.
+// ID1 (12-09): Nick's drafted injury entries. /move_status carries "drafts" for the commissioner only: a line at the
+// top of his chat ("Drafted injury entries · 2 waiting") opens into one card per draft (drafts.js): the entry line,
+// when he's back, the reason and the sources as links, with Save (/draft_save: a receipt; the next run writes it) and
+// Cancel (/move_cancel). They live on the Worker, not in a chat; polled with his moves.
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
 import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle, openTitle } from "./chats.js";
@@ -35,6 +39,7 @@ import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, 
   failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES } from "./pricing.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 import { journalCardView, journalOutcome } from "./journal.js";
+import { draftCardView, draftsSummary, draftsBusy, draftsWaiting } from "./drafts.js";
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -58,6 +63,7 @@ const mviews = new Map();     // GM4: the Worker's view of each of his moves, by
 const moveEls = new Map();    // GM4: mid -> [card, box] on screen
 const mstoring = new Set();   // GM4: outcomes being stored
 let mpollT = null;
+let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first
 const now = () => Date.now();
 
 class ApiError extends Error {
@@ -1013,6 +1019,101 @@ async function checkAgain(c, box) {
   }
 }
 
+// ID1: his drafted injury entries, a line at the top of his chat that opens into the cards (the commissioner's only).
+function drawDrafts(err = {}) {
+  const box = $("drafts");
+  if (!box) return;
+  const head = draftsSummary(drafts);
+  if (!head) { box.hidden = true; box.textContent = ""; return; }
+  const wasOpen = box.querySelector("details")?.open ?? false;
+  box.textContent = "";
+  const d = el("details", "dbox");
+  d.open = wasOpen;
+  const sm = el("summary", "dsum", head);
+  d.append(sm);
+  const list = el("div", "dlist");
+  for (const v of drafts) list.append(draftEl(v, err[v.id] || ""));
+  d.append(list);
+  box.append(d);
+  box.hidden = false;
+}
+
+function draftEl(v, err) {
+  const view = draftCardView(v, Date.now() / 1000);
+  const box = el("div", `pcard mcard dcard${view.spin ? " pend" : ""}${view.tone ? ` m${view.tone}` : ""}`);
+  if (view.spin) { const sp = el("span", "spin"); sp.setAttribute("aria-hidden", "true"); box.append(sp); }
+  const t = el("div");
+  t.append(el("p", "ph", view.head));
+  t.append(el("p", "dwho", view.player));
+  if (view.line) t.append(el("p", "mv dline", view.line));
+  if (view.when) t.append(el("p", "pwhen", view.when));
+  if (view.why) t.append(el("p", "psm", view.why));
+  if (view.quote) t.append(el("p", "psm dq", `"${view.quote}"`));
+  if (view.sources.length) {
+    const sp = el("p", "psm dsrc");
+    view.sources.forEach((s, i) => {
+      if (i) sp.append(document.createTextNode(" \u00b7 "));
+      const a = el("a", "", s.label);
+      a.href = s.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      sp.append(a);
+    });
+    t.append(sp);
+  }
+  if (view.reason) t.append(el("p", "preason", view.reason));
+  if (view.note) t.append(el("p", "psm", view.note));
+  if (view.buttons.length) {
+    const row = el("div", "pbtns");
+    for (const b of view.buttons) {
+      const [label, cls, fn] = { cancel: ["Cancel", "btn sec", cancelDraft], dismiss: ["Dismiss", "btn sec", cancelDraft],
+        save: ["Save", "btn", saveDraft] }[b];
+      const x = el("button", cls, label);
+      x.type = "button";
+      x.addEventListener("click", () => fn(v, box));
+      row.append(x);
+    }
+    t.append(row);
+  }
+  if (err) t.append(el("p", "perr", err));
+  box.append(t);
+  return box;
+}
+
+// His Save: the receipt; the next run writes the entry through the phone path's checks (polled until it says Saved).
+async function saveDraft(v, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/draft_save", { manager: who.manager, token: who.token, move: v.id });
+    if (me !== who) return;
+    if (r.draft) drafts = drafts.map((x) => (x.id === v.id ? r.draft : x));
+    drawDrafts();
+    clearTimeout(mpollT);
+    mpollT = setTimeout(mpoll, MPOLL_MS);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await mpoll(true);
+    drawDrafts({ [v.id]: e.message });
+  }
+}
+
+// His Cancel (or Dismiss): the engine won't draft him again until his Yahoo tag changes.
+async function cancelDraft(v, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    await api("/move_cancel", { manager: who.manager, token: who.token, move: v.id });
+    if (me !== who) return;
+    await mpoll(true);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    drawDrafts({ [v.id]: e.message });
+  }
+}
+
 // His moves: checks running, Confirm cards waiting, receipts. Every 10 s while a check runs, 30 s while a card
 // waits; on opening a chat and on coming back to the page.
 async function mpoll(once = false) {
@@ -1029,11 +1130,13 @@ async function mpoll(once = false) {
   const list = Array.isArray(r.moves) ? r.moves.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
   for (const v of list) mviews.set(v.id, v);
   redrawMoves();
+  drafts = Array.isArray(r.drafts) ? r.drafts.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
+  drawDrafts();                                                                                    // ID1
   for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
   if (once) return;
   if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed")
-    || (v.kind === "queue" && v.state === "confirmed"))) mpollT = setTimeout(mpoll, MPOLL_MS);     // G3c: his queue too
-  else if (list.some((v) => v.state === "checked")) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
+    || (v.kind === "queue" && v.state === "confirmed")) || draftsBusy(drafts)) mpollT = setTimeout(mpoll, MPOLL_MS);   // G3c, ID1
+  else if (list.some((v) => v.state === "checked") || draftsWaiting(drafts)) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
 }
 
 // ------------------------------------------------------------ the menu and the sheet

@@ -45,6 +45,12 @@
 //                                                        dispatched (the commissioner only; live whatever MOVES_LIVE says)
 //                                                        G3c: /journal may also carry {queue: {lines, built_at}}, his
 //                                                        queued window moves, to their own KV key (his prompt only)
+//   POST /injury_drafts     (upload token)               ID1: the nightly's drafted injury entries {manager, drafts,
+//                                                        built_at}: one card each (moves rows of kind "injury"),
+//                                                        the commissioner's only
+//   GET  /injury_drafts     (upload token)               ID1: every draft's state (by the engine's key), for the next night
+//   POST /draft_save   {manager, token, move}            ID1: his Save on a drafted entry: the receipt, the apply dispatched
+//                                                        (his Cancel is /move_cancel; his cards ride /move_status's "drafts")
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -75,6 +81,8 @@ import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkO
 import { QUEUE, QUEUE_DEF, QueueRefused, normQueue, checkQueuePush, queueText, queueKey, QUEUE_RULES } from "./queue.js";
 import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
   JOURNAL_BYTES } from "./journal.js";
+import { DraftRefused, checkDraftPush, draftView, draftsText, DRAFT_MAX_DAYS, DRAFT_LIST_DAYS, DRAFT_STATE_DAYS,
+  DRAFTS_BYTES } from "./drafts.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage, PROPOSE_TRADE, PROPOSE_TRADE_DEF, TradeShapeRefused, normTrade,
   isTrade, timeoutFor } from "./pricing.js";
@@ -102,6 +110,12 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // (gm_moves.apply_queue). It reserves nobody: never in any GM's pending list; its conflicts are his own queue's. A
 // queue receipt the ledger refuses at the apply is "refused" (the card: "Not queued"). His queue reaches only his
 // block: the runs push it with his journal (POST /journal's "queue", its own KV key), plus his receipts since.
+
+// ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md): DRAFTED INJURY ENTRIES (src/drafts.js). The nightly
+// pushes its drafts (POST /injury_drafts, the commissioner's only); each is a moves row of kind "injury", state
+// "checked" (his card), never in any chat, any GM's pending list, a move's conflict, /move_confirm or /move_check. His
+// cards ride /move_status ("drafts"); Save (/draft_save) is GM4's receipt and apply (gm_moves.apply_injury, the phone
+// path's checks); Cancel is /move_cancel; the sweep expires an unanswered card. His GM reads the open ones (his block).
 
 // GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
 // switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
@@ -995,7 +1009,8 @@ async function handleChat(request, env, ctx, body, ip) {
   }
   const notes = await journalFor(env, m);                      // GM5: "" for everyone but the commissioner
   const q = await queueFor(env, m);                            // G3c: likewise
-  const journal = notes && q ? `${notes}\n\n${q}` : notes;
+  const dr = await draftsFor(env, m);                          // ID1: likewise
+  const journal = [notes, q, dr].filter(Boolean).join("\n\n");
   const messages = [...turns, { role: "user", content: message }];
   const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal }));
   if (!up.ok || !up.body) {
@@ -1275,7 +1290,7 @@ async function moveSweep(env) {
 // The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
 // snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
 export async function pendingReceipts(env, snap) {
-  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue') AND confirmed_ms > ? `
+  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue', 'injury') AND confirmed_ms > ? `
     + "ORDER BY confirmed_ms")
     .bind(Date.now() - LIST_DAYS * 86400e3).all()).results || [];
   const last = Number(snap?.ledger?.last_entry);
@@ -1392,15 +1407,16 @@ async function handleMoveStatus(env, body, ip) {
   const comm = commissioner(env);
   if (!live && !(comm && m === comm)) return { live: false, moves: [] };     // GM5: his journal cards are always live
   await moveSweep(env);
-  let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND (created > ? OR state IN ('checking', 'checked', 'confirmed')) "
-    + "ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
+  let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND kind != 'injury' AND (created > ? OR state IN "
+    + "('checking', 'checked', 'confirmed')) ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
   if (!live) rows = rows.filter((r) => r.kind === "journal" || r.kind === "queue");     // G3c: his queue too
   for (const r of rows) {
     if (r.state !== "checked" || r.kind === "journal") continue;
     const c = await conflictOf(env, r);                   // his card expires as soon as a receipt makes it stale
     if (c) { r.reason = conflictText(c, m); await expireMove(env, r.id, r.reason); r.state = "expired"; }
   }
-  return { live, moves: rows.map(moveView) };
+  const drafts = comm && m === comm ? (await draftRows(env, m)).map((r) => draftView(r, checkOf(r))) : undefined;   // ID1
+  return { live, moves: rows.map(moveView), ...(drafts ? { drafts } : {}) };
 }
 
 async function handleMoveConfirm(env, body, ip) {
@@ -1409,7 +1425,7 @@ async function handleMoveConfirm(env, body, ip) {
   if (!(comm && m === comm)) needLive(env, m);                       // G3c: his queue is live whatever MOVES_LIVE says
   const id = jobIdOf(body.move);
   await moveSweep(env);
-  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind != 'journal'").bind(id, m).first();
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind NOT IN ('journal', 'injury')").bind(id, m).first();
   if (!queueLive(env, m, row)) needLive(env, m);
   if (!row) throw new HttpError(404, "no such move");
   if (row.state !== "checked") throw new HttpError(409, stateText(row));
@@ -1467,7 +1483,7 @@ async function handleMoveCheck(env, body, ip) {
   const id = jobIdOf(body.move);
   const old = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
   if (!queueLive(env, m, old)) needLive(env, m);
-  if (!old || old.kind === "journal") throw new HttpError(404, "no such move");
+  if (!old || old.kind === "journal" || old.kind === "injury") throw new HttpError(404, "no such move");
   if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the engine still checks */ }
@@ -1571,8 +1587,8 @@ async function handleMoveApplied(request, env) {
   const row = await env.DB.prepare("SELECT state, kind FROM moves WHERE id = ?").bind(id).first();
   if (!row) throw new HttpError(404, "no such move");
   const journal = row.kind === "journal";
-  const refusable = journal || row.kind === "queue";                             // G3c: a queued move, too
-  if (b.verdict === "refused" && !refusable) throw new HttpError(400, "only a journal entry or a queued move is refused at the apply");
+  const refusable = journal || row.kind === "queue" || row.kind === "injury";      // G3c: a queued move; ID1: a draft
+  if (b.verdict === "refused" && !refusable) throw new HttpError(400, "only a journal entry, a queued move or a drafted injury entry is refused at the apply");
   if (refusable && row.state === "refused") return { stored: "refused" };        // GM5: final, like applied
   if (!RECEIPT_STATES.includes(row.state)) throw new HttpError(409, `the move is ${row.state}`);
   if (b.verdict === "applied") {
@@ -1655,6 +1671,109 @@ async function handleJournalSave(env, body, ip) {
   return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
 }
 
+// ---------------------------------------------------------------- drafted injury entries (ID1)
+
+// POST /injury_drafts, the same auth as /snapshot: the night's drafts, one card each. A key already stored stores
+// nothing (the engine resends a card it couldn't send); a newer draft for a player expires his older open card.
+async function handleInjuryDrafts(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, DRAFTS_BYTES);
+  const comm = commissioner(env);
+  if (!comm) throw new HttpError(503, "COMMISSIONER isn't set: the drafts have no reader");
+  if (b.manager !== comm) throw new HttpError(403, "drafted injury entries are the commissioner's only");
+  let ds;
+  try { ds = checkDraftPush(b); } catch (e) {
+    if (e instanceof DraftRefused) throw new HttpError(400, e.message);
+    throw e;
+  }
+  const now = nowSec();
+  let stored = 0, known = 0, superseded = 0;
+  for (const d of ds) {
+    const have = await env.DB.prepare("SELECT id FROM moves WHERE kind = 'injury' AND json_extract(check_json, '$.key') = ?")
+      .bind(d.key).first();
+    const until = Math.min(Math.floor(d.valid_until_ms / 1000), now + DRAFT_MAX_DAYS * 86400);
+    if (have || until <= now) { known++; continue; }
+    const old = await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE manager = ? AND kind = 'injury' "
+      + "AND state = 'checked' AND json_extract(check_json, '$.player') = ? RETURNING id").bind(now, "A newer draft replaced it.", comm, d.player).all();
+    superseded += (old.results || []).length;
+    const { valid_until_ms: _u, line, ...keep } = d;
+    await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until, check_json) "
+      + "VALUES (?, ?, NULL, 'injury', ?, 'checked', ?, ?, ?, ?)").bind(newChatId(), comm, line || "", now, now, until, JSON.stringify(keep)).run();
+    stored++;
+  }
+  return { stored, known, superseded };
+}
+
+// GET /injury_drafts: every draft's state by the engine's key (the last DRAFT_STATE_DAYS), after the sweep (so an
+// unanswered card reads "expired").
+async function handleInjuryDraftStates(request, env) {
+  await uploadAuth(request, env);
+  await moveSweep(env);
+  const rows = (await env.DB.prepare("SELECT state, code, reason, check_json FROM moves WHERE kind = 'injury' AND created > ? "
+    + "ORDER BY created LIMIT 500").bind(nowSec() - DRAFT_STATE_DAYS * 86400).all()).results || [];
+  return { drafts: rows.map((r) => ({ key: checkOf(r).key || null, state: r.state, code: r.code || null, reason: r.reason || null })) };
+}
+
+// His cards: open ones, and settled ones for DRAFT_LIST_DAYS (how they ended).
+async function draftRows(env, m) {
+  return (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND kind = 'injury' AND (state IN ('checked', 'confirmed') "
+    + "OR COALESCE(finished, applied_at, created) > ?) ORDER BY created DESC, id LIMIT 30").bind(m, nowSec() - DRAFT_LIST_DAYS * 86400).all())
+    .results || [];
+}
+
+// His GM's block (the commissioner only; "" for anyone else).
+export async function draftsFor(env, m) {
+  const comm = commissioner(env);
+  if (!comm || m !== comm) return "";
+  const rows = (await env.DB.prepare("SELECT text, state, check_json FROM moves WHERE manager = ? AND kind = 'injury' "
+    + "AND (state = 'confirmed' OR (state = 'checked' AND valid_until >= ?)) ORDER BY created DESC LIMIT 20").bind(comm, nowSec()).all())
+    .results || [];
+  return draftsText(rows.map((r) => ({ ...r, check: checkOf(r) })));
+}
+
+function draftStateText(r) {
+  return { refused: "it wasn't saved", expired: "this card has expired", cancelled: "you cancelled it",
+    confirmed: `it's already saved (GM #${r.code})`, applied: `it's already saved (GM #${r.code})`,
+    needs_nick: `it's already saved (GM #${r.code})` }[r.state] || `it is ${r.state}`;
+}
+
+// His Save: the receipt (a code and this Worker's time), then the apply, as a journal line's. The commissioner only.
+async function handleDraftSave(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const comm = commissioner(env);
+  if (!comm || m !== comm) throw new HttpError(403, "drafted injury entries are the commissioner's only");
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "saving a draft isn't set up yet");
+  const id = jobIdOf(body.move);
+  await moveSweep(env);
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'injury'").bind(id, m).first();
+  if (!row) throw new HttpError(404, "no such draft");
+  if (row.state !== "checked") throw new HttpError(409, draftStateText(row));
+  if (!checkOf(row).saveable || !row.text) throw new HttpError(409, "this draft has nothing to save");
+  const ms = Date.now();
+  let got = null;
+  for (let i = 0; i < 8 && !got; i++) {
+    try {
+      got = await env.DB.prepare("UPDATE moves SET state = 'confirmed', code = ?, confirmed_ms = ?, confirmed_at = ?, "
+        + "dispatch_tries = 0, dispatch_ok = 0 WHERE id = ? AND manager = ? AND kind = 'injury' AND state = 'checked' "
+        + "AND valid_until >= ? RETURNING *").bind(newCode(), ms, new Date(ms).toISOString(), id, m, nowSec()).first();
+      if (!got) break;
+    } catch (e) {
+      if (!/UNIQUE|constraint/i.test(String(e?.message))) throw e;
+    }
+  }
+  if (!got) {
+    const now = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+    if (now?.state === "checked") {
+      await expireMove(env, id, "This card has expired.");
+      throw new HttpError(409, "this card has expired");
+    }
+    throw new HttpError(409, draftStateText(now || row));
+  }
+  await dispatchMove(env, id);                            // the sweep retries a refusal, as for a move
+  const r = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+  return { draft: draftView(r, checkOf(r)) };
+}
+
 // ---------------------------------------------------------------- the router
 
 export default {
@@ -1681,6 +1800,10 @@ export default {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleMoveJob(request, env, url.pathname.slice("/move_job/".length)));
       }
+      if (request.method === "GET" && url.pathname === "/injury_drafts") {        // ID1: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleInjuryDraftStates(request, env));
+      }
       if (request.method === "GET" && url.pathname === "/move_receipts") {        // GM4: the runner
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleMoveReceipts(request, env));
@@ -1701,6 +1824,10 @@ export default {
       if (url.pathname === "/pack") {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handlePack(request, env));
+      }
+      if (url.pathname === "/injury_drafts") {                                     // ID1: the runner
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleInjuryDrafts(request, env));
       }
       if (url.pathname === "/journal") {                                           // GM5: the runner
         if (origin) throw new HttpError(403, "not from a browser");
@@ -1724,6 +1851,7 @@ export default {
         case "/move_cancel": return json(200, await handleMoveCancel(env, body, ip));
         case "/move_check": return json(200, await handleMoveCheck(env, body, ip));
         case "/journal_save": return json(200, await handleJournalSave(env, body, ip));
+        case "/draft_save": return json(200, await handleDraftSave(env, body, ip));          // ID1
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

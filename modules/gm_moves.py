@@ -67,6 +67,16 @@ written). A queued move is private until the window: no group-chat post, no issu
 one, whose title never carries the move), and a refusal at the apply (its window opened since the
 check) is "refused": the card reads "Not queued: <the reason>". It reserves nobody, so a queue
 receipt is never in another GM's pending list and never another manager's conflict.
+
+ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md): A DRAFTED INJURY ENTRY. The nightly drafts
+injury entries (modules/injury_drafts) and pushes them to the Worker; the commissioner's GM shows a card per
+draft, and his Save is a GM4 receipt of kind "injury" (no check job: the drafts step pre-checked the line).
+apply_injury writes it only when its manager is the commissioner (any other: NEEDS NICK, nothing written),
+through scripts/apply_entry.injury_change and overrides.apply -- the same path, and the same overrides.py
+checks, as Nick's phone issue -- with the receipt's time and "GM draft #K7Q2" as the history row's `by`
+(idempotent on it). A line the checks refuse now (a date passed since the draft) is "refused": the card reads
+"Not saved: <the reason>". No group-chat post and no issue (an injury entry is Nick's own), only a NEEDS NICK
+one. It prices like a phone entry (not facts-only).
 """
 
 from __future__ import annotations
@@ -349,7 +359,7 @@ def _receipt(r: dict, managers) -> tuple:
     mid, code, m, kind, text = r.get("id"), r.get("code"), r.get("manager"), r.get("kind"), r.get("text")
     if not JOB_RE.match(str(mid or "")) or not CODE_RE.match(str(code or "")):
         raise GmMoveRefused("not a GM receipt (its id or code)")
-    if m not in managers or kind not in ("move", "block", "journal", "queue") or not isinstance(text, str):
+    if m not in managers or kind not in ("move", "block", "journal", "queue", "injury") or not isinstance(text, str):
         raise GmMoveRefused("not a GM receipt (its manager, kind or text)")
     try:
         at = league_time(r.get("confirmed_at"))
@@ -377,6 +387,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
         return apply_journal(base, mid, code, m, text, at)
     if kind == "queue":                              # G3c: private until the window: no post
         return apply_queue(base, mid, code, m, text, at, now)
+    if kind == "injury":                             # ID1: his Save on a drafted injury entry
+        return apply_injury(base, mid, code, m, text, at, now)
     pb = str(receipt.get("post_body") or f"{m}: {text.split(':', 1)[-1].strip()}")
     out = {"job": mid, "code": code, "manager": m, "kind": kind, "at": at.isoformat(timespec="seconds"),
            "entry_id": None, "reason": None, "post": post_text(pb, code, at)}
@@ -482,6 +494,57 @@ def apply_queue(base_path, mid: str, code: str, manager: str, text: str, at: dat
     return {**out, "verdict": "applied", "entry_id": row["q"], "window": row.get("window")}
 
 
+def injury_by(code: str) -> str:
+    """The override-history row's `by` for a drafted entry he saved (its idempotence key)."""
+    return f"GM draft #{code}"
+
+
+def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: datetime, now: datetime) -> dict:
+    """ID1: a drafted injury entry he saved, into config/INJURY_OVERRIDES.json through the phone path's own
+    function (scripts/apply_entry.injury_change: overrides.py's add / out for season / set-return and their
+    checks), then overrides.apply (the file and its history row, `by` "GM draft #K7Q2", the receipt's time).
+    Only the commissioner's (data_loader.COMMISSIONER): any other manager's is NEEDS NICK and nothing is
+    written. A line the checks refuse is "refused" (the card: "Not saved: <the reason>"). Idempotent on the
+    history row's `by`. Never raises."""
+    import importlib
+    import sys
+    from . import injury_entries as ie, override_history as oh, phone_entries as pe
+    from .data_loader import COMMISSIONER
+    base = Path(base_path)
+    out = {"job": mid, "code": code, "manager": manager, "kind": "injury", "injury": True,
+           "at": at.isoformat(timespec="seconds"), "entry_id": None, "reason": None, "player": None, "cause": None,
+           "post": post_text(f"{manager}: drafted injury entry", code, at)}
+    if not COMMISSIONER:
+        return {**out, "verdict": "needs_nick", "reason": "the league config names no commissioner: nothing was written"}
+    if manager != COMMISSIONER:
+        return {**out, "verdict": "needs_nick",
+                "reason": f"only the commissioner saves drafted injury entries: this receipt is {manager}'s, and "
+                          "nothing was written"}
+    try:
+        if any(r.get("by") == injury_by(code) for r in oh.read(base)):
+            return {**out, "verdict": "already"}
+        p = pe.parse_title(text)
+        if p.get("kind") != "injury" or p.get("form") not in ("add", "season", "set-return"):
+            raise pe.TitleRefused("a drafted entry is a new injury entry or a return date")
+        sp = str(Path(__file__).resolve().parent.parent / "scripts")
+        if sp not in sys.path:
+            sys.path.insert(0, sp)
+        ae = importlib.import_module("apply_entry")
+        ov = importlib.import_module("overrides")
+        ch = ae.injury_change(base, p, created_at=at, now=now, by=injury_by(code), issue=None)
+        ov.apply(base, ch)
+    except (pe.TitleRefused, ie.EntryRefused) as e:
+        return {**out, "verdict": "refused", "reason": _strip_forms(str(e).split("\n\n")[0])}
+    except Exception as e:                           # noqa: BLE001 -- Nick rules; never silent
+        return {**out, "verdict": "needs_nick",
+                "reason": f"the engine failed while saving it ({type(e).__name__}); nothing was written"}
+    try:
+        cause = pe.cause_of(ch["action"], ch["player"], ch["after"])
+    except Exception:                                # noqa: BLE001 -- the entry is saved
+        cause = f"GM draft #{code}"
+    return {**out, "verdict": "applied", "player": ch["player"], "action": ch["action"], "cause": cause}
+
+
 # =============================================================================
 # Nick's issue
 # =============================================================================
@@ -502,6 +565,17 @@ def issue_payload(act: dict) -> dict:
                 "Nothing was written. Only the commissioner's GM queues window moves for the bot; if this was yours, "
                 "queue it again (or make it in Yahoo at the window). Close this issue."]
         return {"title": title[:TITLE_CHARS], "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
+    if act.get("kind") == "injury":                  # ID1: only a NEEDS NICK one
+        reason = str(act.get("reason") or "not saved")
+        title = f"{NEEDS}: {post} \N{EM DASH} {reason.split(chr(10))[0]}"
+        if len(title) > TITLE_CHARS:
+            title = title[:TITLE_CHARS - 1] + "\N{HORIZONTAL ELLIPSIS}"
+        body = [f"**GM receipt:** #{act.get('code')}, saved {when}: a drafted injury entry from {act.get('manager')}'s GM.",
+                f"**Not saved:** {reason}",
+                "",
+                "Only the commissioner's GM saves drafted injury entries. Nothing was written. If it was yours, enter "
+                "it from the phone (`Injury: ...`). Close this issue."]
+        return {"title": title, "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
     if act.get("kind") == "journal":                 # GM5: only a NEEDS NICK one; never the line itself
         reason = str(act.get("reason") or "not saved")
         title = f"{NEEDS}: {post} — {reason.split(chr(10))[0]}"
@@ -582,7 +656,8 @@ def fetch_receipts(url: str, token: str) -> list:
 
 def post_applied(url: str, token: str, act: dict, issue) -> dict:
     v = ("applied" if act["verdict"] in ("applied", "already")
-         else "refused" if act["verdict"] == "refused" and act.get("kind") in ("journal", "queue") else "needs_nick")
+         else "refused" if act["verdict"] == "refused" and act.get("kind") in ("journal", "queue", "injury")
+         else "needs_nick")
     return _worker("POST", url, token, "/move_applied", {
         "move": act["job"], "verdict": v, "entry_id": act.get("entry_id"),
         "issue": int(issue) if issue is not None else None, "reason": act.get("reason")})
@@ -645,7 +720,7 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         v = act.get("verdict")
         if v not in ("applied", "already", "needs_nick", "refused") or not act.get("job"):
             continue
-        if v == "refused" and act.get("kind") not in ("journal", "queue"):
+        if v == "refused" and act.get("kind") not in ("journal", "queue", "injury"):
             continue
         tag = f"GM #{act.get('code')}" if act.get("code") else f"GM move job {act['job']}"
         if v == "applied" and committed != "success":
@@ -653,7 +728,8 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
             continue
         issue = None
         journal = act.get("kind") == "journal"
-        private = journal or act.get("kind") == "queue"   # G3c: the queue is private too
+        injury = act.get("kind") == "injury"
+        private = journal or injury or act.get("kind") == "queue"   # G3c: the queue too; ID1: his own entries
         if not private or v == "needs_nick":         # GM5: the journal is private: a NEEDS NICK issue only
             try:
                 if not labelled:
@@ -669,8 +745,9 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         try:
             post_applied(url, token, act, issue)
             done += 1
-            said = ("saved to the journal" if journal else "queued" if private else "applied") \
-                if v in ("applied", "already") else ("not saved" if journal else "not queued") \
+            said = ("saved to the journal" if journal else "saved the injury entry" if injury else "queued"
+                    if private else "applied") \
+                if v in ("applied", "already") else ("not saved" if journal or injury else "not queued") \
                 if v == "refused" else "needs Nick"
             log(f"{tag}: {said}" + (f", issue #{issue}" if issue is not None else ""))
         except JobError as e:

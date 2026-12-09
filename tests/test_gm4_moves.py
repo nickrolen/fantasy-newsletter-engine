@@ -542,7 +542,8 @@ def test_the_move_job_runs_the_one_entry_definition_with_its_scopes():
 def test_no_job_puts_a_moves_text_in_an_input_an_env_value_or_a_log_line():
     ids = {"inputs.job", "inputs.kind", "inputs.move", "inputs.gm_move", "inputs.mode", "inputs.cause", "inputs.entry",
            "inputs.force",
-           "inputs.week", "inputs.retry", "inputs.preview_week"}     # AN1 (newsletter.yml): digits and a flag, checked
+           "inputs.week", "inputs.retry", "inputs.preview_week",     # AN1 (newsletter.yml): digits and a flag, checked
+           "inputs.season_log_weeks"}     # AN2 (newsletter.yml): "8" or "1-7", checked before use
     for p in WF.glob("*.yml"):
         text = p.read_text(encoding="utf-8")
         for i, line in enumerate(text.splitlines(), 1):

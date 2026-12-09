@@ -252,3 +252,27 @@ No D1 migration: a queue row is a `moves` row of kind `queue` (`kind` is free te
   conflict; no group-chat post and no issue (only a NEEDS NICK one). His queue reaches his block only: the runs push it
   with his journal (`POST /journal`'s `queue`, KV key `queue:<commissioner>`), plus his queue receipts since.
 - **Tests:** `test/g3c.test.js` (8).
+
+## ID1: drafted injury entries (Nick's only)
+
+`claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md`. Each nightly, the engine (`modules/injury_drafts.py`) picks
+the players (rostered, and free agents at the O-past-3-games nudge's threshold) with a new O/OFS tag or an injury Out on
+the NBA report and no entry, or an entry the report or the tag contradicts, or one due; Claude searches the news (the
+newsletter's key and caps); the engine writes the entry line and pre-checks it through overrides.py's own checks; and
+the night's drafts go to `POST /injury_drafts` (the upload token; the commissioner only). No D1 migration: a draft is a
+`moves` row of kind `injury` (state `checked`: the card; its fields in `check_json`, keyed by the engine's draft key).
+
+- **The card** (`public/drafts.js`): one line at the top of his chat ("Drafted injury entries · 2 waiting") opens into
+  one card per draft: the player, the entry line, when he's back, the reason, the sources as links, **Cancel / Save**
+  (or **Dismiss** when there's nothing to save: no date in the news, no source, a refused pre-check). The cards ride
+  `/move_status` (`drafts`, his only); they're never in a chat.
+- **Save** (`POST /draft_save`) is a GM4 receipt and GM4's apply (`entry.yml` with `{move: <id>}`):
+  `gm_moves.apply_injury` writes it through `apply_entry.injury_change` (the phone path) and `overrides.apply`, only for
+  the commissioner. A refusal at the apply reads "Not saved: <the reason>" (`/move_applied` verdict `refused`). No
+  group-chat post and no issue (only a NEEDS NICK one). **Cancel** is `/move_cancel`; an unanswered card expires at
+  its `valid_until` (the engine's `injury_drafts.valid_days`, at most 7 days). The next night reads every draft's state
+  back (`GET /injury_drafts`).
+- **His GM** reads his open drafts in his block (never cached, never another manager's) and can talk about them; it has
+  no tool to save or change one. A draft is never in a GM's pending list, never a move's conflict, `/move_confirm` or
+  `/move_check`.
+- **Tests:** `test/id1.test.js` (8), `test/id1_page.test.js` (the click-through).
