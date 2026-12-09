@@ -187,6 +187,26 @@ THE OTHER PLAYERS THE HUB NAMES (40b, 11-13: update_extras)
         loudly and goes on (the cards it feeds fail softly too); the desk
         script exits 1. extra_names records the last pass's set.
 
+THE ADVICE PICKS' PLAYERS (DS1, 12-09; V4 decision 5: pick_names, pick_tracked)
+    The scorecard (modules/advice_scorecard) scores each frozen Advice pick
+    in real points on every day of its horizon, and a free agent's real day
+    is his Yahoo daily line from this cache. The hub names a free agent only
+    while it lists him, so a pick's add could lose his lines mid-horizon
+    (V4: 2 top picks and 2 backups "Not scored"). So the extras pass also
+    fetches every frozen pick's players (the add, the drop, the IL player, a
+    follow-up drop; top and backup; every manager), after the hub's names and
+    under the same cap and rules:
+      - WINDOW: from the night the pick is frozen until PICK_TRACK_DAYS (7)
+        after its horizon's last day (the last day lands the next night;
+        recheck_recent re-checks it for recheck_days after).
+      - CATCH-UP: a pick whose days up to yesterday are not all cached (a pick
+        from before DS1). Yahoo serves a past day's line, so one night's
+        extras pass fills every missing day (plan), and he drops out after.
+    The picks come from advice_scorecard.pick_players (the scorecard's own
+    frozen-row rule) over output/advice_history.jsonl and SCHEDULE.json; no
+    history yet: no picks. A rostered pick player is the rostered pass's.
+    The run's "picks" lists who was added, by rule.
+
 READERS
     hub_state (FPPG, L14; rostered players only, by roster_names); the cards
     (card_lines, any player the cache covers); the newsletter's Keeper Watch
@@ -1019,34 +1039,113 @@ def extra_ids(base_path, names: Iterable[str]) -> Tuple[Dict[str, int], List[str
     return ids, none
 
 
+PICK_TRACK_DAYS = 7          # DS1: a pick's players stay tracked this long after its horizon's last day
+
+
+def pick_names(base_path=".") -> List[dict]:
+    """DS1 (V4 decision 5): every frozen Advice pick's players with their
+    pick's scored days -- advice_scorecard.pick_players over the history
+    (output/advice_history.jsonl) and SCHEDULE.json's weeks: [{"name",
+    "first_day", "last_day", "picks"}]. [] when there is no history yet (no
+    pick has been frozen). A history or schedule that cannot be read RAISES."""
+    base = Path(base_path)
+    from .advice_live import HISTORY_FILE, read_history
+    if not (base / HISTORY_FILE).is_file():
+        return []
+    sched = base / "config" / "SCHEDULE.json"
+    if not sched.is_file():
+        raise ActualsError("config/SCHEDULE.json is missing: the Advice picks' horizons come from its weeks")
+    from . import advice_scorecard as sc
+    from .injury_entries import EntryRefused, fantasy_weeks
+    try:
+        weeks = {w: (a.isoformat(), b.isoformat())
+                 for w, a, b in fantasy_weeks(json.loads(sched.read_text(encoding="utf-8")))}
+        return sc.pick_players(read_history(base), weeks)
+    except (sc.ScorecardError, EntryRefused, ValueError, KeyError) as e:
+        raise ActualsError(f"the Advice picks' players cannot be read: {type(e).__name__}: {e}") from None
+
+
+def pick_tracked(entries: List[dict], ids: Dict[str, int], blob: Optional[dict], today: date) -> dict:
+    """Which frozen picks' players to fetch tonight (DS1): {"window": [names],
+    "catch_up": [names]}. A player is tracked
+      - WINDOW: from the day his pick is frozen until PICK_TRACK_DAYS after
+        its horizon's last day (the last day's line lands the next night, and
+        recheck_recent re-checks it for recheck_days after: tracked_ids reads
+        extra_names, which holds him while he is tracked); or
+      - CATCH-UP: any of his pick's days up to yesterday is not cached -- a
+        pick from before DS1 whose free agent the hub stopped naming
+        mid-horizon (V4: 2 top picks and 2 backups not scored). The extras
+        pass fetches every finished day the cache lacks for a tracked player
+        (plan), so one night fills the gap, from the past days' Yahoo lines,
+        and he drops out the next night.
+    `ids`: {name: Yahoo id} (extra_ids); a name with none cannot be checked
+    and is tracked in its window only (it then shows in "no_id")."""
+    last = today - timedelta(days=1)
+    players = (blob or {}).get("players") or {}
+    window, catch = [], []
+    for e in entries:
+        n = e["name"]
+        end = date.fromisoformat(e["last_day"])
+        if today <= end + timedelta(days=PICK_TRACK_DAYS):
+            window.append(n)
+            continue
+        pid = ids.get(n)
+        if pid is None:
+            continue
+        have = (players.get(str(pid)) or {}).get("days") or {}
+        d0, d1 = date.fromisoformat(e["first_day"]), min(end, last)
+        if d0 <= d1 and any(d.isoformat() not in have for d in days_between(d0, d1)):
+            catch.append(n)
+    return {"window": window, "catch_up": catch}
+
+
 def extras_set(base_path, rostered: Dict[str, int], *, names: List[str] = None,
-               generated_at: str = None) -> dict:
+               generated_at: str = None, picks: List[dict] = None, today: date = None,
+               blob: Optional[dict] = None) -> dict:
     """The non-rostered players to fetch: {"ids": {name: id} (one name per id,
-    page order), "no_id": [names], "from": the payload's generated_at, "cap"}.
-    `rostered`: tonight's {roster name: id} (update's "ids"); a hub name that
-    is one of them, by spelling or by id, is the rostered pass's. RAISES over
-    the cap, naming the count."""
+    page order: the hub's names, then the Advice picks' players), "no_id":
+    [names], "from": the payload's generated_at, "cap", "picks": {"window",
+    "catch_up"}: the picks' players added (DS1)}.
+    `rostered`: tonight's {roster name: id} (update's "ids"); a hub or pick
+    name that is one of them, by spelling or by id, is the rostered pass's.
+    picks: pick_names' entries (None: read them); today: the league day (None:
+    today); blob: the cache (None: read it) for the catch-up rule
+    (pick_tracked). RAISES over the cap, naming the count."""
     from .data_loader import PlayerIndex
+    from .league_clock import league_today
     if names is None:
         names, generated_at = hub_names(base_path)
+    today = today or league_today()
+    if picks is None:
+        picks = pick_names(base_path)
     ridx = PlayerIndex(dict(rostered))
     rids = {int(v) for v in rostered.values()}
     rest = [n for n in names if ridx.get(n) is None]
-    ids, none = extra_ids(base_path, rest)
+    pick_rest = [e for e in picks if ridx.get(e["name"]) is None]
+    ids, none = extra_ids(base_path, list(dict.fromkeys(rest + [e["name"] for e in pick_rest])))
+    if blob is None and pick_rest:
+        blob = load(base_path, required=False)
+    tracked = pick_tracked(pick_rest, ids, blob, today)
+    keep = set(tracked["window"]) | set(tracked["catch_up"])
+    none = [n for n in none if n in set(rest) or n in keep]          # a pick's name outside its window: not listed
     out, seen = {}, set()
-    for n in rest:
+    added = {"window": [], "catch_up": []}
+    for n in rest + [e["name"] for e in pick_rest if e["name"] in keep]:
         pid = ids.get(n)
         if pid is None or pid in rids or pid in seen:
             continue
         seen.add(pid)
         out[n] = pid
+        if n not in rest:
+            added["window" if n in tracked["window"] else "catch_up"].append(n)
     cap = extras_cap(base_path)
     if len(out) > cap:
-        raise ActualsError(f"the hub names {len(out)} non-rostered players with a Yahoo id, more than "
-                           f"actuals.extra_players_max ({cap}) in config/league_config.json: none fetched; "
-                           f"check why the list grew ({HUB_STATE_RELPATH.as_posix()} built {generated_at}), "
-                           "then raise the cap")
-    return {"ids": out, "no_id": list(dict.fromkeys(none)), "from": generated_at, "cap": cap}
+        raise ActualsError(f"the hub names {len(out) - sum(map(len, added.values()))} non-rostered players "
+                           f"with a Yahoo id and the Advice picks add {sum(map(len, added.values()))}: "
+                           f"{len(out)}, more than actuals.extra_players_max ({cap}) in "
+                           f"config/league_config.json: none fetched; check why the list grew "
+                           f"({HUB_STATE_RELPATH.as_posix()} built {generated_at}), then raise the cap")
+    return {"ids": out, "no_id": list(dict.fromkeys(none)), "from": generated_at, "cap": cap, "picks": added}
 
 
 def update_extras(base_path=".", *, source, rostered: Dict[str, int], today: date = None,
@@ -1067,7 +1166,7 @@ def update_extras(base_path=".", *, source, rostered: Dict[str, int], today: dat
         ensure_cats(blob, header)
     else:
         header = None
-    ex = extras or extras_set(base, rostered)
+    ex = extras or extras_set(base, rostered, today=today, blob=blob)
     ids = ex["ids"]
     names = {pid: n for n, pid in ids.items()}
     for n, pid in ids.items():
@@ -1082,6 +1181,7 @@ def update_extras(base_path=".", *, source, rostered: Dict[str, int], today: dat
     out = {"through": last.isoformat(), "players": len(ids), "no_id": ex["no_id"], "from": ex["from"],
            "cap": ex["cap"], "backfilled": new_players, "missing_days": missing,
            "planned_days": len(todo), "planned_calls": calls_for(todo), "days_fetched": [], "calls": 0,
+           "picks": ex.get("picks") or {"window": [], "catch_up": []},
            "seconds": 0.0, "cat_errors": [], "cat_held": [], "min_errors": []}
     if dry_run:
         return out

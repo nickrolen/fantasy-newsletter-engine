@@ -509,7 +509,13 @@ def test_the_real_actuals_step_covers_every_carded_free_agent(tmp_path, monkeypa
     known = {int(v) for v in (blob0.get("extra_names") or {}).values()} | set(roster.values())
     new = {int(v) for v in (blob.get("extra_names") or {}).values()} - known
     for pid in new:
-        assert min(d for d, ids in lg.stat_calls if pid in {int(i) for i in ids}) == first, pid
+        # DS1: a name new to the extras can be one the cache already holds (an Advice pick's player
+        # the hub named before, tracked again): he is asked from his first day the cache lacks
+        had = (blob0["players"].get(str(pid)) or {}).get("days") or {}
+        want = min((d for d in pa.days_between(first, through) if d.isoformat() not in had),
+                   default=None)
+        asked = [d for d, ids in lg.stat_calls if pid in {int(i) for i in ids}]
+        assert (min(asked) if asked else None) == want, pid
     # the extras pass's calls (a re-check's calls are the re-check's own, counted apart)
     extra_calls = [c for c in lg.stat_calls if not all((str(c[0]), pid) in rechecked for pid in c[1])]
     if not extra_calls:

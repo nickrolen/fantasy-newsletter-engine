@@ -120,7 +120,8 @@ FOLLOWED, PARTLY, TAKEN, NOT = "followed", "partly", "taken", "not"
 SCORED_KINDS = ("add_drop", "add_open", "il_add", "il_swap")
 UNSCORED_KINDS = ("il_stash",)
 MOVE_KEYS = ("kind", "add", "drop", "to_il", "followup_drop", "score", "flat", "dwp", "wp_base", "dpts",
-             "dstarts", "dT_horizon", "dT_later", "dT_rs", "dT_po", "dpts_later", "title_odds")
+             "dstarts", "dT_horizon", "dT_later", "dT_rs", "dT_po", "dpts_later", "title_odds",
+             "lbar")                 # DS1: the engine's stake scale; None on a row from before DS1
 MINUS = "−"
 DOT = " · "
 EPS = 0.005                          # the recount's tolerance, points (both paths round to the cent)
@@ -247,6 +248,43 @@ def picks_from(frozen: dict) -> list:
                 out.append(Pick(week=int(w), kind=kind, role=role, manager=m, run_id=r["run_id"], as_of=r["as_of"],
                                 horizon=weeks, first_day=first, move=_clean_move(d)))
     return out
+
+
+PICK_PLAYER_FIELDS = ("add", "drop", "to_il", "followup_drop")
+
+
+def pick_players(history: list, weeks: Dict[int, Tuple[str, str]]) -> List[dict]:
+    """DS1 (V4 decision 5): every frozen pick's players -- the add, the drop,
+    the IL player and the follow-up drop, of the top AND the backup, every
+    manager, excluded or not -- with the days their pick is scored on:
+    [{"name", "first_day", "last_day", "picks": [(week, kind, manager, role, field)]}],
+    one entry per name (the widest span of his picks), in name order.
+
+    The frozen rows and picks are THIS module's (frozen_rows, picks_from): no
+    second rule for what a pick is. weeks: {week: (first day, last day)} ISO,
+    the schedule's (SCHEDULE.json, as team_stats' Week). first_day is the
+    pick's first scored day, last_day its last horizon week's last day.
+    player_actuals.pick_names reads it to keep these players' daily lines
+    fetched while their picks are scored (the scorecard's real points need a
+    free agent's Yahoo line on every horizon day he isn't on a league roster)."""
+    starts = {int(w): v[0] for w, v in weeks.items()}
+    fr = frozen_rows(history, starts) if history else {"rows": {}}
+    out: Dict[str, dict] = {}
+    for p in picks_from(fr["rows"]):
+        missing = [w for w in p.horizon if int(w) not in weeks]
+        if missing:
+            raise ScorecardError(f"{p.manager} week {p.week} {p.kind} pick: horizon week(s) {missing} "
+                                 "not in the schedule")
+        last = max(weeks[int(w)][1] for w in p.horizon)
+        for f in PICK_PLAYER_FIELDS:
+            n = p.move.get(f)
+            if not n:
+                continue
+            e = out.setdefault(str(n), {"name": str(n), "first_day": p.first_day, "last_day": last, "picks": []})
+            e["first_day"] = min(e["first_day"], p.first_day)
+            e["last_day"] = max(e["last_day"], last)
+            e["picks"].append((p.week, p.kind, p.manager, p.role, f))
+    return [out[k] for k in sorted(out)]
 
 
 # =============================================================================
@@ -979,6 +1017,7 @@ def recheck_rows(card: Card) -> list:
         mv = p.move
         out.append({"week": p.week, "kind": p.kind, "manager": p.manager, "role": p.role, "add": mv["add"],
                     "drop": mv.get("drop"), "dwp": list(mv.get("dwp") or []), "dpts": list(mv.get("dpts") or []),
-                    "title_odds": mv.get("title_odds"), "dT_later": mv.get("dT_later"), "score": mv.get("score"),
+                    "title_odds": mv.get("title_odds"), "dT_later": mv.get("dT_later"), "lbar": mv.get("lbar"),
+                    "score": mv.get("score"),
                     "flat": bool(mv.get("flat")), "real": p.real, "status": p.status})
     return out

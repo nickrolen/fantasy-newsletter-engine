@@ -190,6 +190,26 @@ def _as_of_for(data: FantasyData, week: int) -> date:
     return (max(seen) + timedelta(days=1)) if seen else dates[0]
 
 
+def in_progress_states(data: FantasyData, plan, team_projections: dict, weeks) -> dict:
+    """{week: (as_of, team projections that week, IL mask that week, week_state.WeekState)}
+    for each of `weeks` (the weeks in progress, in_progress_weeks): THE ONE
+    WEEK-STATE LOOP (DS1, 12-09; TA1 decision 3). Each week's as-of
+    (_as_of_for), the roster plan's rosters for that week (roster_plan.
+    week_rosters of `plan`) and its played state (week_state.week_state on
+    those rosters). run_season reads it before the matrices (its tags are one
+    chain across the week boundary, _tag_chain), and advice_live.line_chain
+    reads the same function, so advice's chain is built from the pass's own
+    states (tests/test_ds1_scorecard_actuals_week_state.py pins both)."""
+    from .roster_plan import week_rosters
+    from .week_state import week_state
+    states = {}
+    for w in weeks:
+        as_of = _as_of_for(data, w)
+        tp_w, mask_w = week_rosters(plan, team_projections, w)
+        states[w] = (as_of, tp_w, mask_w, week_state(data, w, as_of, tp_w))
+    return states
+
+
 def _mvp_as_of(data: FantasyData, in_progress: dict):
     """The first day the pass simulates, for the MVP odds (mvp_odds.check_aligned):
     the earliest in-progress week's as-of, leaving out a week the logs already
@@ -446,19 +466,14 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         to_sim += [w for w in cup_weeks(season) if w not in decided_cup]
     # the league's IL rules (roster_plan): one plan for the run, shared by every
     # iteration and by the betting lines
-    from .roster_plan import for_run, week_rosters
+    from .roster_plan import for_run
     # no_standins: a counterfactual only (the money section's "without his
     # replacement-level pickups"); the build's pass leaves it empty
     plan = for_run(data, team_projections, injury_statuses, no_standins=frozenset(no_standins))
 
     # --- in-progress regular weeks: their played state first, so a mid-week
     # pass's tags are one chain across the week boundary (s.3, _tag_chain)
-    from .week_state import week_state
-    states = {}
-    for w in pending:
-        as_of = _as_of_for(data, w)
-        tp_w, mask_w = week_rosters(plan, team_projections, w)
-        states[w] = (as_of, tp_w, mask_w, week_state(data, w, as_of, tp_w))
+    states = in_progress_states(data, plan, team_projections, pending)
     chain, chain_anchors = _tag_chain(states, reg_entries, injury_statuses, team_projections,
                                       tag_anchors)
     started = {} if mvp else None

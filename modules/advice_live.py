@@ -462,9 +462,11 @@ def line_chain(base, data, tps: dict, run, tags, fetch_day: date) -> tuple:
     as the live line and the pass do (claude/HANDOFF_TA1_TAG_ANCHORS_2026-12-07).
 
     The pass's own pieces, in its own order (season_sim.run_season): the weeks
-    in progress (in_progress_weeks), each one's as-of (_as_of_for) and played
-    state (week_state.week_state on the plan's rosters for that week:
-    roster_plan.week_rosters of this run's plan, the plan the pass plays),
+    in progress (in_progress_weeks), and their states from the pass's one
+    week-state function, season_sim.in_progress_states (DS1: each week's as-of,
+    _as_of_for, and played state, week_state.week_state on the plan's rosters
+    for that week: roster_plan.week_rosters of this run's plan, the plan the
+    pass plays),
     the week's live-line tag record (title_odds_run.line_anchors), and the
     chain built by season_sim._tag_chain -- which refuses a second week in
     progress. No week in progress with days to play (a Monday window run),
@@ -480,14 +482,10 @@ def line_chain(base, data, tps: dict, run, tags, fetch_day: date) -> tuple:
     must exist: a missing file raises (line_anchors)."""
     from . import absence, season_sim as ss
     from .data_loader import CURRENT_SEASON, PlayerIndex, regular_season_weeks_for
-    from .roster_plan import week_rosters
     from .title_odds_run import line_anchors
-    from .week_state import week_state
-    states = {}
-    for w in ss.in_progress_weeks(data, int(regular_season_weeks_for(CURRENT_SEASON))):
-        as_of = ss._as_of_for(data, w)
-        tp_w, mask_w = week_rosters(run, tps, w)
-        states[w] = (as_of, tp_w, mask_w, week_state(data, w, as_of, tp_w))
+    # DS1: the pass's own week-state loop (season_sim.in_progress_states), never a copy
+    states = ss.in_progress_states(data, run, tps,
+                                   ss.in_progress_weeks(data, int(regular_season_weeks_for(CURRENT_SEASON))))
     live = sorted(w for w, st in states.items() if st[3].remaining)
     if not live:
         return None, {"note": "no week in progress: every tag anchored at the fetch date"}
@@ -692,6 +690,9 @@ def _move_dict(p, score, inputs, hz, cfg) -> dict:
             "dT_horizon": round(p.dT_horizon, 6), "dT_later": round(p.dT_later, 6),
             "dT_rs": round(p.dT_rs, 6), "dT_po": round(p.dT_po, 6),
             "dpts_later": round(p.dpts_later, 3),
+            # DS1 (V4 decision 6): the engine's own stake scale, unrounded -- the score's later
+            # term is dT_later / lbar (advice_v2.Weighting.score); the re-check reads it
+            "lbar": float(p.lbar),
             "title_odds": None if t is None else round(t, 6),
             "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
             "reason": p.reason(),
@@ -1600,7 +1601,10 @@ def _hist_move(d: Optional[dict]) -> Optional[dict]:
         return None
     keep = ("kind", "add", "drop", "to_il", "followup_drop", "score", "flat", "dwp", "wp_base", "dpts",
             "dstarts", "dT_horizon", "dT_later", "dT_rs", "dT_po", "dpts_later", "title_odds")
-    return {**{k: d[k] for k in keep}, "followup_standin": bool(d.get("followup_standin"))}
+    # DS1: "lbar" (the engine's stake scale; _move_dict's) when the move has it. Rows written
+    # before DS1 have none: the re-check falls back on title_odds and says so per row.
+    return {**{k: d[k] for k in keep}, "followup_standin": bool(d.get("followup_standin")),
+            **({"lbar": d["lbar"]} if "lbar" in d else {})}
 
 
 def _hist_activation(a: Optional[dict]) -> Optional[dict]:

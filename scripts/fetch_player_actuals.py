@@ -51,6 +51,12 @@ def _extras_lines(x: dict) -> list:
         out.append("  catching up: " + ", ".join(f"{n} ({k} day{'s' if k != 1 else ''})" for n, k in catch))
     if x["no_id"]:
         out.append(f"  no Yahoo id (the card keeps its note, never guessed): {', '.join(x['no_id'])}")
+    pk = x.get("picks") or {}
+    if pk.get("window") or pk.get("catch_up"):
+        # DS1: the Advice picks' players the hub doesn't name (the scorecard scores them)
+        out.append(f"  Advice picks' players added (DS1): {len(pk.get('window') or [])} in their pick's window"
+                   + (f", {len(pk['catch_up'])} catching up a pick's missing days: {', '.join(pk['catch_up'])}"
+                      if pk.get("catch_up") else ""))
     return out
 
 
