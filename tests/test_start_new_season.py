@@ -71,6 +71,14 @@ PER_SEASON_CONFIG = {
     # this season (Nick, 12-03: "archive and reset it each season"): archived,
     # then reset to its header.
     "config/GM_JOURNAL.md",
+    # 19c (12-08): the move ledger's rows carry claim and window weeks but no
+    # season, so it is archived by MOVING it (STATE_CLASSES "move"): next
+    # season's week N can't meet last season's week-N entries. A 19c
+    # decision for Nick (the alternative: carry it).
+    "config/MOVE_LEDGER.json",
+    # The trade block: no file is the empty block, and load() refuses last
+    # season's (TRADE_BLOCK_RESULT s.9): moved into the archive.
+    "config/TRADE_BLOCK.json",
 }
 
 # Files under config/ that deliberately carry across seasons.
@@ -97,11 +105,6 @@ CROSS_SEASON_CONFIG = {
     # keepers are chosen (scripts/fit_keepability_v3.py), so it carries through
     # the reset untouched; the weekly build only reads it.
     "config/keepability_v3_params.json",
-    # The move ledger (step 2): append-only, never rewritten, so never reset;
-    # every entry carries its own dates (claim week, window day), and only a
-    # pending entry whose window is still open does anything, so last
-    # season's settled entries are inert. Revisit with the season reset (19c).
-    "config/MOVE_LEDGER.json",
 }
 
 
@@ -368,10 +371,13 @@ def test_the_age_cache_is_never_reset(sns):
     never held more than one season.
     """
     src = (PROJECT_ROOT / "scripts" / "start_new_season.py").read_text(encoding="utf-8")
+    # 19c: its one mention is its class in STATE_CLASSES, "carry"
+    rest = src[:src.index("STATE_CLASSES = {")] + src[src.index("STATE_CLASS_NAMES = "):]
     for marker in ("PLAYER_AGES", "reset_player_ages"):
-        assert marker not in src, (
+        assert marker not in rest, (
             f"start_new_season.py mentions {marker}; the age cache is "
             "cross-season and must not be archived or cleared")
+    assert sns.state_class("config/PLAYER_AGES.json")[0] == "carry"
 
 
 def test_the_lore_usage_ledger_is_reset_to_an_empty_one(tmp_path, monkeypatch):

@@ -199,11 +199,22 @@ def then_with_fallback(t, w) -> tuple:
 def bbref_dates(season: str, last_day: str, root=ROOT) -> dict:
     """{team: sorted game days <= last_day} for a past season, as 4a built it:
     2025-26 from data/nba_schedule_2025-26.json (the Cup final, alone on
-    2025-12-16, excluded), earlier seasons from the cached basketball-reference
-    month pages (scripts/enrich_historical_playerlog.bbref_schedule, never
-    fetching: a page not cached RAISES)."""
+    2025-12-16, excluded); a later season from the schedule the nightly run
+    refetched all season, data/nba_schedule_<season>.refetched.json (state:
+    the NBA Cup final already left out by the refetch; 19c -- the cloud's
+    pages never reach data/.cache, so the season reset reads this instead);
+    earlier seasons from the cached basketball-reference month pages
+    (scripts/enrich_historical_playerlog.bbref_schedule, never fetching: a
+    page not cached RAISES)."""
     import sys
     root = Path(root)
+    refetched = root / "data" / f"nba_schedule_{season}.refetched.json"
+    if season > "2025-26" and refetched.is_file():
+        out: dict = {}
+        for g in json.loads(refetched.read_text(encoding="utf-8"))["games"]:
+            for t in (g["home"], g["away"]):
+                out.setdefault(t, []).append(g["date"][:10])
+        return {t: sorted(x for x in ds if x <= last_day) for t, ds in out.items()}
     if season == "2025-26":
         games = json.loads((root / "data" / "nba_schedule_2025-26.json").read_text(encoding="utf-8"))["games"]
         byday: dict = {}

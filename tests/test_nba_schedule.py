@@ -616,3 +616,46 @@ def test_the_workflow_opens_the_schedule_issue_without_failing_the_run():
     assert "--label nba-schedule" in block and "run-failed" not in block
     guard = wf[wf.index("jobs:"):wf.index("guard-failed:")]
     assert "/data/nba_schedule_*.refetched.json" in guard and "--state-dir state" in guard
+
+
+# ---------------------------------------------------------------------------
+# 17d (19c): no refetch once the stored schedule's last game is past
+# ---------------------------------------------------------------------------
+
+def _season_file(base, rel, first, last):
+    (base / rel).parent.mkdir(parents=True, exist_ok=True)
+    games = [{"date": f"{first}T19:00:00", "home": "BOS", "away": "NYK"},
+             {"date": f"{last}T19:00:00", "home": "NYK", "away": "BOS"}]
+    (base / rel).write_text(json.dumps({"games": games}), encoding="utf-8")
+
+
+def test_17d_the_refetch_is_quiet_once_the_regular_season_is_over(tmp_path):
+    """After 04-12 basketball-reference lists play-in and playoff games: the
+    refetch was refused every night (STATUS 17d). Past the stored schedule's
+    last game it now skips without fetching; up to that day it fetches."""
+    cfg = cfg_for("data/s.json")
+    _season_file(tmp_path, "data/s.json", "2026-10-20", "2027-04-11")
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        raise RuntimeError("no network here")
+    out = ns.refetch(tmp_path, date(2027, 4, 20), fetch, cfg=cfg)
+    assert out["outcome"] == "skipped" and "regular season is over" in out["why"] and calls == []
+    assert ns.refetch(tmp_path, date(2027, 4, 11), fetch, cfg=cfg)["outcome"] == "failed" and calls == [1]
+    assert ns.refetch(tmp_path, date(2027, 4, 20), fetch, cfg=cfg, force=True)["outcome"] == "failed"
+    assert ns.last_game_day({"games": []}) is None
+
+
+def test_17d_after_the_season_reset_the_refetch_targets_next_season(tmp_path):
+    """The reset moves season.nba_schedule_file to next season's file: its
+    games run to next April, so the refetch fetches again."""
+    cfg = cfg_for("data/nba_schedule_2027-28.json")
+    _season_file(tmp_path, "data/nba_schedule_2027-28.json", "2027-10-19", "2028-04-09")
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        raise RuntimeError("no network here")
+    out = ns.refetch(tmp_path, date(2027, 9, 1), fetch, cfg=cfg)
+    assert out["outcome"] == "failed" and calls == [1] and out["from"] == "data/nba_schedule_2027-28.json"

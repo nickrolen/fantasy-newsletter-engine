@@ -386,6 +386,12 @@ def exclude_cup_final(games: list, cup_final: Optional[date]) -> tuple:
     return keep, out
 
 
+def last_game_day(raw: dict) -> Optional[date]:
+    """The stored schedule's last game day, or None with no games."""
+    days = [_day(g) for g in raw.get("games", []) if g.get("date")]
+    return max(days) if days else None
+
+
 def never_shrinks(old: dict, new: dict) -> list:
     """Why `new` must not replace `old`: fewer games, or any team with fewer
     games than it has stored. [] when it may. Moved dates are allowed."""
@@ -410,7 +416,8 @@ def refetch(base, today: date, fetch, *, cfg: dict = None, write=True, force: bo
     passes it) lets a schedule with fewer games through -- a postponement with
     no new date -- and nothing else.
 
-    {"outcome": "updated" | "unchanged" | "failed" | "refused", "why",
+    {"outcome": "updated" | "unchanged" | "failed" | "refused" | "skipped" (17d: the
+     stored schedule's last game is past: the season is over), "why",
      "source", "games", "added", "removed", "moved": [lines], "cup_final":
      [excluded], "from": the file compared with}"""
     from .schedule_freshness import diff_schedules, stamp
@@ -419,6 +426,14 @@ def refetch(base, today: date, fetch, *, cfg: dict = None, write=True, force: bo
     current = schedule_path(base, cfg)
     rel = current.relative_to(base).as_posix()
     old = read_raw(current)
+    last = last_game_day(old)
+    if not force and last is not None and today > last:
+        # 17d: after the regular season basketball-reference lists the play-in
+        # and playoff games, and every team would be over its games: refused
+        # every night until the reset. Nothing to refetch once the last game is
+        # past; the season reset moves season.nba_schedule_file to next season.
+        return {"outcome": "skipped", "why": f"the NBA regular season is over (last game {last}): no refetch "
+                                             "until next season's schedule (the season reset)", "from": rel}
     try:
         new, source = fetch()
     except BaseException as e:                               # noqa: BLE001 -- SystemExit too

@@ -21,6 +21,10 @@ Why the drafting team's starts and not his season anywhere: a pick's value to
 whoever owns it is what the player gives the team that drafts him, exactly as
 Trade of the Year counts each side's players only in its own starts.
 
+EXACT SUMS (19c, EP1's (b)): every float sum here is math.fsum, so the refit
+gives the same file on every Python (3.12 made sum() compensated; 3.10 and
+3.11 add left to right).
+
 THE CURVE: for each measure, a weighted least-squares fit of the round means
 on log(round) (weights: picks per round), the shape of the old per-pick
 curve's decline. Each round's value is its mean shrunk toward the curve,
@@ -124,8 +128,8 @@ def pick_lines(root=ROOT, inputs=None, cfg: Optional[dict] = None) -> list:
             games = starts.get((n, p["manager"]), [])
             out.append({"season": s, "round": int(p["round"]), "pick_number": int(p["pick_number"]),
                         "manager": p["manager"], "player": p["player_name"], "starts": len(games),
-                        "par": round(sum(float(r["fantasy_points"]) - R[int(r["week"])]["R"] for r in games), 3),
-                        "fp": round(sum(float(r["fantasy_points"]) for r in games), 3)})
+                        "par": round(math.fsum(float(r["fantasy_points"]) - R[int(r["week"])]["R"] for r in games), 3),
+                        "fp": round(math.fsum(float(r["fantasy_points"]) for r in games), 3)})
     return out
 
 
@@ -145,13 +149,13 @@ def _wls_log(rounds: list, means: list, ns: list) -> tuple:
     """(a, b) for mean = a + b * ln(round), weighted by n."""
     x = [math.log(r) for r in rounds]
     w = [float(n) for n in ns]
-    sw = sum(w)
-    xb = sum(wi * xi for wi, xi in zip(w, x)) / sw
-    yb = sum(wi * yi for wi, yi in zip(w, means)) / sw
-    sxx = sum(wi * (xi - xb) ** 2 for wi, xi in zip(w, x))
+    sw = math.fsum(w)
+    xb = math.fsum(wi * xi for wi, xi in zip(w, x)) / sw
+    yb = math.fsum(wi * yi for wi, yi in zip(w, means)) / sw
+    sxx = math.fsum(wi * (xi - xb) ** 2 for wi, xi in zip(w, x))
     if sxx == 0:
         return yb, 0.0
-    b = sum(wi * (xi - xb) * (yi - yb) for wi, xi, yi in zip(w, x, means)) / sxx
+    b = math.fsum(wi * (xi - xb) * (yi - yb) for wi, xi, yi in zip(w, x, means)) / sxx
     return yb - b * xb, b
 
 
@@ -167,22 +171,22 @@ def round_values(lines: list, max_round: int) -> dict:
         rs = sorted(by)
         if len(rs) < 2:
             raise DraftValuesError(f"{m}: data in {len(rs)} round(s); the curve needs two")
-        means = [sum(by[r]) / len(by[r]) for r in rs]
+        means = [math.fsum(by[r]) / len(by[r]) for r in rs]
         ns = [len(by[r]) for r in rs]
         a, b = _wls_log(rs, means, ns)
-        resid_ss = sum((v - sum(by[r]) / len(by[r])) ** 2 for r in rs for v in by[r])
+        resid_ss = math.fsum((v - math.fsum(by[r]) / len(by[r])) ** 2 for r in rs for v in by[r])
         dof = sum(ns) - len(rs)
         s2 = resid_ss / dof if dof > 0 else 0.0
         curve = {r: a + b * math.log(r) for r in range(1, max_round + 1)}
         dev = [(mu - curve[r]) ** 2 - s2 / n for r, mu, n in zip(rs, means, ns)]
-        tau2 = sum(dev) / len(dev)
+        tau2 = math.fsum(dev) / len(dev)
         k = None if tau2 <= 0 else s2 / tau2
         rounds = {}
         for r in range(1, max_round + 1):
             if r in by:
-                n, mu = len(by[r]), sum(by[r]) / len(by[r])
+                n, mu = len(by[r]), math.fsum(by[r]) / len(by[r])
                 val = curve[r] if k is None else (n * mu + k * curve[r]) / (n + k)
-                sd = (sum((v - mu) ** 2 for v in by[r]) / (n - 1)) ** 0.5 if n > 1 else None
+                sd = (math.fsum((v - mu) ** 2 for v in by[r]) / (n - 1)) ** 0.5 if n > 1 else None
                 rounds[str(r)] = {"value": round(val, 2), "n": n, "mean": round(mu, 2),
                                   "sd": None if sd is None else round(sd, 2), "curve": round(curve[r], 2),
                                   "basis": f"data ({n} picks), shrunk toward the curve"}
