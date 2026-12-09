@@ -226,11 +226,18 @@ def test_reset_archives_nested_captures(project, monkeypatch):
     rels = {sns.rel(f) for f in files}
     assert "config/snapshots/point_in_time/report_week03/manifest.json" in rels
     assert "config/snapshots/PLAYERLIST_2026-10-27.xlsx" in rels
+    # 19c: Phase 1 MOVES the captures (get_delete_files is the move list), so
+    # read the list before the archive runs, and after it check they left
+    # their live paths and are in the archive
+    moving = {sns.rel(f) for f in sns.get_delete_files()}
+    assert "config/snapshots/point_in_time/report_week03/manifest.json" in moving
     assert sns.archive_phase("2026-27", project / "archive/2026-27", True, False)
     assert (project / "archive/2026-27/config/snapshots/point_in_time/"
             "report_week03/PLAYERLIST.xlsx").is_file()
-    deleted = {sns.rel(f) for f in sns.get_delete_files()}
-    assert "config/snapshots/point_in_time/report_week03/manifest.json" in deleted
+    assert (project / "archive/2026-27/config/snapshots/point_in_time/"
+            "report_week03/manifest.json").is_file()
+    assert not (project / "config/snapshots/point_in_time/report_week03/manifest.json").exists()
+    assert not sns.get_delete_files()                 # nothing left at the live paths
 
 
 # ---------------------------------------------------------------- outputs
