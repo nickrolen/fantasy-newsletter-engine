@@ -56,3 +56,24 @@ test("the result card keeps every move line the engine writes (up to 8), as stri
   const odd = tradeResultCard({ result: { card: { drops: [{ x: 1 }, 5, "ok"] } } }, TRADE);
   assert.deepEqual(odd.trade.drops, ["", "", "ok"]);
 });
+
+// Nick 12-09: the "why" in the small style under the bold move; "≈" and an open spot that waits small.
+import { readFileSync } from "node:fs";
+test("the move lines: the move bold, its why small; the ≈ line and a waiting spot small (Nick 12-09)", () => {
+  const src = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+  const body = /function moveLineEls\(s\) \{[\s\S]*?\n\}/.exec(src)[0];
+  const el = (tag, cls, text) => ({ cls, text });
+  const moveLineEls = new Function("el", `${body}; return moveLineEls;`)(el);
+  const out = (s) => moveLineEls(s).map((e) => [e.cls, e.text]);
+  assert.deepEqual(out("Dana drops Ned Ober: the drop that costs him least (Balanced)"),
+    [["mv", "Dana drops Ned Ober"], ["small", "the drop that costs him least (Balanced)"]]);
+  assert.deepEqual(out("Dana drops Ned Ober, Lou Stam: the drops that cost him least (Balanced)"),
+    [["mv", "Dana drops Ned Ober, Lou Stam"], ["small", "the drops that cost him least (Balanced)"]]);
+  assert.deepEqual(out("Marcus adds Abe Kerr: his best free agent (Balanced)"),
+    [["mv", "Marcus adds Abe Kerr"], ["small", "his best free agent (Balanced)"]]);
+  assert.deepEqual(out("≈ Lou Stam: 0.4% behind, within the noise"), [["small", "≈ Lou Stam: 0.4% behind, within the noise"]]);
+  assert.deepEqual(out("Marcus's open spot waits for Mon 12-21 (no week-8 add left)"),
+    [["small", "Marcus's open spot waits for Mon 12-21 (no week-8 add left)"]]);
+  assert.deepEqual(out("Marcus adds Rory Hale"), [["mv", "Marcus adds Rory Hale"]]);
+  assert.deepEqual(out("Dana drops Ned Ober (a protected keeper)"), [["mv", "Dana drops Ned Ober (a protected keeper)"]]);
+});

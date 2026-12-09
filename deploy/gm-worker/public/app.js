@@ -660,13 +660,23 @@ function cardEl(c) {
   return wrap;
 }
 
+// G2b (Nick 12-09): a drop or add line is the move in the big style and its "why" in the small one
+// ("Benton drops X" / "the drop that costs him least (Balanced)"); a "≈ …" runner-up line and an open
+// spot that waits are small. The strings are the engine's (gm_trade.move_lines); only split here.
+function moveLineEls(s) {
+  if (s.startsWith("\u2248") || / open spots? waits? /.test(s)) return [el("p", "small", s)];
+  const m = /^(.*?): ((?:the drops? that costs? him least|his best free agents?) \(Balanced\))$/.exec(s);
+  return m ? [el("p", "mv", m[1]), el("p", "small", m[2])] : [el("p", "mv", s)];
+}
+
 // G2: the trade's result card: the head and when, the two sides, the two-column table, the picks' bars with each
 // slot's history, the footer. Every string is the engine's (gm_trade.card); drawn with textContent only.
 function tradeResultEl(c) {
   const t = c.trade || {};
   const f = document.createDocumentFragment();
   f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""));
-  for (const s of [...(t.sides || []), ...(t.drops || [])]) f.append(el("p", "mv", s));
+  for (const s of t.sides || []) f.append(el("p", "mv", s));
+  for (const s of t.drops || []) f.append(...moveLineEls(s));
   const tbl = el("table", "ttab");
   const hr = el("tr");
   hr.append(el("th"), ...(t.cols || []).map((x) => el("th", "n", x)));

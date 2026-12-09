@@ -996,6 +996,8 @@ def card(res: dict) -> dict:
             cells.append(c)
         rows.append({"k": f"wk{w}", "label": f"Win % wk {w}", "cells": cells})
     for p in res["players"]:
+        if p.get("added") and p["keep"] is None:
+            continue                     # a free agent has no keep chance: no row (Nick 12-09, G2b d1)
         cells = [{"v": "", "d": "", "dir": "", "noise": ""} for _ in cols]
         cells[cols.index(p["from"] if p.get("from") is not None else p["to"])] = {
             "v": _pct(p["keep"], k=0) if p["keep"] is not None else "—", "d": "", "dir": "", "noise": ""}
