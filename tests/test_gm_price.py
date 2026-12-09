@@ -112,6 +112,11 @@ def test_a_single_move_equals_the_engines_own_numbers(league):
     b = ag.plan_weeks(inp, "Nick", av._plan(inp), [3], av.Settings(), F.OPP["Nick"], {3: 0.5})
     assert wk[3]["dwp"] == pytest.approx(float((a[3].wins - b[3].wins).mean()), abs=EPS)
     assert wk[3]["dpts"] == pytest.approx(a[3].pts - b[3].pts, abs=0.01)
+    # Nick 12-09: the week's net starts, the same simulation's started games (as Advice's dstarts)
+    assert wk[3]["dstarts"] == pytest.approx(a[3].starts - b[3].starts, abs=0.01)
+    players, il = av.plan_roster(P, "Nick", 3)
+    assert a[3].starts == pytest.approx(float(av._scores(inp, "Nick", players, il, 3, av.Settings())[1].mean()))
+    assert wk[1]["dstarts"] == pytest.approx(p.dstarts[0], abs=0.01) and wk[2]["dstarts"] == pytest.approx(p.dstarts[1], abs=0.01)
     assert s["budget_week"] == 1 and (s["adds_left_before"], s["adds_left_after"]) == (2, 1)
 
 

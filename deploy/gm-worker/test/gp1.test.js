@@ -665,3 +665,22 @@ test("S8 propose_price and the GM's instructions teach hold X week N", async () 
   const { GENERAL } = await import("../src/prompt.js");
   assert.match(GENERAL, /put "hold X week N" first \(N the claim's week\); the engine refuses it when he is back by then/);
 });
+
+test("Nick 12-09: each week's net starts under its points, a signed number (shown even at 0.0)", () => {
+  const W = { ...PUB, total: { ...PUB.total, weeks: [
+    { week: 8, opponent: "Tyler", wp_before: 0.84, wp_after: 0.803, dwp: -0.037, dpts: -24.3, dstarts: -0.62 },
+    { week: 9, opponent: "Dana", wp_before: 0.266, wp_after: 0.292, dwp: 0.026, dpts: 17.6, dstarts: 0.71 },
+    { week: 10, opponent: "Jordan", wp_before: 0.68, wp_after: 0.665, dwp: -0.015, dpts: -12.3, dstarts: 0.01 }] } };
+  const rows = resultCard({ result: W }, "m").rows;
+  assert.deepEqual(rows.slice(0, 9), [
+    ["Week 8 win chance vs Tyler", "84.0% → 80.3%", "−3.7%", "dn"],
+    ["Week 8 points", "", "−24.3", "dn"],
+    ["Week 8 starts", "", "−0.6", "dn"],
+    ["Week 9 win chance vs Dana", "26.6% → 29.2%", "+2.6%", "up"],
+    ["Week 9 points", "", "+17.6", "up"],
+    ["Week 9 starts", "", "+0.7", "up"],
+    ["Week 10 win chance vs Jordan", "68.0% → 66.5%", "−1.5%", "dn"],
+    ["Week 10 points", "", "−12.3", "dn"],
+    ["Week 10 starts", "", "0.0", ""]]);
+  // an older result with no starts: no row (pinned by the card test above)
+});

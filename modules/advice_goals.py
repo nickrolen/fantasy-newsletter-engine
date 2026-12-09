@@ -393,6 +393,7 @@ class WeekDraws:
     wins: Optional[np.ndarray]
     pts: float
     scores: Optional[np.ndarray] = None     # AB1: the score draws (a bracket goal's per-draw target)
+    starts: Optional[float] = None          # the mean started games in the week's unplayed days (the GM's card, 12-09)
 
 
 def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[int],
@@ -406,7 +407,7 @@ def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[i
     for w in weeks:
         w = int(w)
         players, il = av.plan_roster(P, manager, w)
-        sc, _games = av._scores(inputs, manager, players, il, w, settings)
+        sc, games = av._scores(inputs, manager, players, il, w, settings)
         if w not in opponents:
             raise GoalError(f"{manager}: no opponent given for week {w} (None means no matchup)")
         o = opponents[w]
@@ -414,7 +415,7 @@ def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[i
         if o is not None:
             osc = av._scores(inputs, o, *av.plan_roster(Popp, o, w), w, settings)[0]
             wins = _win_draws(sc, osc, float(ties.get(w, 0.5)))
-        out[w] = WeekDraws(w, wins, float(np.mean(sc)), np.asarray(sc, float))
+        out[w] = WeekDraws(w, wins, float(np.mean(sc)), np.asarray(sc, float), float(np.mean(games)))
     return out
 
 

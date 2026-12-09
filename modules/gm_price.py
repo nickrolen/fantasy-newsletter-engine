@@ -664,6 +664,8 @@ def _weeks_block(inputs, manager, after: dict, base: dict, opps: Mapping, kinds:
         out.append({"week": int(w), "opponent": opps.get(int(w)), "days": len(inputs.world.dates(w)),
                     "wp_before": _r(wp_b), "wp_after": _r(wp_a), "dwp": _r(d),
                     "pts_before": _r(y.pts, 2), "pts_after": _r(x.pts, 2), "dpts": _r(x.pts - y.pts, 2),
+                    # Nick 12-09: the week's net starts (the same simulation's started games, as Advice's dstarts)
+                    "dstarts": (None if x.starts is None or y.starts is None else _r(x.starts - y.starts, 2)),
                     "changes": kinds.get(int(w), True)})
     return out
 
@@ -1206,7 +1208,8 @@ def _week_lines(xs: list) -> list:
                   f"({_pct(x['dwp'])})")
         long = f" ({x['days']} days)" if x["days"] > 7 else ""
         tail = "" if x.get("changes", True) else " (before the claim joins: unchanged)"
-        out.append(f"  Wk {x['week']}{long}: {wp}; points {_pts(x['dpts'])}{tail}")
+        st = f"; starts {_pts(x['dstarts'])}" if x.get("dstarts") is not None else ""
+        out.append(f"  Wk {x['week']}{long}: {wp}; points {_pts(x['dpts'])}{st}{tail}")
     return out
 
 

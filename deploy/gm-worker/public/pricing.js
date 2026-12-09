@@ -161,6 +161,8 @@ export function resultCard(res, moves, pid = null, job = null) {
     rows.push([`Week ${w.week} win chance${w.opponent ? ` vs ${w.opponent}` : ""}`,
       `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(w.dwp), cls(w.dwp)]);
     if (typeof w.dpts === "number" && Math.abs(w.dpts) >= 0.05) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
+    // Nick 12-09: the week's net starts gained or lost, under its points (the engine's number)
+    if (typeof w.dstarts === "number") rows.push([`Week ${w.week} starts`, "", signed(w.dstarts, 1, "starts"), cls(Math.abs(w.dstarts) >= 0.05 ? w.dstarts : 0)]);
   }
   const o = total.odds || {};
   if (typeof o.title === "number") rows.push(["Title odds", "", signed(o.title), cls(o.title)]);
