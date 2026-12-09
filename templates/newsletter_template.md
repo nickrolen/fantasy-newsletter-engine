@@ -17,6 +17,7 @@ These files are provided alongside the stats report during drafting. Each serves
 | `stats_report_weekN.md` | **Single source of truth.** Every number in the newsletter must come from this file. |
 | `newsletter_template.md` | This file. Section-by-section writing guide and formatting rules. |
 | `LAST_WEEK_RECAP.md` | Last week's storylines, grades, and callbacks. Use for **narrative continuity** " continue running threads, follow up on "Looking Ahead" items, avoid repeating last week's angles or phrasing. |
+| `SEASON_LOG.md` | *(Present once the season has published issues.)* This season's running memory: one entry per published issue (lead, threads, open calls and how earlier calls settled, angles and lines used, running jokes). Continue or close its threads, follow up on its open calls, reuse none of its angles or lines, and don't retell a season-long fact it shows was already told. **Never take a number from it**: its numbers are the old issues', for the story only. |
 | `RECENT_CONTENT.json` | Headlines and section openers from recent weeks. **Do NOT reuse any of these** " find fresh angles. |
 | `INJURY_OVERRIDES.json` | Source of truth for injury durations and return timelines. Use for "X has been out since..." or "expected back in ~Y weeks" claims. |
 | `weeklycontextinput_weekN.json` | *(Only present if fantasy trades occurred this week.)* Trade details for Around the NBA section. |
@@ -1049,9 +1050,13 @@ Before submitting, verify:
 - [ ] Around the NBA headlines are in the newsletter's voice (rule 19, VOICE.md), not news-wire style and not metadata labels
 - [ ] Trade history numbers (e.g., "3 all-time deals") match the `trade_partners` data in the stats report
 
-**Continuity (check LAST_WEEK_RECAP.md and RECENT_CONTENT.json):**
+**Continuity (check LAST_WEEK_RECAP.md, SEASON_LOG.md and RECENT_CONTENT.json):**
 - [ ] Running threads from last week are continued or resolved (not dropped)
 - [ ] "Looking Ahead" callbacks from last week are followed up on where relevant
+- [ ] SEASON_LOG.md's open threads are continued or closed, and its open calls followed up where this week settled or moved them
+- [ ] No angle, opener, framing, comparison or joke the log lists as used is reused
+- [ ] No season-long fact retold that the log shows an earlier issue already told (unless this week changed it)
+- [ ] No number taken from SEASON_LOG.md (every number from the stats report)
 - [ ] No headlines or section openers reused from RECENT_CONTENT.json
 - [ ] No phrasing closely echoing last week's newsletter
 

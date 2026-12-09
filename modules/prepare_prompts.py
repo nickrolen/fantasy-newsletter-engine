@@ -46,7 +46,12 @@ WHAT IT FILLS, AND FROM WHERE
                         this fantasy week's file (as of the run).
   the uploads           templates/NEWSLETTER_PROMPTS.md's Part 1 list, by
                         path (UPLOADS; a test keeps the two the same), plus
-                        weeklycontextinput_weekN.json when it exists.
+                        config/SEASON_LOG.md (AN2, after LAST_WEEK_RECAP.md)
+                        and weeklycontextinput_weekN.json, each when it exists.
+  THE LINES' RECORD     (AN2) Part 1's block: how the line each issue printed
+                        has done this season, from the calibration log
+                        (modules/season_log.lines_record; data for the
+                        drafter's follow-ups, never printed).
 
 WEEK N'S TRADES. A chat trade agreed in week N takes effect in week N+1's
 Monday window (LEAGUE_RULES rule 13), so the two sources carry it in
@@ -92,6 +97,10 @@ UPLOADS = (
     Path("config") / "INJURY_OVERRIDES.json",
     Path("output") / "lore_for_drafting.json",
 )
+# AN2: the season log, uploaded right after LAST_WEEK_RECAP.md whenever it exists
+# (modules/season_log; next season's week 1 has none)
+LOG_UPLOAD = Path("config") / "SEASON_LOG.md"
+LOG_AFTER = Path("config") / "LAST_WEEK_RECAP.md"
 WCTI_NAME = "weeklycontextinput_week{week}.json"
 # format_stats_report.load_weekly_trades' search order: the prompts must name
 # the file the report read. Only data/ is where the workflow puts it.
@@ -101,6 +110,8 @@ HAND_START = "<!-- BY HAND ONLY -->"
 HAND_END = "<!-- END BY HAND ONLY -->"
 IF_TRADES = "[IF FANTASY TRADES HAPPENED IN WEEK N, KEEP THIS BLOCK; OTHERWISE DELETE IT:]"
 IF_WCTI = "[IF data\\weeklycontextinput_weekN.json EXISTS, KEEP THIS LINE; OTHERWISE DELETE IT:]"
+IF_LOG_LINE = "[IF config\\SEASON_LOG.md EXISTS, KEEP THIS LINE; OTHERWISE DELETE IT:]"
+IF_LOG_BLOCK = "[IF config\\SEASON_LOG.md EXISTS, KEEP THIS BLOCK; OTHERWISE DELETE IT:]"
 END_IF = "[END IF]"
 GRADE_LINE = "- Include a letter grade (A-F) for EACH manager analyzing fairness."
 
@@ -137,6 +148,8 @@ PH_BLOCK = ("[FILL IN: the trade block from config/TRADE_BLOCK.json, one line pe
 # placeholders inside the trade block, which the script rewrites whole
 PH_LINES = "[FILL IN: where this issue's betting lines come from]"     # 5g s.4
 PH_AWARDS = "[FILL IN: the stats report's AWARD MOVES block, verbatim]"  # 4d
+PH_RECORD = ("[FILL IN: the Betting Lines' record this season "
+             "(python scripts\\auto_newsletter.py lines-record --week N prints it)]")      # AN2
 PH_TRADE_INNER = ("[FILL IN: Manager A]", "[FILL IN: Manager B]", "[FILL IN: players/picks sent]")
 
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth",
@@ -464,17 +477,32 @@ def block_lines(base, cfg: dict) -> tuple:
 # trades
 # =============================================================================
 
-def uploads_for(week: int, wcti: Optional[Path]) -> list:
+def uploads_for(week: int, wcti: Optional[Path], log: bool = False) -> list:
     """Part 1's uploads, relative to the base, in the template's order: UPLOADS
-    for week N, then the weekly context file when there is one."""
-    return [Path(str(u).format(week=week)) for u in UPLOADS] + ([wcti] if wcti else [])
+    for week N with the season log after LAST_WEEK_RECAP.md when there is one
+    (AN2), then the weekly context file when there is one."""
+    out = [Path(str(u).format(week=week)) for u in UPLOADS]
+    if log:
+        out.insert(out.index(LOG_AFTER) + 1, LOG_UPLOAD)
+    return out + ([wcti] if wcti else [])
+
+
+def template_upload_names() -> list:
+    """The template's Part 1 list, every conditional line kept (week as N)."""
+    return [u.name.replace("week{week}", "weekN")
+            for u in uploads_for("{week}", None, log=True)] + [WCTI_NAME.format(week="N")]
+
+
+def find_log(base) -> bool:
+    """Whether config/SEASON_LOG.md exists (AN2): it is uploaded when it does."""
+    return (Path(base) / LOG_UPLOAD).is_file()
 
 
 def upload_paths(base, week: int) -> list:
     """The files the prompts for week N tell the drafter to upload (AN1 sends
     exactly these to the API: scripts/auto_newsletter.py). One list, with the
     header build() writes."""
-    return uploads_for(week, find_wcti(base, week))
+    return uploads_for(week, find_wcti(base, week), find_log(base))
 
 
 def find_wcti(base, week: int) -> Optional[Path]:
@@ -775,6 +803,7 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
     rlines, rnote = roster_lines(base, cfg, schedule, today)
     blines, bnote = block_lines(base, cfg)
     wcti = find_wcti(base, week)
+    log = find_log(base)
     trades = week_trades(base, cfg, schedule, week, wcti)
     try:
         mfrom = magic_number_from_week(cfg["presentation"])
@@ -782,7 +811,7 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
         raise PromptsRefused(str(e)) from None
     ordinal = ordinal_word(cfg["season"]["league_season_number"])
 
-    uploads = uploads_for(week, wcti)
+    uploads = uploads_for(week, wcti, log)
     missing = [u.as_posix() for u in uploads if not (base / u).is_file()]
     if missing:
         raise PromptsRefused(f"files to upload with Part 1 are missing: {', '.join(missing)}"
@@ -797,10 +826,12 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
         raise PromptsRefused(f"{tpl_rel.as_posix()} has mangled characters, line "
                              f"{bad[0][0]}: {bad[0][1]}")
     names = template_uploads(template)
-    expect = [u.name.replace(f"week{week}", "weekN") for u in uploads[:len(UPLOADS)]]
-    if names != expect + [WCTI_NAME.format(week="N")]:
-        raise PromptsRefused(f"the template's Part 1 upload list {names} is not UPLOADS {expect} "
-                             "plus the weekly context file")
+    expect = template_upload_names()
+    if names != expect:
+        raise PromptsRefused(f"the template's Part 1 upload list {names} is not {expect} "
+                             "(UPLOADS, the season log after LAST_WEEK_RECAP.md, the weekly context file)")
+    from .season_log import lines_record, record_block
+    record = lines_record(base, week, season)
 
     t1, t2 = title_dates(start, end)
     s1, s2 = search_dates(start, end)
@@ -812,9 +843,12 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
         PH_BLOCK: "\n".join(blines),
         PH_LINES: lines_sentence(data, week),
         PH_AWARDS: awards,
+        PH_RECORD: record_block(record),
     }
     conditions = {
         IF_WCTI: True if wcti else None,
+        IF_LOG_LINE: True if log else None,
+        IF_LOG_BLOCK: True if log else None,
         IF_TRADES: (lambda body: trade_block(trades, week, body)) if trades else None,
     }
     if not trades:
@@ -866,6 +900,11 @@ def build(base, week: int, *, today: date = None, now: datetime = None) -> str:
         "- **Star players:** each manager's top three in the report's keeper watch, by keep chance.",
         f"- **Trades in week {week}:** {trade_note}.",
         f"- **Betting lines:** {lines_note(data, week)} (Part 1 says where they come from.)",
+        "- **The season log:** " + (f"`config\\SEASON_LOG.md`, uploaded after LAST_WEEK_RECAP.md (Part 1 says how "
+                                    "to use it)." if log else "none yet (config\\SEASON_LOG.md doesn't exist): "
+                                    "not uploaded, and Part 1's lines about it are dropped."),
+        f"- **The lines' record:** {record['settled']} settled line(s) this season, in Part 1 for the drafter's "
+        "follow-ups (never printed).",
         f"- **Rosters:** {rnote}.",
         f"- **Trade block:** {bnote} (Part 3, Section 10).",
         f"- **Magic numbers:** none before the week {mfrom} report "

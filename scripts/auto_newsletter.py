@@ -14,6 +14,14 @@ says what each step does and why).
         written, and the issue is marked not for publishing.
     python scripts/auto_newsletter.py command --event EVENT.json --out-dir DIR
         Nick's `approve`, `revise: ...` or `stop` on a "Week N draft ready" issue.
+    python scripts/auto_newsletter.py season-log --weeks 1-7 --out-dir DIR [--dry-run --fake-entry FILE]
+        AN2: write the season log's entries (config/SEASON_LOG.md) for those
+        weeks' published issues, one model call a week, in order (the cloud:
+        newsletter.yml's season_log_weeks input). A week in the log is skipped;
+        a week with no published issue stops the run. --dry-run: a FAKE API
+        answering with FILE's entry, the log written to a copy in DIR.
+    python scripts/auto_newsletter.py lines-record --week N
+        AN2: print the Betting Lines' record to week N (the prompts' block).
     python scripts/auto_newsletter.py dry-run --week N --out-dir DIR --fake-draft FILE
                                               [--newsletter-config FILE]
         The whole draft run with a FAKE API that answers with FILE (a real past
@@ -65,7 +73,8 @@ def cmd_guard(a) -> int:
     try:
         d = g.decide(now, Path(a.base_path), Path(a.state_dir or a.base_path),
                      week=int(a.week) if a.week else None, retry=a.retry,
-                     preview_week=int(a.preview_week) if a.preview_week else None)
+                     preview_week=int(a.preview_week) if a.preview_week else None,
+                     season_log_weeks=a.season_log_weeks or None)
     except Exception as e:   # noqa: BLE001 -- run_guard's GuardError, a missing file: the job fails
         print(f"GUARD REFUSED (newsletter): {type(e).__name__}: {e}")
         return 1
@@ -162,6 +171,49 @@ def cmd_command(a) -> int:
     return 0 if res.get("done") or res.get("why") else 1
 
 
+def cmd_season_log(a) -> int:
+    from modules import auto_newsletter as an
+    from modules import auto_newsletter_api as api
+    from modules.league_clock import league_now
+    base = Path(a.base_path)
+    key, client = None, None
+    if a.dry_run:
+        if not a.fake_entry:
+            print("--dry-run needs --fake-entry FILE (the fake API's entry)")
+            return 2
+        entry = Path(a.fake_entry).read_text(encoding="utf-8")
+
+        def answer(req):
+            text = req["messages"][-1]["content"][-1]["text"]
+            return entry, {"input_tokens": int(len(text) / 3.3), "output_tokens": int(len(entry) / 3.3) + 4000}
+        client = api.FakeClient(answer)
+    else:
+        try:
+            key = api.read_key()
+            client = api.Client(key)
+        except api.ApiError as e:
+            print(f"REFUSED: {e}")
+    cfg = _config(base, a.newsletter_config)
+    opts = an.Options(mode="dry-run" if a.dry_run else "season-log", out_dir=Path(a.out_dir),
+                      run_url=a.run_url or "")
+    res = an.season_log_run(base, a.weeks, client, cfg, opts, now=league_now, echo=print, key=key)
+    out = "failed" if (res["failed"] or res["stopped"]) else "written"
+    print(f"season log {a.weeks}: {out}; weeks written {res['written'] or 'none'}; ${res['usd']:.2f}"
+          + (f"; {res['failed'] or res['stopped']}" if out == "failed" else ""))
+    if a.dry_run:
+        (Path(a.out_dir) / "season_log_run.json").write_bytes(
+            (json.dumps(res, indent=2, default=str) + "\n").encode("utf-8"))
+    _out(outcome=out, weeks=a.weeks)
+    return 1 if out == "failed" else 0
+
+
+def cmd_lines_record(a) -> int:
+    from modules import season_log as slog
+    base = Path(a.base_path)
+    print(slog.record_block(slog.lines_record(base, a.week)))
+    return 0
+
+
 def fake_answer(draft_text: str, dek: str):
     """The dry run's API: Part k = the draft's sections, the editor = the draft
     it was given, a fix round = every sentence unchanged. Usage is MODELLED from
@@ -229,6 +281,16 @@ def main(argv=None) -> int:
     g.add_argument("--preview-week")
     g.add_argument("--state-dir")
     g.add_argument("--now")
+    g.add_argument("--season-log-weeks", default=None, help="AN2: the backfill's weeks (1-7, or 8)")
+    sl = sub.add_parser("season-log")
+    sl.add_argument("--weeks", required=True)
+    sl.add_argument("--out-dir", required=True)
+    sl.add_argument("--run-url", default="")
+    sl.add_argument("--newsletter-config", default=None)
+    sl.add_argument("--dry-run", action="store_true")
+    sl.add_argument("--fake-entry", default=None)
+    lr = sub.add_parser("lines-record")
+    lr.add_argument("--week", type=int, required=True)
     for name in ("draft", "command", "dry-run"):
         s = sub.add_parser(name)
         s.add_argument("--out-dir", required=True)
@@ -254,7 +316,8 @@ def main(argv=None) -> int:
     if a.cmd == "guard":
         return cmd_guard(a)
     sys.path.insert(0, str(Path(a.base_path).resolve()))
-    return {"draft": cmd_draft, "command": cmd_command, "dry-run": cmd_dry_run}[a.cmd](a)
+    return {"draft": cmd_draft, "command": cmd_command, "dry-run": cmd_dry_run, "season-log": cmd_season_log,
+            "lines-record": cmd_lines_record}[a.cmd](a)
 
 
 if __name__ == "__main__":

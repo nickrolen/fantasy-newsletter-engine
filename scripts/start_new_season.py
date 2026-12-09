@@ -119,6 +119,7 @@ STATE_CLASSES = {
     "config/TRADES.json": ("reset", "the trade log emptied; future draft-pick ownership kept"),
     "config/RECENT_CONTENT.json": ("reset", "what recent issues said: archived, then empty"),
     "config/LAST_WEEK_RECAP.md": ("reset", "the last recap: archived, then a placeholder"),
+    "config/SEASON_LOG.md": ("move", "AN2: the drafter's season log; next season starts with none"),
     "config/POTW_HISTORY.json": ("reset", "rewritten with every season kept (career leaders)"),
     "config/LEAGUE_LORE.json": ("lore", "the league's memory: never opened, never reset"),
     "config/LORE_USAGE.json": ("reset", "lore-bearing: archived by copy and replaced by an empty ledger, never read"),

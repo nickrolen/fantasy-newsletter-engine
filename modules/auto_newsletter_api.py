@@ -11,8 +11,10 @@ defaulted: a missing or malformed key raises NewsletterConfigError):
     newsletter.drafting.model             "claude-fable-5-2" (Nick, 12-07)
     newsletter.drafting.effort            output_config.effort, one of EFFORTS
     newsletter.drafting.monthly_cap_usd   50 (Nick, 12-07)
-    newsletter.drafting.max_tokens        {draft, editor, fix, revise, recap}: each
-                                          call's max_tokens (thinking + text)
+    newsletter.drafting.max_tokens        {draft, editor, fix, revise, recap,
+                                          season_log}: each call's max_tokens
+                                          (thinking + text); season_log is AN2's
+                                          entry (modules/season_log)
     newsletter.drafting.web_search_max_uses   Section 9's searches, per turn
     newsletter.drafting.prices_usd_per_mtok   {<model>: {input, cache_write_5m,
                                           cache_write_1h, cache_read, output,
@@ -61,7 +63,7 @@ API_VERSION = "2023-06-01"
 KEY_ENV = "ANTHROPIC_NEWSLETTER_KEY"
 USAGE_REL = Path("data") / "newsletter_usage.jsonl"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-MAX_TOKEN_CALLS = ("draft", "editor", "fix", "revise", "recap")
+MAX_TOKEN_CALLS = ("draft", "editor", "fix", "revise", "recap", "season_log")   # season_log: AN2
 PRICE_KEYS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output",
               "web_search_per_1000")
 # the worst case's guess at one search's results, as input tokens (a search

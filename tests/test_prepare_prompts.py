@@ -190,14 +190,18 @@ def test_the_template_is_still_fillable_by_hand():
     assert text.count(pp.HAND_START) == text.count(pp.HAND_END) == 1
     assert "Pre-Flight Checklist" in text.split(pp.HAND_END)[0]
     for ph in (pp.PH_WEEK, pp.PH_MANAGERS, pp.PH_ANGLES, pp.PH_AWARDS, pp.PH_ROSTERS, pp.PH_ORDINAL,
-               pp.PH_S9_START, pp.IF_TRADES, pp.IF_WCTI, pp.END_IF):
+               pp.PH_S9_START, pp.IF_TRADES, pp.IF_WCTI, pp.END_IF,
+               pp.IF_LOG_LINE, pp.IF_LOG_BLOCK, pp.PH_RECORD):          # AN2
         assert ph in text, ph
 
 
 def test_the_upload_list_is_the_templates_list():
     text = (ROOT / pp.TEMPLATE).read_text(encoding="utf-8")
-    want = [u.name.replace("week{week}", "weekN") for u in pp.UPLOADS] + ["weeklycontextinput_weekN.json"]
-    assert pp.template_uploads(text) == want
+    # UPLOADS, with AN2's season log right after LAST_WEEK_RECAP.md, then the weekly context file
+    names = [u.name.replace("week{week}", "weekN") for u in pp.UPLOADS]
+    want = names[:names.index("LAST_WEEK_RECAP.md") + 1] + ["SEASON_LOG.md"] + \
+        names[names.index("LAST_WEEK_RECAP.md") + 1:] + ["weeklycontextinput_weekN.json"]
+    assert pp.template_uploads(text) == want == pp.template_upload_names()
 
 
 # ============================================================ the whole output

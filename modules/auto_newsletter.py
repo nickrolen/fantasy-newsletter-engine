@@ -33,6 +33,13 @@ THE STEPS (WEEKLY_WORKFLOW's Monday-night build; scripts/auto_newsletter.py draf
   6. the approval issue's text (the workflow posts it), or with
      newsletter.publish "auto" and a clean run, the publish itself.
 
+THE SEASON LOG (AN2, modules/season_log): config/SEASON_LOG.md, one entry per
+published issue. The drafter of issue N reads the entries before N (an upload
+after LAST_WEEK_RECAP.md); a draft refuses while an earlier week has no entry
+(the backfill writes it: `season-log --weeks a-b`). On approve, after the recap,
+the model writes issue N's entry in the same conversation and it is appended.
+A failed entry never undoes the publish: the comment names the backfill command.
+
 THE RECORD: output/auto_newsletter_weekN.json (league state): the week's state
 (drafting, awaiting_approval, published, stopped, failed), the draft's sha256 as
 checked, the revisions used, what was left for Nick, and the run's cost. A week
@@ -57,6 +64,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from . import auto_newsletter_api as api
+from . import season_log as slog
 
 PY = sys.executable or "python"
 NICK = "nickrolen"
@@ -641,6 +649,7 @@ class Pipeline:
         self.week = int(week)
         self.client = client
         self.nc = api.newsletter_config(cfg)
+        self.season = (cfg.get("season") or {}).get("current")      # AN2: the season log's header
         self.opts = opts
         self.now = now
         self.runner = runner or (lambda argv: run_script(self.base, argv))
@@ -686,7 +695,8 @@ class Pipeline:
         if self.writes_state:
             need += [RECORD_REL.format(week=self.week), f"assets/WEEK{self.week}_DRAFT.md",
                      f"output/claim_check_week{self.week}.md", f"output/WEEK{self.week}_NEWSLETTER_preview.html",
-                     f"output/WEEK{self.week}_NEWSLETTER.html", "config/LAST_WEEK_RECAP.md"]
+                     f"output/WEEK{self.week}_NEWSLETTER.html", "config/LAST_WEEK_RECAP.md",
+                     slog.LOG_REL.as_posix()]
         missing = [n for n in need if not man.contains(n)]
         if missing:
             raise Refused(f"{', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not in "
@@ -729,7 +739,24 @@ class Pipeline:
                     raise Refused(f"{name} failed (exit {rc}):\n{tail}")
                 self.echo(f"  {name} failed (exit {rc}): a {self.opts.mode} reports it and goes on\n{tail}")
         done.append("engine: " + self.engine_check())
+        done.append("season log: " + self.log_check())
         return done
+
+    def log_check(self) -> str:
+        """AN2: every earlier issue's entry is in the season log before issue N is
+        drafted (the drafter reads them all). A draft refuses; a preview or dry run
+        reports it."""
+        missing = slog.missing_weeks(slog.read(self.base), self.week)
+        if not missing:
+            return f"weeks 1-{self.week - 1} in" if self.week > 1 else "nothing before week 1"
+        spec = str(missing[0]) if len(missing) == 1 else f"{missing[0]}-{missing[-1]}"
+        why = (f"{slog.LOG_REL.as_posix()} has no entry for week(s) {slog.ranges(missing)}: the drafter reads "
+               f"every earlier issue's entry. Write them first: Actions -> Newsletter -> Run workflow, "
+               f"season_log_weeks \"{spec}\" (about $0.30-0.50 a week); then dispatch this week again "
+               f"(week {self.week}).")
+        if self.writes_state:
+            raise Refused(why)
+        return f"MISSING weeks {slog.ranges(missing)} ({self.opts.mode}: not a refusal)"
 
     def engine_check(self) -> str:
         from .calibration_log import engine_version
@@ -784,7 +811,10 @@ class Pipeline:
             p = self.base / rel
             if not p.is_file():
                 raise Refused(f"an upload is missing: {r}")
-            out.append((Path(r).name, p.read_text(encoding="utf-8")))
+            text = p.read_text(encoding="utf-8")
+            if r == slog.LOG_REL.as_posix():
+                text = slog.text_before(text, self.week)      # AN2: only the issues before this one
+            out.append((Path(r).name, text))
         return out
 
     def prompts(self) -> list:
@@ -997,16 +1027,52 @@ class Pipeline:
             raise Refused(f"archive_issue failed (exit {rc}): {out.strip()[-500:]}")
         self.echo(out.strip())
         recap = "Nick's (newsletter.recap is \"nick\")"
+        c = None
         if self.nc["recap"] == "api":
             c = self.conversation(self.uploads())
             body = strip_fence(c.ask(RECAP_INSTRUCTION.format(week=self.week) + text, "recap", "recap"))
             (self.base / "config/LAST_WEEK_RECAP.md").write_bytes((body.strip("\n") + "\n").encode("utf-8"))
             recap = f"written by the model (${c.usd:.2f})"
+        season_log = self.season_log_entry(text, c)
         rec.update(state="published", published=self.now().isoformat(timespec="seconds"),
                    history=rec.get("history", []) + [{"at": self.now().isoformat(timespec="seconds"),
                                                       "event": "published"}])
         write_record(self.base, rec)
-        return {"table_check": line, "archive": out.strip().split("\n")[-1], "recap": recap}
+        return {"table_check": line, "archive": out.strip().split("\n")[-1], "recap": recap,
+                "season_log": season_log}
+
+    def log_conversation(self):
+        """A lean conversation for one season-log entry: no uploads, nothing cached
+        (one call reads the log and the issue once)."""
+        return api.Conversation(self.client, self.nc, system=slog.LOG_SYSTEM_PROMPT, uploads=[],
+                                usage_log=self.usage, now=self.now, run=self.run_id, week=self.week,
+                                echo=self.echo, key=self.key)
+
+    def season_log_entry(self, text: str, recap_conv=None) -> str:
+        """AN2: issue N's entry, appended to config/SEASON_LOG.md. In the recap's
+        conversation when there is one (the issue and the log are in it already),
+        else a lean call of its own. It never undoes the publish: a failure says
+        how to write the entry later."""
+        later = (f"write it later: Actions -> Newsletter -> Run workflow, season_log_weeks \"{self.week}\"")
+        if self.client is None:
+            return f"NOT written (no API key here): {later}"
+        try:
+            if not self.season:
+                raise slog.LogRefused("config/league_config.json has no season.current")
+            log_text = slog.read(self.base)
+            if self.week in slog.weeks_in(log_text):
+                return f"week {self.week}'s entry is in the log already: not written again"
+            conv = recap_conv if recap_conv is not None else self.log_conversation()
+            before = conv.usd
+            body = slog.ask_entry(conv, self.week, issue=text, log_text=log_text,
+                                  followup=recap_conv is not None)
+            blk = slog.block(self.week, slog.issue_dek(self.base, self.week, text), body)
+            slog.append(slog.log_path(self.base), self.week, blk, self.season)
+        except (slog.LogRefused, api.ApiError, api.CapRefused) as e:
+            why = api.redact(str(e), self.key)
+            self.echo(f"  the season log entry: NOT written: {why}")
+            return f"NOT written ({why}): {later}"
+        return f"week {self.week}'s entry appended ({len(blk):,} characters, ${conv.usd - before:.2f})"
 
     # -- the commands
     def command(self, action: str, instructions: str = None) -> dict:
@@ -1033,6 +1099,7 @@ class Pipeline:
             self.write_comment([f"**Published** to the hub's archive: issue {self.week}.",
                                 f"- Step 9's table check: {pub['table_check']}",
                                 f"- {pub['archive']}", f"- The recap: {pub['recap']}",
+                                f"- The season log: {pub['season_log']}",
                                 "", "The state push and a hub refresh follow; this issue closes when the hub "
                                 "is rebuilt."], close=False)
             return {"action": "approve", "done": True, "published": pub}
@@ -1121,7 +1188,8 @@ class Pipeline:
     def write_issue_published(self, res: dict, pub: dict) -> None:
         head = self._header(f"Week {self.week} published automatically")
         head += status_lines(res, self.nc, self.usage.month_total(self.now()))
-        head += ["", f"- Step 9: {pub['table_check']}", f"- {pub['archive']}", f"- The recap: {pub['recap']}"]
+        head += ["", f"- Step 9: {pub['table_check']}", f"- {pub['archive']}", f"- The recap: {pub['recap']}",
+                 f"- The season log: {pub['season_log']}"]
         texts = self.body_and_comments(head, res["draft"])
         self._write_plan({"kind": "issue", "title": f"Week {self.week} published", "labels": [LABEL],
                           "texts": texts, "close": True, "published": True})
@@ -1162,3 +1230,126 @@ class Pipeline:
         n = len(pieces)
         return [top + f"*The draft follows in {n} comment(s).*\n"] + \
             [f"*Draft, part {i} of {n}*\n\n" + p for i, p in enumerate(pieces, 1)]
+
+
+# =============================================================================
+# AN2: the season log's backfill (scripts/auto_newsletter.py season-log)
+# =============================================================================
+
+LABEL_LOG = "newsletter-log"
+# the backfill's estimate: tokens per character (the price list's tokenizer, ~3.3
+# characters a token for English prose) and the thinking a call is assumed to spend
+EST_CHARS_PER_TOKEN = 3.3
+EST_OUTPUT_TOKENS = 4_500
+
+
+def season_log_estimate(base, weeks: list, nc: dict, log_text: str = None) -> dict:
+    """The backfill's expected cost before it runs: each week's issue, the log so
+    far (an entry ~1,500 characters a week) and the instruction, uncached, plus
+    EST_OUTPUT_TOKENS of thinking and text. An estimate, not the cap's worst case
+    (that is checked before every call, as for every call)."""
+    pr = nc["prices"]
+    have = len(slog.weeks_in(log_text)) if log_text else 0
+    rows = []
+    for i, w in enumerate(weeks):
+        p = Path(base) / "assets" / f"WEEK{int(w)}_DRAFT.md"
+        chars = (len(p.read_text(encoding="utf-8")) if p.is_file() else 40_000) + 1_500 * (have + i) \
+            + len(slog.STANDALONE_INSTRUCTION)
+        tok_in = chars / EST_CHARS_PER_TOKEN
+        usd = (tok_in * pr["input"] + EST_OUTPUT_TOKENS * pr["output"]) / 1e6
+        rows.append({"week": int(w), "input_tokens": int(tok_in), "usd": round(usd, 4)})
+    return {"weeks": rows, "usd": round(sum(r["usd"] for r in rows), 2)}
+
+
+def season_log_run(base, spec: str, client, cfg: dict, opts: Options, *, now, echo=print, key: str = None) -> dict:
+    """Write the season log's entries for `spec` ("1-7", "8"): one model call a
+    week, in order, each seeing the entries before it (modules/season_log.backfill).
+    opts.mode "season-log" writes config/SEASON_LOG.md (the cloud); "dry-run"
+    writes a copy in opts.out_dir and nothing else. Writes the issue's plan
+    (plan.json, post_00.md) for the workflow. Returns {"weeks", "written",
+    "stopped", "usd", "failed"}."""
+    base = Path(base)
+    res = {"spec": spec, "written": [], "stopped": None, "usd": 0.0, "failed": None}
+    try:
+        weeks = slog.parse_weeks(spec)
+    except slog.LogRefused as e:
+        weeks, res["failed"] = [], str(e)
+    p = Pipeline(base, weeks[-1] if weeks else 1, client, cfg, opts, now=now, echo=echo, key=key)
+    spec_label = slog.ranges(weeks) if weeks else str(spec)
+    out_dir = Path(opts.out_dir)
+    if opts.mode == "dry-run":
+        log_file = out_dir / slog.LOG_REL.name
+        real = slog.read(base)
+        if real is not None and not log_file.exists():
+            log_file.write_bytes(real.encode("utf-8"))
+    elif opts.mode == "season-log":
+        log_file = slog.log_path(base)
+    else:
+        raise Refused(f"season_log_run: mode {opts.mode!r}")
+    if not res["failed"]:
+        try:
+            if opts.mode != "dry-run":
+                from .state_manifest import ManifestError, load
+                try:
+                    man = load(base)
+                except ManifestError as e:
+                    raise Refused(f"config/STATE_MANIFEST.json can't be read: {e}") from None
+                missing = [n for n in (api.USAGE_REL.as_posix(), slog.LOG_REL.as_posix()) if not man.contains(n)]
+                if missing:
+                    raise Refused(f"{', '.join(missing)} not in config/STATE_MANIFEST.json: the entries would be "
+                                  "lost at the copy-back. Nothing was called.")
+            if not p.season:
+                raise Refused("config/league_config.json has no season.current")
+            if client is None:
+                raise Refused("no API client (the secret ANTHROPIC_NEWSLETTER_KEY)")
+            log_text = log_file.read_text(encoding="utf-8") if log_file.is_file() else None
+            todo = [w for w in weeks if w not in slog.weeks_in(log_text)]
+            est = season_log_estimate(base, todo, p.nc, log_text)
+            month = p.usage.month_total(now())
+            echo(f"season log, weeks {spec_label}: {len(todo)} to write; estimate ${est['usd']:.2f} "
+                 f"(this month so far ${month:.2f} of ${p.nc['cap']:.2f}; each call is checked against the cap)")
+
+            def make_conv(w):
+                return api.Conversation(client, p.nc, system=slog.LOG_SYSTEM_PROMPT, uploads=[], usage_log=p.usage,
+                                        now=now, run=p.run_id, week=w, echo=p.echo, key=key)
+            rows = slog.backfill(base, weeks, make_conv, log_file=log_file, season=p.season, echo=p.echo,
+                                 stop_on=(api.ApiError, api.CapRefused))
+        except (Refused, slog.LogRefused, api.ApiError, api.CapRefused) as e:
+            res["failed"] = api.redact(str(e), key)
+            rows = []
+        res["rows"] = [{k: (api.redact(v, key) if k == "why" else v) for k, v in r.items() if k != "block"}
+                       for r in rows]
+        res["written"] = [r["week"] for r in rows if r.get("done")]
+        stop = next((r for r in rows if r.get("stop")), None)
+        res["stopped"] = stop and f"week {stop['week']}: {api.redact(stop['why'], key)}"
+        res["usd"] = round(sum(r.get("usd", 0.0) for r in rows), 6)
+    else:
+        rows = []
+    res["log_file"] = str(log_file)
+    try:
+        month = p.usage.month_total(now())
+    except api.ApiError:
+        month = float("nan")
+    bad = res["failed"] or res["stopped"]
+    head = [f"**Season log, weeks {spec_label}**" + (" (dry run: a copy, nothing committed)"
+                                                    if opts.mode == "dry-run" else "")
+            + (f" ([the run]({opts.run_url}))" if opts.run_url else ""), ""]
+    if res["failed"]:
+        head += [f"**Not run:** {res['failed']}", ""]
+    for r in res.get("rows", []):
+        head.append(f"- Week {r['week']}: " + (f"written ({r['chars']:,} characters, ${r['usd']:.2f})" if r.get("done")
+                                               else api.redact(r["why"], key)))
+    if res["stopped"]:
+        head += ["", f"**Stopped at {res['stopped']}.** Later weeks wait for it: fix it and run again "
+                 "(weeks already written are skipped)."]
+    head += ["", f"**Cost:** this run ${res['usd']:.2f}; this month ${month:.2f} of ${p.nc['cap']:.2f}."]
+    entries = [r["block"] for r in rows if r.get("done")]
+    if entries:
+        head += ["", "The entries written follow (the drafter reads them; a number in them is the issue's, "
+                 "never a source)."]
+    texts = p.body_and_comments(head, "\n".join(entries)) if entries else ["\n".join(head) + "\n"]
+    title = f"Season log: weeks {spec_label}" + (" stopped" if bad else "") + \
+        (" (dry run)" if opts.mode == "dry-run" else "")
+    p._write_plan({"kind": "issue", "title": title, "labels": [LABEL_FAILED if bad else LABEL_LOG],
+                   "texts": texts, "close": False})
+    return res

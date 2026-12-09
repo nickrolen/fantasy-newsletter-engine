@@ -35,7 +35,8 @@ NL = {
     "recap": "nick",
     "drafting": {
         "model": "claude-fable-5-2", "effort": "high", "monthly_cap_usd": 50,
-        "max_tokens": {"draft": 64000, "editor": 64000, "fix": 16000, "revise": 64000, "recap": 16000},
+        "max_tokens": {"draft": 64000, "editor": 64000, "fix": 16000, "revise": 64000, "recap": 16000,
+                       "season_log": 16000},
         "web_search_max_uses": 8,
         "prices_usd_per_mtok": {"claude-fable-5-2": {
             "input": 8.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0, "cache_read": 0.2,
@@ -51,7 +52,7 @@ def cfg(**over):
             nl["drafting"][k] = v
         else:
             nl[k] = v
-    return {"newsletter": nl}
+    return {"newsletter": nl, "season": {"current": "2026-27"}}
 
 
 # -----------------------------------------------------------------------------
@@ -74,6 +75,22 @@ SEC = {
     10: "### **10. Rumor Mill**\n\nNothing on the block.\n\n**On the hub:** free-agent targets are on the Advice page.\n",
 }
 DEK = "**Dek:** Marcus beats Tyler by 99.90 and takes first place at 6-3."
+# AN2: a season-log entry the fake model writes (the made-up league)
+LOG_ENTRY = ("**Lead:** Marcus beat Tyler and took first place.\n"
+             "**Threads:**\n- continued: Marcus's win streak\n- opened: Tyler's slide\n"
+             "**Predictions and callbacks:**\n- the line has Marcus favoured next week (open)\n"
+             "**Settled:**\n- none\n"
+             "**Angles and lines used:**\n- opened on the streak; the 'first place at last' framing\n"
+             "**Running jokes and nicknames:**\n- none")
+
+
+def log_with(weeks):
+    """config/SEASON_LOG.md with an entry for each of `weeks` (made-up)."""
+    from modules import season_log as slog
+    text = slog.HEADER.format(season="2026-27")
+    for w in weeks:
+        text = text.rstrip("\n") + "\n\n" + slog.block(w, f"Week {w}'s dek.", LOG_ENTRY)
+    return text
 CLOSE = "---\n\n**End of Week 9 Newsletter**\n"
 
 
@@ -696,11 +713,14 @@ def test_the_guard_preview_needs_no_window(tmp_path):
 def test_the_guard_module_is_standard_library_only():
     src = (ROOT / "modules/auto_newsletter_guard.py").read_text(encoding="utf-8")
     imports = set(re.findall(r"(?m)^(?:from|import) ([a-zA-Z_.]+)", src))
-    assert imports <= {"__future__", "importlib.util", "json", "datetime", "pathlib"}, imports
+    assert imports <= {"__future__", "importlib.util", "json", "re", "datetime", "pathlib"}, imports
+
+
+WORKFLOW = ROOT / "deploy/state-repo/.github/workflows/newsletter.yml"
 
 
 def test_the_workflow():
-    wf = (ROOT / "deploy/state-repo/.github/workflows/newsletter.yml").read_text(encoding="utf-8")
+    wf = WORKFLOW.read_text(encoding="utf-8")
     import yaml
     d = yaml.safe_load(wf)
     jobs = d["jobs"]
@@ -709,8 +729,8 @@ def test_the_workflow():
         assert jobs[j]["timeout-minutes"] == 90
     assert "github.event.comment.user.login == 'nickrolen'" in jobs["command"]["if"]
     assert "github.event.sender.login == 'nickrolen'" in jobs["command"]["if"]
-    # the key reaches exactly two steps, and never a run line
-    assert wf.count("secrets.ANTHROPIC_NEWSLETTER_KEY") == 2
+    # the key reaches exactly three steps (the draft, the commands, AN2's season log), never a run line
+    assert wf.count("secrets.ANTHROPIC_NEWSLETTER_KEY") == 3
     assert not re.search(r"(?m)^\s*run:.*ANTHROPIC_NEWSLETTER_KEY", wf)
     assert "echo \"$ANTHROPIC" not in wf
     assert jobs["hub-after-approve"]["uses"] == "./.github/workflows/run.yml"
@@ -728,6 +748,7 @@ def pipeline(tmp_path, *, config=None, check=None, editor=None, fix=None, table_
         "output/stats_report_week9.md": "# report\nMarcus 1500.10\n",
         "templates/VOICE.md": "voice\n", "templates/newsletter_template.md": "template\n",
         "config/LAST_WEEK_RECAP.md": "recap\n", "config/RECENT_CONTENT.json": "{}\n",
+        "config/SEASON_LOG.md": log_with(range(1, 9)),
         "config/INJURY_OVERRIDES.json": "{}\n", "output/lore_for_drafting.json": '{"entries": []}\n',
         "output/stats_report_week9.json": json.dumps({"pull_quote_allowed": True, "metadata": {"week": 9}}),
         "output/prompts_week9.md": "# header\n\n" + "".join(
@@ -738,6 +759,8 @@ def pipeline(tmp_path, *, config=None, check=None, editor=None, fix=None, table_
 
     def answer(req):
         last = req["messages"][-1]["content"][-1]["text"]
+        if "season log's entry" in last or "can't be filed" in last:
+            return LOG_ENTRY, {"output_tokens": 300}
         if "THE FLAGGED SENTENCES:" in last:
             ids = re.findall(r"(?m)^(\d+)\. Line \d+ -- .*\n(.*)$", last)
             return json.dumps({"replacements": [{"id": int(i), "text": (fix(s) if fix and fix(s) else s)}

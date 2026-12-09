@@ -17,6 +17,7 @@
     {"path": "config/TRADES.json", "what": "trades and draft-pick ownership"},
     {"path": "config/RECENT_CONTENT.json", "what": "what recent issues said (Step 10)"},
     {"path": "config/LAST_WEEK_RECAP.md", "what": "last issue's recap for the next draft (Step 10)"},
+    {"path": "config/SEASON_LOG.md", "what": "AN2: the newsletter drafter's season log, one entry per published issue (threads, open calls, angles used), appended on approve or by the backfill; every draft reads it (modules/season_log)"},
     {"path": "config/POTW_HISTORY.json", "what": "Player of the Week history (format_stats_report)"},
     {"path": "config/LEAGUE_LORE.json", "what": "the league's lore (Nick's sittings; read for drafting only via output/lore_for_drafting.json)"},
     {"path": "config/LORE_USAGE.json", "what": "which lore entries have been used"},

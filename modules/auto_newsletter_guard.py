@@ -22,13 +22,16 @@ issue, because Step 6 can't print a line it doesn't have (WEEKLY_WORKFLOW's
 --own-line case is Nick's).
 
 Nick's dispatch may name the week (`week`) and `retry`; or `preview_week`: a
-past week drafted read-only for him to read (no window, no record needed).
+past week drafted read-only for him to read (no window, no record needed); or
+`season_log_weeks` (AN2): the season log's backfill for those weeks' published
+issues ("1-7", or one week "8"), mode "season_log", no window needed.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -56,9 +59,25 @@ def week_state(state_dir, week: int) -> dict:
     return {"archived": archived, "record": rec, "hand_draft": hand}
 
 
+def season_log_spec(spec: str) -> str:
+    """AN2's backfill weeks, checked: "1-7" or "8" (first <= last, from 1).
+    Anything else raises ValueError. Standard library only, like the rest."""
+    m = re.fullmatch(r"(\d{1,2})(?:-(\d{1,2}))?", str(spec or "").strip())
+    if not m or int(m.group(1)) < 1 or (m.group(2) and int(m.group(2)) < int(m.group(1))):
+        raise ValueError(f"season_log_weeks {spec!r}: one week (8) or a range (1-7)")
+    return m.group(0)
+
+
 def decide(now_utc: datetime, base, state_dir, *, week: int = None, retry: bool = False,
-           preview_week: int = None) -> dict:
-    """{"go": bool, "week": N or None, "mode": "draft"|"preview", "refuse": reason or "", "why": str}."""
+           preview_week: int = None, season_log_weeks: str = None) -> dict:
+    """{"go": bool, "week": N or None (the backfill: its weeks, "1-7"), "mode":
+    "draft"|"preview"|"season_log", "refuse": reason or "", "why": str}."""
+    if season_log_weeks is not None:
+        if week is not None or preview_week is not None:
+            raise ValueError("season_log_weeks goes alone (not with week or preview_week)")
+        spec = season_log_spec(season_log_weeks)
+        return {"go": True, "week": spec, "mode": "season_log", "refuse": "",
+                "why": f"Nick's season-log backfill for weeks {spec} (no window needed)"}
     if preview_week is not None:
         return {"go": True, "week": int(preview_week), "mode": "preview", "refuse": "",
                 "why": f"Nick's preview of week {preview_week} (read-only: no window needed)"}

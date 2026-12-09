@@ -34,6 +34,7 @@ Before opening the drafting chat, pull these from the **stats report markdown** 
 5. **Fantasy trades this week?** -- Check the move ledger (`python scripts\ledger.py list`), the transaction log, and whether `data\weeklycontextinput_weekN.json` exists (it carries the picks).
 6. **Current rosters** -- Copy all managers' rosters from `config\ROSTERS.json` for Part 3, marking each player in an IL slot (`data\IL_SLOTS.json`) "(IL)".
 7. **The trade block** -- Copy each team's mode and listed players from `config\TRADE_BLOCK.json` for Part 3's Rumor Mill, each with the day it was set.
+8. **The season log and the lines' record** -- Upload `config\SEASON_LOG.md` with Part 1 when it exists (else delete its upload line and Part 1's "THE SEASON SO FAR" block). The lines' record: `python scripts\auto_newsletter.py lines-record --week N` prints the block for Part 1.
 
 ---
 <!-- END BY HAND ONLY -->
@@ -45,6 +46,9 @@ Before opening the drafting chat, pull these from the **stats report markdown** 
 - `VOICE.md` *(who is speaking -- read it first)*
 - `newsletter_template.md`
 - `LAST_WEEK_RECAP.md`
+[IF config\SEASON_LOG.md EXISTS, KEEP THIS LINE; OTHERWISE DELETE IT:]
+- `SEASON_LOG.md` *(this season's issues so far: threads, open calls, lines already used -- no numbers from it)*
+[END IF]
 - `RECENT_CONTENT.json`
 - `INJURY_OVERRIDES.json`
 - `lore_for_drafting.json` *(approved lore only -- the only source for history and reputations the stats report can't prove; template rule 21)*
@@ -76,6 +80,21 @@ I've attached these files. **Read `newsletter_template.md` thoroughly before wri
 [FILL IN: the stats report's AWARD MOVES block, verbatim]
 
 There is no awards section. Mention an award race only for a move listed above, where it fits (Power Rankings, Fun Facts, or the matchup it happened in), with the block's numbers.
+
+[IF config\SEASON_LOG.md EXISTS, KEEP THIS BLOCK; OTHERWISE DELETE IT:]
+### THE SEASON SO FAR (`SEASON_LOG.md`)
+`SEASON_LOG.md` is this season's running memory: one entry per published issue, oldest first. `LAST_WEEK_RECAP.md` is still the detail on last week. Across all ten sections:
+- **Threads:** continue or close the threads the log has open. Don't drop one without a word.
+- **Calls:** follow up on the predictions and callbacks the log has open (a call stays open until a later entry's **Settled:** line closes it), where this week settled them or moved them.
+- **Used:** reuse no angle, opener, framing, comparison, joke or line the log lists as used.
+- **Told once:** don't retell a season-long fact the log shows an earlier issue already told (a drought, a record, a rivalry's history), unless this week changed it.
+- **No numbers from the log.** Its numbers are the old issues', for the story only. Every number you write comes from the stats report; the claim check accepts no number from the log.
+[END IF]
+
+### THE LINES' RECORD (for you, not for the page)
+[FILL IN: the Betting Lines' record this season (python scripts\auto_newsletter.py lines-record --week N prints it)]
+
+The engine's count of how the line each issue printed has done (the calibration log against the results). It's here so a follow-up on a line's call gets the call right. **Don't print the record or any number from it**: it is data, not a newsletter item (Nick, 12-08), and the claim check accepts none of its numbers.
 
 ### YOUR TASK -- SECTIONS 1-4 ONLY
 Write Sections 1-4 of the newsletter following the template's instructions for each section:

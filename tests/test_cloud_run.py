@@ -170,7 +170,7 @@ def test_every_window_day_of_the_season_gets_three_pretip_firings_inside_its_win
 
 def test_one_concurrency_group_never_cancelled():
     found = [(n, m) for n, t in WORKFLOWS.items() for m in re.finditer(r"concurrency:", t)]
-    # the one group: run.yml's run job, and AN1's two state jobs (newsletter.yml)
+    # the one group: run.yml's run job, and the newsletter's three state jobs (AN1's draft and command, AN2's season-log)
     assert sorted({n for n, _ in found}) == ["newsletter.yml", "run.yml"], found
     assert sum(1 for n, _ in found if n == "run.yml") == 1, found
     run = WORKFLOWS["run.yml"]
@@ -181,10 +181,10 @@ def test_one_concurrency_group_never_cancelled():
     assert jobs["run"]["concurrency"] == {"group": "newsletter-state", "cancel-in-progress": False}
     assert "concurrency" not in jobs["guard"]           # an idle firing never queues
     nl = yaml.safe_load(WORKFLOWS["newsletter.yml"])["jobs"]
-    for j in ("draft", "command"):
+    for j in ("draft", "season-log", "command"):
         assert nl[j]["concurrency"] == {"group": "newsletter-state", "cancel-in-progress": False}, j
     assert "concurrency" not in nl["guard"]
-    assert sum(1 for j in nl.values() if "concurrency" in j) == 2
+    assert sum(1 for j in nl.values() if "concurrency" in j) == 3
 
 
 def test_tz_is_the_league_clock_for_every_step():

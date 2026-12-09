@@ -241,6 +241,7 @@ config/TRANSACTION_RULINGS.json
 config/TRADES.json
 config/RECENT_CONTENT.json
 config/LAST_WEEK_RECAP.md
+config/SEASON_LOG.md
 config/POTW_HISTORY.json
 data/PLAYERLIST.xlsx
 data/calibration/published_lines.json

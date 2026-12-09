@@ -15,6 +15,11 @@
 #                        preview_week  a past week, read-only: the model's draft for
 #                                      Nick to read (no window needed; writes only
 #                                      the usage log; never published)
+#                        season_log_weeks  AN2: the season log's backfill ("1-7", or one
+#                                      week "8"): one model call per published issue,
+#                                      in order, appended to config/SEASON_LOG.md and
+#                                      committed (no window needed; alone, never with
+#                                      week or preview_week)
 #   issue_comment      Nick's `approve`, `revise: ...` or `stop` on a "Week N draft
 #                      ready" issue (label newsletter-draft). Anyone else's comment
 #                      is ignored, here (the job's `if`) and again in the script
@@ -30,7 +35,8 @@
 # job does. An approve that published calls run.yml (mode refresh) for the hub.
 #
 # THE KEY: ANTHROPIC_NEWSLETTER_KEY (Nick's secret, the GM chat's account, its own
-# key) is given to exactly two steps' environment and never printed.
+# key) is given to exactly three steps' environment (the draft, the commands, AN2's
+# season log) and never printed.
 #
 # WALL TIME: a draft is Steps 2-6.5 (~6-10 min: Step 6's season performers alone are
 # ~3.5 min), three parts, the editor and up to three fix rounds at high effort
@@ -52,6 +58,11 @@ on:
         default: false
       preview_week:
         description: "A past week, read-only, for Nick to read (never published)"
+        required: false
+        type: string
+        default: ''
+      season_log_weeks:
+        description: "The season log's backfill: published issues' weeks, 1-7 or one week (alone)"
         required: false
         type: string
         default: ''
@@ -83,11 +94,18 @@ jobs:
         env:
           WEEK: ${{ inputs.week }}
           PREVIEW: ${{ inputs.preview_week }}
+          SEASON_LOG: ${{ inputs.season_log_weeks }}
         run: |
           for v in "$WEEK" "$PREVIEW"; do
             if [ -n "$v" ] && ! [[ "$v" =~ ^[0-9]{1,2}$ ]]; then echo "not a week number: '$v'"; exit 1; fi
           done
+          if [ -n "$SEASON_LOG" ] && ! [[ "$SEASON_LOG" =~ ^[0-9]{1,2}(-[0-9]{1,2})?$ ]]; then
+            echo "season_log_weeks: one week (8) or a range (1-7), not '$SEASON_LOG'"; exit 1
+          fi
           if [ -n "$WEEK" ] && [ -n "$PREVIEW" ]; then echo "week or preview_week, not both"; exit 1; fi
+          if [ -n "$SEASON_LOG" ] && { [ -n "$WEEK" ] || [ -n "$PREVIEW" ]; }; then
+            echo "season_log_weeks goes alone (not with week or preview_week)"; exit 1
+          fi
 
       - name: ENGINE_COMMIT, the closing lines, the archive index and the records (the private repo)
         uses: actions/checkout@v6
@@ -138,11 +156,13 @@ jobs:
           WEEK: ${{ inputs.week }}
           RETRY: ${{ inputs.retry }}
           PREVIEW: ${{ inputs.preview_week }}
+          SEASON_LOG: ${{ inputs.season_log_weeks }}
         run: |
           args=()
           if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
           if [ "$RETRY" = true ]; then args+=(--retry); fi
           if [ -n "$PREVIEW" ]; then args+=(--preview-week "$PREVIEW"); fi
+          if [ -n "$SEASON_LOG" ]; then args+=(--season-log-weeks "$SEASON_LOG"); fi
           python3 engine/scripts/auto_newsletter.py --base-path engine guard --state-dir state "${args[@]}"
 
   # A refusal the guard can name (no closing line at all; a week asked for that
@@ -172,7 +192,7 @@ jobs:
   # The draft. One queue with every state-writing run (never cancelled).
   draft:
     needs: guard
-    if: needs.guard.outputs.go == 'true'
+    if: needs.guard.outputs.go == 'true' && needs.guard.outputs.mode != 'season_log'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     concurrency:
@@ -316,6 +336,122 @@ jobs:
             gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"
           done
           if [ "$close" = true ]; then gh issue close "$n" --repo "$GITHUB_REPOSITORY"; fi
+          echo "issue #$n: $title"
+
+  # ---------------------------------------------------------------------------
+  # AN2: the season log's backfill (Nick's dispatch with season_log_weeks). One
+  # model call per published issue, in order; config/SEASON_LOG.md is state, so it
+  # joins the one queue and commits like the draft. An issue lists what was written.
+  season-log:
+    needs: guard
+    if: needs.guard.outputs.go == 'true' && needs.guard.outputs.mode == 'season_log'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: newsletter-state
+      cancel-in-progress: false
+    steps:
+      - name: Check out the private repo (state)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: ENGINE_COMMIT
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then echo "ENGINE_COMMIT is not a full commit SHA: '$c'"; exit 1; fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          persist-credentials: false
+
+      - name: Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: The installed requirements (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt') }}
+
+      - name: Requirements
+        run: |
+          if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
+          "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt || exit 1
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Overlay the state onto the engine
+        id: overlay-in
+        working-directory: engine
+        run: python scripts/state_overlay.py in --state-dir ../state
+
+      # the key is in this step's environment only; the script never prints it
+      - name: Season log
+        id: log
+        working-directory: engine
+        env:
+          ANTHROPIC_NEWSLETTER_KEY: ${{ secrets.ANTHROPIC_NEWSLETTER_KEY }}
+          WEEKS: ${{ needs.guard.outputs.week }}
+        run: python scripts/auto_newsletter.py season-log --weeks "$WEEKS" --out-dir "$RUNNER_TEMP/an2" --run-url "$RUN_URL"
+
+      - name: Copy the state back
+        id: overlay-out
+        if: always() && steps.overlay-in.outcome == 'success'
+        working-directory: engine
+        run: python scripts/state_overlay.py out --state-dir ../state
+
+      - name: Commit the state to the private repo
+        if: always() && steps.overlay-out.outcome == 'success'
+        working-directory: state
+        env:
+          OUTCOME: ${{ steps.log.outputs.outcome || steps.log.outcome }}
+          WEEKS: ${{ needs.guard.outputs.week }}
+        run: |
+          git config user.name "newsletter-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "state unchanged: nothing to commit"; exit 0; fi
+          git commit -q -m "newsletter season log weeks $WEEKS run $GITHUB_RUN_ID: $OUTCOME" -m "$RUN_URL"
+          if git push -q origin HEAD; then echo "state committed: $(git rev-parse --short HEAD)"; exit 0; fi
+          b="rescue/newsletter-$GITHUB_RUN_ID"
+          git push -q origin "HEAD:refs/heads/$b"
+          echo "the private repo moved during the run: this run's state is on branch $b, not merged; ask before merging it"
+          exit 1
+
+      # plan.json: one issue, what was written (or why it stopped), with the entries
+      - name: Post the issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEEKS: ${{ needs.guard.outputs.week }}
+        run: |
+          d="$RUNNER_TEMP/an2"
+          if [ ! -s "$d/plan.json" ]; then
+            mkdir -p "$d"
+            printf '{"kind": "issue", "title": "Season log: weeks %s stopped", "labels": ["newsletter-failed"], "files": ["post_00.md"], "close": false}\n' "$WEEKS" > "$d/plan.json"
+            printf 'The season-log run failed before it could say why: %s\n' "$RUN_URL" > "$d/post_00.md"
+          fi
+          for l in newsletter-log newsletter-failed; do
+            gh label create "$l" --repo "$GITHUB_REPOSITORY" --color 1D76DB --force >/dev/null
+          done
+          title="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["title"])' "$d/plan.json")"
+          label="$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["labels"]))' "$d/plan.json")"
+          mapfile -t files < <(python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["files"]))' "$d/plan.json")
+          url="$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label "$label" --body-file "$d/${files[0]}")"
+          n="${url##*/}"
+          for f in "${files[@]:1}"; do
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"
+          done
           echo "issue #$n: $title"
 
   # ---------------------------------------------------------------------------
