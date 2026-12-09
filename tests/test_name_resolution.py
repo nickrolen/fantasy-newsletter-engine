@@ -109,6 +109,9 @@ NORMALISE_ALLOWED = {
                                     "PlayerIndex key each (two ids that spell alike stay "
                                     "together and come back ambiguous); the match itself is "
                                     "PlayerIndex's",
+    "modules/yahoo_bot.py": "G3b: resolve_player_ids only groups the (name, Yahoo id) pairs into "
+                            "one PlayerIndex key per spelling, as nba_seasons_bbref does; the "
+                            "match itself is PlayerIndex's",
 }
 
 

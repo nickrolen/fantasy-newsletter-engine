@@ -384,7 +384,7 @@ def regular_season(team_games: dict, n: int = 82) -> dict:
 def history_schedule(season: str) -> dict:
     """{team: 82 regular-season dates} (Cup final out); RAISES if a page is missing."""
     if season == "2025-26":
-        nba = json.loads((ROOT / "data" / "nba_schedule_2025-26.json").read_text())
+        nba = json.loads((ROOT / "data" / "nba_schedule_2025-26.json").read_text(encoding="utf-8"))
         final = [g for g in nba["games"] if str(g["date"])[:10] == "2025-12-16"
                  and {g.get("home"), g.get("away")} == {"NYK", "SAS"}]
         if len(final) != 1:
@@ -406,7 +406,7 @@ def history_schedule(season: str) -> dict:
 
 
 def load_log() -> dict:
-    rows = json.loads((ROOT / "data" / "historical" / "HISTORICAL_PLAYERLOG.json").read_text())
+    rows = json.loads((ROOT / "data" / "historical" / "HISTORICAL_PLAYERLOG.json").read_text(encoding="utf-8"))
     by = defaultdict(list)
     for r in rows:
         by[r["season_key"]].append(r)
@@ -527,7 +527,7 @@ def history_entries(season: str, by_season: dict, flag_cfg: dict, params) -> tup
 
 
 def season_schedule_2627() -> dict:
-    nba = json.loads((ROOT / "data" / "nba_schedule_2026-27.refetched.json").read_text())
+    nba = json.loads((ROOT / "data" / "nba_schedule_2026-27.refetched.json").read_text(encoding="utf-8"))
     tg = defaultdict(set)
     for g in nba["games"]:
         if not g.get("home") or not g.get("away"):
@@ -542,7 +542,7 @@ def season_entries(cfg: dict, flag_cfg: dict, params) -> tuple:
     """(proxy entries, real entries, info) for 2026-27 to date."""
     from modules.data_loader import PlayerIndex, load_durability_prior
     sched = season_schedule_2627()
-    act = json.loads((ROOT / "data" / "player_actuals.json").read_text())
+    act = json.loads((ROOT / "data" / "player_actuals.json").read_text(encoding="utf-8"))
     last = datetime.fromisoformat(act["updated_at"]).date() - timedelta(days=1)
     prior = load_durability_prior(ROOT, cfg)
     fell = []
@@ -570,7 +570,7 @@ def season_entries(cfg: dict, flag_cfg: dict, params) -> tuple:
             continue
         proxy.append(build_entry("2026-27", rec["name"], rec["name"], team, sched[team], t, days,
                                  {"real": mr_of(rec["name"])}, params, last_day=last))
-    over = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text())
+    over = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))
     idx = PlayerIndex({rec["name"]: rec for rec in act["players"].values()})
     real = []
     for e in over.get("rest") or []:
@@ -591,10 +591,10 @@ def live_players(cfg: dict, params, anchor: date = LIVE_ANCHOR) -> list:
     table): b2b nights and expected other-night misses through weeks 15 and 23."""
     from modules.data_loader import load_durability_prior
     sched = season_schedule_2627()
-    weeks = json.loads((ROOT / "config" / "SCHEDULE.json").read_text())["weeks"]
+    weeks = json.loads((ROOT / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))["weeks"]
     end = {int(w["week"]): D(w["end_date"][:10]) for w in weeks}
     prior = load_durability_prior(ROOT, cfg)
-    over = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text())
+    over = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))
     fppg = _fppg()
     out = []
     for e in over.get("rest") or []:
@@ -649,7 +649,7 @@ def report(out: Path, B: int = BOOT) -> dict:
     for s in HIST_SEASONS:
         f = out / f"entries_{s}.json"
         if f.is_file():
-            blob = json.loads(f.read_text())
+            blob = json.loads(f.read_text(encoding="utf-8"))
             hist += blob["entries"]
             strict += blob.get("strict") or []
             info.append(blob["info"])
@@ -683,13 +683,13 @@ def report(out: Path, B: int = BOOT) -> dict:
                                                                for h, hz in HORIZONS}
     f = out / "entries_2026-27.json"
     if f.is_file():
-        blob = json.loads(f.read_text())
+        blob = json.loads(f.read_text(encoding="utf-8"))
         res["season_info"] = blob["info"]
         block("2026-27 proxy", blob["proxy"], ["real|healthy", "real|stationary"])
         block("2026-27 real entries", blob["real"], ["real|healthy"])
     f = out / "live.json"
     if f.is_file():
-        res["live"] = json.loads(f.read_text())
+        res["live"] = json.loads(f.read_text(encoding="utf-8"))
     res["primary"] = res["tables"].get("history", {}).get("own|healthy", {}).get("verdict")
     _dump(out / "tables.json", res)
     return res
@@ -703,7 +703,7 @@ def main(argv=None):
     ap.add_argument("--seasons", nargs="*", default=list(HIST_SEASONS))
     ap.add_argument("--boot", type=int, default=BOOT)
     a = ap.parse_args(argv)
-    cfg = json.loads(Path(a.config).read_text())
+    cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     params = absence.baseline_params(cfg)
     flag_cfg = absence.rest_config(cfg)["flag"]
     out = _scratch(Path(a.out))

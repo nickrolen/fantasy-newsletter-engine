@@ -1546,19 +1546,23 @@ def resolve_player_ids(lines: list, pairs) -> list:
     every such line. Lines a person applies (trades, swaps, stashes) need no id."""
     from .data_loader import PlayerIndex, normalize_player_name
     pairs = [(str(n), str(int(y))) for n, y in pairs]
+    # One PlayerIndex key per normalised spelling (nba_seasons_bbref's pattern):
+    # every pair whose name spells alike lands under one key, so two ids for one
+    # name stay together and come back ambiguous. The match itself is PlayerIndex's.
     by_norm = {}
     for n, y in pairs:
-        by_norm.setdefault(normalize_player_name(n), set()).add(y)
-    index = PlayerIndex({n: None for n, _ in pairs})
+        key = normalize_player_name(n)
+        if not key:
+            continue
+        disp, ids = by_norm.setdefault(key, (n, set()))
+        ids.add(y)
+    index = PlayerIndex({disp: frozenset(ids) for disp, ids in by_norm.values()})
     out, problems = [], []
     for x in lines:
         x = dict(x)
         if x.get("phase") in BOT_ACTION_FOR_PHASE:
             name = x["player"]
-            ids = by_norm.get(normalize_player_name(name))
-            if not ids:
-                hit = index.canonical(name)
-                ids = by_norm.get(normalize_player_name(hit)) if hit is not None else None
+            ids = index.get(name)
             if not ids:
                 problems.append(f"line {x['n']}: {name} has no Yahoo id on file (PLAYERLIST, "
                                 "the transaction log)")

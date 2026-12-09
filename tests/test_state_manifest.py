@@ -231,6 +231,17 @@ NEITHER_ON_PURPOSE = {
     "output/prompts_week": "a name prefix of output/prompts_week*.md (state)",
     # G3b (12-07): .gitignore's output/bot_runs/ matches the directory only
     "output/bot_runs": "the directory (output/bot_runs/ is ignored; state in the manifest)",
+    # 19c (12-08): season_reset's own globs and step text, not paths it writes as named
+    "assets/fonts": "season_reset's CODE_DIRS: a code folder copied when present (none today)",
+    "config/*.json": "season_reset's COPY_ENGINE_GLOBS (the dry-run copy); each file is tracked or state",
+    "config/*.md": "season_reset's COPY_ENGINE_GLOBS (the dry-run copy); each file is tracked or state",
+    "data/*.json": "season_reset's COPY_ENGINE_GLOBS (the dry-run copy); each file is tracked or state",
+    "data/nba_schedule_*.json": "season_reset's step text; each season's schedule is committed, "
+                                "as data/nba_schedule_2026-27.json is",
+    "data/nba_schedule_<next>.json": "season_reset's step text for next season's schedule (committed)",
+    "output/live_lines_week*": "season_reset's WEEK_KEYED glob; each real file is ignored state or a "
+                               "tracked demo",
+    "output/stats_report_week*": "season_reset's WEEK_KEYED glob; each real file is ignored state",
 }
 
 

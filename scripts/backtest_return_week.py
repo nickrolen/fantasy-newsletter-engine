@@ -273,7 +273,7 @@ def history_episodes(season: str, by_season: dict, min_run: int = MIN_RUN) -> tu
 
 def _season_tools():
     sched = rb3.season_schedule_2627()
-    weeks = json.loads((ROOT / "config" / "SCHEDULE.json").read_text())["weeks"]
+    weeks = json.loads((ROOT / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))["weeks"]
     week_of = {}
     week_dates = {}
     for w in weeks:
@@ -286,7 +286,7 @@ def _season_tools():
 
 
 def _actuals():
-    act = json.loads((ROOT / "data" / "player_actuals.json").read_text())
+    act = json.loads((ROOT / "data" / "player_actuals.json").read_text(encoding="utf-8"))
     last_day = max(D(d) for p in act["players"].values() for d in p["days"])
     last = min(last_day, datetime.fromisoformat(act["updated_at"]).date() - timedelta(days=1))
     return act, last
@@ -328,7 +328,7 @@ def season_episodes(cfg: dict, params) -> tuple:
 
     # the real entries (RB1's detection): first day an entry was live at the
     # 12:05 AM view -> the first played team game after at least one miss
-    hist = [json.loads(x) for x in (ROOT / "output" / "override_history.jsonl").read_text().splitlines()
+    hist = [json.loads(x) for x in (ROOT / "output" / "override_history.jsonl").read_text(encoding="utf-8").splitlines()
             if x.strip()]
     hist = [r for r in hist if r["action"] in ("add", "remove", "set-return", "set-notes")]
     start = datetime.fromisoformat("2026-11-11T00:00:00-08:00")
@@ -340,7 +340,7 @@ def season_episodes(cfg: dict, params) -> tuple:
             if r["before"] is not None:
                 tl[p].append((start, r["before"]))
         tl[p].append((datetime.fromisoformat(r["at"]), r["after"]))
-    cur = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text())["players"]
+    cur = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))["players"]
     cur = cur if isinstance(cur, dict) else {e["player_name"]: e for e in cur}
     for p, e in cur.items():
         if p not in seen:
@@ -389,7 +389,7 @@ def live_counts(cfg: dict, params, today: date) -> dict:
     from modules.data_loader import load_durability_prior
     sched, week_of, week_dates = _season_tools()
     prior = load_durability_prior(ROOT, cfg)
-    cur = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text())["players"]
+    cur = json.loads((ROOT / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))["players"]
     cur = list(cur.values()) if isinstance(cur, dict) else cur
     this_week = week_of.get(today)
     a = {"entries": len(cur), "with_return_week": 0, "in_return_week_now": 0, "back_by_date_now": 0,
@@ -590,7 +590,7 @@ def report(out: Path, params, B: int = BOOT) -> dict:
     for s in HIST_SEASONS:
         f = out / f"episodes_{s}.json"
         if f.is_file():
-            blob = json.loads(f.read_text())
+            blob = json.loads(f.read_text(encoding="utf-8"))
             hist += blob["episodes"]
             info.append(blob["info"])
     res = {"seasons": info, "N": BUMP_N, "tables": {}, "factors": {}}
@@ -622,7 +622,7 @@ def report(out: Path, params, B: int = BOOT) -> dict:
                           "b": res["tables"]["history|own"]["b"].get("verdict")}
     f = out / "episodes_2026-27.json"
     if f.is_file() and hist:
-        blob = json.loads(f.read_text())
+        blob = json.loads(f.read_text(encoding="utf-8"))
         res["season_info"] = blob["info"]
         f_all = bump_factor(hist, "own")
         res["factors"]["2026-27 (all seven, own)"] = f_all
@@ -632,7 +632,7 @@ def report(out: Path, params, B: int = BOOT) -> dict:
                                                       BUMP_N, B, cal=False)
     f = out / "live.json"
     if f.is_file():
-        res["live"] = json.loads(f.read_text())
+        res["live"] = json.loads(f.read_text(encoding="utf-8"))
         if "2026-27 (all seven, own)" in res["factors"]:
             lv = res["live"]
             lv["b"]["extra_misses_at_f"] = (res["factors"]["2026-27 (all seven, own)"] - 1.0) * lv["bump_mr_sum"]
@@ -649,7 +649,7 @@ def main(argv=None):
     ap.add_argument("--today", default=None, help="YYYY-MM-DD for --part live (default: today)")
     ap.add_argument("--boot", type=int, default=BOOT)
     a = ap.parse_args(argv)
-    cfg = json.loads(Path(a.config).read_text())
+    cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     params = absence.baseline_params(cfg)
     out = _scratch(Path(a.out))
     if a.part == "history":
