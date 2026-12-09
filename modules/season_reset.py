@@ -1201,9 +1201,13 @@ def _keepability_refit(ctx: Ctx):
     raise StepStopped(
         "refit keepability v3 on the new keeper decisions (SEASON_RESET.md step 8). EP1's recommendation (b): "
         "switch keeper_history's three averages (lines 402, 473, 589) to math.fsum in the same commit as "
-        "this refit, so every Python builds the same dataset",
+        "this refit, so every Python builds the same dataset. FIRST add the new decision to "
+        "keeper_history.DECISIONS (it ends at 2026-27 today; PG1). Then the POT gate's real re-score: "
+        "scripts/backtest_pot.py scores the new keeper decision now that the draft recorded it, and must end "
+        "'POT gate: PASS' (PG1, Nick 12-09)",
         commands=["python scripts\\keeper_backtest.py --json output\\keeper_backtest.json",
                   "python scripts\\fit_keepability_v3.py",
+                  f"python scripts\\backtest_pot.py --through-season {ctx.season}",
                   "python scripts\\season_reset.py --real --confirm keepability_refit=<the fit's dataset sha>"],
         confirm="keepability_refit", when="after the keepers are chosen")
 
