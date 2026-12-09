@@ -984,8 +984,9 @@ def rest_for(index, name: str) -> Optional[dict]:
 # chain, the report and the overrides leave.
 #
 # THE RATE (absence_rest_entry.baseline; measured in claude/IA2_RESULT):
-#   "net"   the entry's expected misses come OUT of the projection's, like an
-#           override's (baseline_rate's `override` term, rest_absence): the
+#   "net"   the entry's expected misses come OUT of the projection's
+#           (baseline_rate's `netted` term, rest_absence; an INJURY entry's no
+#           longer do, RB2 -- NO DOUBLE CHARGE below): the
 #           projection says how many games he misses, the entry says which. The
 #           rate on the other nights falls; it never goes below 0, so an entry
 #           that expects more misses than the projection adds the excess.
@@ -1092,7 +1093,8 @@ def rest_entry_due(entry: dict, today: date) -> bool:
 def rest_absence(spec: Optional[dict], team_dates: Iterable[date], anchor: date,
                  remaining: int) -> tuple:
     """(games the entry governs, the expected games it takes) from the anchor,
-    for the "net" rate (baseline_rate's `override` term, beside an override's).
+    for the "net" rate (baseline_rate's `netted` term; since RB2 the only thing
+    netted out of the rate: an injury entry's misses are not).
     b2b: his team's scheduled second nights on or after the anchor, each a miss
     -- (k, k). one_in: every remaining game (remaining_team_games: the
     unscheduled ones too) at 1/N -- (R/N, R/N), so the rate on the rest of each
@@ -1186,13 +1188,23 @@ def rest_absence(spec: Optional[dict], team_dates: Iterable[date], anchor: date,
 #   - A TAG is news Yahoo's GP projection has not absorbed: his expected
 #     misses are the tag's block plus `rate` times the games it does not
 #     cover. The rate is not reduced (handoff 3.4).
-#   - An INJURY_OVERRIDES absence is a known absence the GP projection
-#     already counts (Nick, 10-21: Knueppel, out weeks 1-2, 70 GP). So the
-#     override's expected missed games come OUT of the projection's misses,
-#     and the rest are spread over the games no override governs:
-#       rate = (miss rate x remaining - override misses) / (remaining - governed)
-#     Total expected misses stay exactly miss rate x remaining
-#     (override_absence).
+#   - An INJURY_OVERRIDES absence decides the games of the weeks it governs
+#     (out before the return date, played after it: entry_available turns the
+#     rate off there). ONCE ITS WEEKS ARE OVER HE MISSES AT HIS PLAIN RATE:
+#       rate = miss rate (durability_miss_rate), on every game no entry governs
+#     The entry's misses do NOT come out of his later rate (RB2, Nick 12-08:
+#     "C"). Until RB2 they did (10-21, Knueppel: "the GP projection already
+#     counts it"): rate = (miss rate x remaining - entry misses) / (remaining -
+#     governed), anchored at the fetch date (A) and from TA1 at the pass's
+#     anchor (B). RB1 back-tested all three on 280 past returns (claude/
+#     RB1_RESULT_2026-12-08.md): returning players go on to miss at or above
+#     their plain rate; netting under-predicted them at every horizon and
+#     priced long entries (return weeks 12-22) never to miss once back (a 0.000
+#     rate); C predicted best. So a player's expected misses are now the
+#     entry's plus miss rate x the games no entry governs -- more than miss
+#     rate x remaining, by design.
+#     A REST entry (IA2) still nets under absence_rest_entry.baseline "net"
+#     (rest_absence: baseline_rate's `netted` term); RB1 did not test it.
 
 
 START_RULES = ("healthy_at_anchor", "stationary")
@@ -1272,21 +1284,24 @@ def durability_miss_rate(prior_gp: float, params: BaselineParams) -> float:
     return min(1.0, max(0.0, (full - float(prior_gp)) / full))
 
 
-def baseline_rate(miss_rate: float, remaining: int, override: tuple = (0, 0.0)) -> float:
-    """Per-game miss probability on the games no override governs.
+def baseline_rate(miss_rate: float, remaining: int, netted: tuple = (0, 0.0)) -> float:
+    """Per-game miss probability on the games no entry decides.
 
     miss_rate is the durability prior (durability_miss_rate), so the expected
-    misses over the window are miss_rate x remaining. override = (games
-    governed by INJURY_OVERRIDES, expected games those entries take), from
-    override_absence; those games come out of the expectation AND out of the
-    denominator, so the total stays miss_rate x remaining.
+    misses over the window are miss_rate x remaining. netted = (games an entry
+    decides, expected games it takes) that come out of the expectation AND out
+    of the denominator, so the total stays miss_rate x remaining. Since RB2
+    that is a REST entry's only (rest_absence, under absence_rest_entry.
+    baseline "net"): an INJURY_OVERRIDES entry is never netted, so with no
+    rest entry the rate is the plain miss_rate (NO DOUBLE CHARGE above).
+    BaselineBlocks is the one caller (pinned by tests/test_rb2_plain_rate.py).
     """
-    governed, override_missed = override
+    governed, netted_missed = netted
     open_games = remaining - governed
     if open_games <= 0:
         return 0.0
     expected = max(0.0, float(miss_rate)) * remaining
-    return min(1.0, max(0.0, (expected - override_missed) / open_games))
+    return min(1.0, max(0.0, (expected - netted_missed) / open_games))
 
 
 def override_absence(week_dates: dict, team_dates: Iterable[date], anchor: date,
@@ -1295,6 +1310,11 @@ def override_absence(week_dates: dict, team_dates: Iterable[date], anchor: date,
                      total_week_games=None, player: str = None) -> tuple:
     """(team games on/after the anchor in weeks an override governs, the
     expected number of those he misses because of it).
+
+    Since RB2 neither number changes his rate (an entry's misses are not
+    netted: NO DOUBLE CHARGE above). BaselineBlocks reads the first, governed,
+    for where his chain starts: an entry governing a game from the anchor keeps
+    the stationary start. The pair is kept whole for reports and tests.
 
     week_dates: {fantasy week: [its dates]} for the whole schedule. Mirrors
     the simulators exactly: out_weeks -> out; out_from -> out on and after
@@ -1491,14 +1511,26 @@ class BaselineBlocks:
     INJURY_OVERRIDES entry can hand back (check_season_out_override raises if
     one tries).
 
+    override: override_absence from the anchor. Since RB2 (Nick 12-08, "C")
+    it does NOT change the rate: once his entry's weeks are over a returning
+    player misses at his plain miss_rate (NO DOUBLE CHARGE above). Its
+    governed count still decides where the chain starts (below).
+
     start (required): the day the chain starts -- the anchor, or the first
     day not banked for a mid-week refresh or pass. tagged (required): a chain
     tag at the anchor (absence.tagged). rest (IA2): (games, expected misses)
     of a rest entry under absence_rest_entry.baseline "net" (rest_absence),
-    netted out of the rate as an override's are; (0, 0.0) otherwise. It does
+    netted out of the rate (baseline_rate's `netted` term; the only thing
+    netted since RB2); (0, 0.0) otherwise. It does
     not change where the chain starts. Under rule "healthy_at_anchor" a
     player with no tag, no override governing a game from the anchor, and no
     OFS starts HEALTHY at his first game on or after `start` (self.healthy);
+    RB2 kept that key: a player inside his entry's weeks keeps the stationary
+    start, so once back he misses at the plain rate from his first game (RB1
+    scored C that way; returners miss at or above the plain rate, and a
+    healthy start would price his first weeks back below it). An entry whose
+    weeks all end before the anchor governs nothing from it: he starts healthy
+    like any untagged player;
     his games before it keep the stationary chain's draws (no simulator reads
     them: every reader starts at or after `start`). Everyone else, and every
     player under rule "stationary", runs the stationary chain over the whole
@@ -1519,10 +1551,11 @@ class BaselineBlocks:
         self.override = override
         self.miss_rate = float(miss_rate)
         self.rest = rest
-        # IA2: a rest entry's expected misses net out of the projection's like an
-        # override's ("net"; rest_absence) -- (0, 0.0) under "keep" or no entry
-        self.rate = baseline_rate(miss_rate, self.remaining,
-                                  (override[0] + rest[0], override[1] + rest[1]))
+        # RB2 (Nick 12-08, "C"): an injury entry's misses are NOT netted -- once
+        # its weeks are over he misses at his plain rate. IA2: a rest entry's
+        # expected misses still net out ("net"; rest_absence) -- (0, 0.0) under
+        # "keep" or no entry.
+        self.rate = baseline_rate(miss_rate, self.remaining, rest)
         self.start = start
         self.tagged = bool(tagged)
         self.healthy = (params.start_rule == "healthy_at_anchor" and not self.tagged

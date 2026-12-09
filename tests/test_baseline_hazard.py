@@ -508,8 +508,8 @@ def test_tagged_overridden_and_season_out_players_keep_the_stationary_start():
     for kw in ({"tagged": True}, {"override": (7, 3.0)}):
         b = mask(P, **kw)
         assert not b.healthy, kw
-        if "override" not in kw:
-            assert np.array_equal(b.season_mask(), stationary), kw
+        # RB2: an override no longer nets his rate, so his chain IS the stationary one
+        assert np.array_equal(b.season_mask(), stationary), kw
     assert mask(P).healthy
     assert not np.array_equal(mask(P).season_mask(), stationary)
     ofs = absence.BaselineBlocks(SEED, "2026-27", "X", dates, dates[0], 1.0, 200, P,
@@ -679,10 +679,14 @@ def test_no_baseline_in_a_week_an_override_governs():
         p.return_week, p.return_date = None, None
 
 
-def test_an_override_is_not_charged_twice():
-    """Nick, 10-21 (Kon Knueppel: out week 1, back mid-week 2, 70 GP). Yahoo's
-    GP already counts a known absence, so the override's games come out of
-    the projection's misses: total expected misses stay remaining - gp."""
+def test_an_override_is_not_netted_once_its_weeks_are_over():
+    """RB2 (Nick 12-08, "C"; claude/RB1_RESULT_2026-12-08.md). Until RB2 this was
+    "an override is not charged twice" (Nick, 10-21, Knueppel: out week 1, back
+    mid-week 2, 70 GP): the override's misses came out of his rate, so the
+    total stayed remaining - gp, at a netted rate of (82-70-10)/(82-14) = 0.0294.
+    Now the entry decides its own weeks and he misses at his PLAIN rate, 12/82
+    = 0.1463, on every other game: the total is the entry's 10 plus that rate
+    on the rest -- more than remaining - gp, as RB1's returners did."""
     data, teams, weeks = _week_world()          # BOS every day: 77 scheduled + 5 unscheduled
     anchor = date.fromisoformat(weeks[0]["start_date"])
     p = teams["Nick"].players["P0Nick"]
@@ -693,17 +697,20 @@ def test_an_override_is_not_charged_twice():
     base = sb.baseline_blocks(data, teams, draws, anchor, ["Nick"])["P0Nick"]
     governed, override_missed = base.override
     assert (governed, override_missed) == (14, 10.0)
-    assert base.rate == pytest.approx((82 - 70 - 10) / (82 - 14))
+    assert base.rate == pytest.approx((82 - 70) / 82)              # was (82-70-10)/(82-14) before RB2
     dates = [d for w in weeks for d in sb.get_dates_in_week(w)]
     out = np.stack([~sb.availability_on(data, teams, weeks[(d - anchor).days // 7], {}, draws,
                                          "Nick", "P0Nick", d, anchor) for d in dates], axis=1)
     got = out.sum(axis=1).mean()
-    expected = 10 + base.rate * (77 - 14)
-    double = 10 + (82 - 70) / 82 * (77 - 14)
+    expected = 10 + (82 - 70) / 82 * (77 - 14)                     # the entry's, then the plain rate
+    netted = 10 + (82 - 70 - 10) / (82 - 14) * (77 - 14)           # what B gave him
     assert got == pytest.approx(expected, abs=0.4)
-    assert abs(got - double) > 1.0
-    # over all 82 remaining games that is exactly the projection's 12
-    assert 10 + base.rate * (82 - 14) == pytest.approx(82 - 70)
+    assert abs(got - netted) > 1.0
+    # the entry's weeks are decided by the entry: every game of week 1 and week 2 before
+    # the return missed, every game of week 2 from it played (no rate there)
+    ret = date.fromisoformat(p.return_date)
+    for j, d in enumerate(dates[:14]):
+        assert out[:, j].all() if d < ret else not out[:, j].any(), d
 
 
 # 7 -- one availability model
