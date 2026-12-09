@@ -875,6 +875,15 @@ def _decide_window(m, week, s, out, P, drops, day_of, level_now, standin_gp, rul
     return placed, displaced, decisions, to_drop
 
 
+def window_adds(rules: dict, week: int, start_week: int, start_adds_used: dict, manager: str) -> int:
+    """The adds `manager` has at `week`'s window for the plan's stand-ins: weekly_add_budget, less, at
+    an OPEN start window only (44b s.2), the adds already counted in the start week (start_adds_used).
+    THE ONE BUDGET RULE: build's step 3 reads it, and so does a trade's fill (G2b, gm_trade_choice:
+    the free agent the engine adds in place of an open spot's stand-in uses one of these)."""
+    return max(0, int(rules["add_budget"]) - (int((start_adds_used or {}).get(manager, 0))
+                                              if int(week) == int(start_week) else 0))
+
+
 def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, players,
           statuses: dict, rules: dict, standin_gp: float, order: list = None,
           assume_healthy: bool = False, no_standins=frozenset(), drops: DropContext = None,
@@ -1048,8 +1057,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             s = state[m]
             added, dropped, made = [], [], {}
             # the week's adds left (44b s.2: an open start window counts what is used)
-            budget = max(0, rules["add_budget"] - (int((start_adds_used or {}).get(m, 0))
-                                                   if week == int(start_week) else 0))
+            budget = window_adds(rules, week, start_week, start_adds_used, m)
             # 4c3: "il_hold" -- the manager leaves these IL occupants in their slots at this
             # window and makes no move of his own. Advice's do-nothing alternative to the
             # activation step: nobody is activated, dropped, placed or added here.

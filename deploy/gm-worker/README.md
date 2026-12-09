@@ -182,6 +182,17 @@ timeout; a trade's timeout is 7 minutes (`TRADE_TIMEOUT_S`), a move's still 5. T
 (his name on one side, the grammar's characters); the engine checks the rules. No D1 change: the kind is read off
 the job's text.
 
+## G2b: the engine picks the forced drop and the fill (12-09)
+
+A trade no longer has to name a drop (Nick, 12-08: the GM "should pick whatever the player to drop... that would be
+best for the manager's 'Balanced' percentage values"). `modules/gm_trade_choice.py` chooses, on each team's roster
+after the trade, the drop that costs it least and the best free agent for an open spot the trade leaves (Balanced,
+advice's own pricing), before the two season passes. The grammar gains `; <Manager> adds <player>` (a named add is
+honoured, as a named drop is). The Worker's changes: the prompt (the GM never asks for a drop or an add; an unmarked
+change cleared the noise, on both sides), the tool's description, the read, the shape check's message, and the
+result card keeps up to 8 move lines (`card.drops`: drops, adds, "≈" runner-ups, an open spot that waits).
+`test/g2b.test.js` pins them.
+
 ## GM4: moves through the GM (LEAGUE_RULES rule 17)
 
 `claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md`. Off until Nick announces rule 17: `MOVES_LIVE = "false"`

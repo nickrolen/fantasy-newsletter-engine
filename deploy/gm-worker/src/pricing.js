@@ -63,7 +63,7 @@ export function normMoves(managers, m, text) {
 // claude/HANDOFF_G2_TRADE_PRICING_2026-12-08.md. The GM proposes a trade (propose_trade): the same confirm
 // card, /price with kind "trade", the same counter, give-back and dispatch (the job id only); the engine
 // (modules/gm_trade.py) checks every rule and prices both teams. Here, the SHAPE only:
-//   normTrade(managers, m, text)   "<A> trade <B>: gives ...; gets ...[; <X> drops ...]" with HIS name on one
+//   normTrade(managers, m, text)   "<A> trade <B>: gives ...; gets ...[; <X> drops ...][; <X> adds ...]" with HIS name on one
 //                                  side (either: the engine prices it from his side); one line; the grammar's
 //                                  characters. Refused with TradeShapeRefused.
 //   isTrade(text)                  a trade's head (the job's kind, from its text)
@@ -90,7 +90,7 @@ export function normTrade(managers, m, text) {
   if (a === b) throw new TradeShapeRefused("a trade needs two different managers");
   if (a !== m && b !== m) throw new TradeShapeRefused(`only trades involving ${m}'s own team can be priced here`);
   const body = h[3].trim();
-  if (!TRADE_BODY_RE.test(body)) throw new TradeShapeRefused("that isn't the trade grammar (gives ...; gets ...; <Manager> drops ...)");
+  if (!TRADE_BODY_RE.test(body)) throw new TradeShapeRefused("that isn't the trade grammar (gives ...; gets ...; <Manager> drops ...; <Manager> adds ...)");
   if (!/(^|;)\s*gives\s+\S/i.test(body) || !/(^|;)\s*gets\s+\S/i.test(body)) {
     throw new TradeShapeRefused("name both sides: gives ...; gets ...");
   }
@@ -159,7 +159,10 @@ export function readMessage(moves, res) {
     return `${head}\nTrade: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
       + "He can see the result card above. Give your read in 2-4 short sentences: what the trade does for each team "
       + "from the Monday it takes effect (title odds, expected money, the next two weeks), whether each change clears "
-      + "the noise, and, for any pick, where it's likely to land and what that slot has brought back. The picks are "
+      + "the noise, and, for any pick, where it's likely to land and what that slot has brought back. The card marks "
+      + "a change within the noise (\"~\", and the footer's \"Within the noise\") and only then: a change it doesn't "
+      + "mark cleared the noise, on either side. Name any drop or add the engine chose (the card's lines), and an "
+      + "open spot that waits. The picks are "
       + "never in the odds or the money: don't add them in or put a number on them. Use only these numbers and the "
       + "snapshot's; don't repeat the whole card.";
   }
@@ -204,8 +207,9 @@ export const PROPOSE_TRADE_DEF = {
     trade: { type: "string", description: "The trade, his side first: \"Nick trade Benton: gives Pascal Siakam, 2027 1st; "
       + "gets 2027 1st (Benton)\". Players by full name, comma-separated; a pick as \"<draft year> <round>\" with its "
       + "original owner in brackets when it isn't the giving side's own (\"2027 2nd (Hayden)\"). The pick rules hold: "
-      + "picks only for picks, the same number each way, no keeper-round picks. A team over 15 active players after "
-      + "the trade names its drop: \"; Benton drops <player>\"." },
+      + "picks only for picks, the same number each way, no keeper-round picks. Leave out drops and adds: the engine "
+      + "chooses a team's forced drop and fills an open spot the trade leaves (its Balanced value, with the trade "
+      + "applied). Name one only when he asks for that one: \"; Benton drops <player>\", \"; Nick adds <player>\"." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
   required: ["trade", "why"] },
 };

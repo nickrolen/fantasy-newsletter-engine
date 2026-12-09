@@ -59,7 +59,9 @@ def test_the_round_trip():
     for text in ["Nick trade Benton: gives Pascal Siakam, 2027 1st; gets 2027 1st (Benton)",
                  "Hayden trade Garrett: gives A Guy, B Guy; gets C Guy; Garrett drops D Guy, E Guy",
                  "Benton trade Nick: gives 2027 11th, 2028 2nd (Hayden); gets 2027 1st (Garrett), 2028 3rd; "
-                 "Benton drops X; Nick drops Y"]:
+                 "Benton drops X; Nick drops Y",
+                 "Nick trade Benton: gives A Guy, B Guy; gets C Guy; Nick adds D Guy",                 # G2b
+                 "Nick trade Benton: gives A Guy; gets C Guy, E Guy; Nick drops F Guy; Benton adds D Guy, G Guy"]:
         r = gt.parse(text, M)
         assert gt.format_request(r) == text
         assert gt.parse(gt.format_request(r), M) == r
@@ -78,6 +80,11 @@ def test_the_round_trip():
     ("Nick trade Benton: gives A; gets B; Nick drops 2027 1st", "a drop names players"),
     ("Nick trade Benton: gives A; Nick drops C; gets B", "after `gives` and `gets`"),
     ("Nick trade Benton: gives A; gets B; whatever", "is not `gives"),
+    # G2b: the adds clause
+    ("Nick trade Benton: gives A; gets B; Hayden adds C", "not in this trade: only Nick or Benton can have an add"),
+    ("Nick trade Benton: gives A; gets B; Nick adds 2027 1st", "an add names players"),
+    ("Nick trade Benton: gives A; Nick adds C; gets B", "after `gives` and `gets`"),
+    ("Nick trade Benton: gives A; gets B; Nick adds C; Nick adds D", "Nick's adds are given twice"),
 ])
 def test_grammar_refusals(text, why):
     with pytest.raises(gt.TradeRefused, match=re.escape(why)):
@@ -105,12 +112,13 @@ def test_is_trade_tells_a_trade_from_moves():
 # =============================================================================
 
 def _tw(**kw):
+    kw.setdefault("free_agents", ["Free Agent", "Wire Guy"])
     act = {m: tuple(f"{m} P{j}" for j in range(15)) for m in M}
     il = {m: () for m in M}
     il["Benton"] = ("Benton Hurt",)
     act["Hayden"] = act["Hayden"][:14]                    # Hayden has an open spot
     base = dict(managers=M, rosters={m: (act[m], il[m]) for m in M},
-                universe=[n for m in M for n in act[m] + il[m]] + ["Free Agent"],
+                universe=[n for m in M for n in act[m] + il[m]] + ["Free Agent", "Wire Guy"],
                 owners={(2027, 2, "Hayden"): "Benton", (2027, 3, "Nick"): "Garrett"},
                 drafts=[2027, 2028], live_rounds=lambda y: 10, picks_in_round=lambda y, r: 3 if r == 10 else 4,
                 deadline=date(2027, 3, 4), today=date(2026, 12, 8), active_spots=15, il_slots=2,
@@ -158,15 +166,22 @@ def test_picks_owned_by_trade_and_the_owner_default():
     ("Nick trade Benton: gives 2027 1st, 2027 1st; gets 2027 1st (Benton), 2027 2nd (Benton)", {}, "The same pick is named twice"),
     ("Nick trade Benton: gives Nick P1; gets Benton P1", {"today": date(2027, 3, 5)},
      "The trade deadline was 2027-03-04 (rule 13)"),
-    ("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2", {},
-     "Nick would have 16 players for 15 active spots after the trade (a 17-man roster, 2 of them IL slots; 0 in IL): 1 over. Name his drop (`; Nick drops <player>`): the engine never chooses one."),
-    ("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2, Benton P3; Nick drops Nick P2", {},
-     "Name his drop"),
     ("Nick trade Hayden: gives Nick P1, Nick P2; gets Hayden P1; Hayden drops Hayden P2", {},
      "Hayden needs no drop after the trade (15 for 15 active spots): leave his drops out."),
     ("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2; Nick drops Nick P2, Nick P3", {},
      "Nick needs 1 drop after the trade (16 for 15 active spots): name only that many."),
     ("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2; Nick drops Nick P1", {}, "matches no player"),
+    # G2b: a named add
+    ("Nick trade Benton: gives Nick P1, Nick P2; gets Benton P1; Nick adds Benton P3", {},
+     "Benton P3 is not a free agent at the Mon 12-14 window (he is Benton's): Nick can add only a free agent."),
+    ("Nick trade Benton: gives Nick P1, Nick P2; gets Benton P1; Nick adds Free Agent", {"free_agents": []},
+     "Free Agent is not a free agent at the Mon 12-14 window: claimed in the chat (rule 10), or not in Yahoo's player list."),
+    ("Nick trade Benton: gives Nick P1; gets Benton P1; Nick adds Free Agent", {},
+     "Nick has no open active spot after the trade (15 for 15 active spots): an add needs one. Leave his adds out."),
+    ("Nick trade Benton: gives Nick P1, Nick P2; gets Benton P1; Nick adds Free Agent, Wire Guy", {},
+     "Nick has 1 open active spot after the trade (14 for 15): name at most that many adds."),
+    ("Nick trade Benton: gives Nick P1, Nick P2; gets Benton P1; Nick adds Free Agent, Free Agent", {},
+     "Free Agent is named twice in Nick's adds."),
 ])
 def test_check_refusals_with_the_rules_words(text, kw, why):
     with pytest.raises(gt.TradeRefused) as e:
@@ -182,6 +197,45 @@ def test_a_drop_may_be_a_player_he_just_received_and_two_for_one_with_its_drop()
     # an open spot takes the extra player with no drop
     t = _check("Nick trade Hayden: gives Nick P1, Nick P2; gets Hayden P1")
     assert t.drops == {}
+
+
+def test_g2b_an_over_full_side_is_left_to_the_engine_not_refused():
+    """G2b (Nick 12-08): a side over its active spots with too few drops named is checked, not refused:
+    need_drops says how many the engine chooses; a named drop is honoured and counted."""
+    t = _check("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2")
+    assert t.need_drops == {"Nick": 1} and t.drops == {} and t.unresolved() == {"Nick": 1}
+    t = _check("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2, Benton P3; Nick drops Nick P2")
+    assert t.need_drops == {"Nick": 1} and t.drops == {"Nick": ("Nick P2",)}
+    t = _check("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2; Nick drops Benton P2")
+    assert t.need_drops == {} and t.unresolved() == {}
+    # Benton, who sends two and gets one, is left an open spot the trade opened: the engine fills it
+    t = _check("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2")
+    assert t.fill_spots == {"Benton": 1}
+
+
+def test_g2b_the_spots_a_trade_opens_and_named_adds():
+    t = _check("Nick trade Hayden: gives Nick P1, Nick P2; gets Hayden P1")
+    assert t.fill_spots == {"Nick": 1} and t.need_drops == {}      # Hayden's open spot before the trade is the plan's
+    t = _check("Nick trade Hayden: gives Nick P1, Nick P2; gets Hayden P1; Nick adds Free Agent")
+    assert t.adds == {"Nick": ("Free Agent",)} and t.fill_spots == {}
+    assert t.known()[8]["Nick"] == {"il_place": [], "drop": ["Nick P1", "Nick P2"], "add": ["Hayden P1", "Free Agent"],
+                                    "il_activate": []}
+    t = _check("Nick trade Hayden: gives Nick P1, Nick P2, Nick P3; gets Hayden P1; Nick adds Free Agent")
+    assert t.fill_spots == {"Nick": 1} and t.adds == {"Nick": ("Free Agent",)}
+    # Hayden had an open spot: getting one more player than he sends fills it, nothing to choose
+    t = _check("Nick trade Hayden: gives Nick P1, Nick P2; gets Hayden P1")
+    assert "Hayden" not in t.fill_spots and "Hayden" not in t.need_drops
+
+
+def test_g2b_with_choices_puts_the_engines_picks_in_the_trade():
+    t = _check("Nick trade Benton: gives Nick P1; gets Benton P1, Benton P2")
+    ch = {"Nick": {"drops": {"players": ["Nick P5"], "value": -0.01}},
+          "Benton": {"adds": {"players": ["Free Agent"], "value": 0.02}, "named_adds": [], "adds_left": 3}}
+    u = gt.with_choices(t, ch)
+    assert u.drops == {"Nick": ("Nick P5",)} and u.adds == {"Benton": ("Free Agent",)} and u.unresolved() == {}
+    k = u.known()[8]
+    assert k["Nick"]["drop"] == ["Nick P1", "Nick P5"] and k["Benton"]["add"] == ["Nick P1", "Free Agent"]
+    assert t.drops == {} and t.adds == {}                         # the checked trade is not changed
 
 
 def test_the_effective_date_is_the_horizons_window():

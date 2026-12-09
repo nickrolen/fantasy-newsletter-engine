@@ -242,7 +242,7 @@ function tradeCardOf(c) {
   const cell = (x) => ({ v: str(x?.v, 60), d: str(x?.d, 30), dir: str(x?.dir, 6), noise: str(x?.noise, 10), sub: str(x?.sub, 40) });
   return {
     head: str(c.head, 60) || "Trade priced", from: str(c.from, 60), cols: arr(c.cols, 2).map((x) => str(x, 40)),
-    sides: arr(c.sides, 2).map((x) => str(x)), drops: arr(c.drops, 2).map((x) => str(x)),
+    sides: arr(c.sides, 2).map((x) => str(x)), drops: arr(c.drops, 8).map((x) => str(x)),   // G2b: drops, adds, ≈, waits
     rows: arr(c.rows, 16).map((r) => ({ k: str(r?.k, 20), label: str(r?.label, 80), cells: arr(r?.cells, 2).map(cell) })),
     picks: arr(c.picks, 8).map((p) => ({ h: str(p?.h, 80), sub: str(p?.sub, 120),
       bars: arr(p?.bars, 6).map((b) => ({ k: str(b?.k, 20), p: str(b?.p, 10), w: str(b?.w, 10), h: str(b?.h, 400) })) })),

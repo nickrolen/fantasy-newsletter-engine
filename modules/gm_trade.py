@@ -20,14 +20,21 @@ THE GRAMMAR (one line; the manager whose GM asks first):
 
     Nick trade Benton: gives Pascal Siakam, 2027 1st; gets 2027 1st (Benton)
     Nick trade Benton: gives Siakam; gets Jalen Duren, Ausar Thompson; Nick drops Kevin Love
+    Nick trade Benton: gives Siakam, Kevin Love; gets Jalen Duren; Nick adds Ayo Dosunmu
     Nick trade Hayden: gives 2027 2nd (Nick), 2028 1st; gets 2027 1st (Garrett), 2028 1st (Hayden)
 
   - "gives" and "gets" are his side and the other side; both are required, each a comma list.
   - A player is named as typed (resolved by move_ledger.resolve_name: PlayerIndex, then a unique last
     name; never plain equality). A pick is "<draft year> <round> [(<original owner>)]": "2027 1st",
     "2027 3rd (Hayden)"; without an owner it is the giving side's own pick.
-  - "; <Manager> drops <player>[, ...]": the drop a roster over its active spots after the trade must
-    make (asked for, never chosen: V3 chooses drops; this prices a trade someone names).
+  - "; <Manager> drops <player>[, ...]": a drop a roster over its active spots after the trade makes.
+    Optional (G2b, Nick 12-08): a drop not named is CHOSEN by the engine (gm_trade_choice: the one that
+    costs that team least on its own Balanced value, on its roster after the trade). A named drop is
+    honoured, a protected keeper included (the card says so).
+  - "; <Manager> adds <player>[, ...]" (G2b): a free agent added into an open active spot the trade
+    leaves. Optional: an open spot the trade opens and no add names is FILLED by the engine with that
+    team's best free agent on its Balanced value (gm_trade_choice), within the window's adds
+    (roster_plan.window_adds); with none left the spot waits for the next window, as the plan's rule.
   - "trades" for "trade" and "round" after the ordinal are accepted; format_request writes neither.
 
 THE CHECKS (refused with the rule's words, nothing priced), all in check():
@@ -40,15 +47,19 @@ THE CHECKS (refused with the rule's words, nothing priced), all in check():
   pick (round past the draft's live rounds: draft_history.live_rounds); a pick the side doesn't own
   (gm_snapshot.draft_picks: config/TRADES.json's tracker); a draft the tracker doesn't hold, or one
   already made; past the trade deadline (yahoo_settings.trade_deadline: move_ledger.trade_deadline);
-  the roster after the trade over its active spots (league_structure: 15 active + 2 IL = 17) without the
-  named drops, or a drop named for a team that needs none, or more drops than it needs.
+  a drop named for a team that needs none, or more drops than it needs; an add that is not a free agent
+  at the window (on a roster, or claimed in the chat), named twice, or for a team with no open active
+  spot after the trade, or more adds than open spots (the adds left at the window: gm_trade_choice, which
+  reads the plan's budget). A team over its active spots with too few drops named is NOT refused (G2b):
+  Trade.need_drops says how many the engine chooses; Trade.fill_spots, how many open spots it fills.
 
 HOW IT IS PRICED (one definition each; nothing recounted):
   - two season passes, season_sim.run_season through the Cup, exactly the nightly's call (title_odds_run.
     run_pass's arguments: the tag record, the week's live-line seed, title_odds_run.line_anchors, the
     plan's clock): the BASELINE with the ledger's known moves (move_ledger.known_moves), the TRADE with
     the trade added as known moves at its window (advice_v2.merge_known; the ledger's own trade encoding:
-    a drop for the giver, an add for the getter -- move_ledger.known_moves -- plus the named drops). The
+    a drop for the giver, an add for the getter -- move_ledger.known_moves -- plus the drops and adds,
+    named or chosen: G2b's choices are made first, ONE pass on advice's inputs, gm_trade_choice). The
     draws are keyed by player, date and week (crn.py), so the two passes share every draw: a manager the
     trade does not touch scores bit-identically, a traded player carries his draws with him, and the
     changes are paired (common random numbers);
@@ -88,11 +99,13 @@ from typing import Callable, Mapping, Optional, Sequence
 from .gm_price import PriceRefused
 
 GRAMMAR = ("<Manager> trade <Manager>: gives <player or pick>[, ...]; gets <player or pick>[, ...]"
-           "[; <Manager> drops <player>[, ...]]")
+           "[; <Manager> drops <player>[, ...]][; <Manager> adds <player>[, ...]]")
 FORMS = (
     "Nick trade Benton: gives <player>, 2027 1st; gets 2027 1st (Benton)",
-    "Nick trade Benton: gives <player>; gets <player>, <player>; Nick drops <player>   (a roster over its "
-    "active spots names its drop)",
+    "Nick trade Benton: gives <player>; gets <player>, <player>; Nick drops <player>   (optional: a roster "
+    "over its active spots that names no drop has it chosen by the engine)",
+    "Nick trade Benton: gives <player>, <player>; gets <player>; Nick adds <player>   (optional: an open "
+    "spot the trade leaves that names no add is filled with the engine's best free agent)",
     "Nick trade Hayden: gives 2027 2nd, 2028 1st; gets 2027 1st (Garrett), 2028 1st   (picks: <draft year> "
     "<round> [(<original owner>)]; without an owner, the giving side's own)",
 )
@@ -100,6 +113,7 @@ NAME = r"[A-Za-z][A-Za-z .'-]*?"
 HEAD_RE = re.compile(rf"^\s*(?P<mgr>{NAME})\s+trades?\s+(?P<other>{NAME})\s*:\s*(?P<rest>.*)$", re.I)
 SIDE_RE = re.compile(r"^(?P<kind>gives|gets)\s+(?P<items>\S.*)$", re.I)
 DROPS_RE = re.compile(rf"^(?P<mgr>{NAME})\s+drops?\s+(?P<names>\S.*)$", re.I)
+ADDS_RE = re.compile(rf"^(?P<mgr>{NAME})\s+adds?\s+(?P<names>\S.*)$", re.I)
 PICK_RE = re.compile(r"^(?P<y>\d{4})\s+(?P<r>\d{1,2})(?P<suf>st|nd|rd|th)(?:\s+round)?"
                      rf"(?:\s*\(\s*(?P<o>{NAME})\s*\))?$", re.I)
 HAS_TRADE_RE = re.compile(rf"^\s*{NAME}\s+trades?\s+{NAME}\s*:", re.I)
@@ -152,6 +166,7 @@ class TradeRequest:
     gets: tuple
     drops: tuple = ()                 # ((manager, (names as typed)), ...) in the order typed
     text: str = field(default="", compare=False)
+    adds: tuple = ()                  # G2b: ((manager, (names as typed)), ...) in the order typed
 
 
 def _manager(typed: str, managers) -> str:
@@ -186,7 +201,7 @@ def parse(text: str, managers) -> TradeRequest:
     mgr, other = _manager(h["mgr"], managers), _manager(h["other"], managers)
     if mgr == other:
         raise _refuse(f"A trade needs two different managers, not {mgr} twice.")
-    sides, drops = {}, []
+    sides, drops, adds = {}, [], []
     for seg in [x.strip() for x in h["rest"].split(";")]:
         if not seg:
             raise _refuse(f"{text.strip()!r}: an empty part between semicolons.", forms=True)
@@ -196,8 +211,8 @@ def parse(text: str, managers) -> TradeRequest:
             if k in sides:
                 raise _refuse(f"`{k}` is given twice: list every item in one `{k}`, separated by commas.",
                               forms=True)
-            if drops:
-                raise _refuse("Put the drops after `gives` and `gets`.", forms=True)
+            if drops or adds:
+                raise _refuse("Put the drops and adds after `gives` and `gets`.", forms=True)
             items = [x.strip() for x in s["items"].split(",")]
             if any(not x for x in items):
                 raise _refuse(f"{seg!r}: an empty item between commas.", forms=True)
@@ -215,12 +230,25 @@ def parse(text: str, managers) -> TradeRequest:
                 raise _refuse(f"{who}'s drops are given twice: list them in one part.", forms=True)
             drops.append((who, names))
             continue
-        raise _refuse(f"{seg!r} is not `gives ...`, `gets ...` or `<Manager> drops ...`.", forms=True)
+        d = ADDS_RE.match(seg)
+        if d:
+            who = _manager(d["mgr"], managers)
+            if who not in (mgr, other):
+                raise _refuse(f"{who} is not in this trade: only {mgr} or {other} can have an add here.")
+            names = tuple(x.strip() for x in d["names"].split(","))
+            if any(not x for x in names) or any(PICK_RE.match(x) for x in names):
+                raise _refuse(f"{seg!r}: an add names players.", forms=True)
+            if any(w == who for w, _ in adds):
+                raise _refuse(f"{who}'s adds are given twice: list them in one part.", forms=True)
+            adds.append((who, names))
+            continue
+        raise _refuse(f"{seg!r} is not `gives ...`, `gets ...`, `<Manager> drops ...` or `<Manager> adds ...`.",
+                      forms=True)
     for k in ("gives", "gets"):
         if k not in sides:
             raise _refuse(f"Name what {mgr if k == 'gives' else other} gives: both `gives` and `gets` are "
                           "required.", forms=True)
-    return TradeRequest(mgr, other, sides["gives"], sides["gets"], tuple(drops), text.strip())
+    return TradeRequest(mgr, other, sides["gives"], sides["gets"], tuple(drops), text.strip(), tuple(adds))
 
 
 def format_request(req: TradeRequest) -> str:
@@ -228,6 +256,7 @@ def format_request(req: TradeRequest) -> str:
     it = lambda xs: ", ".join(x.text() if isinstance(x, Pick) else x for x in xs)
     parts = [f"gives {it(req.gives)}", f"gets {it(req.gets)}"]
     parts += [f"{m} drops {', '.join(ns)}" for m, ns in req.drops]
+    parts += [f"{m} adds {', '.join(ns)}" for m, ns in req.adds]
     return f"{req.manager} trade {req.other}: " + "; ".join(parts)
 
 
@@ -242,7 +271,7 @@ def seen_by(req: TradeRequest, manager: str) -> TradeRequest:
     flip = lambda xs: tuple(Pick(x.year, x.round, x.owner or req.other) if isinstance(x, Pick) else x for x in xs)
     gets = tuple(Pick(x.year, x.round, x.owner or req.manager) if isinstance(x, Pick) else x for x in req.gives)
     gives = flip(req.gets)
-    return TradeRequest(manager, req.manager, gives, gets, req.drops, req.text)
+    return TradeRequest(manager, req.manager, gives, gets, req.drops, req.text, req.adds)
 
 
 # =============================================================================
@@ -257,7 +286,8 @@ class TradeWorld:
     pick is its original team's); drafts: the draft years the tracker holds (the next draft first);
     live_rounds(year) -> int and picks_in_round(year, round) -> int (draft_history's);
     deadline, today (the league clock's date); active_spots, il_slots (league_structure); window_week,
-    window_day: the trade's Monday (rule 13)."""
+    window_day: the trade's Monday (rule 13); free_agents (G2b): the players a named add may be, the
+    free agents at the window (advice's pool: on nobody's roster, not claimed in the chat)."""
     managers: Sequence[str]
     rosters: Mapping[str, tuple]
     universe: Sequence[str]
@@ -271,6 +301,7 @@ class TradeWorld:
     il_slots: int
     window_week: int
     window_day: date
+    free_agents: Sequence[str] = ()
 
 
 @dataclass
@@ -287,15 +318,32 @@ class Trade:
     window_week: int
     window_day: date
     request: str
+    adds: Mapping[str, tuple] = field(default_factory=dict)     # G2b: each side's adds (named, then chosen)
+    need_drops: Mapping[str, int] = field(default_factory=dict)  # G2b: drops still to choose (check())
+    fill_spots: Mapping[str, int] = field(default_factory=dict)  # G2b: open spots the trade opens, no add named
+    chosen: Mapping = field(default_factory=dict)                # G2b: gm_trade_choice.choose's record
 
     def known(self) -> dict:
         """The trade as the roster plan's known moves at its window: a drop for the giver, an add for the
-        getter (move_ledger.known_moves' own encoding of a trade), plus each side's named drops."""
+        getter (move_ledger.known_moves' own encoding of a trade), plus each side's drops and adds (named,
+        or chosen by the engine: G2b). An add uses none of the window's stand-in budget (the plan's rule
+        for a known pickup): gm_trade_choice adds only as many as roster_plan.window_adds leaves."""
         out = {}
         for m, gets, gives in ((self.a, self.a_gets, self.b_gets), (self.b, self.b_gets, self.a_gets)):
-            out[m] = {"il_place": [], "drop": list(gives) + list(self.drops.get(m, ())), "add": list(gets),
-                      "il_activate": []}
+            out[m] = {"il_place": [], "drop": list(gives) + list(self.drops.get(m, ())),
+                      "add": list(gets) + list(self.adds.get(m, ())), "il_activate": []}
         return {int(self.window_week): out}
+
+    def unresolved(self) -> dict:
+        """{manager: drops still needed}: a side over its active spots whose drops are neither named nor
+        chosen yet. price() refuses such a trade (the plan's own activation rule would choose, on another
+        measure: never silently)."""
+        out = {}
+        for m, n in (self.need_drops or {}).items():
+            have = len((self.chosen.get(m) or {}).get("drops", {}).get("players", []))
+            if have < int(n):
+                out[m] = int(n) - have
+        return out
 
 
 def _res(typed: str, names, where: str) -> str:
@@ -333,6 +381,18 @@ def _players_of(m: str, typed: Sequence[str], tw: TradeWorld) -> list:
                           "Price it after he is activated, or ask Nick.")
         out.append(n)
     return out
+
+
+def _free_agent(typed: str, m: str, tw: TradeWorld) -> str:
+    """A named add (G2b), resolved among the free agents at the window; whose he is when he isn't one."""
+    try:
+        return _res(typed, list(tw.free_agents), f"(the free agents at the {tw.window_day:%m-%d} window)")
+    except TradeRefused:
+        who = _res(typed, tw.universe, "")
+        own = next((o for o in tw.managers if _in(who, list(tw.rosters[o][0]) + list(tw.rosters[o][1]))), None)
+        raise _refuse(f"{who} is not a free agent at the {tw.window_day:%a %m-%d} window"
+                      + (f" (he is {own}'s): {m} can add only a free agent." if own else
+                         ": claimed in the chat (rule 10), or not in Yahoo's player list.")) from None
 
 
 def _picks_of(giver: str, picks: Sequence, tw: TradeWorld) -> list:
@@ -384,7 +444,7 @@ def check(req: TradeRequest, tw: TradeWorld) -> Trade:
     allp = a_picks_given + b_picks_given
     if len(set(allp)) != len(allp):
         raise _refuse("The same pick is named twice in the trade.")
-    drops = {}
+    drops, adds, need, fill = {}, {}, {}, {}
     for m, gets, gives in ((a, b_gives, a_gives), (b, a_gives, b_gives)):
         act, il = tw.rosters[m]
         after = [n for n in act if not any(_same(n, g) for g in gives)] + list(gets)
@@ -396,21 +456,53 @@ def check(req: TradeRequest, tw: TradeWorld) -> Trade:
                 raise _refuse(f"{n} is named twice in {m}'s drops.")
             dd.append(n)
         over = len(after) - int(tw.active_spots)
-        if over > 0 and len(dd) < over:
-            need = over - len(dd)
-            raise _refuse(f"{m} would have {len(after) - len(dd)} players for {tw.active_spots} active spots after "
-                          f"the trade (a {tw.active_spots + tw.il_slots}-man roster, {tw.il_slots} of them IL slots; "
-                          f"{len(il)} in IL): {need} over. Name {'his drop' if need == 1 else f'his {need} drops'} "
-                          f"(`; {m} drops <player>`): the engine never chooses one.")
         if len(dd) > max(over, 0):
             raise _refuse(f"{m} needs {'no drop' if over <= 0 else f'{over} drop' + ('s' if over > 1 else '')} after "
                           f"the trade ({len(after)} for {tw.active_spots} active spots): "
                           f"{'leave his drops out' if over <= 0 else 'name only that many'}.")
+        typed_a = next((ns for w, ns in req.adds if w == m), ())
+        aa = []
+        for t in typed_a:
+            n = _free_agent(t, m, tw)
+            if any(_same(n, x) for x in aa):
+                raise _refuse(f"{n} is named twice in {m}'s adds.")
+            aa.append(n)
+        held = len(after) - len(dd)
+        open_ = int(tw.active_spots) - held
+        if aa and open_ <= 0:
+            raise _refuse(f"{m} has no open active spot after the trade ({held} for {tw.active_spots} active "
+                          "spots): an add needs one. Leave his adds out.")
+        if len(aa) > max(open_, 0):
+            raise _refuse(f"{m} has {open_} open active spot{'s' if open_ > 1 else ''} after the trade ({held} for "
+                          f"{tw.active_spots}): name at most that many adds.")
         if dd:
             drops[m] = tuple(dd)
+        if aa:
+            adds[m] = tuple(aa)
+        if over > len(dd):
+            need[m] = over - len(dd)                 # G2b: the engine chooses them (gm_trade_choice)
+        # G2b: the open spots THIS TRADE opens (he sends more players than he gets), less his named adds,
+        # are filled with the engine's best free agent; a spot open before the trade is the plan's, as ever
+        k = max(0, min(open_ - len(aa), len(gives) - len(gets) - len(aa)))
+        if k:
+            fill[m] = k
     return Trade(a=a, b=b, a_gets=tuple(b_gives), b_gets=tuple(a_gives),
                  a_picks=tuple(b_picks_given), b_picks=tuple(a_picks_given), drops=drops,
-                 window_week=int(tw.window_week), window_day=tw.window_day, request=format_request(req))
+                 window_week=int(tw.window_week), window_day=tw.window_day, request=format_request(req),
+                 adds=adds, need_drops=need, fill_spots=fill)
+
+
+def with_choices(trade: Trade, chosen: Mapping) -> Trade:
+    """The trade with the engine's choices (gm_trade_choice.choose) put in: each side's drops (named, then
+    chosen) and adds (named, then chosen), and the record (Trade.chosen) the card reads."""
+    drops = {m: tuple(v) for m, v in trade.drops.items()}
+    adds = {m: tuple(v) for m, v in trade.adds.items()}
+    for m, e in (chosen or {}).items():
+        if e.get("drops"):
+            drops[m] = tuple(drops.get(m, ())) + tuple(e["drops"]["players"])
+        if e.get("adds"):
+            adds[m] = tuple(adds.get(m, ())) + tuple(e["adds"]["players"])
+    return replace(trade, drops=drops, adds=adds, chosen=dict(chosen or {}))
 
 
 # =============================================================================
@@ -572,6 +664,11 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
     the money can't be priced."""
     import numpy as np
     from . import draft_values as dv
+    left = trade.unresolved()
+    if left:
+        raise _refuse("The drops a side over its active spots must make aren't chosen ("
+                      + ", ".join(f"{m}: {n}" for m, n in left.items()) + "): name them, or let the engine "
+                      "choose them (gm_trade_choice).")
     t0 = time.perf_counter()
     data.plan_now = now
     base, aft = run_passes(data, trade, seed=seed, sims=sims, statuses=statuses, tag_anchors=tag_anchors,
@@ -625,6 +722,9 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
         for n in ns:
             src = m if _keep(keep, m, n) is not None else next((o for o in keep if _keep(keep, o, n) is not None), m)
             players.append({"player": n, "from": m, "to": None, "dropped": True, "keep": _keep(keep, src, n)})
+    for m, ns in (trade.adds or {}).items():
+        for n in ns:                              # G2b: a free agent has no keep chance yet (the keeper watch's)
+            players.append({"player": n, "from": None, "to": m, "added": True, "keep": _keep(keep, m, n)})
     min_gp = dv.MIN_GP if min_gp is None else min_gp
     picks = []
     for to, frm, ps in ((trade.a, trade.b, trade.a_picks), (trade.b, trade.a, trade.b_picks)):
@@ -640,11 +740,18 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
             "gets": {trade.a: {"players": list(trade.a_gets), "picks": [p.text() for p in trade.a_picks]},
                      trade.b: {"players": list(trade.b_gets), "picks": [p.text() for p in trade.b_picks]}},
             "drops": {m: list(v) for m, v in trade.drops.items()},
+            "adds": {m: list(v) for m, v in (trade.adds or {}).items()},
+            "chosen": _chosen_public(trade.chosen),
             "teams": teams, "players": players, "picks": picks, "weeks": weeks,
             "sims": int(sims), "seed": int(seed),
             "noise": {"z": z, "title_floor": pfloor if rules is not None else None},
             "seconds": {"passes": round(t_pass, 2), "total": round(time.perf_counter() - t0, 2)},
             "_passes": (base, aft)}
+
+
+def _chosen_public(chosen) -> dict:
+    from .gm_trade_choice import public as _pub
+    return _pub(chosen)
 
 
 def _opponent(sp, w: int, m: str) -> Optional[str]:
@@ -689,7 +796,8 @@ def trade_world(ctx, window_week: int, window_day: date) -> TradeWorld:
                       live_rounds=lambda y: DH.live_rounds(season(y)),
                       picks_in_round=lambda y, r: DH.picks_in_round(season(y), int(r), NUM_TEAMS),
                       deadline=ml.trade_deadline(), today=ctx.now.date(), active_spots=int(spots),
-                      il_slots=int(il), window_week=int(window_week), window_day=window_day)
+                      il_slots=int(il), window_week=int(window_week), window_day=window_day,
+                      free_agents=list(ctx.inputs.pool))
 
 
 def window_of(ctx) -> tuple:
@@ -738,23 +846,31 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     ww, wday = window_of(ctx)
     tw = trade_world(ctx, ww, wday)
     trade = check(req, tw)
+    try:
+        rules = ag.NoiseRules.from_config()
+    except ag.GoalError:
+        rules = None
+    t_c = time.perf_counter()
+    if trade.need_drops or trade.fill_spots or trade.adds or trade.drops:
+        # G2b: the drops and fills the trade leaves to the engine, ONE pass on advice's inputs
+        # (gm_trade_choice), then the two season passes price the trade with them
+        from . import gm_trade_choice as gc
+        trade = with_choices(trade, gc.choose(ctx.inputs, trade, rules=rules))
+    t_choice = round(time.perf_counter() - t_c, 2)
     t1 = time.perf_counter()
     tag_row = tag_records.latest(ctx.base)
     statuses = tag_records.as_tags(tag_row)
     known_base = ml.known_moves(ctx.base, now=ctx.now) if ml.mode() == "on" else {}
     keep = {m: dict(st.keep) for m, st in ctx.inputs.managers.items()}
     lines = history_lines(ctx.base)
-    try:
-        rules = ag.NoiseRules.from_config()
-    except ag.GoalError:
-        rules = None
     from .data_loader import CURRENT_SEASON
     res = price(ctx.data, trade, seed=season_seed(ctx.base, int(ctx.data.current_week)),
                 sims=sims, statuses=statuses, tag_anchors=line_anchors(ctx.base),
                 known_base=known_base, now=ctx.now, keep=keep, lines=lines, picks_in_round=tw.picks_in_round,
                 next_draft=int(CURRENT_SEASON[:4]) + 1, rules=rules)
     res["seconds"]["context"] = t_ctx
-    res["seconds"]["checks"] = round(t1 - t0 - t_ctx, 2)
+    res["seconds"]["checks"] = round(t_c - t0 - t_ctx, 2)
+    res["seconds"]["choices"] = t_choice
     res["seconds"]["total"] = round(time.perf_counter() - t0, 2)
     res["as_of"] = ctx.now.isoformat(timespec="seconds")
     res["sources"] = {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
@@ -816,6 +932,40 @@ def _gets_line(m: str, g: dict, picks: list) -> str:
     return f"{m} gets " + (" + ".join(items) if items else "nothing")
 
 
+def move_lines(res: dict) -> list:
+    """G2b: each side's drops and adds as the card says them -- a named one plainly (a protected keeper's
+    noted), the engine's with why ("the drop that costs him least (Balanced)", "his best free agent
+    (Balanced)") and its runner-up when that is within the noise ("≈ X: 0.4% behind, within the noise"), and
+    an open spot left for the next window ("waits for Mon 12-21 (no week-8 add left)")."""
+    out = []
+    ch = res.get("chosen") or {}
+    for m in (res["a"], res["b"]):
+        e = ch.get(m) or {}
+        for kind, verb in (("drops", "drops"), ("adds", "adds")):
+            every = list((res.get(kind) or {}).get(m) or [])
+            picked = list((e.get(kind) or {}).get("players") or [])
+            named = [n for n in every if n not in picked]
+            if named:
+                prot = set(e.get("protected_named") or []) if kind == "drops" else set()
+                out.append(f"{m} {verb} " + ", ".join(n + (" (a protected keeper)" if n in prot else "")
+                                                      for n in named))
+            if picked:
+                one = len(picked) == 1
+                why = (("the drop that costs him least" if one else "the drops that cost him least")
+                       if kind == "drops" else ("his best free agent" if one else "his best free agents"))
+                out.append(f"{m} {verb} {', '.join(picked)}: {why} (Balanced)")
+                ru = e[kind].get("runner_up") or {}
+                if ru.get("within"):
+                    out.append(f"≈ {', '.join(ru['players'])}: {_pct(ru['gap'])} behind, within the noise")
+        wt = e.get("waits")
+        if wt:
+            n = int(wt["spots"])
+            when = f"for {_md(wt['until'])}" if wt.get("until") else "(no window left this season)"
+            out.append(f"{m}'s open spot{'s' if n > 1 else ''} wait{'' if n > 1 else 's'} {when} "
+                       f"(no week-{wt['week']} add left)")
+    return out
+
+
 def card(res: dict) -> dict:
     """The result card's strings (the mock, 12-08): the head, the window, the two sides, the two-column table
     (title odds, expected money both pots, win % for the two weeks, each traded player's keep chance), the
@@ -823,7 +973,7 @@ def card(res: dict) -> dict:
     a, b = res["a"], res["b"]
     cols = [a, b]
     sides = [_gets_line(m, res["gets"][m], res["picks"]) for m in cols]
-    drops = [f"{m} drops {', '.join(ns)}" for m, ns in (res.get("drops") or {}).items()]
+    drops = move_lines(res)
     rows = []
 
     def cell(x, fmt, chg):
@@ -847,9 +997,10 @@ def card(res: dict) -> dict:
         rows.append({"k": f"wk{w}", "label": f"Win % wk {w}", "cells": cells})
     for p in res["players"]:
         cells = [{"v": "", "d": "", "dir": "", "noise": ""} for _ in cols]
-        cells[cols.index(p["from"])] = {"v": _pct(p["keep"], k=0) if p["keep"] is not None else "—",
-                                        "d": "", "dir": "", "noise": ""}
-        lab = f"Keep chance: {p['player']}" + (" (dropped)" if p.get("dropped") else "")
+        cells[cols.index(p["from"] if p.get("from") is not None else p["to"])] = {
+            "v": _pct(p["keep"], k=0) if p["keep"] is not None else "—", "d": "", "dir": "", "noise": ""}
+        lab = f"Keep chance: {p['player']}" + (" (dropped)" if p.get("dropped") else "") + \
+            (" (added)" if p.get("added") else "")
         rows.append({"k": "keep", "label": lab, "cells": cells})
     noisy = [r["label"] for r in rows if any(c.get("noise") for c in r["cells"])]
     picks = []

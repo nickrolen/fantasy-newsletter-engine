@@ -51,7 +51,7 @@ Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rul
     - **A pick is traded only for a pick, in equal numbers each way:** one pick for one pick, two for two. Two picks for one is not allowed.
     - **Players can ride along with an equal pick swap:** a 1st plus a player for a 1st is allowed.
     - **A pick is never added to a player-only trade:** a player for a player plus a pick is not allowed (the picks wouldn't be equal).
-  - **A trade price** (the hub GM's, G2) shows, for both teams from the Monday the trade takes effect: title odds, expected money (both pots), win % for the next two weeks and each traded player's keep chance; and each traded pick's draft-slot odds with what that slot has brought back. **Picks are never folded into the odds or the money.**
+  - **A trade price** (the hub GM's, G2) shows, for both teams from the Monday the trade takes effect: title odds, expected money (both pots), win % for the next two weeks and each traded player's keep chance; and each traded pick's draft-slot odds with what that slot has brought back. **Picks are never folded into the odds or the money.** A team the trade puts over its 15 active spots has its drop chosen by the engine (the one that costs it least on its Balanced value, the trade applied), and an open spot the trade leaves is filled with that team's best free agent on the same measure (within that week's adds; with none left the spot waits for the next window); a drop or add the trade names is priced as named (G2b).
 
 ## Drafts and keepers
 - **Keepers:** 6 each this season (already chosen). **Next season (2027-28): 5 each, and 6 for this season's Cup winner** (weeks 22–23). Keepers sit at the end of the draft.
