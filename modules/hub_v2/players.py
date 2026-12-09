@@ -627,6 +627,12 @@ def build(base, payload: dict, ctx: dict) -> tuple:
                 g = r["grades"][attr]
                 cells.append({"t": g["letter"] or DASH, "k": letter_rank(g["letter"], bands)})
         row["cmp"] = cells
+        # HUB-B (4a5 s.8): the minutes-trend tag, the card's chip (ratings.minutes_tags: off, the
+        # ratings carry no "minutes_tag" and the row no "mtag"; a reading with no tag, none)
+        mt = (r or {}).get("minutes_tag")
+        if mt and mt.get("text"):
+            row["mtag"] = {"text": str(mt["text"]), "kind": str(mt["tag"]),
+                           "n": f"{float(mt['last_mpg']):.1f} vs {float(mt['before_mpg']):.1f} min"}
         # 4a4 s.3: the archetype ("arch" only when enabled; else "arch_off", never printed)
         a = (r or {}).get("archetype")
         if a is not None:

@@ -23,10 +23,10 @@ from __future__ import annotations
 import json
 
 from .text import clean, colh, colh_btn
-from . import page_advice, page_grid
+from . import page_advice, page_grid, pager
 _tagc = page_advice._tagc                     # (BX1's names-over-chips test reads it here)
 
-TAP_CLASSES = ("v2-mkcell", "v2-mvchip") + page_advice.TAP_CLASSES + page_grid.TAP_CLASSES
+TAP_CLASSES = ("v2-mkcell", "v2-mvchip") + page_advice.TAP_CLASSES + page_grid.TAP_CLASSES + pager.TAP_CLASSES
 DOT = " \u00b7 "
 
 CSS = """
@@ -66,6 +66,7 @@ CSS = """
 """
 
 CSS += page_grid.CSS + page_advice.CSS          # AR1: the grid, the Advice page
+CSS += pager.CSS                                # HUB-B: the page buttons under Available's tables
 
 JS = r"""
 // 4c3: the Market tab -- the free agents' filters and sort, the moves' team
@@ -99,7 +100,8 @@ function mkFilter(){
       if(MK.h&&t.getAttribute('data-h')!=='1'){ok=false;}
       if(MK.fit&&(' '+t.getAttribute('data-fit')+' ').indexOf(' '+MK.fit+' ')<0){ok=false;}
       if(MK.light&&VIEWER&&(' '+(t.getAttribute('data-light')||'')+' ').indexOf(' '+VIEWER+' ')<0){ok=false;}
-      t.hidden=!ok;if(ok&&vis){any=true;}}}
+      t.hidden=!ok;if(ok&&vis){any=true;}}
+    pgShow(tbs[b],1);}                            // HUB-B: a filter goes back to page 1
   var n=document.getElementById('mk-fa-none');if(n){n.hidden=any;}
   var f=document.querySelector('[data-mkfit]');if(f){f.hidden=!MK.fit;}
 }
@@ -121,7 +123,10 @@ function mkRoute(){
   if(qi>=0){h.slice(qi+1).split('&').forEach(function(kv){var p=kv.split('=');q[p[0]]=decodeURIComponent(p[1]||'');});}
   MK.fit=q.fit||'';
   if(q.pos!==undefined){mkPos(q.pos);}
-  if(q.r){mkRange(q.r,false);}else{mkFilter();}
+  // HUB-B: the shown range (the default's too) is a part when published: opened here
+  var v=document.querySelector('[data-section="available"] div[data-mkrange]:not([hidden])');
+  var r=q.r||MK.r||(v?v.getAttribute('data-mkrange'):'');
+  if(r){mkRange(r,false);}else{mkFilter();}
 }
 // PF1: ?pos=C (Team > Roster's "what would fix it"): the Position filter set from the route;
 // "PG,SG" (a tie) is one choice, "PG or SG", added to the select
@@ -163,6 +168,7 @@ document.addEventListener('change',function(e){
 });
 """
 JS += page_grid.JS + page_advice.JS             # AR1
+JS += pager.JS                                  # HUB-B: the page buttons
 
 
 def _team_link(t: dict, cls: str = "") -> str:
@@ -211,9 +217,12 @@ def range_table(t: dict, default: bool) -> str:
     """5d2 s.4: one range's Available table: Proj pts and Games over the range,
     the games per fantasy week (tap a count for its days), and the sorts as
     columns. The default range's table is the page's #mk-fa; the others are
-    lazy parts (publish.market_range_files)."""
+    lazy parts (publish.market_range_files). HUB-B (Nick, 12-08): every row
+    the range lists (50), PER (10) a page, the page buttons under the table
+    (hub_v2/pager.py); rows past page 1 carry data-pgoff."""
     tid = ' id="mk-fa"' if default else ""
-    o = [f'<div class="v2-scroll"><table class="lh-table v2-mk-fa"{tid} data-mkt="{clean(t["key"])}" data-sort="pts" '
+    o = [f'<div data-pgbox><div class="v2-scroll"><table class="lh-table v2-mk-fa"{tid} data-mkt="{clean(t["key"])}" '
+         f'data-pg="{pager.PER}" data-sort="pts" '
          f'data-dir="1" data-orders=\'{clean(t["orders_json"])}\'><thead><tr><th>{colh_btn("market", "name", "Player")}</th>']
     o.append('<th data-k="vtv" class="v2-vu"><button type="button" class="v2-tap" data-sort="vtv"'   # 5e
              f'{colh("market", "vtv")}>Value to you<span class="v2-arrow"></span></button></th>')
@@ -231,11 +240,11 @@ def range_table(t: dict, default: bool) -> str:
         o.append(f'<th data-k="{k}"><button type="button" class="v2-tap" data-sort="{k}"{colh("market", k)}>'
                  f'{clean(lab)}<span class="v2-arrow"></span></button></th>')
     o.append("</tr></thead><tbody>")
-    for i in t["default_rows"]:
+    for pos, i in enumerate(t["default_rows"]):
         r = t["rows"][i]
         c = r["cells"]
         vu = r.get("vu")
-        o.append(f'<tr data-i="{i}" data-h="{r["h"]}" data-pos="{clean(r["pos"])}" data-fit="{clean(r["fit"])}" '
+        o.append(f'<tr data-i="{i}"{pager.off(pos)} data-h="{r["h"]}" data-pos="{clean(r["pos"])}" data-fit="{clean(r["fit"])}" '
                  f'data-light="{clean(r.get("light") or "")}">'
                  f'<td>{_name(r)}<span class="lh-sub">{clean(r["sub"])} {_chips(r["chips"])}</span></td>'
                  '<td class="lh-num v2-vu">' + (DASH_HTML if not vu else "".join(
@@ -244,7 +253,8 @@ def range_table(t: dict, default: bool) -> str:
                  + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[:3])
                  + '<td><span class="v2-mk-cells">' + "".join(_cell(g, r["name"]) for g in r["games"]) + "</span></td>"
                  + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[3:]) + "</tr>")
-    o.append(f'</tbody></table></div><div class="lh-table-note">{clean(t["note"])}</div>')
+    o.append(f'</tbody></table></div>{pager.nav_html(len(t["default_rows"]))}</div>'
+             f'<div class="lh-table-note">{clean(t["note"])}</div>')
     return "".join(o)
 
 
@@ -279,8 +289,9 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
     for t in rg["tabs"]:
         on = t["key"] == rg["default"]
         ref = parts.get(t["key"])
-        if ref is not None and not on:
-            o.append(f'<div data-mkrange="{clean(t["key"])}" hidden data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'>'
+        if ref is not None:                       # HUB-B: the default range is a part too (mkRoute opens it)
+            o.append(f'<div data-mkrange="{clean(t["key"])}"{"" if on else " hidden"} '
+                     f'data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'>'
                      '<p class="v2-part-load v2-pad">Opening&hellip;</p></div>')
         else:
             o.append(f'<div data-mkrange="{clean(t["key"])}"{"" if on else " hidden"}>{range_table(t, on)}</div>')

@@ -259,7 +259,8 @@ def test_published_groups_and_ranges_are_lazy_parts(tmp_path):
                       iterations=1000, terms=TH.TERMS, now=TH.GEN, strict_issues=False)
     assert set(rep["players_parts"]) == {"value", "season", "form", "box", "schedule", "health", "market", "career",
                                          "all"}
-    assert rep["market_range_parts"] and "next3" not in rep["market_range_parts"]     # the default stays inline
+    # HUB-B (12-09): the default range is a part too (50 rows; opened when Market is shown)
+    assert rep["market_range_parts"] and "next3" in rep["market_range_parts"]
 
 
 # ----------------------------------------------------------------- s.4 Market ranges

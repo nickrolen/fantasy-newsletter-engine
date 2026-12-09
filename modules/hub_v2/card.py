@@ -339,6 +339,8 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
             "prov": bool(row.get("prov")),
             "dur_dir": (row.get("dur_d") or {}).get("dir", ""),
             "ovr_note": row["ovr_note"], "arch": row.get("arch")}
+    if row.get("mtag"):                          # HUB-B (4a5 s.8): the minutes chip; off, no key
+        hero["mtag"] = dict(row["mtag"])
 
     # ---------------------------------------------------------------- season
     comps = card.get("season_comps") or {}

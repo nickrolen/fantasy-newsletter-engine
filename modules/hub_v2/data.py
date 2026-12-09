@@ -817,7 +817,12 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              ("last", "cards"),                  # last week's matchup pages (~16 KB; a 14-day week ~2x)
              ("next_week", "cards"),             # next week's matchup previews (~2.5 KB)
              ("roster_cols", "cols"),            # the team pages' roster columns (~4 KB)
-             ("front", "teams"))                 # FO1: Teams > Front office, every team (~10 KB)
+             ("front", "teams"),                 # FO1: Teams > Front office, every team (~10 KB)
+             # HUB-B (12-09, HB1's proposal): Value to you, every listed free agent for every
+             # manager (~32 KB at Market's 50 rows a range). Read inside the build (Market's
+             # ranges, the Players groups) before players_file cuts it, and after
+             # attach_players (the page's builder, gm_pack.load_hub)
+             ("fa_value", "values"))
 # HB1 (12-07, the payload back under its headroom guard again): v2's own
 # top-level keys that ride in the side file too, under their bare name. The
 # same rule as SIDE_KEYS: no reader but the page's builder after

@@ -577,7 +577,7 @@ def real_with_ledger(request):
     now = league_now()
     league_state.skip_if_actuals_behind()   # H51: a cache a day behind is normal
     try:
-        base = hs.build(ROOT, now=now, allow_engine_mismatch=True)
+        base = hs.build(ROOT, now=now, allow_engine_mismatch=True, v1_keys=True)
     except (hs.HubInputError, player_actuals.ActualsError) as e:
         mp.undo()
         pytest.skip(f"the hub's real inputs are not current today ({e})")
@@ -602,7 +602,7 @@ def real_with_ledger(request):
     if request.param == "on":
         mp.setattr(ml, "mode", lambda cfg=None: "on")
     try:
-        led = hs.build(ROOT, now=now, allow_engine_mismatch=True)
+        led = hs.build(ROOT, now=now, allow_engine_mismatch=True, v1_keys=True)
     finally:
         mp.undo()
     return {"base": base, "led": led, "fa": fa[0], "stash": stash[0], "drop_n": drop_n, "drop_h": drop_h,

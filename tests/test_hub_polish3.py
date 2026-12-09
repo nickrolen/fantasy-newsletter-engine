@@ -704,20 +704,28 @@ def real_payload():
 @pytest.mark.real
 def test_real_views_for_every_card_this_week_and_last(real_payload):
     p, _data = real_payload
+    from modules import hub_version
+    v1 = hub_version.version() == "v1"       # HUB-B: under v2 the chart views and power.chart aren't built
     ids = {v["id"] for v in p["matchup_views"]}
     for c in p["matchups"]["cards"]:
-        assert set(c["views"]) == {"sum", "win", "flow"} and set(c["views"].values()) <= ids
+        assert set(c["views"]) == {"sum", "win", "flow"}
+        assert set(c["views"].values()) <= ids if v1 else c["views"]["sum"] in ids
     if p["week"] > 1:
         last = p["matchups"]["last"]
-        assert last and all(set(c["views"].values()) <= ids for c in last["cards"])
+        assert last and all((set(c["views"].values()) <= ids) if v1 else (c["views"]["sum"] in ids)
+                            for c in last["cards"])
         assert all(c["result"].startswith("Final") for c in last["cards"])
     for v in p["matchup_views"]:
         if v["kind"] == "chart":
+            assert v1
             _all_strings(v["chart"])
         else:
             assert v["paras"] and all(isinstance(x["text"], str) and x["text"] for x in v["paras"])
-    _all_strings(p["power"]["chart"])
-    assert p["power"]["chart_title"] == "Title odds"
+    if v1:
+        _all_strings(p["power"]["chart"])
+        assert p["power"]["chart_title"] == "Title odds"
+    else:
+        assert "chart" not in p["power"] and "chart_title" not in p["power"] and "grid" not in p
     assert len(json.dumps(p)) < 400_000
 
 

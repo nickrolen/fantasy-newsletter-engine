@@ -297,7 +297,9 @@ def states_for(page, route):
         s.querySelectorAll('[data-pgrp]').forEach(b=>out.push(['pgrp', b.getAttribute('data-pgrp')]));
         if(s.querySelector('[data-pgroup="box"]')) out.push(['boxv','tot']);
         const r=s.querySelector('[data-section="available"]')?s.querySelector('select[data-mkr]'):null;
-        if(r){[...r.options].forEach(o=>out.push(['mkr', o.value]));}
+        if(r){[...r.options].forEach(o=>out.push(['mkr', o.value]));
+          // HUB-B: Available's page buttons (the default range's page 2 and its last page)
+          out.push(['mkpg','2']); out.push(['mkpg','last']);}
         // AR1: Advice -- each team's chips (one goal each), its first move opened, a day of the grid
         // tapped; a pinned compare; another team through "Other teams"
         const sh=s.querySelector('[data-ar-shell]');
@@ -326,6 +328,9 @@ APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')]
     setTimeout(()=>{const b=s.querySelector('[data-pgroup="box"] [data-boxv="tot"]'); if(b) b.click();},300);}
   else if(k==='mkr'){seg('market','available'); const x=s.querySelector('select[data-mkr]'); x.value=p;
     x.dispatchEvent(new Event('change',{bubbles:true}));}
+  else if(k==='mkpg'){seg('market','available');
+    const bs=[...s.querySelectorAll('[data-mkrange]:not([hidden]) [data-pgb]')];
+    const b=p==='last'?bs[bs.length-1]:bs.find(x=>x.getAttribute('data-pgb')===p); if(b) b.click();}
   else if(k==='archip'||k==='arday'||k==='arcmp'||k==='arteam'){seg('market','advice');
     const T=()=>s.querySelector('[data-ar-shell] [data-ar-team]:not([hidden])');
     if(k==='arteam'){const x=T()&&T().querySelector('select[data-ar-other]'); if(x){x.value=p;

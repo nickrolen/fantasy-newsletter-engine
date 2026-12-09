@@ -613,6 +613,12 @@ def test_real_grid_tabs_are_the_rest_of_this_week_and_next_week(real):
     today = real["now"].date()
     if p["week"] + 1 not in wk:      # H51: a calendar edge (week 23, the season's last)
         pytest.skip(f"week {p['week']} is the season's last: there is no next week's tab to check")
+    if "grid" not in p:
+        # HUB-B (HB1 decision 2): under hub.version "v2" the payload carries no v1 grid; its
+        # tabs (which v2 reads) are checked on a v1_keys build in test_hub_fa_moves
+        from modules import hub_version
+        assert hub_version.version() == "v2"
+        pytest.skip("hub.version v2: the payload carries no v1 grid (HUB-B)")
     this, nxt = p["grid"]["tabs"]
     assert [d["date"] for d in this["days"]] == [d.isoformat() for d in wk[p["week"]] if d >= today]
     assert [d["date"] for d in nxt["days"]] == [d.isoformat() for d in wk[p["week"] + 1]]

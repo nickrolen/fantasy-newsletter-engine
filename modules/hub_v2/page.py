@@ -1637,6 +1637,7 @@ function sortTable(tbl,key){
     for(var j=0;j<ord.length;j++){var r=rows[String(ord[j])];if(r){bodies[b].appendChild(r);}}
   }
   tbl.setAttribute('data-sort',key);tbl.setAttribute('data-dir',String(dir));
+  if(tbl.hasAttribute('data-pg')){pgShow(tbl,1);}            // HUB-B: a sort goes back to page 1
   var ths=tbl.querySelectorAll('th[data-k]');
   for(var t=0;t<ths.length;t++){
     var on=ths[t].getAttribute('data-k')===key,ar=ths[t].querySelector('.v2-arrow');

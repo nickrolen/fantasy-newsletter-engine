@@ -547,6 +547,16 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
     monkeypatch.setattr(hub_publish, "hub_salt", lambda base, create=True: SALT)
     live = tmp_path / "live"
     terms = hub_publish.scan_terms(ROOT)
+    if "grid" not in p:
+        # HUB-B (HB1 decision 2): built under hub.version "v2", the payload carries none of the current
+        # page's own keys (grid, power.chart, the chart views), so the way back rebuilds the payload
+        # under v1 first, as a stored payload always needed (store_v2). The same directory v1 -> v2 -> v1
+        # is test_v1_to_v2_to_v1_publishes_the_old_page_byte_identical; here, the new hub, live
+        assert hub_version.version() == "v2" and "chart" not in p["power"]
+        v2pub.build(ROOT, pub, PASS, salt=SALT, out_dir=live, live=True, iterations=1000, terms=terms,
+                    cards=cards, pictures=pics)
+        assert any(f.startswith("parts/") for f in _files(live))
+        return
     reset()
     hub_publish.build(ROOT, p, PASS, terms=terms, iterations=1000, cards=cards, out_dir=live)
     first = _files(live)

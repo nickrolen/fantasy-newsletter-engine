@@ -61,7 +61,9 @@ encrypted parts too (parts/<sha16>.enc, content-keyed, opened by HUB.part):
         (team_pictures.SMALL_PX, 72: the largest inline TeamMark at 2x); the
         team page's 72 mark carries data-pic, opened with the page
     the title-odds chart (League > Standings: league_files "odds")
-    Market > Moves' older budget weeks (market_files; "Show older weeks")
+    Market > Moves' older budget weeks (market_files; "Show older weeks"),
+    and Market > Available's range tables, the default range's too (HUB-B:
+    opened when Market is first shown)
     BX1: the matchup Box score (each matchup's frame and each banked night)
         and the Matchups week picker's finished weeks (box_files; the refs
         ride in the matchup pages' Box score panes and on the picker)
@@ -279,12 +281,13 @@ def market_files(vm: dict, root_key: bytes, terms=()) -> tuple:
         rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
         files[rel] = blob
         refs["moves_older"] = {"file": rel, "key": hub_crypto.b64(k)}
-    # 5d2 s.4: each range but the default, one encrypted part (opened when picked)
+    # 5d2 s.4: each range, one encrypted part (opened when picked). HUB-B (12-09): the
+    # default range too (50 rows; opened when Market is first shown), so the first load
+    # carries none of Available's rows
     rg = (((vm.get("market") or {}).get("available") or {}).get("ranges")) or {}
     for t in rg.get("tabs") or []:
-        if t["key"] == rg.get("default"):
-            continue
-        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": page_market.range_table(t, False)}), terms)
+        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": page_market.range_table(
+            t, t["key"] == rg.get("default"))}), terms)
         rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
         files[rel] = blob
         refs.setdefault("ranges", {})[t["key"]] = {"file": rel, "key": hub_crypto.b64(k)}

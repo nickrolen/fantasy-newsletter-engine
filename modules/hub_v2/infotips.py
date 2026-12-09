@@ -63,6 +63,9 @@ TIPS = {
     "archetype": ("Archetype",
                   "What kind of player he is over his last three seasons and this one. The grades below are "
                   "this season only."),
+    # HUB-B (4a5 s.8): the card's minutes chip (ratings.minutes_tags; its last_games is 5)
+    "minutes_tag": ("Minutes trend",
+                    "Minutes per game over his last 5 games against his earlier games this season."),
     "grade_durability": ("Durability",
                          "How often he plays when his team does, this season and his last three in the league. "
                          "It shows after 16 team games."),

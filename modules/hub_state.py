@@ -340,8 +340,11 @@ def shown_record(latest: dict, manager: str) -> str:
 
 
 def build_power(base: Path, data, managers, keeper_watch: dict, week: int, adds: dict,
-                budget: int, season_config: dict, cup_weeks: list) -> tuple:
-    """(the power block, the build_power_rankings rows it was ordered by)."""
+                budget: int, season_config: dict, cup_weeks: list, *, chart: bool = True) -> tuple:
+    """(the power block, the build_power_rankings rows it was ordered by).
+    chart=False (HUB-B, HB1 decision 2: hub.version "v2"): no "chart" or
+    "chart_title" -- the current page's title-odds chart, which no v2 reader
+    reads (v2 draws League's own, hub_v2.data), is not built."""
     from .report_builder import build_power_rankings
     from .data_loader import MANAGER_TO_TEAM
     tor, latest, prev = title_odds_inputs(base, data, managers)
@@ -375,9 +378,10 @@ def build_power(base: Path, data, managers, keeper_watch: dict, week: int, adds:
     block = {"kind": kind, "label": ODDS_LABEL[kind], "rows": rows, "run_id": latest["run_id"],
              "as_of": f"{ODDS_LABEL[kind]} as of {_clock_text(as_of)}",
              "note": note + f" Adds are this week's, out of {budget}, and count chat claims in the "
-                           "week they were made. " + pf["note"],
-             "chart_title": TITLE_CHART_LABEL,
-             "chart": title_chart(base, data, season_config, cup_weeks)}
+                           "week they were made. " + pf["note"]}
+    if chart:
+        block["chart_title"] = TITLE_CHART_LABEL
+        block["chart"] = title_chart(base, data, season_config, cup_weeks)
     return block, ranked
 
 
@@ -1213,7 +1217,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
           previous_engine_ok: bool = False,
           archive_index: dict = None, echo=print, night: str = "build", night_out: dict = None,
           nba_report: dict = None, returns: dict = None, cards_out: dict = None, ratings_out: dict = None,
-          players_out: dict = None, awards_out: dict = None, mvp_odds_blob: dict = None) -> dict:
+          players_out: dict = None, awards_out: dict = None, mvp_odds_blob: dict = None,
+          v1_keys: bool = None) -> dict:
     """The hub's payload. night (Step 3a): "build" builds the matchup
     paragraph (the nightly run, and a desk build); "reuse" shows the nightly
     run's stored one (a refresh, a pre-tip run). night_out, when given, gets
@@ -1237,7 +1242,12 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     players_out (4c2), when given, gets the new hub's Players file
     (hub_v2.data.players_file: v2.players, stamped with this payload): the
     payload itself never holds v2.players. Write it with write_players(base,
-    ...); the v2 page's builder reads it back (attach_players)."""
+    ...); the v2 page's builder reads it back (attach_players).
+    v1_keys (HUB-B, HB1 decision 2): build the current (v1) page's own keys
+    (power.chart and chart_title, grid, the matchup chart views,
+    advice_empty). None (the default): only under hub.version "v1"; under
+    "v2" no v2 reader reads them (store_v2 used to drop them). A test that
+    checks the v1 keys on a real build passes True."""
     base = Path(base_path)
     from .league_clock import league_now
     from .data_loader import (load_all_data, MANAGERS, MANAGER_TO_TEAM, PlayerIndex,
@@ -1333,8 +1343,14 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     # the ledger's count: a claim is used the moment it is posted (rule 12);
     # one function for the hub and the weekly report (5g s.1)
     adds = ml.counted_adds(base, sched, week, lv, ledger_mode=ledger_mode)
+    # HUB-B (HB1 decision 2): under hub.version "v2" the current (v1) page's own keys are
+    # not built -- power.chart, grid, the matchup chart views, advice_empty (V2_UNREAD and
+    # the views store_v2 cut; no v2 reader reads them). "v1" builds them, as before.
+    if v1_keys is None:
+        from . import hub_version
+        v1_keys = hub_version.version(base) == "v1"
     power, ranked = build_power(base, data, managers, kw, week, adds, budget,
-                                _LEAGUE_CONFIG["season"], cup_weeks())
+                                _LEAGUE_CONFIG["season"], cup_weeks(), chart=v1_keys)
     actuals = pa.load(base)
     first_day = date.fromisoformat(actuals["first_day"])
     joined, jfail = joined_dates(base, rosters, sched, first_day.isoformat())
@@ -1642,7 +1658,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                    "engine_note": engine_note,
                    "closing_note": closing_note},
         "matchups": build_matchups(line, mviews),
-        "matchup_views": mviews["views"],
+        "matchup_views": (mviews["views"] if v1_keys else           # HUB-B: v2 reads the Summary views only
+                          [v for v in mviews["views"] if v.get("kind") != "chart"]),
         "power": power,
         "rosters": roster_blocks,
         "grid": grid,
@@ -1662,6 +1679,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                     "il_slots": "data/IL_SLOTS.json",
                     "ledger": f"config/MOVE_LEDGER.json ({ledger_mode} mode)"},
     }
+    if not v1_keys:                          # HUB-B: the current page's own keys (see build_power's call)
+        del payload["grid"], payload["advice_empty"]
     # 4c1: the ratings (modules/ratings: OVR, POT, the grades) on this build's
     # own inputs. They fail softly until the switch-over, like v2: an error is
     # recorded (ratings_out, the run's "ratings" block) and the build goes on.

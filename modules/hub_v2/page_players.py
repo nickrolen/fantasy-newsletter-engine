@@ -438,11 +438,27 @@ def _hero_html(cv: dict, ids, tcls: str) -> str:
         o.append('<div class="pc-arch"><span class="v2-chiprow"><span class="v2-arch-h">'
                  f'{clean(a["label"])}</span>' + ('<span class="v2-preview">Preview</span>' if a["preview"] else "")
                  + f'{_info(ids, "archetype")}</span>'
-                 + (f'<span class="pc-archk">{clean(a["kw"])}</span>' if a["kw"] else "") + "</div>")
+                 + (f'<span class="pc-archk">{clean(a["kw"])}</span>' if a["kw"] else "") + _mtag_html(h, ids)
+                 + "</div>")
+    elif h.get("mtag"):                          # HUB-B: the minutes chip with no archetype
+        o.append('<div class="pc-arch">' + _mtag_html(h, ids) + "</div>")
     o.append(f'<div class="pc-photo v2-hs" data-photo-slot="1" data-photo-kind="{clean(h.get("photo") or "none")}" '
              f'role="img" aria-label="{clean(h["name"])}"><span class="v2-ini" aria-hidden="true">'
              f'{clean(h["ini"])}</span></div></section>')
     return "".join(o)
+
+
+def _mtag_html(h: dict, ids) -> str:
+    """HUB-B (4a5 s.8): the minutes-trend chip beside the archetype's tags
+    ("Minutes up", "Role breakout", "Minutes down"), its numbers (last 5
+    games' minutes per game vs his earlier games') and its InfoTip. "" when
+    he has none (or ratings.minutes_tags is off)."""
+    m = h.get("mtag")
+    if not m:
+        return ""
+    return (f'<span class="v2-chiprow pc-mtagrow"><span class="pc-mtag" data-mtag="{clean(m["kind"])}">'
+            f'{clean(m["text"])}</span><span class="pc-mtagn">{clean(m["n"])}</span>'
+            f'{_info(ids, "minutes_tag")}</span>')
 
 
 def _tile(label: str, value: str, d: str, ddir: str, ids, tipkey: str, main: bool = False, extra: str = "",
@@ -695,6 +711,8 @@ CARD_CSS = """
 .pc-arch .v2-arch-h{color:var(--ink-on-dark)}
 .pc-archk{font-size:var(--type-small-size);font-weight:700;color:var(--ink-on-dark-2)}
 .pc-arch .lh-info button{color:var(--ink-on-dark)}
+.pc-mtag{display:inline-flex;align-items:center;background:var(--surface);color:var(--ink);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-10);font-size:var(--type-small-size);font-weight:800}
+.pc-mtagn{font-size:var(--type-small-size);font-weight:700;color:var(--ink-on-dark-2);font-variant-numeric:tabular-nums}
 .pc-photo{position:absolute;right:0;bottom:0;z-index:1;width:calc(var(--headshot-hero) + var(--space-24) * 2);height:calc(var(--headshot-hero) + var(--space-24) * 2);display:flex;align-items:flex-end;justify-content:center}
 .pc-photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
 .pc-photo[data-photo-kind="framed"],.pc-photo[data-photo-kind="none"]{right:var(--space-16);bottom:var(--space-16);width:var(--headshot-feature);height:var(--headshot-feature);border-radius:var(--radius-14);overflow:hidden;background:var(--team-tint);box-shadow:0 0 0 var(--space-2) var(--team-tint);align-items:center}
