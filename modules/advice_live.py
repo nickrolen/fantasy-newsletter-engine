@@ -2071,9 +2071,10 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     claim_left = (claim_adds_left(base_path, now, data, hz, advice, [g.weeks[0] for g in claims])
                   if claims else {})
     n_opt = options_n()
+    pk_rules = ag.PackageRules.from_config()              # AR4: "adds to use"
     res = ag.price_all(inputs, advice, priced, settings, opp, ties, rules, md, max_steps=plan_steps_max(),
                        claim_adds=claim_left, claim_move_dict=claim_md, grid=grid, options_n=n_opt,
-                       grid_goals=grid_goals)
+                       grid_goals=grid_goals, packages=pk_rules)
     # AR1: Balanced's options and its steps' grid weeks (the same pricing as the goals')
     bal = {}
     for m in sorted(inputs.managers):
@@ -2082,6 +2083,9 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             bal[m] = ag.balanced_entry(inputs, m, advice[m], grid, n_opt, settings, dict(opp[m]), tv, md)
         except Exception as ex:                    # noqa: BLE001 -- soft, like every goal
             bal[m] = {"error": f"{type(ex).__name__}: {ex}", "options": [], "steps": [], "closest": None}
+        bp = ((res.get(m) or {}).get("balanced") or {}).get("packages")
+        if bp is not None:
+            bal[m]["packages"] = bp                     # AR4: Balanced's packages (price_all's last pass)
     prev = None
     if not nightly_run:
         try:
@@ -2160,15 +2164,22 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                 d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
                 others = sorted(o for o in named if o != m and d["add"] in named[o])
                 d["claim_risk"] = {"by": others, "text": claim_risk_text(others)} if others else None
-    # AR1: every option's "also wanted by" (another team's Balanced plan adds him), as a step's
+    # AR1: every option's "also wanted by" (another team's Balanced plan adds him), as a step's;
+    # AR4: each package move's the same (another team's Balanced plan adds him: its greedy steps)
     for m in mans:
         for e in list(mans[m].values()) + [bal.get(m) or {}]:
             for d in (e.get("options") or []) + ([e["closest"]] if e.get("closest") else []):
                 if "also_wanted_by" not in d and d.get("add"):
                     d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
+            for ps in ((e.get("packages") or {}).get("by_k") or {}).values():
+                for pk in ps:
+                    for d in pk["moves"]:
+                        if "also_wanted_by" not in d:
+                            d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
     picker = [{"key": g.key, "chip": g.chip, "sub": g.sub, "weeks": list(g.weeks), "near": g.near,
                "refresh": g.refresh, "target": g.target, "long_weeks": list(g.long_weeks),
                "public": ag.public(g), "claim": g.claim,
+               "packages": pk_rules.wants(g, first),       # AR4: the chip's "adds to use" selector
                "intro": (bracket_intro(g, wk, first) + f" {as_of_text}" if ag.is_bracket(g) else
                          claim_intro(g, wk[int(g.weeks[0])][0], len(wk[int(g.weeks[0]) - 1])) + f" {as_of_text}"
                          if g.claim else goal_intro(g, None if g.near else as_of_text))}
@@ -2177,7 +2188,15 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             "ros_public": ag.ros_public(), "claim_weeks_public": ag.claim_weeks_public(),
             "postseason_public": ag.postseason_public(),
             "goals": picker, "managers": mans, "carried": bool(prev),
-            "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal}
+            "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal,
+            "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget())}
+
+
+def _add_budget() -> int:
+    """The league's adds per fantasy week (move_ledger.roster_shape's: config
+    weekly_add_budget): the "adds to use" selector's buttons, 1 .. this."""
+    from .move_ledger import roster_shape
+    return int(roster_shape()[2])
 
 
 def goals_block(goals: Optional[dict], seconds: Optional[float]) -> dict:
@@ -2186,10 +2205,16 @@ def goals_block(goals: Optional[dict], seconds: Optional[float]) -> dict:
         return {"error": None, "seconds": seconds, "off": True}
     failed = [f"{m} {k}: {e['error']}" for m, by in (goals.get("managers") or {}).items()
               for k, e in by.items() if e.get("error")]
+    # AR4: a chip's packages failing (soft: its single moves still show)
+    pk = [(m, k, e.get("packages") or {}) for m, by in (goals.get("managers") or {}).items() for k, e in by.items()]
+    pk += [(m, "balanced", b.get("packages") or {}) for m, b in (goals.get("balanced") or {}).items()]
+    failed += [f"{m} {k} packages: {p['error']}" for m, k, p in pk if p.get("error")]
     verdicts = {m: {k: e.get("vs_balanced") or ("pending" if e.get("pending") else "failed" if e.get("error")
                                                 else "not_priced") for k, e in by.items()}
                 for m, by in (goals.get("managers") or {}).items()}
-    return {"error": goals.get("error"), "seconds": seconds, "failed": failed, "verdicts": verdicts}
+    pk_s = round(sum(float(p.get("seconds") or 0.0) for _m, _k, p in pk), 2)
+    return {"error": goals.get("error"), "seconds": seconds, "failed": failed, "verdicts": verdicts,
+            "packages_seconds": pk_s}
 
 
 def goals_lines(block: dict) -> list:

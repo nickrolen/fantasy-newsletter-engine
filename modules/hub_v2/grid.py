@@ -221,9 +221,13 @@ def _explain_reason(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
     can = [n for n in x.get("plays") or [] if set(positions(n)) & elig]
     who = ("nobody" if not can else "only " + _and(can))
     ins = [n for n in x.get("ins") or []]
+    # AR4: a package brings in several; name the ones who can play the seat (all of them if none
+    # can), and the verb agrees ("A and B fill it")
+    ins = [n for n in ins if set(positions(n)) & elig] or ins
     by = ins[0] if len(ins) == 1 else ("the move" if not ins else " and ".join(ins))
     s0, s1 = int(x["s"]), int(x["s"]) + int(x["delta"])
-    return f"{x['n']} play, but {who} can fill a {seat} seat, so {s0} start. {by} fills it: {s1}."
+    verb = "fill" if len(ins) > 1 else "fills"
+    return f"{x['n']} play, but {who} can fill a {seat} seat, so {s0} start. {by} {verb} it: {s1}."
 
 
 def explain(x: dict, positions: Callable[[str], Sequence[str]]) -> str:

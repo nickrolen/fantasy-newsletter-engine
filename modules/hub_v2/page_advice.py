@@ -23,6 +23,12 @@ and the stat's direction) -- or, across a claim week and the rest, the line
 
 V4 (12-08): the team's Advice scorecard closes its page (scorecard_html,
 advice_scorecard.team_card's strings): it rides in the same lazy part.
+
+AR4 (12-08): the "adds to use" selector (1 / 2 / 3, starting on 1) on the
+chips with packages: 1 shows the single moves, 2 and 3 the engine's packages
+(advice_page's pack rows: one line per move, the IL lines, the weak last add);
+a count past the adds left is a disabled button and its line. Opening a
+package shows its one grid. The plan's "Then" row is gone.
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ import json
 from .text import clean
 from .page_grid import grid_html
 
-TAP_CLASSES = ("ar-mv", "ar-pin", "ar-then")
+TAP_CLASSES = ("ar-mv", "ar-pin", "ar-kb")
 
 CSS = """
 .ar{display:flex;flex-direction:column;gap:var(--space-10)}
@@ -59,9 +65,15 @@ button.ar-mv[aria-expanded="true"]{box-shadow:inset 0 0 0 var(--space-2) var(--i
 .ar-v{display:flex;flex-direction:column;align-items:flex-end;font-weight:800;font-size:var(--type-row-size);white-space:nowrap}
 .ar-v em{font-style:normal;font-size:var(--type-small-size);font-weight:600;color:var(--ink-3)}
 .ar-tools{display:flex;justify-content:flex-end;gap:var(--space-6)}
-button.ar-pin,button.ar-then{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);display:inline-flex;align-items:center;font-size:var(--type-meta-size);font-weight:700;color:var(--accent);padding:0 var(--space-6)}
-button.ar-then{justify-content:flex-start;color:var(--ink-2)}
-button.ar-then[aria-expanded="true"]{color:var(--ink);text-decoration:underline}
+button.ar-pin{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);display:inline-flex;align-items:center;font-size:var(--type-meta-size);font-weight:700;color:var(--accent);padding:0 var(--space-6)}
+.ar-ks{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
+.ar-ks .lh-label{margin-right:var(--space-4)}
+button.ar-kb{all:unset;box-sizing:border-box;cursor:pointer;min-width:var(--tap-min);min-height:var(--tap-min);display:inline-grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:var(--radius-9);font-size:var(--type-body-size);font-weight:800;color:var(--ink)}
+button.ar-kb[aria-pressed="true"]{background:var(--ink);color:var(--ink-on-dark);border-color:var(--ink)}
+button.ar-kb:disabled{cursor:default;color:var(--ink-3);border-style:dashed}
+.ar-p .ar-pl{display:block}
+.ar-p em.ar-weak{color:var(--status-q);font-weight:700}
+.ar-p em.ar-iline{color:var(--status-il);font-weight:700}
 button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--accent);border-radius:var(--radius-6)}
 .ar-tagc{display:inline-flex;font-size:var(--type-label-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-4);white-space:nowrap}
 .ar-tagc--out{color:var(--status-out);background:var(--status-out-tint)}
@@ -85,8 +97,8 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-cmp td{text-align:right;padding:var(--space-6) var(--space-4);border-bottom:var(--hairline) solid var(--line-soft)}
 .ar-cmp th:first-child,.ar-cmp td:first-child{text-align:left}
 .ar-cmp td.ar-best{font-weight:800}
-.ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-then{min-height:var(--tap-min)}
-.ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden]{display:none}
+.ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-kb{min-height:var(--tap-min)}
+.ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden],[data-ar-kl][hidden]{display:none}
 .ar-sc-top{display:flex;align-items:center;gap:var(--space-6)}
 .ar-sc-rows{display:flex;flex-direction:column}
 .ar-sc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
@@ -106,7 +118,7 @@ JS = r"""
 // AR1: Market > Advice around the 3-week grid. One team shown (the "I'm..."
 // pick, or the first); a chip shows its goal's list and opens its first move;
 // a move shows its grid and tiles; Pin + another move compares them.
-var AR={team:'',goal:'',open:'',pin:''};
+var AR={team:'',goal:'',open:'',pin:'',k:'1'};
 function arBox(){return document.querySelector('[data-route="market"] [data-ar-shell]');}
 function arTeamEl(m){var b=arBox();return b?b.querySelector('[data-ar-team="'+m+'"]'):null;}
 function arShow(m,goal,push){
@@ -135,10 +147,24 @@ function arGoal(el,key,push){
   for(var j=0;j<ps.length;j++){ps[j].hidden=ps[j].getAttribute('data-ar-pane')!==key;}
   var cs=el.querySelectorAll('[data-ar-chip]');
   for(var k=0;k<cs.length;k++){cs[k].setAttribute('aria-pressed',String(cs[k].getAttribute('data-ar-chip')===key));}
-  var pane=el.querySelector('[data-ar-pane="'+key+'"]');var first=pane?pane.querySelector('[data-ar-mv]'):null;
+  var pane=el.querySelector('[data-ar-pane="'+key+'"]');
+  if(pane&&pane.querySelector('[data-ar-kl]')){arK(pane,AR.k,false);}
+  var first=pane?arFirst(pane):null;
   arOpen(el,first?first.getAttribute('data-ar-mv'):'');
   try{sessionStorage.setItem('hub.goal',key);}catch(e){}
   if(push){try{history.replaceState(null,'','#/market/advice/'+encodeURIComponent(AR.team)+'/'+encodeURIComponent(key));}catch(e){}}
+}
+// AR4: the "adds to use" selector -- shows that count's list (1: the single moves)
+function arFirst(pane){var ls=pane.querySelectorAll('[data-ar-kl]');
+  for(var i=0;i<ls.length;i++){if(!ls[i].hidden){return ls[i].querySelector('[data-ar-mv]');}}
+  return ls.length?null:pane.querySelector('[data-ar-mv]');}
+function arK(pane,k,open){
+  var b=pane.querySelector('[data-ar-k="'+k+'"]');if(!b||b.disabled){k='1';}
+  var bs=pane.querySelectorAll('[data-ar-k]');
+  for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-pressed',String(bs[i].getAttribute('data-ar-k')===k));}
+  var ls=pane.querySelectorAll('[data-ar-kl]');
+  for(var j=0;j<ls.length;j++){ls[j].hidden=ls[j].getAttribute('data-ar-kl')!==k;}
+  if(open){AR.k=k;var el=pane.closest('[data-ar-team]');var f=arFirst(pane);arOpen(el,f?f.getAttribute('data-ar-mv'):'');}
 }
 function arOpen(el,id){
   AR.open=id;
@@ -183,6 +209,8 @@ function arCompare(el,a,b,box){
 document.addEventListener('click',function(e){
   var t=e.target.closest?e.target.closest('[data-ar-chip]'):null;
   if(t){arGoal(t.closest('[data-ar-team]'),t.getAttribute('data-ar-chip'),true);return;}
+  t=e.target.closest?e.target.closest('[data-ar-k]'):null;
+  if(t){if(!t.disabled){arK(t.closest('[data-ar-pane]'),t.getAttribute('data-ar-k'),true);}return;}
   t=e.target.closest?e.target.closest('[data-ar-mv]'):null;
   if(t){var el=t.closest('[data-ar-team]'),id=t.getAttribute('data-ar-mv');
     arOpen(el,(AR.open===id&&!AR.pin)?'':id);return;}
@@ -265,22 +293,51 @@ def _row(r: dict, show_pin: bool = True) -> str:
          f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}<em>{clean(r["why"])}</em>'
          + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
          + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>']
-    tools = []
-    th = r.get("then")
-    if th:
-        tools.append(f'<button type="button" class="ar-then" data-ar-mv="{clean(th["id"])}" aria-expanded="false">'
-                     f'Then: + {clean(th["add"]["name"])}'
-                     + "".join(f' {clean(x["sign"])} {clean(x["name"])}' for x in th["lines"])
-                     + f' &middot; {clean(th["value"])} {clean(th["label"])}</button>')
     if show_pin:
-        tools.append(f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
-                     "Pin to compare</button>")
-        if th:
-            tools.append(f'<button type="button" class="ar-pin" data-ar-pin="{clean(th["id"])}" aria-pressed="false" '
-                         "hidden>Pin to compare</button>")
-    if tools:
-        o.append('<div class="ar-tools">' + "".join(tools) + "</div>")
+        o.append('<div class="ar-tools">'
+                 f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
+                 "Pin to compare</button></div>")
     o.append("</div>")
+    return "".join(o)
+
+
+def _pack_row(r: dict) -> str:
+    """AR4: a package -- one line per move, its IL lines, the why line and
+    the weak last add; the value right. Opens the package's one grid."""
+    o = [f'<div class="ar-row"><button type="button" class="ar-mv" data-ar-mv="{clean(r["id"])}" aria-expanded="false">'
+         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">']
+    for x in r["moves"]:
+        o.append(f'<span class="ar-pl">{_move_text(x)}</span>')
+    for line in r.get("il") or []:
+        o.append(f'<em class="ar-iline">{clean(line)}</em>')
+    o.append(f'<em>{clean(r["why"])}</em>' + (f'<em class="ar-weak">{clean(r["weak"])}</em>' if r.get("weak") else "")
+             + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>'
+             '<div class="ar-tools">'
+             f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
+             "Pin to compare</button></div></div>")
+    return "".join(o)
+
+
+def _packs_html(p: dict, m: str) -> str:
+    """AR4: the selector, its line for a count past the adds left, and each
+    count's list (1: the single moves, rendered by the caller)."""
+    from .page import INFO
+    from .infotips import tip
+    pk = p["packs"]
+    title, body = tip("advice_packages")
+    pid = f"ar-k-tip-{clean(m)}-{clean(p['key'])}"
+    o = ['<div class="ar-ks" role="group" aria-label="Adds to use">'
+         f'<span class="lh-label">Adds to use</span><span class="lh-info">'
+         f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(title)} means">'
+         f'{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(title)}</b>'
+         f'{clean(body)}</span></span>']
+    for b in pk["buttons"]:
+        o.append(f'<button type="button" class="ar-kb" data-ar-k="{int(b["k"])}" aria-pressed="{"true" if b["k"] == 1 else "false"}"'
+                 + ("" if b["on"] else f' disabled aria-label="{clean(b["off"])}"') + f'>{int(b["k"])}</button>')
+    o.append("</div>")
+    off = next((b["off"] for b in pk["buttons"] if not b["on"]), "")
+    if off:
+        o.append(f'<p class="ar-line">{clean(off)}</p>')
     return "".join(o)
 
 
@@ -305,10 +362,19 @@ def team_html(tv: dict, mark_of) -> str:
                  + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
                  + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
                  + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))
+        pk = p.get("packs")
+        if pk:
+            o.append(_packs_html(p, tv["m"]) + '<div data-ar-kl="1">')
         if p["rows"]:
             o.append('<div class="ar-list">' + "".join(_row(r) for r in p["rows"]) + "</div>")
         if p["stop"]:
             o.append(f'<p class="ar-stop">{clean(p["stop"])}</p>')
+        if pk:
+            o.append("</div>")
+            for k, rows in sorted(pk["lists"].items(), key=lambda kv: int(kv[0])):
+                o.append(f'<div data-ar-kl="{int(k)}" hidden>'
+                         + ('<div class="ar-list">' + "".join(_pack_row(r) for r in rows) + "</div>" if rows else
+                            f'<p class="ar-stop">{clean(pk["empty"].get(k, ""))}</p>') + "</div>")
         if p["asof"]:
             o.append(f'<span class="lh-sub">{clean(p["asof"])}</span>')
         o.append("</section>")

@@ -245,6 +245,22 @@ def show_options(latest: dict, out=print) -> None:
             out(f"  {chip}:")
             for d in opts:
                 out(f"    {_opt_line(d)}")
+            pk = e.get("packages") or {}
+            if pk.get("error"):
+                out(f"    packages FAILED: {pk['error'].splitlines()[0][:160]}")
+            for k, ps in sorted((pk.get("by_k") or {}).items()):
+                out(f"    {k} adds (of {pk.get('k_max')} left):")
+                for d in ps:
+                    out(f"      {_pack_line(d)}")
+
+
+def _pack_line(d: dict) -> str:
+    """AR4: one package -- its moves, the goal's number, the weak last add."""
+    t = d.get("target")
+    w = d.get("weak")
+    return (f"{d.get('rank', '?')}. " + "; ".join(_short(x) for x in d["moves"])
+            + f"; goal {'-' if t is None else f'{t:+.4f}'}" + (" (~#1)" if d.get("near_top") else "")
+            + (f"; WEAK last add {w['gain']:+.4f} (bar {w['bar']})" if w else ""))
 
 
 def main(argv=None) -> int:

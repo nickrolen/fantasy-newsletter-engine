@@ -877,6 +877,8 @@ class GoalPlan:
     # and those it priced only because the union listed them
     priced_ids: frozenset = frozenset()
     union_ids: frozenset = frozenset()
+    # AR4: the first step's whole ranking (GoalPriced, best first): the packages' seeds
+    ranked: tuple = field(default=(), compare=False, repr=False)
 
 
 def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
@@ -900,13 +902,14 @@ def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Se
     st = inputs.managers[manager]
     limit = st.adds_left if max_steps is None else min(st.adds_left, int(max_steps))
     cur, steps, stop = inputs, [], "pat"
-    options, closest, ids, uids = (), None, frozenset(), frozenset()
+    options, closest, ids, uids, ranked0 = (), None, frozenset(), frozenset(), ()
     while len(steps) < limit:
         # AR2: the union's moves are the first step's (moves of these inputs); later steps screen alone
         ranked, bar = rank_goal(cur, manager, goal, settings, opponents, ties,
                                 extra=(extra if not steps else ()), title=title, reprice=not steps)
         top = ranked[0] if ranked and av.qualifies(goal_key(ranked[0]), bar) else None
         if not steps:
+            ranked0 = tuple(ranked)
             ids = frozenset(move_id(g.priced.move) for g in ranked)
             uids = frozenset(move_id(g.priced.move) for g in ranked if g.union)
             qual = [g for g in ranked if av.qualifies(goal_key(g), bar)][:max(0, int(options_n))]
@@ -925,7 +928,7 @@ def plan_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.Se
             break
         cur = av.apply_step(cur, manager, top.priced, first=len(steps) == 1)
     return GoalPlan(goal, manager, tuple(steps), stop, options=options, closest=closest, priced_ids=ids,
-                    union_ids=uids)
+                    union_ids=uids, ranked=ranked0)
 
 
 # =============================================================================
@@ -1216,6 +1219,490 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
 
 
 # =============================================================================
+# AR4: packages -- "adds to use" (claude/HANDOFF_AR4_ADDS_TO_USE_2026-12-08.md)
+# =============================================================================
+#
+# Nick, 12-08: "What if, you as the manager, could tell advice how many of your
+# adds you want to use, then it gives you different recommendations based off
+# that?" For Balanced and the near goals (PackageRules.goals), for k = 2 up to
+# the adds left in the goal's budget week, the top options_n PACKAGES of k
+# moves, each PRICED AS ONE: the roster plan rebuilt with all k moves at the
+# window (the activation step with the first, as a plan's step 1 carries it;
+# each IL move's follow-up drop chosen on the roster after the moves before it,
+# as a plan's later step is priced), against standing pat -- so two adds filling
+# the same open day are counted once. k = 1 is the goal's own options, unchanged.
+#
+# THE SEARCH (screen, then price, as a single move is chosen):
+#   pool    the goal's own priced moves (its ranking: finalists and AR2's union),
+#           best first, then the screen's best single moves (candidate_moves on
+#           the horizon), PackageRules.pool in all. The handoff's "best ~8 single
+#           moves" alone found no legal pair on 12-08's state: every one of
+#           Hayden's top 8 dropped the same player (AR4_RESULT s.2).
+#   screen  every pair of the pool that is legal at a glance (distinct adds and
+#           drops, the roster and IL slots) by its static roster's points on the
+#           goal's screen (advice_v2.screen_total: the screen candidate_moves
+#           ranks single moves by); k = 3: the best PackageRules.extend pairs,
+#           each extended by every single;
+#   complements  the moves that go WITH a move are often not the best on their
+#           own (12-08: the plan's step 2, "+Braun -Acuff", re-screened after
+#           "+Sharpe -Thompson", beat every pair of a 24-single pool): for each of
+#           the goal's two best k = 1 options -- and for k = 3 the best pair --
+#           the screen is run again on the roster after it (apply_step, then
+#           candidate_moves) and its best PackageRules.complements next moves
+#           make packages with it, as the plan's own later steps are found;
+#   price   every legal combination of the goal's k = 1 options, the
+#           complements' packages (and the plan's steps when there are k), then
+#           the screen's best, until PackageRules.priced more are priced in full;
+#   rank    by the goal's own number (its key: a target under FLAT_WIN ranks on
+#           points); a package must beat standing pat; AR2's noise mark (near_top)
+#           on the wins goals, as their k = 1 options carry it.
+# LEGAL TOGETHER (package_chain): the plan's own rules, step by step -- each move
+# applied with advice_v2.apply_step (the roster and IL slots, a stash's open slot)
+# after the checks recommend makes on a later step (no move undoes an earlier one:
+# a drop, IL placement or follow-up of a player an earlier move added, placed or
+# locked; no claimed player), and the roster plan must accept the whole set.
+# THE WEAK LAST ADD: a package of k whose number beats the best package of k - 1
+# by less than the last add's bar (advice_v2.Settings.last_add_bar, in the goal's
+# units: _last_add_bar) is flagged with that gain ("worth keeping it?").
+
+PACKAGE_GOAL_KEYS = ("balanced", "next", "next2", "next3", "claim:1", "claim:2")
+
+
+@dataclass(frozen=True)
+class PackageRules:
+    """config advice.packages (AR4; every key required)."""
+    on: bool
+    goals: tuple          # chips with the selector (PACKAGE_GOAL_KEYS)
+    pool: int             # single moves the package screen combines
+    extend: int           # k >= 3: the screen's best (k-1)-packages extended by each single
+    priced: int           # packages priced in full per k (best by the screen)
+    complements: int      # per top option (and best package): the screen's best next moves after it
+
+    @staticmethod
+    def from_config(cfg: dict = None) -> "PackageRules":
+        if cfg is None:
+            from .data_loader import _LEAGUE_CONFIG as cfg
+        g = ((cfg or {}).get("advice") or {}).get("packages")
+        if not isinstance(g, dict):
+            raise GoalError("config advice.packages is missing: the \"adds to use\" packages cannot be read")
+        if not isinstance(g.get("on"), bool):
+            raise GoalError(f"config advice.packages.on must be true or false, not {g.get('on')!r}")
+        goals = g.get("goals")
+        if not isinstance(goals, list) or not goals or any(x not in PACKAGE_GOAL_KEYS for x in goals) \
+                or len(set(goals)) != len(goals):
+            raise GoalError(f"config advice.packages.goals must be a list of distinct keys from "
+                            f"{list(PACKAGE_GOAL_KEYS)}, not {goals!r}")
+        vals = {}
+        for k in ("pool", "extend", "priced", "complements"):
+            v = g.get(k)
+            if not (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
+                raise GoalError(f"config advice.packages.{k} must be an integer >= 1, not {v!r}")
+            vals[k] = v
+        return PackageRules(g["on"], tuple(goals), vals["pool"], vals["extend"], vals["priced"], vals["complements"])
+
+    def wants(self, goal: "Goal", first_week: int) -> bool:
+        """Whether the goal's chip gets packages (the near goals' own keys; a
+        claim week as claim:N, N its weeks after the move's first)."""
+        if not self.on:
+            return False
+        if goal.key == "balanced":
+            return "balanced" in self.goals
+        if goal.claim:
+            if goal.target != "wins":                     # (a postseason claim: its own number, single moves)
+                return False
+            return f"claim:{int(goal.weeks[0]) - int(first_week)}" in self.goals
+        return goal.near and goal.key in self.goals
+
+
+@dataclass(frozen=True)
+class Package:
+    """k moves priced as one (AR4)."""
+    moves: tuple                    # advice_v2.Move, in the order they are applied
+    followups: tuple                # each move's follow-up drop (None: none), on the roster before it
+    target: float                   # the goal's number (Balanced: RECOMMENDED's score)
+    pts: float                      # the goal weeks' points change (Balanced: the horizon's)
+    key: tuple                      # the ranking key
+    screen: float = 0.0             # the static roster's screen points (the search's order)
+    weeks: dict = field(default_factory=dict)       # {week: WeekDraws} (a wins goal's weeks)
+    base: dict = field(default_factory=dict)
+    grid: dict = field(default_factory=dict)
+    grid_pts: dict = field(default_factory=dict)
+    priced: Optional[av.Priced] = field(default=None, compare=False, repr=False)  # Balanced: measured as one
+    stash: tuple = ()               # per move (back_week, standin_week): advice_v2.stash_weeks on the package's plan
+
+    @property
+    def ids(self) -> tuple:
+        return tuple(move_id(mo) for mo in self.moves)
+
+
+def _static_roster(R: Sequence[str], moves: Sequence[av.Move]) -> list:
+    """The active roster after the moves, as the screen counts it (a stash's
+    add sits in IL and scores nothing; an IL swap's drop is the IL occupant)."""
+    r = list(R)
+    for mo in moves:
+        for x in (mo.drop, mo.to_il):
+            if x and x in r:
+                r.remove(x)
+        if mo.kind != "il_stash":
+            r.append(mo.add)
+    return r
+
+
+def _glance(moves: Sequence[av.Move], st: av.ManagerState, R: Sequence[str], IL: Sequence[str]) -> bool:
+    """Legal at a glance: distinct adds, nobody out twice, no add also out, and
+    the active and IL slots hold (package_chain decides)."""
+    adds = [mo.add for mo in moves]
+    outs = [x for mo in moves for x in (mo.drop, mo.to_il) if x]
+    if len(set(adds)) != len(adds) or len(set(outs)) != len(outs) or set(adds) & set(outs):
+        return False
+    active = len(R) + sum(1 for mo in moves if mo.kind != "il_stash") - sum(1 for x in outs if x in R)
+    il = len(IL) + sum(1 for mo in moves if av.il_player(mo)) - sum(1 for mo in moves if mo.drop and mo.drop in IL)
+    return active <= st.active_capacity and il <= st.il_capacity
+
+
+def package_chain(inputs: av.MondayInputs, manager: str, moves: Sequence[av.Move],
+                  settings: av.Settings) -> Optional[tuple]:
+    """THE LEGALITY OF A PACKAGE: (each move's follow-up drop) when the moves
+    are legal together, else None. Each move is applied in turn with
+    advice_v2.apply_step (the plan's own step: the activation step with the
+    first; the roster and IL slots; a stash's open slot; one add each), after
+    the checks advice_v2.recommend makes on a later step: no move drops or
+    places in IL a player an earlier one added, placed or locked, none adds a
+    player already gone or claimed in the chat, and an IL move's follow-up drop
+    (chosen on the roster before it, advice_v2._followup) is neither locked nor
+    a protected keeper."""
+    st0 = inputs.managers[manager]
+    if len(moves) > st0.adds_left:
+        return None
+    prot = av.protected_for(inputs, manager, settings)
+    step = av.activation_step(inputs, manager)
+    cur, fus, gone = inputs, [], set()
+    for i, mo in enumerate(moves):
+        lock = cur.locked.get(manager, frozenset())
+        if mo.manager != manager or mo.add not in cur.pool or mo.add in inputs.reserved or mo.add in gone:
+            return None
+        if (mo.drop and (mo.drop in lock or mo.drop in prot)) or (mo.to_il and mo.to_il in lock):
+            return None
+        if i == 0 and step and (mo.drop in step["back"] or mo.drop in step["drops"]
+                                or mo.add in step["drops"] or mo.to_il in step["back"]):
+            return None
+        fu = None
+        if av.il_player(mo):
+            try:
+                fu, _fs = av._followup(cur, manager, mo)
+            except (ValueError, KeyError, AssertionError):
+                return None
+        if fu is not None and (fu in lock or fu in prot):
+            return None
+        stub = av.Priced(mo, (0.0, 0.0), (None, None), (0.0, 0.0), (0.0, 0.0), 0.0, 0.0, 0.0, 0.0, fu)
+        try:
+            cur = av.apply_step(cur, manager, stub, first=i == 0)
+        except (AssertionError, ValueError, KeyError):
+            return None
+        fus.append(fu)
+        if mo.drop:
+            gone.add(mo.drop)
+    return tuple(fus)
+
+
+def package_known(inputs: av.MondayInputs, manager: str, moves: Sequence[av.Move], followups: Sequence) -> dict:
+    """The package as the roster plan's known moves: plan_known's encoding (the
+    activation step with the first move; each follow-up at the next window)."""
+    w1, w2 = inputs.horizon
+    step = av.activation_step(inputs, manager)
+    return av.merge_known(*[av.known_for(mo, w1, fu, w2, step=step if k == 0 else None)
+                            for k, (mo, fu) in enumerate(zip(moves, followups))])
+
+
+def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Sequence[av.Move],
+                  followups: Sequence, settings: av.Settings, opponents: Mapping[int, Optional[str]],
+                  ties: Mapping[int, float], grid: Sequence[int] = (), memo: Optional[dict] = None,
+                  screen: float = 0.0) -> Optional[Package]:
+    """The package priced as one against standing pat (the plan as it stands),
+    on the goal's own number: a wins goal's win-chance change over its weeks
+    (plan_weeks and gain, as price_goal prices a move); Balanced's RECOMMENDED
+    score, the package measured as one (advice_v2._measure against
+    advice_v2._price_base, as advice_v2.price measures a move). With grid, each
+    grid week's win-chance and points change (grid_both's pricing). One move is
+    exactly that move as its goal prices it. None when the roster plan refuses
+    the set (it is not legal together)."""
+    memo = {} if memo is None else memo
+    try:
+        P = av._plan(inputs, package_known(inputs, manager, moves, followups))
+    except (ValueError, KeyError, AssertionError):
+        return None
+    w1 = int(inputs.horizon[0])
+    stash = tuple(av.stash_weeks(P, manager, mo, w1) for mo in moves)
+    bk = ("plan0", id(inputs), manager)
+    if bk not in memo:
+        memo[bk] = av._plan(inputs)
+    P0 = memo[bk]
+
+    def base_weeks(ws):
+        out = {}
+        for w in ws:
+            k = ("base", id(inputs), manager, int(w))
+            if k not in memo:
+                memo[k] = plan_weeks(inputs, manager, P0, [int(w)], settings, opponents, ties)[int(w)]
+            out[int(w)] = memo[k]
+        return out
+    pp, wk, base = None, {}, {}
+    if goal.target == "balanced":
+        pk = ("price_base", id(inputs), manager)
+        if pk not in memo:
+            memo[pk] = av._price_base(inputs, manager, settings)
+        b = memo[pk]
+        r = av._measure(inputs, manager, settings, b, P)
+        pp = av.Priced(moves[0], r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
+                       r["dpts_later"], b["lbar"], followups[0], r["by_week"], r["dT_rs"], r["dT_po"],
+                       rs_draws=r["rs_draws"])
+        target, pts = av.RECOMMENDED.score(pp), float(sum(pp.dpts))
+        key = av.rank_key(av.RECOMMENDED, pp)
+    elif goal.target == "wins":
+        wk = plan_weeks(inputs, manager, P, goal.weeks, settings, opponents, ties)
+        base = base_weeks(goal.weeks)
+        target, _se, pts = gain(wk, base, goal.weeks)
+        key = (target if abs(target) >= av.FLAT_WIN else 0.0, pts)
+    else:
+        raise GoalError(f"the {goal.key} goal has no packages (single moves only)")
+    g, gpts = {}, {}
+    if grid:
+        mine = plan_weeks(inputs, manager, P, grid, settings, opponents, ties)
+        bw = base_weeks(grid)
+        for w in grid:
+            x, y = mine[int(w)], bw[int(w)]
+            g[int(w)] = None if x.wins is None or y.wins is None else float((x.wins - y.wins).mean())
+            gpts[int(w)] = float(x.pts - y.pts)
+    return Package(tuple(moves), tuple(followups), float(target), float(pts), key, float(screen), wk, base,
+                   g, gpts, pp, stash)
+
+
+def _out_key(mo: av.Move) -> tuple:
+    """How a move makes room: its drop and IL placement (an open spot or a
+    stash: its kind)."""
+    return (mo.drop, mo.to_il, None if (mo.drop or mo.to_il) else mo.kind)
+
+
+def package_pool(seeds: Sequence[av.Move], screened: Sequence[av.Move], n: int) -> list:
+    """The singles the search combines, n in all, each once: the goal's own
+    priced moves first (seeds, best first; up to half the pool), then, in turn,
+    the next best move of each way of making room (a drop, an IL placement, an
+    open spot), seeds before the screen's -- a package needs a different drop
+    for each add, and the screen's best singles mostly share the cheapest
+    drop (12-08: every one of Hayden's top 8 dropped the same player)."""
+    out, seen = [], set()
+
+    def push(mo):
+        if len(out) < int(n) and move_id(mo) not in seen:
+            seen.add(move_id(mo))
+            out.append(mo)
+    for mo in list(seeds)[:max(1, int(n) // 2)]:
+        push(mo)
+    groups: dict = {}
+    for mo in list(seeds) + list(screened):
+        groups.setdefault(_out_key(mo), []).append(mo)
+    i, longest = 0, max((len(v) for v in groups.values()), default=0)
+    while len(out) < int(n) and i < longest:
+        for v in groups.values():
+            if i < len(v):
+                push(v[i])
+        i += 1
+    return out
+
+
+def package_sig(moves: Sequence[av.Move]) -> tuple:
+    """What a package does to the roster: who comes in (to the roster, or
+    straight to IL), who goes out, who goes to IL. Two packages with the same
+    signature are the same package (+A -X, +B -Y is +A -Y, +B -X): the search
+    keeps the first."""
+    return (tuple(sorted(mo.add for mo in moves if mo.kind != "il_stash")),
+            tuple(sorted(mo.add for mo in moves if mo.kind == "il_stash")),
+            tuple(sorted(mo.drop for mo in moves if mo.drop)),
+            tuple(sorted(mo.to_il for mo in moves if mo.to_il)))
+
+
+def _order_moves(moves, rank: Mapping[tuple, int]) -> tuple:
+    """A package's moves in pool order (best single first): the activation step
+    rides with the first, each follow-up is chosen after the ones before."""
+    return tuple(sorted(moves, key=lambda mo: rank[move_id(mo)]))
+
+
+def complements(inputs: av.MondayInputs, manager: str, moves: Sequence[av.Move], settings: av.Settings, n: int,
+                memo: dict) -> list:
+    """The screen's best n next moves after `moves` (applied with
+    package_chain's steps): candidate_moves on the roster after them, as a
+    plan's later step is screened (the horizon's screen). [] when the moves
+    are not legal together or no add is left."""
+    key = ("comp", id(inputs), manager, tuple(move_id(m_) for m_ in moves), int(n))
+    if key in memo:
+        return memo[key]
+    out = []
+    fus = package_chain(inputs, manager, moves, settings)
+    if fus is not None and inputs.managers[manager].adds_left > len(moves):
+        cur = inputs
+        for i, (mo, fu) in enumerate(zip(moves, fus)):
+            stub = av.Priced(mo, (0.0, 0.0), (None, None), (0.0, 0.0), (0.0, 0.0), 0.0, 0.0, 0.0, 0.0, fu)
+            cur = av.apply_step(cur, manager, stub, first=i == 0)
+        have = {move_id(m_) for m_ in moves}
+        out = [mo for mo in av.honest_stash(cur, manager, av.candidate_moves(cur, manager, settings))
+               if move_id(mo) not in have][:int(n)]
+    memo[key] = out
+    return out
+
+
+def search_packages(inputs: av.MondayInputs, manager: str, goal: "Goal", settings: av.Settings,
+                    opponents: Mapping[int, Optional[str]], ties: Mapping[int, float], rules: PackageRules, *,
+                    k_max: int, seeds: Sequence[av.Move], anchors: Sequence[Sequence[av.Move]] = (),
+                    grid: Sequence[int] = (), n: int = 3, memo: Optional[dict] = None,
+                    stats: Optional[dict] = None) -> dict:
+    """{k: [Package, best first, at most n]} for k = 2 .. k_max (the module
+    section's SEARCH). seeds: the goal's own ranking's moves, best first;
+    anchors: move lists always priced when legal (the goal's plan steps)."""
+    from itertools import combinations
+    memo = {} if memo is None else memo
+    out = {}
+    if k_max < 2:
+        return out
+    st = inputs.managers[manager]
+    R, IL, _back = av.after_step(st, av.activation_step(inputs, manager))
+    ck = ("screened", id(inputs), manager)
+    if ck not in memo:
+        memo[ck] = av.honest_stash(inputs, manager, av.candidate_moves(inputs, manager, settings))
+    pool = package_pool(seeds, memo[ck], rules.pool)
+    rank = {move_id(mo): i for i, mo in enumerate(pool)}
+    for mo in [m_ for a in anchors for m_ in a]:
+        if move_id(mo) not in rank:
+            rank[move_id(mo)] = len(rank)
+    sw = None if goal.target == "balanced" else [int(w) for w in goal.weeks]
+    base_pts = av.screen_total(inputs, settings, R, sw)[0]
+
+    def scr(moves):
+        k = ("screen", id(inputs), manager, None if sw is None else tuple(sw),
+             tuple(sorted(move_id(m_) for m_ in moves)))
+        if k not in memo:
+            memo[k] = av.screen_total(inputs, settings, _static_roster(R, moves), sw)[0] - base_pts
+        return memo[k]
+    opts = [mo for mo in seeds[:3]]
+    prev, best_prev = None, []
+    for k in range(2, int(k_max) + 1):
+        if k == 2:
+            combos = [c for c in combinations(pool, 2) if _glance(c, st, R, IL)]
+        else:
+            ext = sorted(prev, key=lambda c: -scr(c))[:rules.extend]
+            seen, combos = set(), []
+            for c in ext:
+                for mo in pool:
+                    cc = tuple(c) + (mo,)
+                    sig = tuple(sorted(move_id(m_) for m_ in cc))
+                    if move_id(mo) in {move_id(x) for x in c} or sig in seen or not _glance(cc, st, R, IL):
+                        continue
+                    seen.add(sig)
+                    combos.append(cc)
+        prev = combos
+        heads = [(a,) for a in opts[:2]] if k == 2 else [tuple(p.moves) for p in best_prev[:1]]
+        import time as _time
+        t0 = _time.perf_counter()
+        comp = [h + (b,) for h in heads for b in complements(inputs, manager, h, settings, rules.complements, memo)]
+        if stats is not None:
+            stats["complements_s"] = round(stats.get("complements_s", 0.0) + _time.perf_counter() - t0, 2)
+        for c in comp:
+            for mo in c:
+                if move_id(mo) not in rank:
+                    rank[move_id(mo)] = len(rank)
+        must = [c for c in combinations(opts, k) if _glance(c, st, R, IL)] + \
+               [tuple(a) for a in anchors if len(a) == k and _glance(a, st, R, IL)] + \
+               [c for c in comp if len(c) == k and _glance(c, st, R, IL)]
+        order = must + sorted(combos, key=lambda c: (-scr(c), tuple(sorted(move_id(m_) for m_ in c))))
+        priced, seen, n_must = [], set(), len(must)
+        for i, c in enumerate(order):
+            if i >= n_must and sum(1 for p in priced if not p[1]) >= rules.priced:
+                break
+            mv_ = _order_moves(c, rank)
+            sig = package_sig(mv_)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            pk_ = ("pkg", id(inputs), manager, goal.key, tuple(move_id(m_) for m_ in mv_))
+            if pk_ not in memo:
+                fus = package_chain(inputs, manager, mv_, settings)
+                memo[pk_] = None if fus is None else price_package(
+                    inputs, manager, goal, mv_, fus, settings, opponents, ties, grid, memo, screen=scr(mv_))
+            if memo[pk_] is not None:
+                priced.append((memo[pk_], i < n_must))
+            if stats is not None:
+                stats["tried"] = stats.get("tried", 0) + 1
+        good = [p for p, _m in priced if av.qualifies(p.key, 0.0)]
+        good.sort(key=lambda p: (-p.key[0], -p.key[1], p.ids))
+        best_prev = good
+        out[k] = good[:max(0, int(n))]
+        if stats is not None:
+            stats.setdefault("priced", {})[k] = len(priced)
+            stats.setdefault("screened", {})[k] = len(combos)
+    return out
+
+
+def weak_adds(packs: Mapping[int, Sequence[Package]], k1_best: Optional[float], bar: float) -> dict:
+    """{k: [the gain over the best package of k - 1 when it is under the bar,
+    else None] per package} -- the weak last add. k1_best: the goal's option
+    1's number (None: no option, nothing to compare with)."""
+    out, best = {}, {1: k1_best}
+    for k in sorted(packs):
+        best[k] = packs[k][0].target if packs[k] else None
+    for k in sorted(packs):
+        b = best.get(k - 1)
+        out[k] = [None if b is None or (p.target - b) >= bar else float(p.target - b) for p in packs[k]]
+    return out
+
+
+def package_dict(pk: Package, rank: int, *, near: bool, weak: Optional[float], bar: float,
+                 title_odds=None) -> dict:
+    """One package as advice_latest.json carries it (numbers only): each move
+    (its kind, players, follow-up drop, a stash's weeks), the goal's number
+    (target, target_pts), noise, near_top, the grid weeks' changes and the weak
+    last add."""
+    moves = []
+    for mo, fu, (bw, sw) in zip(pk.moves, pk.followups, pk.stash or [(None, None)] * len(pk.moves)):
+        moves.append({"kind": mo.kind, "add": mo.add, "drop": mo.drop, "to_il": mo.to_il, "followup_drop": fu,
+                      "describe": mo.describe(), "back_week": bw, "standin_week": sw})
+    d = {"k": len(pk.moves), "rank": int(rank), "moves": moves, "target": _r(pk.target),
+         "target_pts": _r(pk.pts, 3), "noise": abs(pk.target) < av.FLAT_WIN if pk.priced is None
+         else bool(pk.priced.flat()), "near_top": bool(near),
+         "dwp_grid": {str(w): _r(v) for w, v in sorted(pk.grid.items())},
+         "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(pk.grid_pts.items())},
+         "screen": _r(pk.screen, 3),
+         "weak": None if weak is None else {"gain": _r(weak), "bar": _r(bar)}}
+    if pk.priced is not None:
+        d["score"] = _r(pk.target)
+        d["title_odds"] = None if title_odds is None else _r(title_odds(pk.priced))
+        d["dwp"] = [_r(x) for x in pk.priced.dwp]
+    return d
+
+
+def packages_entry(inputs: av.MondayInputs, manager: str, goal: "Goal", settings: av.Settings,
+                   opponents, ties, rules: PackageRules, *, k_max: int, seeds: Sequence[av.Move],
+                   anchors=(), k1_best: Optional[float], grid: Sequence[int] = (), n: int = 3,
+                   z: Optional[float] = None, memo: Optional[dict] = None, title_odds=None) -> dict:
+    """A chip's packages (AR4): {"k_max", "by_k": {"2": [package dict], ...},
+    "stats", "seconds"}. k_max: the adds left in the goal's budget week (< 2:
+    no packages; the selector shows 1 alone, or nothing with none left)."""
+    import time as _time
+    t0 = _time.perf_counter()
+    stats = {}
+    packs = search_packages(inputs, manager, goal, settings, opponents, ties, rules, k_max=k_max, seeds=seeds,
+                            anchors=anchors, grid=grid, n=n, memo=memo, stats=stats)
+    bar = max(0.0, _last_add_bar(goal, inputs, manager, settings)) if goal.target == "wins" \
+        else max(0.0, settings.last_add_bar)
+    weak = weak_adds(packs, k1_best, bar)
+    by_k = {}
+    for k, ps in sorted(packs.items()):
+        marks = near_top(ps, goal, z) if (z is not None and goal.target == "wins") else [False] * len(ps)
+        by_k[str(k)] = [package_dict(p, i, near=mk, weak=w, bar=bar, title_odds=title_odds)
+                        for i, (p, mk, w) in enumerate(zip(ps, marks, weak[k]), 1)]
+    return {"k_max": int(max(0, k_max)), "by_k": by_k, "stats": stats,
+            "seconds": round(_time.perf_counter() - t0, 2)}
+
+
+# =============================================================================
 # every goal for every manager (the run's goals pass; advice_live calls it)
 # =============================================================================
 
@@ -1291,7 +1778,8 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
               ties: Mapping, rules: NoiseRules, move_dict, max_steps: Optional[int] = None,
               claim_adds: Optional[Mapping[int, Mapping[str, int]]] = None, claim_move_dict=None,
               grid: Sequence[int] = (), options_n: int = 0, grid_goals=None,
-              title: Optional["TitleScreen"] = None, union: bool = True) -> dict:
+              title: Optional["TitleScreen"] = None, union: bool = True,
+              packages: Optional["PackageRules"] = None) -> dict:
     """{manager: {goal key: entry, or {"error": ...}}} for every goal except
     Balanced (its plan is the top level). ONE goal failing for ONE manager is
     recorded there and the rest go on (the goals are soft: Balanced never
@@ -1311,7 +1799,13 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
     did not price. A claim week's moves are chat claims on another roster
     (claim_inputs): not moves made now, so not in the union. title: config
     advice.title_screen (read when None and Rest of season is priced). Every
-    entry's options carry near_top (rules.z)."""
+    entry's options carry near_top (rules.z).
+    AR4, packages (config advice.packages, PackageRules; None or off: none):
+    each chip PackageRules.wants gets "packages" (packages_entry: k = 2 up to
+    the adds left in its budget week -- a move made now: the run's; a claim
+    week: claim_adds), after the union pass; Balanced's are out[manager]
+    ["balanced"]["packages"] (price_all makes no other Balanced entry). One
+    chip's packages failing is recorded there ({"error"}) and the rest go on."""
     import time as _time
     out = {}
     first = int(inputs.horizon[0])
@@ -1323,6 +1817,7 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
         tv = {w: float(ties.get((m, w), 0.5)) for w in o}
         out[m] = {}
         plans = {}
+        cis = {}                                          # AR4: each claim week's inputs (its packages)
 
         def one(g, extra=()):
             t0 = _time.perf_counter()
@@ -1336,6 +1831,7 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
                         raise GoalError("a claim week needs claim_move_dict (the move's dict at its own week)")
                     left = int(claim_adds[K][m])
                     ci = claim_inputs(inputs, m, bal, K, max(0, left), opponents, ties)
+                    cis[g.key] = ci
                     gg = grid if (grid_goals is None or grid_goals(g)) else ()
                     gp = plan_claim(ci, m, g, settings, o, tv, max_steps=max_steps, grid=gg,
                                     options_n=options_n)
@@ -1363,6 +1859,9 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
         for g in [g for g in todo if g not in ros]:
             out[m][g.key], plans[g.key] = one(g)
         if not union:
+            if packages is not None and packages.on:
+                _packages_pass(inputs, m, goals, balanced[m], plans, cis, out[m], packages, settings, o, tv, rules,
+                               move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n)
             continue
         # AR2 s.2: the union -- Balanced's options and every goal made now's (not a claim's)
         seen, U = set(), []
@@ -1390,4 +1889,61 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
             out[m][g.key], plans[g.key] = one(g, extra=tuple(U))
             out[m][g.key]["seconds"] = round(s0 + (out[m][g.key].get("seconds") or 0.0), 2)
             out[m][g.key]["union_pass"] = True
+        if packages is not None and packages.on:
+            _packages_pass(inputs, m, goals, balanced[m], plans, cis, out[m], packages, settings, o, tv, rules,
+                           move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n)
     return out
+
+
+def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, plans: dict, cis: dict,
+                   out_m: dict, rules_p: PackageRules, settings: av.Settings, o, tv, rules: NoiseRules,
+                   move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n: int) -> None:
+    """AR4: every wanted chip's packages for manager m (price_all's last pass),
+    sharing one memo per inputs (a package listed under Balanced, Wk N and
+    Wks N-N+1 is planned and simulated once)."""
+    first = int(inputs.horizon[0])
+    memo = {}
+    gg_of = lambda g: grid if (grid_goals is None or grid_goals(g)) else ()       # noqa: E731
+    title = lambda pp: move_dict(pp).get("title_odds")                           # noqa: E731
+    bal_goal = Goal("balanced", "Balanced", "", tuple(w for w in inputs.horizon if w is not None), NEAR,
+                    "balanced")
+    if rules_p.wants(bal_goal, first):
+        pl = None if adv is None else adv.plan
+        e = {"k_max": 0, "by_k": {}}
+        try:
+            left = int(inputs.managers[m].adds_left)
+            if pl is not None and not pl.held and left > 0:
+                rec = pl.steps[0].rec if pl.steps else adv.rec
+                qual = rec.qualifying()
+                e = packages_entry(inputs, m, bal_goal, settings, o, tv, rules_p, k_max=left,
+                                   seeds=[p.move for _s, p in rec.ranked],
+                                   anchors=[[s_.priced.move for s_ in pl.steps]] if len(pl.steps) >= 2 else [],
+                                   k1_best=float(qual[0][0]) if qual else None, grid=gg_of(bal_goal),
+                                   n=options_n, z=None, memo=memo, title_odds=title)
+        except Exception as ex:                          # noqa: BLE001 -- soft, like every goal
+            e = {"k_max": 0, "by_k": {}, "error": f"{type(ex).__name__}: {ex}"}
+        out_m["balanced"] = {"packages": e}
+    for g in goals:
+        if g.key == "balanced" or not rules_p.wants(g, first) or g.key not in out_m:
+            continue
+        ent, gp = out_m[g.key], plans.get(g.key)
+        e = {"k_max": 0, "by_k": {}}
+        try:
+            if gp is not None and gp.stop not in ("hidden", "hold", "no_adds") and "error" not in ent:
+                if g.claim:
+                    K = int(g.weeks[0])
+                    inp, left = cis.get(g.key), max(0, int(claim_adds[K][m]))
+                    title_g = lambda pp, K=K: claim_move_dict(K)(pp).get("title_odds")   # noqa: E731
+                else:
+                    inp, left, title_g = inputs, int(inputs.managers[m].adds_left), title
+                if inp is not None and left > 0:
+                    e = packages_entry(inp, m, g, settings, o, tv, rules_p, k_max=left,
+                                       seeds=[x.priced.move for x in gp.ranked],
+                                       anchors=[[s_.priced.move for s_ in gp.steps]] if len(gp.steps) >= 2 else [],
+                                       k1_best=float(gp.options[0].target) if gp.options else None,
+                                       grid=gg_of(g), n=options_n, z=rules.z, memo=memo, title_odds=title_g)
+                else:
+                    e = {"k_max": left, "by_k": {}}
+        except Exception as ex:                          # noqa: BLE001 -- soft
+            e = {"k_max": 0, "by_k": {}, "error": f"{type(ex).__name__}: {ex}"}
+        ent["packages"] = e

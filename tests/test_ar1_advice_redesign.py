@@ -311,15 +311,20 @@ def test_one_grid_for_every_chip_and_the_identities(payload):
             low = int(w["total"].split()[0].split("–")[0])
             assert low == sum(int(c["lo"]) for c in w["cells"])              # BN1: the total = its with-the-move days
             assert w["dir"] == ("up" if net > 0 else "down" if net < 0 else "")
-        rows = [r for p in tv["panes"].values() for r in p["rows"]]
-        assert any(r["id"] == mid or (r.get("then") or {}).get("id") == mid for r in rows)
+        # AR4: a move entry is opened by a row or by a package's row (the "Then" row is gone)
+        rows = [r for p in tv["panes"].values() for r in p["rows"]] + [
+            r for p in tv["panes"].values() for rs in ((p.get("packs") or {}).get("lists") or {}).values() for r in rs]
+        assert any(r["id"] == mid for r in rows)
+        assert all("then" not in r for r in rows)
     for p in tv["panes"].values():
         assert len(p["rows"]) <= 3
 
 
 def test_claim_moves_compare_only_with_claims(payload):
     tv = payload["v2"]["market"]["advice"]["teams"]["Marcus"]
-    claim_ids = {r["id"] for k, p in tv["panes"].items() if k.startswith("week:") for r in p["rows"]}
+    claim_ids = {r["id"] for k, p in tv["panes"].items() if k.startswith("week:") for r in p["rows"]} | {
+        r["id"] for k, p in tv["panes"].items() if k.startswith("week:")
+        for rs in ((p.get("packs") or {}).get("lists") or {}).values() for r in rs}         # AR4: packages too
     assert claim_ids
     for mid in claim_ids:
         assert tv["moves"][mid]["roster"].startswith("claim:")

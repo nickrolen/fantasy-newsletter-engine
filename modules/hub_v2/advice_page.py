@@ -16,9 +16,12 @@ changing the pick. Each team's view is its own lazy part when published.
     team view = {"m", "head": {"adds", "window"}, "grid": [week],
                  "chips": [{"key", "chip"}], "panes": {chip key: pane},
                  "moves": {move id: move}, "default": chip key}
-    pane = {"title", "sub", "vs", "rows": [row], "stop", "asof", "adds"}
-    row  = {"id", "rank", "add", "lines", "why", "value", "label", "then": row or None,
-            "pending": bool}
+    pane = {"title", "sub", "vs", "rows": [row], "stop", "asof", "adds",
+            "packs": None or {"left", "buttons": [{"k", "on", "off"}], "lists": {"2": [pack row]},
+                              "empty": {"2": line}}}
+    row  = {"id", "rank", "add", "lines", "why", "value", "label", "pending": bool}
+    pack row = {"id", "rank", "moves": [{"add", "lines"}], "il": [line], "why", "value", "label",
+                "weak": line}
     move = {"id", "head", "grid": moved weeks, "notes", "tiles", "cost",
             "cmp": {...}, "roster": "now" | "claim:K"}
 
@@ -28,6 +31,16 @@ balanced_entry); the grid and each move's days are ranges' (day_fill,
 move_days: Team > Schedule's own fill), memoised across chips so a move shown
 under several goals is filled once per day. Strings are made here (and in
 grid.py); the page prints.
+
+AR4 (claude/HANDOFF_AR4_ADDS_TO_USE_2026-12-08.md): the "adds to use"
+selector on the chips advice_latest's goals mark "packages" (Balanced and the
+near weeks): 1 lists the single moves as before; 2 and 3 list the engine's
+packages (advice_goals.packages_entry), each opening ONE grid with every move
+of the package from its join day. A count past the adds left in the goal's
+budget week is a disabled button with its line. The plan's "Then" row is gone
+(Nick, 12-08). Each earlier step on a grid is applied from its OWN join day
+("from"), never the horizon's effective date for a later claim (Nick, 12-08:
+a claim joining 12-21 had been drawn from 12-14).
 """
 
 from __future__ import annotations
@@ -73,6 +86,57 @@ HOLD_TEXT = "Balanced keeps a returner in IL this week, which blocks every move.
 # Nick, 11-30: after the window closes, the hub (the closing run's) reuses the
 # 4 PM pricing until the nightly; its Monday moves can't be made any more
 CLOSED_TEXT = "This week’s window closed. New advice after the 12:05 AM update."
+# AR4: the "adds to use" selector (Nick's approved mock, 12-08)
+PACK_LABEL = "Adds to use"
+PACK_NEED = "{k} needs a {nth} add (you have {left})"
+PACK_NONE = "No {n}-move package beats your roster as it is."
+_NTH = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth"}
+_ORD = {2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
+_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
+
+
+def _nth(k: int) -> str:
+    return _NTH.get(int(k), f"{int(k)}th")
+
+
+def _word(k: int) -> str:
+    return _WORDS.get(int(k), str(int(k)))
+
+
+def il_lines(x: dict) -> list:
+    """AR4: what a package's move needs from the IL slots, said plainly
+    (Nick, 12-08: "if an IL change is needed to make the recommendation
+    possible, it says so"), and an IL move's follow-up drop."""
+    out = []
+    k = x.get("kind")
+    if k == "il_add":
+        out.append(f"{x['to_il']} to IL: needed to fit {x['add']}")
+    elif k == "il_swap":
+        out.append(f"{x['to_il']} to IL, {x['drop']} out of it: needed to fit {x['add']}")
+    elif k == "il_stash":
+        bw = x.get("back_week")
+        out.append(f"{x['add']} straight to IL (no drop)" + (f", back week {bw}" if bw else ""))
+    sw = x.get("standin_week")
+    if sw and x.get("drop") and k != "il_stash":
+        out.append(f"a free agent fills {x['drop']}’s spot (week {sw}, uses an add)")
+    fu = x.get("followup_drop")
+    if fu:
+        who = x.get("to_il") or x.get("add")
+        out.append(f"{fu} dropped when {who} returns")
+    return out
+
+
+def weak_line(k: int, gain: float, goal: dict) -> str:
+    """AR4: the weak last add: "The 2nd add is worth only +0.3%: worth keeping it?"."""
+    ws = [int(w) for w in goal.get("weeks") or []]
+    if goal.get("target") == "wins" and len(ws) > 1:
+        v = f"{gain:+.2f} wins".replace("-", MINUS)
+    else:
+        v = _pct(gain)
+    nth = _ORD.get(int(k), f"{int(k)}th")
+    if gain > 0:
+        return f"The {nth} add is worth only {v}: worth keeping it?"
+    return f"The {nth} add adds nothing ({v}): worth keeping it?"
 
 
 class AdvicePageError(RuntimeError):
@@ -135,7 +199,8 @@ def stash_note(d: dict) -> str:
 
 
 def _sig(earlier: list, mv) -> tuple:
-    f = lambda x: (x.get("add"), x.get("drop"), x.get("to_il"), tuple(x.get("activate") or ()))  # noqa: E731
+    f = lambda x: (x.get("add"), x.get("drop"), x.get("to_il"), tuple(x.get("activate") or ()),  # noqa: E731
+                   str(x.get("from") or ""))
     mvs = mv if isinstance(mv, list) else [mv]
     return (tuple(f(x) for x in earlier), tuple(f(x) for x in mvs))
 
@@ -181,7 +246,10 @@ def _value(goal: dict, d: dict, show_title: bool) -> tuple:
         if show_title and d.get("title_odds") is not None:
             return _pct(d["title_odds"]), "title odds"
         g = d.get("dwp_grid") or {}
-        w = next(iter(g), None)
+        # AR4 (the reviewer's call): the horizon's first week -- the grid's first is the current
+        # week, which a chat move made mid-week can't change (it read +0.0% for every option)
+        hw = [str(w) for w in goal.get("weeks") or [] if str(w) in g]
+        w = hw[0] if hw else next(iter(g), None)
         return (_pct(g.get(w)), f"win % Wk {w}") if w else (DASH, "")
     t = d.get("target")
     if goal["target"] in BRACKET_LABELS:                 # AB1: the postseason goals' own number
@@ -235,56 +303,80 @@ class Builder:
 
     def days(self, m: str, earlier: list, mv, from_day: date) -> Optional[Dict[int, list]]:
         """move_days over the grid's days, a zero row for each day before the
-        move joins (from_day): the same roster both ways -- the earlier steps
-        applied from their own day (self.eff, BN1 decision 2: a claim's grid
-        shows the plan's activation on the days before the claim joins), the
-        roster as it is before that. None when his games can't be counted (an
-        add not in the free agents' schedule)."""
+        move joins (from_day): the same roster both ways. Each earlier step is
+        applied from ITS OWN join day (its "from"; none: self.eff -- BN1
+        decision 2: a claim's grid shows the plan's activation on the days
+        before the claim joins), never earlier (AR4: the "Then" grid had drawn a
+        claim joining 12-21 from 12-14); the roster as it is before that. mv: a
+        move dict or a list (a package: its moves together). None when his
+        games can't be counted (an add not in the free agents' schedule)."""
         from . import ranges
+        froms = [self._from(e) for e in earlier]
         out = {}
         try:
             for wk in self.weeks:
-                live = [d for d in wk["days"] if d >= from_day]
-                xs = ranges.move_days(self.src, self.fa_av, m, earlier, mv, live, self.memo) if live else []
-                pre = [d for d in wk["days"] if self.eff <= d < from_day] if earlier else []
-                ys = ranges.move_days(self.src, self.fa_av, m, [], list(earlier), pre, self.memo) if pre else []
-                early = {y["d"]: y["day_after"] for y in ys}
+                # the days in runs of the same earlier steps (one move_days call per run)
+                live, pre = {}, {}
+                for d in wk["days"]:
+                    act = tuple(i for i, f in enumerate(froms) if f <= d)
+                    if d >= from_day:
+                        live.setdefault(act, []).append(d)
+                    elif act and d >= self.eff:
+                        pre.setdefault(act, []).append(d)
+                got = {}
+                for act, ds in live.items():
+                    for x in ranges.move_days(self.src, self.fa_av, m, [earlier[i] for i in act], mv, ds, self.memo):
+                        got[x["d"]] = x
+                early = {}
+                for act, ds in pre.items():
+                    for y in ranges.move_days(self.src, self.fa_av, m, [], [earlier[i] for i in act], ds, self.memo):
+                        early[y["d"]] = y["day_after"]
                 rows = []
-                it = iter(xs)
                 for d in wk["days"]:
                     if d >= from_day:
-                        rows.append(next(it))
-                    else:
-                        x = early.get(d) or self.src.day(m, d)
-                        rows.append({"d": d, "nba": x.nba, "n": x.count[0], "s": x.starts[0], "delta": 0,
-                                     "pts": 0.0, "ins": [], "outs": [], "lost": x.lost, "seats": list(x.seats),
-                                     "lost_after": x.lost, "seats_after": list(x.seats), "plays": list(x.sure),
-                                     "day_before": x, "day_after": x})          # BN1: no change from this move
+                        rows.append(got[d])
+                        continue
+                    x = early.get(d) or self.src.day(m, d)
+                    rows.append({"d": d, "nba": x.nba, "n": x.count[0], "s": x.starts[0], "delta": 0,
+                                 "pts": 0.0, "ins": [], "outs": [], "lost": x.lost, "seats": list(x.seats),
+                                 "lost_after": x.lost, "seats_after": list(x.seats), "plays": list(x.sure),
+                                 "day_before": x, "day_after": x})          # BN1: no change from this move
                 out[int(wk["w"])] = rows
         except ranges.RangeError:
             return None
         return out
 
+    def _from(self, e: dict) -> date:
+        f = e.get("from")
+        if f is None:
+            return self.eff
+        return f if isinstance(f, date) else date.fromisoformat(str(f)[:10])
+
     # ---- a move --------------------------------------------------------------
     def move(self, m: str, d: dict, earlier: list, *, roster: str, joins: date, adds_text: str,
              goal_weeks: List[int] = ()) -> dict:
         """The move's entry (its grid, tiles, cost and compare numbers) -- one
-        per (roster, earlier steps, move), shared by every chip that lists it."""
+        per (roster, earlier steps, move), shared by every chip that lists it.
+        AR4: d may be a package (its "moves"): one entry, every move of it
+        applied together from `joins`."""
         from .. import advice_live as al
-        sig = (m, roster, _sig(earlier, _mv(d)))
+        parts = list(d["moves"]) if d.get("moves") else [d]
+        mvs = [_mv(x) for x in parts]
+        mvarg = mvs if d.get("moves") else mvs[0]
+        sig = (m, roster, _sig(earlier, mvarg))
         hit = self.memo.get(("move", sig))
         if hit is not None:
             return hit
         n_ = self.memo["_n"] = self.memo.get("_n", 0) + 1
         mid = f"mv{n_}"
-        by = self.days(m, earlier, _mv(d), joins)
+        by = self.days(m, earlier, mvarg, joins)
         g = d.get("dwp_grid") or {}
         out = {"id": mid, "roster": roster, "grid": None, "notes": [], "missing": "", "tiles": [], "cost": [],
                "head": "", "cmp": None}
         base = self.base(m)
-        mv_head = f"+ {d['add']}" + (f" {MINUS} {d['drop']}" if d.get("drop") else "") \
-            + (f" (IL: {d['to_il']})" if d.get("to_il") else "") \
-            + (" (to IL)" if d.get("kind") == "il_stash" else "")
+        mv_head = DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
+                           + (f" (IL: {x['to_il']})" if x.get("to_il") else "")
+                           + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts)
         out["head"] = mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
         title = ({"label": "Title odds", "value": _pct(d.get("title_odds")),
@@ -302,16 +394,23 @@ class Builder:
             out["tiles"] = al.day_tiles(_pts3(d, self.weeks, xs_all), win, title)
             delta = mvw["delta"]
         cost = [adds_text]
-        if d.get("drop"):
-            k = self.keep(d["drop"]) if self.keep else None
+        drops = [x["drop"] for x in parts if x.get("drop")]
+        for dr in drops:
+            k = self.keep(dr) if self.keep else None
             if k:
-                cost.append(al.keep_text(d["drop"], k))
-        also = list(d.get("also_wanted_by") or [])
-        cost.append("Also wanted by " + ", ".join(also) if also else "Nobody else’s advice adds him")
+                cost.append(al.keep_text(dr, k))
+        if len(parts) == 1:
+            also = list(d.get("also_wanted_by") or [])
+            cost.append("Also wanted by " + ", ".join(also) if also else "Nobody else’s advice adds him")
+        else:
+            wanted = [(x["add"], list(x.get("also_wanted_by") or [])) for x in parts]
+            also = sorted({o for _a, os_ in wanted for o in os_})
+            hit_ = [f"{a}: {', '.join(os_)}" for a, os_ in wanted if os_]
+            cost.append("Also wanted by " + "; ".join(hit_) if hit_ else "Nobody else’s advice adds them")
         out["cost"] = cost
         pts = _pts3(d, self.weeks, xs_all) if by is not None else None
         out["cmp"] = {
-            "name": d["add"],
+            "name": " + ".join(x["add"] for x in parts),
             "rows": [
                 {"k": "starts", "label": "Starts " + " / ".join(f"Wk {w['w']}" for w in self.weeks),
                  "text": " / ".join(gd._signed(int(delta.get(int(w["w"]), 0))) for w in self.weeks) if by else DASH,
@@ -324,8 +423,8 @@ class Builder:
             + ([{"k": "title", "label": "Title odds", "text": _pct(d.get("title_odds")), "v": d.get("title_odds"),
                  "better": "high"}] if self.show_title else [])
             + [{"k": "drop", "label": "Drops", "v": None, "better": "",
-                "text": (d["drop"] + (f" (keep {self.keep(d['drop'])})" if self.keep and self.keep(d["drop"]) else ""))
-                if d.get("drop") else "nobody"},
+                "text": ", ".join(dr + (f" (keep {self.keep(dr)})" if self.keep and self.keep(dr) else "")
+                                  for dr in drops) if drops else "nobody"},
                {"k": "also", "label": "Also wanted by", "v": None, "better": "",
                 "text": ", ".join(also) if also else "nobody"}]}
         out["_by"] = by                         # the why line reads the goal's weeks off it (_xs)
@@ -369,7 +468,7 @@ class Builder:
                     "key": x["key"], "title": f"Best moves for {x['chip']}" if x["key"] != "balanced"
                     else "Best moves (Balanced)", "sub": "", "vs": "", "rows": [], "stop": CLOSED_TEXT,
                     "asof": updated_short(self.latest.get("updated_text")), "adds": "", "near": bool(x.get("near", True)),
-                    "pre": ""}
+                    "pre": "", "packs": None}
                 continue
             view["panes"][x["key"]] = self.pane(m, x, e, g, earlier0, held, view["moves"])
         return view
@@ -426,7 +525,7 @@ class Builder:
         hz = self.hz
         p = {"key": key, "title": f"Best moves for {x['chip']}" if key != "balanced" else "Best moves (Balanced)",
              "sub": "", "vs": "", "rows": [], "stop": "", "asof": "", "adds": "", "near": bool(x.get("near", True)),
-             "pre": ""}
+             "pre": "", "packs": None}
         act = e.get("activation")
         kept = (e.get("il_choice") or {}).get("choice") == "keep"
         firsts = []
@@ -458,10 +557,11 @@ class Builder:
             if not opts and plan and not src:
                 # the goals block failed: Balanced's own plan steps still list
                 opts = [dict(d, rank=i) for i, d in enumerate(plan[:1], 1)]
-            step2 = plan[1] if len(plan) > 1 else None
-            goal = {"key": "balanced", "target": "balanced", "weeks": list(hz["weeks"])}
-            self._rows(p, m, goal, opts, step2, earlier0, joins=self.eff, roster="now", moves=moves,
+            goal = {"key": "balanced", "target": "balanced", "weeks": [w for w in hz["weeks"] if w is not None]}
+            self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
                        budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+            self._packs(p, m, goal, x, (src or {}).get("packages"), earlier0, joins=self.eff, roster="now",
+                        moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]))
             if not p["rows"]:
                 p["stop"] = self._stop(m, goal, closest, e.get("v2_empty") or al.EMPTY_V2[stop_code])
             return p
@@ -491,8 +591,6 @@ class Builder:
         p["vs"] = (VS_CLAIM if cl else VS_TEXT).get(vs, "")
         goal = {"key": key, "target": x["target"], "weeks": list(x["weeks"])}
         opts = ge.get("options") or []
-        plan = ge.get("plan") or []
-        step2 = plan[1] if len(plan) > 1 and opts and plan[0].get("add") == opts[0].get("add") else None
         if cl:
             K = int(cl["week"])
             left = max(0, int(cl["adds_left"]))
@@ -500,11 +598,15 @@ class Builder:
             earlier = list(earlier0) + [_mv(d) for d in (self.latest["managers"][m].get("plan") or [])] \
                 if not cl.get("balanced_adds") == [] else list(earlier0)
             joins = date.fromisoformat(str(cl.get("joins") or self.wk[K][0].isoformat())[:10])
-            self._rows(p, m, goal, opts, step2, earlier, joins=joins, roster=f"claim:{K}", moves=moves,
+            self._rows(p, m, goal, opts, earlier, joins=joins, roster=f"claim:{K}", moves=moves,
                        budget=K - 1, left=left, claim=cl)
+            self._packs(p, m, goal, x, ge.get("packages"), earlier, joins=joins, roster=f"claim:{K}", moves=moves,
+                        budget=K - 1, left=left, claim=cl)
         else:
-            self._rows(p, m, goal, opts, step2, earlier0, joins=self.eff, roster="now", moves=moves,
+            self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
                        budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+            self._packs(p, m, goal, x, ge.get("packages"), earlier0, joins=self.eff, roster="now", moves=moves,
+                        budget=int(hz["budget_week"]), left=int(e["adds_left"]))
         if not p["rows"]:
             p["stop"] = self._stop(m, goal, ge.get("closest"), al.EMPTY_V2["pat"])
         return p
@@ -533,10 +635,10 @@ class Builder:
         return f"{lead}The closest move ({mv}) {('adds ' + val) if not val.startswith(MINUS) else 'changes it ' + val}" \
                f" ({lab}), within the noise."
 
-    def _rows(self, p: dict, m: str, goal: dict, opts: list, step2: Optional[dict], earlier: list, *,
+    def _rows(self, p: dict, m: str, goal: dict, opts: list, earlier: list, *,
               joins: date, roster: str, moves: dict, budget: int, left: int, claim: dict = None):
         from .. import advice_live as al
-        gw = [int(w) for w in goal["weeks"]] if goal["target"] == "wins" else [w["w"] for w in self.weeks]
+        gw = self._gw(goal)
         for i, d in enumerate(opts, 1):
             if claim:
                 adds = al.claim_adds_text(left, int(claim["week"]))
@@ -554,20 +656,63 @@ class Builder:
             row = {"id": mvd["id"], "rank": str(d.get("rank", i)), "add": _who(d["add"], self.key_of),
                    "lines": _lines(d, self.key_of),
                    "why": lead + (DOT + sn if sn else "") + (DOT + why if why else ""),
-                   "value": val, "label": lab, "then": None,
+                   "value": val, "label": lab,
                    "risk": ((d.get("claim_risk") or {}).get("text") or "") if claim else ""}
-            if i == 1 and step2 and left > 1:
-                adds2 = (al.claim_adds_text(left - 1, int(claim["week"])) if claim else al.adds_text(left - 1))
-                m2 = self.move(m, step2, earlier + [_mv(d)], roster=roster, joins=joins, adds_text=adds2,
-                               goal_weeks=gw)
-                moves[m2["id"]] = m2
-                v2, l2 = _value(goal, step2, self.show_title)
-                sn2 = stash_note(step2)
-                w2 = gd.why_line(self._xs(m2, gw), noise=bool(step2.get("noise")), pts=_engine_pts(step2, goal, gw))
-                row["then"] = {"id": m2["id"], "add": _who(step2["add"], self.key_of),
-                               "lines": _lines(step2, self.key_of), "value": v2, "label": l2,
-                               "why": (sn2 + (DOT + w2 if w2 else "")) if sn2 else w2}
             p["rows"].append(row)
+
+    def _gw(self, goal: dict) -> list:
+        return [int(w) for w in goal["weeks"]] if goal["target"] == "wins" else [w["w"] for w in self.weeks]
+
+    # ---- AR4: the "adds to use" selector and its packages ------------------------
+    def _packs(self, p: dict, m: str, goal: dict, x: dict, pk: Optional[dict], earlier: list, *,
+               joins: date, roster: str, moves: dict, budget: int, left: int, claim: dict = None):
+        """p["packs"]: the selector (1 .. the league's adds a week; a count past
+        the adds left in the goal's budget week disabled with its line) and,
+        for each count from 2 up to the adds left, the engine's packages as
+        rows. Nothing (single moves only) on a chip without packages, with no
+        add left, or when its packages failed this run (recorded in the run's
+        row)."""
+        if not x.get("packages") or pk is None or pk.get("error") or left <= 0:
+            return
+        budget_n = int((self.latest.get("goals") or {}).get("add_budget") or 0)
+        if budget_n < 2:
+            return
+        top = min(int(left), int(pk.get("k_max", left)), budget_n)
+        lists, empty = {}, {}
+        for k in range(2, top + 1):
+            rows = []
+            for i, d in enumerate(((pk.get("by_k") or {}).get(str(k))) or [], 1):
+                rows.append(self._pack_row(m, goal, d, i, k, earlier, joins=joins, roster=roster, moves=moves,
+                                           budget=budget, left=left, claim=claim))
+            lists[str(k)] = rows
+            if not rows:
+                empty[str(k)] = PACK_NONE.format(n=_word(k))
+        p["packs"] = {"left": top, "buttons": [{"k": k, "on": k <= top, "off": "" if k <= top else
+                                                PACK_NEED.format(k=k, nth=_nth(k), left=top)}
+                                               for k in range(1, budget_n + 1)],
+                      "lists": lists, "empty": empty}
+
+    def _pack_row(self, m: str, goal: dict, d: dict, i: int, k: int, earlier: list, *, joins: date, roster: str,
+                  moves: dict, budget: int, left: int, claim: dict = None) -> dict:
+        gw = self._gw(goal)
+        uses = (f"both week-{budget} adds" if k == 2 and left == 2 else
+                f"all {k} week-{budget} adds" if k == left else f"{k} of your {left} week-{budget} adds")
+        lead = (f"chat claims{DOT}join {gd.dmd(joins)}{DOT}" if claim else "") + uses
+        mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=uses[0].upper() + uses[1:],
+                        goal_weeks=gw)
+        moves[mvd["id"]] = mvd
+        why = gd.why_line(self._xs(mvd, gw), noise=bool(d.get("noise")), pts=_engine_pts(d, goal, gw))
+        val, lab = _value(goal, d, self.show_title)
+        if d.get("near_top") and not d.get("noise"):
+            lab += DOT + NEAR_TOP
+        il = []
+        for x in d["moves"]:
+            il += il_lines(x)
+        w = d.get("weak")
+        return {"id": mvd["id"], "rank": str(d.get("rank", i)),
+                "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of)} for x in d["moves"]],
+                "il": il, "why": lead + (DOT + why if why else ""), "value": val, "label": lab,
+                "weak": "" if not w else weak_line(k, float(w["gain"]), goal)}
 
 
 def build(latest: Optional[dict], ctx: dict, order: list, team_of: dict, key_of, keep, *, show_title: bool,

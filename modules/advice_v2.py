@@ -1139,6 +1139,30 @@ def _totals(ctx, roster) -> tuple:
 # 1. The screen
 # =============================================================================
 
+def _screen_tot(ctx, roster, screen_weeks: Optional[Sequence[int]]) -> tuple:
+    """(points, starts) of a static roster on the screen's context: the whole
+    span (screen_weeks None: the horizon) or only `screen_weeks`' days. THE ONE
+    SCREEN VALUE of a roster: candidate_moves ranks single moves by it and
+    screen_total (AR4) ranks packages of moves by it."""
+    if screen_weeks is None:
+        p, s, _bw = _totals(ctx, roster)
+        return p, s
+    # AR1 (11-30): only the screen's weeks' days are summed (marginal_value.
+    # roster_week_totals: the same day totals, so the same points as by_week's);
+    # the starts are those weeks' too (screen_starts; nothing ranks on them)
+    bw, starts = mv.roster_week_totals(ctx, list(roster), [int(w) for w in screen_weeks])
+    return sum(float(np.mean(bw[int(w)])) for w in screen_weeks), float(starts.mean())
+
+
+def screen_total(inputs: "MondayInputs", settings: "Settings", roster: Sequence[str],
+                 screen_weeks: Optional[Sequence[int]] = None) -> tuple:
+    """AR4: (points, starts) of a static roster on the screen candidate_moves
+    uses for the same weeks (the same context, sims and seed: _screen_tot)."""
+    ctx = _mv_ctx(inputs, inputs.weeks() if screen_weeks is None else [int(w) for w in screen_weeks],
+                  settings.screen_sims, settings.seed)
+    return _screen_tot(ctx, list(roster), None if screen_weeks is None else [int(w) for w in screen_weeks])
+
+
 def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
                     screen_weeks: Optional[Sequence[int]] = None,
                     per_point: Optional[Mapping[int, float]] = None,
@@ -1177,14 +1201,7 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
         if per_point is not None:
             bw, starts = mv.roster_week_totals(ctx, list(roster), screen_weeks)
             return sum(pp[w] * float(np.mean(bw[w])) for w in screen_weeks), float(starts.mean())
-        if screen_weeks is None:
-            p, s, _bw = _totals(ctx, roster)
-            return p, s
-        # AR1 (11-30): only the screen's weeks' days are summed (marginal_value.
-        # roster_week_totals: the same day totals, so the same points as by_week's);
-        # the starts are those weeks' too (screen_starts; nothing ranks on them)
-        bw, starts = mv.roster_week_totals(ctx, list(roster), [int(w) for w in screen_weeks])
-        return sum(float(np.mean(bw[int(w)])) for w in screen_weeks), float(starts.mean())
+        return _screen_tot(ctx, roster, screen_weeks)
 
     base_p, base_s = _tot(R)
 
