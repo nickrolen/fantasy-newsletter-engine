@@ -255,6 +255,13 @@ def parse_gamelog(doc: str, bid: str, season: str, stats: List[str]) -> List[lis
         loc = _cell(body, LOC) or ""
         opp = ("@" + opp) if loc.strip() == "@" else opp
         reason = _cell(body, REASON)
+        if not reason and _cell(body, COLUMNS[stats[0]]) is None:
+            # The live layout (12-10, the probe): a missed game has no stat cells; one cell spans them
+            # (data-stat="is_starter" colspan="26": "Inactive", "Did Not Play", "Did Not Dress",
+            # "Not With Team"). A row with neither stats nor such a cell still refuses below.
+            span = re.search(r'<td[^>]*colspan="(\d+)"[^>]*>(.*?)</td>', body, re.S)
+            if span and int(span.group(1)) >= 10:
+                reason = html_lib.unescape(re.sub(r"<[^>]+>", "", span.group(2))).strip() or None
         if reason:
             out.append([d, team, opp, None, None, reason])
             continue

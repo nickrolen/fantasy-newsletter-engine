@@ -446,6 +446,10 @@ NEW_PAGE = """<html><table class="stats_table" id="player_game_log_reg"><thead><
 <tr class="thead"><th data-stat="ranker">Rk</th></tr>
 <tr><th data-stat="ranker">2</th><td data-stat="date">2024-10-24</td><td data-stat="team_name_abbr">BRK</td>
 <td data-stat="game_location"></td><td data-stat="opp_name_abbr">CHO</td><td data-stat="reason" colspan="20">Inactive</td></tr>
+<tr class="partial_table"><th data-stat="ranker">2</th><td data-stat="player_game_num_career"> </td>
+<td data-stat="team_game_num_season">3</td><td data-stat="date"><a href="/b.html">2024-10-26</a></td>
+<td data-stat="team_name_abbr"><a>BRK</a></td><td data-stat="game_location">@</td><td data-stat="opp_name_abbr"><a>BOS</a></td>
+<td data-stat="game_result"><a>L, 100-110</a></td><td class="center " data-stat="is_starter" colspan="26" >Did Not Dress</td></tr>
 </tbody></table>
 <table id="player_game_log_post"><tbody><tr><td data-stat="date">2025-04-20</td></tr></tbody></table></html>"""
 OLD_PAGE = """<table id="pgl_basic"><tbody><tr><td data-stat="date_game">2018-10-17</td><td data-stat="team_id">LAL</td>
@@ -459,7 +463,8 @@ STATS = ["FGM", "FGA", "FTM", "FTA", "3PTM", "PTS", "REB", "AST", "ST", "BLK", "
 def test_a_game_log_page_is_read_new_layout_and_old():
     rows = NG.parse_gamelog(NEW_PAGE, "doejo01", "2024-25", STATS)
     assert rows == [["2024-10-22", "BKN", "@PHX", [8, 15, 4, 5, 2, 22, 7, 6, 1, 0, 3], 35, None],
-                    ["2024-10-24", "BKN", "CHA", None, None, "Inactive"]]        # schedule codes; the playoffs left out
+                    ["2024-10-24", "BKN", "CHA", None, None, "Inactive"],
+                    ["2024-10-26", "BKN", "@BOS", None, None, "Did Not Dress"]]   # the live layout (12-10 probe)
     assert NG.game_fp(rows[0][3], STATS, GF.VALUES) == round(8 - 0.45 * 15 + 4 - 0.75 * 5 + 6 + 11 + 10.5 + 12 + 3
                                                              - 6, 2)
     old = NG.parse_gamelog(OLD_PAGE, "doejo01", "2018-19", STATS)
@@ -468,6 +473,8 @@ def test_a_game_log_page_is_read_new_layout_and_old():
         NG.parse_gamelog(NEW_PAGE.replace('data-stat="tov"', 'data-stat="turnovers"'), "doejo01", "2024-25", STATS)
     with pytest.raises(NG.ShapeError, match="identity"):
         NG.parse_gamelog(NEW_PAGE.replace('data-stat="pts">22', 'data-stat="pts">23'), "doejo01", "2024-25", STATS)
+    with pytest.raises(NG.ShapeError, match="no column"):                  # no stats and no spanning cell
+        NG.parse_gamelog(NEW_PAGE.replace('colspan="26" >Did Not Dress', '>Did Not Dress'), "doejo01", "2024-25", STATS)
     with pytest.raises(NG.ShapeError, match="no regular-season game log table"):
         NG.parse_gamelog("<html></html>", "doejo01", "2024-25", STATS)
 
