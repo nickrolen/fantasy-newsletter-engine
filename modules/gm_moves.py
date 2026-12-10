@@ -77,6 +77,15 @@ checks, as Nick's phone issue -- with the receipt's time and "GM draft #K7Q2" as
 (idempotent on it). A line the checks refuse now (a date passed since the draft) is "refused": the card reads
 "Not saved: <the reason>". No group-chat post and no issue (an injury entry is Nick's own), only a NEEDS NICK
 one. It prices like a phone entry (not facts-only).
+
+V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md; Nick 12-08): A TEAM STATUS. Every manager's GM offers
+"Set your team status to Rebuild?" (propose_status, no check job: modules/team_status is the rule, run
+here at the apply); his Save is a GM4 receipt of kind "status" whose text the Worker writes from HIS
+signed-in session ("Status: Hayden Rebuild"). apply_status writes config/TEAM_STATUS.json through
+team_status.apply_receipt, only for the receipt's own manager (a text naming anyone else: NEEDS NICK,
+nothing written), idempotent on the code. A status is public (the hub shows it), but it is not a move:
+no group-chat post and no issue (only a NEEDS NICK one). It changes no line and no title odds
+(facts-only); Advice reads it at its next pricing run.
 """
 
 from __future__ import annotations
@@ -359,7 +368,8 @@ def _receipt(r: dict, managers) -> tuple:
     mid, code, m, kind, text = r.get("id"), r.get("code"), r.get("manager"), r.get("kind"), r.get("text")
     if not JOB_RE.match(str(mid or "")) or not CODE_RE.match(str(code or "")):
         raise GmMoveRefused("not a GM receipt (its id or code)")
-    if m not in managers or kind not in ("move", "block", "journal", "queue", "injury") or not isinstance(text, str):
+    if m not in managers or kind not in ("move", "block", "journal", "queue", "injury", "status") \
+            or not isinstance(text, str):
         raise GmMoveRefused("not a GM receipt (its manager, kind or text)")
     try:
         at = league_time(r.get("confirmed_at"))
@@ -389,6 +399,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
         return apply_queue(base, mid, code, m, text, at, now)
     if kind == "injury":                             # ID1: his Save on a drafted injury entry
         return apply_injury(base, mid, code, m, text, at, now)
+    if kind == "status":                             # V5: his own team status
+        return apply_status(base, mid, code, m, text, at)
     pb = str(receipt.get("post_body") or f"{m}: {text.split(':', 1)[-1].strip()}")
     out = {"job": mid, "code": code, "manager": m, "kind": kind, "at": at.isoformat(timespec="seconds"),
            "entry_id": None, "reason": None, "post": post_text(pb, code, at)}
@@ -457,6 +469,25 @@ def apply_journal(base_path, mid: str, code: str, manager: str, text: str, at: d
         return {**out, "verdict": "needs_nick",
                 "reason": f"the engine failed while saving it ({type(e).__name__}); nothing was written"}
     return {**out, "verdict": "applied"}
+
+
+def apply_status(base_path, mid: str, code: str, manager: str, text: str, at: datetime) -> dict:
+    """V5: a team status receipt into config/TEAM_STATUS.json (team_status.apply_receipt, the one
+    writer: the receipt's time and code). Only HIS OWN team: a text naming another manager (or not a
+    status entry) is NEEDS NICK and nothing is written. Idempotent on the code. Never raises."""
+    from . import team_status as ts
+    base = Path(base_path)
+    out = {"job": mid, "code": code, "manager": manager, "kind": "status", "team_status": True,
+           "at": at.isoformat(timespec="seconds"), "entry_id": None, "reason": None,
+           "post": post_text(f"{manager}: team status", code, at)}
+    try:
+        r = ts.apply_receipt(base, manager, text, at, code)
+    except ts.StatusRefused as e:
+        return {**out, "verdict": "needs_nick", "reason": f"{_strip_forms(e)}; nothing was written"}
+    except Exception as e:                           # noqa: BLE001 -- Nick rules; never silent
+        return {**out, "verdict": "needs_nick",
+                "reason": f"the engine failed while saving it ({type(e).__name__}); nothing was written"}
+    return {**out, "verdict": r["verdict"], "status": r["status"], "before": r["before"]}
 
 
 def apply_queue(base_path, mid: str, code: str, manager: str, text: str, at: datetime, now: datetime) -> dict:
@@ -575,6 +606,16 @@ def issue_payload(act: dict) -> dict:
                 "",
                 "Only the commissioner's GM saves drafted injury entries. Nothing was written. If it was yours, enter "
                 "it from the phone (`Injury: ...`). Close this issue."]
+        return {"title": title, "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
+    if act.get("kind") == "status":                  # V5: only a NEEDS NICK one
+        reason = str(act.get("reason") or "not saved")
+        title = f"{NEEDS}: {post} \N{EM DASH} {reason.split(chr(10))[0]}"
+        if len(title) > TITLE_CHARS:
+            title = title[:TITLE_CHARS - 1] + "\N{HORIZONTAL ELLIPSIS}"
+        body = [f"**GM receipt:** #{act.get('code')}, saved {when}: a team status from {act.get('manager')}'s GM.",
+                f"**Not saved:** {reason}",
+                "",
+                "A manager sets only his own team's status, from his own GM. Nothing was written. Close this issue."]
         return {"title": title, "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
     if act.get("kind") == "journal":                 # GM5: only a NEEDS NICK one; never the line itself
         reason = str(act.get("reason") or "not saved")
@@ -729,7 +770,8 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         issue = None
         journal = act.get("kind") == "journal"
         injury = act.get("kind") == "injury"
-        private = journal or injury or act.get("kind") == "queue"   # G3c: the queue too; ID1: his own entries
+        status = act.get("kind") == "status"          # V5: public on the hub, but not a move: no post
+        private = journal or injury or status or act.get("kind") == "queue"   # G3c: the queue too; ID1: his own entries
         if not private or v == "needs_nick":         # GM5: the journal is private: a NEEDS NICK issue only
             try:
                 if not labelled:
@@ -745,8 +787,8 @@ def finish(actions: list, committed: str, *, repo: str, gh_token: str, url: str,
         try:
             post_applied(url, token, act, issue)
             done += 1
-            said = ("saved to the journal" if journal else "saved the injury entry" if injury else "queued"
-                    if private else "applied") \
+            said = ("saved to the journal" if journal else "saved the injury entry" if injury
+                    else "saved the team status" if status else "queued" if private else "applied") \
                 if v in ("applied", "already") else ("not saved" if journal or injury else "not queued") \
                 if v == "refused" else "needs Nick"
             log(f"{tag}: {said}" + (f", issue #{issue}" if issue is not None else ""))

@@ -16,9 +16,10 @@
 
 import { moveCardText } from "./moves.js";
 import { journalCardText } from "./journal.js";
+import { statusCardText } from "./status.js";
 
 export const CARD = "\u0001gm-card:v1\n";
-export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone", "journal", "jdone"];
+export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone", "journal", "jdone", "status", "sdone"];   // V5
 export const POLL_MS = 10000;                 // while a pricing runs
 // the handoff's words; cap: his daily pricings (3)
 export const failedText = (cap = 3) => `The pricing didn't come back. It didn't use one of your ${cap}.`;
@@ -38,6 +39,7 @@ export function parseCard(text) {
 export function cardText(c) {
   if (c.kind === "move" || c.kind === "mdone") return moveCardText(c);          // GM4
   if (c.kind === "journal" || c.kind === "jdone") return journalCardText(c);    // GM5
+  if (c.kind === "status" || c.kind === "sdone") return statusCardText(c);      // V5
   const mv = String(c.moves || "");
   if (c.trade && c.kind === "propose") return `[Proposed a trade pricing: ${mv}]`;                        // G2
   if (c.trade && c.kind === "result") {

@@ -393,7 +393,8 @@ def build(ctx, hub_state=None) -> dict:
              "season_weeks": lambda: season_weeks(ctx, list(snap["teams"])),          # GT1
              "ratings": lambda: roster_ratings(base, snap["teams"], hub_state),                  # GT1: in the roster rows
              "calendar": lambda: all_weeks(ctx),                                      # GT1: into league
-             "slots": lambda: _slots(list(ctx.managers))}                             # GT1: into league
+             "slots": lambda: _slots(list(ctx.managers)),                             # GT1: into league
+             "team_status": lambda: team_status_part(base, list(ctx.managers))}        # V5: public, all four
     for k, fn in parts.items():
         try:
             snap[k] = fn()
@@ -416,6 +417,15 @@ def build(ctx, hub_state=None) -> dict:
     snap["chars"] = size
     snap["core_chars"] = core
     return snap
+
+
+def team_status_part(base, managers) -> dict:
+    """V5: every manager's team status (public: Nick 12-08, decision 1) and what each status does to
+    Advice, in the config's own words (team_status.advice_line). {"teams": {manager: {"status", "label",
+    "set", "since", "day"}}, "advice": {status: line}}."""
+    from . import team_status as ts
+    return {"teams": ts.current(base, managers),
+            "advice": {s: ts.advice_line(s) for s in ts.STATUSES}}
 
 
 def ledger_mark(base) -> dict:

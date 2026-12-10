@@ -51,6 +51,9 @@
 //   GET  /injury_drafts     (upload token)               ID1: every draft's state (by the engine's key), for the next night
 //   POST /draft_save   {manager, token, move}            ID1: his Save on a drafted entry: the receipt, the apply dispatched
 //                                                        (his Cancel is /move_cancel; his cards ride /move_status's "drafts")
+//   POST /status_save  {manager, token, move}            V5: his Save on a team status card (every manager, his own
+//                                                        team only): the receipt, the apply dispatched (Cancel is
+//                                                        /move_cancel; his cards ride /move_status whatever MOVES_LIVE says)
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -81,6 +84,8 @@ import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkO
 import { QUEUE, QUEUE_DEF, QueueRefused, normQueue, checkQueuePush, queueText, queueKey, QUEUE_RULES } from "./queue.js";
 import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
   JOURNAL_BYTES } from "./journal.js";
+import { STATUS, STATUS_DEF, StatusRefused, normStatus, statusText, adviceLine, proposedText, STATUS_VALID_S }
+  from "./status.js";
 import { DraftRefused, checkDraftPush, draftView, draftsText, DRAFT_MAX_DAYS, DRAFT_LIST_DAYS, DRAFT_STATE_DAYS,
   DRAFTS_BYTES } from "./drafts.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
@@ -116,6 +121,13 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // "checked" (his card), never in any chat, any GM's pending list, a move's conflict, /move_confirm or /move_check. His
 // cards ride /move_status ("drafts"); Save (/draft_save) is GM4's receipt and apply (gm_moves.apply_injury, the phone
 // path's checks); Cancel is /move_cancel; the sweep expires an unanswered card. His GM reads the open ones (his block).
+
+// V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md): each manager's TEAM STATUS (src/status.js). propose_status is in
+// EVERY manager's tool list, live whatever MOVES_LIVE says (a status is not a chat move); the model gives the status
+// word only and the Worker writes the entry from HIS SESSION ("Status: Hayden Rebuild"), so a GM sets only its own
+// manager's team. A moves row of kind "status" (state "checked", no check job) is his card; Save (/status_save) is
+// GM4's receipt and apply (gm_moves.apply_status: his own team only); Cancel is /move_cancel. Never in any GM's
+// pending list, never a move's conflict, never through /move_confirm or /move_check. Public: the snapshot carries all four.
 
 // GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
 // switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
@@ -710,7 +722,8 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     // GM5: propose_journal for the commissioner only (so his cached prefix is his own; the other three share one)
     // G3c: propose_queue for the commissioner only, beside his journal tool
     // G2: propose_trade for every manager, whatever MOVES_LIVE says (a pricing records nothing)
-    tools: [...toolDefs(managers(env)), PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
+    // V5: propose_status for every manager, whatever MOVES_LIVE says (his own team's status only)
+    tools: [...toolDefs(managers(env)), STATUS_DEF, PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
       ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
@@ -848,7 +861,7 @@ export function converse(env, ctx, first, onEnd) {
             try {
               if (!movesLive(env, ctx.manager)) throw new ToolError("Not here: moves through the GM aren't live yet. Say: \"Moves through the GM start soon; for now, post it in the group chat as usual.\"");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a move.");
-              if (st.moveProposed || st.proposed || st.journalProposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
+              if (st.moveProposed || st.proposed || st.journalProposed || st.statusProposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
               const row = await moveProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.moveProposed = true;
               await send("move", { mid: row.id, text: row.text, kind: row.kind });
@@ -869,7 +882,7 @@ export function converse(env, ctx, first, onEnd) {
               const comm = commissioner(env);
               if (!comm || ctx.manager !== comm) throw new ToolError("Not here: only the commissioner queues window moves.");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't queue a move.");
-              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
               const row = await queueProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.moveProposed = true;
               await send("move", { mid: row.id, text: row.text, kind: row.kind });
@@ -890,7 +903,7 @@ export function converse(env, ctx, first, onEnd) {
               const comm = commissioner(env);
               if (!comm || ctx.manager !== comm) throw new ToolError("Not here: the journal is the commissioner's only.");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a journal line.");
-              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
               const row = await journalProposal(env, ctx.manager, u.input, ctx.chatId ?? null);
               st.journalProposed = true;
               await send("journal", { mid: row.id, text: row.text });
@@ -904,12 +917,30 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
+          if (u.name === STATUS) {                  // V5: his own team's status for his Save; every manager
+            let content, isError = false;
+            try {
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a status.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              const row = await statusProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
+              st.statusProposed = true;
+              const c = checkOf(row);
+              await send("teamstatus", { mid: row.id, text: row.text, status: c.status, line: c.line || "" });   // not "status": that's thinking
+              content = proposedText(c.status, c.line || "");
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the status card failed to start";
+              if (!(e instanceof ToolError)) console.error("gm-worker status:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (u.name === PROPOSE || u.name === PROPOSE_TRADE) {   // GP1, G2: a proposal, never a lookup and never a pricing
             let content, isError = false;
             const trade = u.name === PROPOSE_TRADE;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
-              if (st.proposed || st.moveProposed || st.journalProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
               const p = await proposal(env, ctx.manager, u.input, await snapshot(), trade);
               st.proposed = true;
               await send("propose", p);
@@ -1258,7 +1289,9 @@ export function moveView(r) {
     expires: r.valid_until || null, code: r.code || null, confirmed_at: r.confirmed_at || null,
     confirmed_ms: r.confirmed_ms || null, issue: r.issue || null, reason: r.reason || null,
     when: typeof c.when === "string" ? c.when : null, body: typeof c.body === "string" ? c.body : null,
-    warnings: Array.isArray(c.warnings) ? c.warnings.slice(0, 3).map(String) : [] };
+    warnings: Array.isArray(c.warnings) ? c.warnings.slice(0, 3).map(String) : [],
+    ...(r.kind === "status" ? { status: typeof c.status === "string" ? c.status : null,
+      line: typeof c.line === "string" ? c.line : "" } : {}) };     // V5: the card's status and what it changes
 }
 
 async function dispatchMove(env, id) {
@@ -1290,7 +1323,7 @@ async function moveSweep(env) {
 // The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
 // snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
 export async function pendingReceipts(env, snap) {
-  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue', 'injury') AND confirmed_ms > ? `
+  const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue', 'injury', 'status') AND confirmed_ms > ? `
     + "ORDER BY confirmed_ms")
     .bind(Date.now() - LIST_DAYS * 86400e3).all()).results || [];
   const last = Number(snap?.ledger?.last_entry);
@@ -1405,13 +1438,12 @@ async function handleMoveStatus(env, body, ip) {
   const m = await authenticate(env, body, ip);
   const live = movesLive(env, m);
   const comm = commissioner(env);
-  if (!live && !(comm && m === comm)) return { live: false, moves: [] };     // GM5: his journal cards are always live
-  await moveSweep(env);
+  await moveSweep(env);                         // V5: every manager's status cards are live whatever MOVES_LIVE says
   let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND kind != 'injury' AND (created > ? OR state IN "
     + "('checking', 'checked', 'confirmed')) ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
-  if (!live) rows = rows.filter((r) => r.kind === "journal" || r.kind === "queue");     // G3c: his queue too
+  if (!live) rows = rows.filter((r) => r.kind === "status" || (comm && m === comm && (r.kind === "journal" || r.kind === "queue")));   // GM5, G3c
   for (const r of rows) {
-    if (r.state !== "checked" || r.kind === "journal") continue;
+    if (r.state !== "checked" || r.kind === "journal" || r.kind === "status") continue;
     const c = await conflictOf(env, r);                   // his card expires as soon as a receipt makes it stale
     if (c) { r.reason = conflictText(c, m); await expireMove(env, r.id, r.reason); r.state = "expired"; }
   }
@@ -1425,7 +1457,7 @@ async function handleMoveConfirm(env, body, ip) {
   if (!(comm && m === comm)) needLive(env, m);                       // G3c: his queue is live whatever MOVES_LIVE says
   const id = jobIdOf(body.move);
   await moveSweep(env);
-  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind NOT IN ('journal', 'injury')").bind(id, m).first();
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind NOT IN ('journal', 'injury', 'status')").bind(id, m).first();
   if (!queueLive(env, m, row)) needLive(env, m);
   if (!row) throw new HttpError(404, "no such move");
   if (row.state !== "checked") throw new HttpError(409, stateText(row));
@@ -1483,7 +1515,7 @@ async function handleMoveCheck(env, body, ip) {
   const id = jobIdOf(body.move);
   const old = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ?").bind(id, m).first();
   if (!queueLive(env, m, old)) needLive(env, m);
-  if (!old || old.kind === "journal" || old.kind === "injury") throw new HttpError(404, "no such move");
+  if (!old || old.kind === "journal" || old.kind === "injury" || old.kind === "status") throw new HttpError(404, "no such move");
   if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the engine still checks */ }
@@ -1671,6 +1703,64 @@ async function handleJournalSave(env, body, ip) {
   return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
 }
 
+// ---------------------------------------------------------------- team status (V5)
+
+// The GM's propose_status: the status word only; the entry text is written HERE from his session (his own team, ever).
+// A row of kind "status" waits for his Save (state "checked": modules/team_status is the rule, at the apply).
+async function statusProposal(env, m, input, chatId, snap) {
+  let key;
+  try { key = normStatus(input); } catch (e) {
+    if (e instanceof StatusRefused) throw new ToolError(`Not proposed: ${e.message}.`);
+    throw e;
+  }
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new ToolError("Not proposed: setting a team status isn't set up yet (ask Nick).");
+  const id = newChatId(), now = nowSec();
+  const check = JSON.stringify({ status: key, line: adviceLine(snap, key) });
+  await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until, check_json) "
+    + "VALUES (?, ?, ?, 'status', ?, 'checked', ?, ?, ?, ?)").bind(id, m, chatId, statusText(m, key), now, now,
+    now + STATUS_VALID_S, check).run();
+  return env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+}
+
+function statusStateText(r) {
+  return { needs_nick: "it wasn't saved", expired: "this card has expired: ask your GM again", cancelled: "you cancelled it",
+    confirmed: `it's already saved (GM #${r.code})`, applied: `it's already saved (GM #${r.code})` }[r.state] || `it is ${r.state}`;
+}
+
+// His Save: the receipt (a code and this Worker's time), then the apply. Every manager, his own cards only (the row's
+// manager is the session's: another manager's card is "no such card").
+async function handleStatusSave(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "setting a team status isn't set up yet");
+  const id = jobIdOf(body.move);
+  await moveSweep(env);
+  const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'status'").bind(id, m).first();
+  if (!row) throw new HttpError(404, "no such status card");
+  if (row.state !== "checked") throw new HttpError(409, statusStateText(row));
+  const ms = Date.now();
+  let got = null;
+  for (let i = 0; i < 8 && !got; i++) {
+    try {
+      got = await env.DB.prepare("UPDATE moves SET state = 'confirmed', code = ?, confirmed_ms = ?, confirmed_at = ?, "
+        + "dispatch_tries = 0, dispatch_ok = 0 WHERE id = ? AND manager = ? AND kind = 'status' AND state = 'checked' "
+        + "AND valid_until >= ? RETURNING *").bind(newCode(), ms, new Date(ms).toISOString(), id, m, nowSec()).first();
+      if (!got) break;
+    } catch (e) {
+      if (!/UNIQUE|constraint/i.test(String(e?.message))) throw e;
+    }
+  }
+  if (!got) {
+    const now = await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first();
+    if (now?.state === "checked") {
+      await expireMove(env, id, "This card has expired.");
+      throw new HttpError(409, "this card has expired: ask your GM again");
+    }
+    throw new HttpError(409, statusStateText(now || row));
+  }
+  await dispatchMove(env, id);                            // the sweep retries a refusal, as for a move
+  return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
+}
+
 // ---------------------------------------------------------------- drafted injury entries (ID1)
 
 // POST /injury_drafts, the same auth as /snapshot: the night's drafts, one card each. A key already stored stores
@@ -1852,6 +1942,7 @@ export default {
         case "/move_check": return json(200, await handleMoveCheck(env, body, ip));
         case "/journal_save": return json(200, await handleJournalSave(env, body, ip));
         case "/draft_save": return json(200, await handleDraftSave(env, body, ip));          // ID1
+        case "/status_save": return json(200, await handleStatusSave(env, body, ip));        // V5
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

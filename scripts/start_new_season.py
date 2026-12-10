@@ -152,6 +152,7 @@ STATE_CLASSES = {
     "output/nba_injury_reports.jsonl": ("move", "this season's NBA reports"),
     "config/TRADE_BLOCK.json": ("move", "no file is the empty block; load() refuses last season's"),
     "output/trade_block_history.jsonl": ("move", "goes with the block"),
+    "config/TEAM_STATUS.json": ("move", "V5: a stance on this season against next; the new season starts with none set (everyone Balanced (not set)); load() refuses last season's file"),
     "config/GM_JOURNAL.md": ("reset", "Nick, 12-03: archive and reset it each season"),
     "output/advice_latest.json": ("copy", "replaced by the first advice run"),
     "output/advice_history.jsonl": ("move", "this season's advice runs; the scorecard is per season"),

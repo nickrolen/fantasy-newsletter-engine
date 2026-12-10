@@ -386,9 +386,10 @@ test("the loop: a lookup's result goes back with the whole turn, thinking and si
   assert.deepEqual(ev[3].data, { thinking: true });                         // thinking again after the lookup
   assert.equal(ev.filter((e) => e.event === "text").map((e) => e.data.t).join(""), "Let me check.\n\nTheo scored 30.3.");
   assert.equal(seen.length, 2);
-  // GP1: propose_price rides last, the same in every call (the tools are in the cached prefix); G2: propose_trade after it
+  // GP1: propose_price rides last, the same in every call (the tools are in the cached prefix); G2: propose_trade after it;
+  // V5: propose_status (every manager's) between the lookups and the pricing tools
   assert.deepEqual(seen[0].tools.map((t) => t.name), ["player", "team", "box", "history", "newsletter", "search", "free_agents",
-    "propose_price", "propose_trade"]);
+    "propose_status", "propose_price", "propose_trade"]);
   const turn = seen[1].messages.at(-2), back = seen[1].messages.at(-1);
   assert.equal(turn.role, "assistant");
   assert.deepEqual(turn.content, [{ type: "thinking", thinking: "secret plan", signature: "SIG-abc==" },

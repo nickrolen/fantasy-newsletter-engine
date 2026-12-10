@@ -349,7 +349,8 @@ def team_html(tv: dict, mark_of) -> str:
          '▾</option>' + "".join(f'<option value="{clean(x["m"])}">{clean(x["team"])}</option>'
                                      for x in tv["others"]) + "</select></label></div>",
          '<div class="ar-pills">' + "".join(f'<span class="ar-pill">{clean(x)}</span>'
-                                            for x in (tv["head"]["adds"], tv["head"]["window"]) if x) + "</div>"]
+                                            for x in (tv["head"]["adds"], tv["head"]["window"],
+                                                      tv["head"].get("priced")) if x) + "</div>"]       # V5
     # the chips and each goal's list first: the answer is the first thing a manager sees (Nick, 11-30)
     o.append('<div class="ar-chips" role="group" aria-label="Play for">'
              + "".join(f'<button type="button" class="v2-fchip" data-ar-chip="{clean(c["key"])}" '

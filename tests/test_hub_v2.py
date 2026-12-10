@@ -226,6 +226,16 @@ def _synth_payload_4b() -> dict:
                                         "parts": [{"kind": "add", "marker": "+", "text": "added Free Guy",
                                                    "segs": [{"t": "added "}, {"t": "Free Guy", "card": "free-guy"}]}]}]}],
                   "default": "9", "empty": "", "note": ""},
+        # V5: every team's status (nobody set one here: tests/test_v5_team_status.py sets them)
+        "team_status": {"teams": {m: {"status": "balanced", "label": "Balanced (not set)", "set": False, "since": None,
+                                      "day": None} for m in MGRS},
+                        "advice": {"win_now": "Advice weighs this week and next, plus the rest of this season's weeks "
+                                              "and his title odds; only his top 4 by keep chance are protected from drops.",
+                                   "balanced": "Advice as standard: this week and next, with a check that a move "
+                                               "doesn't hurt his title odds.",
+                                   "rebuild": "Advice weighs this week and next, with a check that a move doesn't hurt "
+                                              "his title odds; his top 6 by keep chance (his keeper candidates) are "
+                                              "never dropped."}},
         "trade_block": {"title": "Trade block", "link": "Trade block", "foot": "Text Nick to change your block.",
                         "cards": [{"manager": m, "team": TEAMS[m], "mode": {"text": "Selling" if m == "Jordan" else "Neutral",
                                                                          "kind": "neu"}, "mode_since": "",

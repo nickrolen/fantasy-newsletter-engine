@@ -39,6 +39,20 @@ class ViewError(RuntimeError):
     pass
 
 
+def team_status_view(payload: dict, m: str) -> dict:
+    """V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md): a team's status for the page: {"key", "label", "set",
+    "chip" ("Rebuild \u00b7 set 12-10", or "Balanced (not set)"), "tip" (what it does to Advice, the config's
+    words)}. A payload without it predates V5: rebuild it."""
+    ts = payload.get("team_status")
+    if not isinstance(ts, dict) or m not in (ts.get("teams") or {}):
+        raise ViewError("the payload predates V5 (no team status): rebuild it with this engine "
+                        "(python scripts/build_hub_state.py)")
+    t = ts["teams"][m]
+    chip = f"{t['label']} \u00b7 set {t['day']}" if t["set"] else t["label"]
+    return {"key": t["status"], "label": t["label"], "set": bool(t["set"]), "chip": chip,
+            "tip": f"{m} sets it himself in his GM chat; it's shown to everyone. {ts['advice'][t['status']]}"}
+
+
 def _f(x: float) -> str:
     s = f"{x:.1f}"
     return s[:-2] if s.endswith(".0") else s
@@ -389,7 +403,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "sched2": {"weeks": v2["sched"]["weeks"], "open": v2["sched"]["open"], "note": v2["sched"]["note"],
                        "team": v2["sched"]["teams"][m]},
             "fit": v2["sched"]["teams"][m].get("fit"),                # PF1: Roster's positional-fit line
-            "pending": [j["text"] for j in rb["pending"]]})
+            "pending": [j["text"] for j in rb["pending"]],
+            "status": team_status_view(payload, m)})          # V5: the header's status and its info tip
 
     # ------------------------------------------------------------------ home extras
     ranking = []
@@ -398,7 +413,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         sp = spark(teams_v2[m]["spark"]["values"], scale["max"])
         ranking.append({"rank": r["rank"], "team": teams[m], "record": r["record"], "pf": r["pf"],
                         "odds": r["odds"], "delta": r["delta"], "dir": r["delta_dir"], "spark": sp,
-                        "aria": teams_v2[m]["spark"]["aria"]})
+                        "aria": teams_v2[m]["spark"]["aria"],
+                        "status": team_status_view(payload, m)})     # V5: shown on Home once he set one
     # 5e (Nick, 11-22): the trade block left Home; Market > Block is its home
     last = None
     if v2["last"] is not None:

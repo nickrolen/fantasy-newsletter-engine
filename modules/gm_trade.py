@@ -875,6 +875,11 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     res["as_of"] = ctx.now.isoformat(timespec="seconds")
     res["sources"] = {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
                       "horizon": ctx.hz.label()}
+    # V5: each side's team status (it moves only the protection an engine-chosen drop respects, G2b's
+    # advice_v2.protected_for; the season passes and every number above never read it)
+    from . import advice_live as al
+    rules = getattr(ctx.inputs, "team_status", None) or {}
+    res["team_status"] = {m: al.status_dict(rules.get(m)) for m in (trade.a, trade.b)}
     return res
 
 
@@ -1036,6 +1041,10 @@ def card(res: dict) -> dict:
     from . import gm_issue
     run = gm_issue.run_label((res.get("sources") or {}).get("tags_run"))
     foot = [("Priced on " + run if run else "Priced") + f" · {sims}"]
+    tsd = res.get("team_status") or {}
+    set_ = [f"{m} {v['label']}" for m, v in tsd.items() if v.get("priced_for")]
+    if set_:                                                # V5: an engine-chosen drop respects the status's keepers
+        foot.append("Team status: " + ", ".join(set_) + " (only an engine-chosen drop follows it).")
     if res["picks"]:
         foot.append("Picks aren't in the odds above.")
     if noisy:

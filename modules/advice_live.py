@@ -659,6 +659,11 @@ def build(base_path, now: datetime, data=None):
                       fa_decided=fa_decided, tag_chain=chain)
     # AB1: the postseason goals' stakes (drop_inputs maps the file, as it does every stake)
     inp.bracket_stakes = di.bracket_stakes(blob, managers, path=str(di.stakes_path(base)))
+    # V5: each manager's own team status (config/TEAM_STATUS.json): a rule only for win-now or rebuild
+    # (league_config advice.team_status, required); Balanced or not set is today's Advice, bit for bit
+    from . import team_status as tsm
+    inp.team_status = tsm.status_rules(base, managers=managers)
+    meta["team_status"] = {m: r.status for m, r in sorted(inp.team_status.items())}
     meta.update({"anchor": anchor.isoformat(), "tag_chain": chain_meta, "tags_taken_at": tag_row["taken_at"],
                  "tags_run": tag_row["run_id"], "pool": len(pool), "unprojected_free_agents": len(unprojected),
                  "reserved": sorted(lv["reserved"]), "ledger_notes": lv["notes"],
@@ -1449,7 +1454,9 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
             raise AdviceInputError(f"{m}: the priced activation {act_p.step} is not the advised step {a.step}")
         act = activation_dict(a.step, act_p, inputs=inputs, hz=hz, cfg=cfg, horizon=horizon, opponents=opps,
                               show_title=show, steps_after=len(steps))
+        rule = (getattr(inputs, "team_status", None) or {}).get(m)          # V5: what it was priced under
         e = {"adds_left": st.adds_left, "opponents": opps, "also_wanted_by": list(a.also_wanted_by),
+             "team_status": status_dict(rule),
              "activation": act,
              "move": None, "backup": None, "note": a.rec.note, "bar": a.rec.bar if a.rec.bar != float("inf") else None,
              "plan": [], "plan_total": None, "plan_stop": None}
@@ -1542,6 +1549,17 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
             "league_day": now.date().isoformat(), "horizon": horizon, "weighting": weighting,
             "settings": dict(settings.__dict__), "inputs": meta, "seconds": seconds,
             "show_title_odds": show, "managers": mans, "error": None}
+
+
+def status_dict(rule) -> dict:
+    """V5: the team status his Advice was priced under: {"status", "label", "weighting", "protection",
+    "priced_for"}; Balanced (or not set) is {"status": "balanced", ..., "priced_for": None}."""
+    from . import team_status as tsm
+    if rule is None:
+        return {"status": "balanced", "label": tsm.LABEL["balanced"], "weighting": None, "protection": "plan",
+                "priced_for": None}
+    return {"status": rule.status, "label": tsm.LABEL[rule.status], "weighting": rule.weighting.name,
+            "protection": rule.protection, "priced_for": tsm.priced_for(rule.status)}
 
 
 def failure_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetime, error: str,

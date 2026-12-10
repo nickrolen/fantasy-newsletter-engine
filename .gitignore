@@ -339,6 +339,8 @@ output/nba_injury_reports.jsonl
 # and after (modules/trade_block).
 config/TRADE_BLOCK.json
 output/trade_block_history.jsonl
+# V5: each manager's team status, set from his own GM (modules/team_status).
+config/TEAM_STATUS.json
 config/GM_JOURNAL.md
 
 # Advice v2 (11-11): league state. The latest advice and every run's advice

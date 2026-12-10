@@ -261,6 +261,7 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-mk{font-weight:800;display:inline-block;min-width:var(--space-14)}
 .v2-mk--add{color:var(--up)}.v2-mk--drop{color:var(--down)}.v2-mk--trade{color:var(--ink-2)}
 .v2-hdr-team{display:flex;align-items:center;gap:var(--space-14);padding:var(--space-14) var(--space-16);background:var(--surface);border-bottom:var(--hairline) solid var(--line)}
+.v2-tstat{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-6);margin-top:var(--space-4)}
 .v2-hdr-name{margin:0;font-family:var(--font-display);font-size:var(--type-display-lg-size);line-height:var(--type-display-lg-lh);font-weight:700}
 .v2-kpi-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
 .lh-kpi .lh-delta,.lh-kpi .lh-kpi__ctx{white-space:normal}
@@ -376,6 +377,22 @@ class _Ids:
     def next(self, p: str) -> str:
         self.n += 1
         return f"{p}{self.n}"
+
+
+def _status_line(st: dict, ids: "_Ids") -> str:
+    """V5: the team page header's status ("Rebuild \u00b7 set 12-10", or "Balanced (not set)") and its info tip:
+    who sets it and what it does to Advice (the config's words, team_status.advice_line)."""
+    return (f'<span class="v2-tstat"><span class="lh-label">Team status</span>'
+            f'<span class="lh-status lh-status--neutral">{clean(st["chip"])}</span>'
+            + _info_text(ids, "Team status", st["tip"]) + "</span>")
+
+
+def _info_text(ids: "_Ids", title: str, body: str) -> str:
+    """_info with its words given (V5: a tip whose text is the config's, per team)."""
+    pid = ids.next("tip")
+    return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
+            f'aria-label="What {clean(title)} means">{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" '
+            f'hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
 
 
 def _info(ids: _Ids, key: str, meta: str = "") -> str:
@@ -742,7 +759,9 @@ def _ranking(vm: dict, ids: _Ids) -> str:
         o.append(f'<div class="v2-rankrow {t["cls"]}"><a class="v2-rank-team" href="{t["href"]}">'
                  f'<span class="lh-rank__n">{clean(r["rank"])}</span>'
                  f'{_mono(t, "28")}<span class="v2-minw"><span class="lh-mrow__name v2-name14">{clean(t["team"])}</span>'
-                 f'<span class="lh-sub lh-num">{clean(r["record"])} &middot; {clean(r["pf"])} PF</span></span></a>'
+                 f'<span class="lh-sub lh-num">{clean(r["record"])} &middot; {clean(r["pf"])} PF'
+                 + (f' &middot; {clean(r["status"]["label"])}' if r["status"]["set"] else "")   # V5: once he set one
+                 + '</span></span></a>'
                  f'<a class="v2-oddslink v2-rank-odds" href="{t["odds_href"]}" '
                  f'aria-label="{clean(t["team"])}: title odds {clean(r["odds"])}, on the chart">'
                  f'{_spark(r["spark"], r["aria"])}<span class="lh-rank__right lh-num">'
@@ -967,6 +986,7 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
          f'<div class="v2-hdr-team">{_mono(t, "72")}<div class="v2-minw"><h1 class="v2-hdr-name">{clean(t["team"])}</h1>'
          + (f'<span class="lh-meta">{pmg.mlink(tp["m"])} &middot; {clean(tp["msub"])}</span>' if tp.get("msub") is not None
             else f'<span class="lh-meta">{clean(tp["sub"])}</span>')
+         + _status_line(tp["status"], ids)                                     # V5: his team status
          + '</div></div><div class="v2-stack">',
          _seg("team", [("roster", "Roster"), ("schedule", "Schedule"), ("moves", "Moves"), ("keepers", "Keepers"),
                        ("stats", "Stats"),                      # TS2: Team > Stats (page_stats)

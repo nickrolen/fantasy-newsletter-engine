@@ -276,3 +276,27 @@ the night's drafts go to `POST /injury_drafts` (the upload token; the commission
   no tool to save or change one. A draft is never in a GM's pending list, never a move's conflict, `/move_confirm` or
   `/move_check`.
 - **Tests:** `test/id1.test.js` (8), `test/id1_page.test.js` (the click-through).
+
+## V5: each manager's team status (`claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md`)
+
+Nick, 12-08: "Each manager sets his own in his GM chat (a Save card); shown on the hub to everyone." Win-now, Balanced
+or Rebuild; it changes how the engine's Advice weighs his moves (`modules/team_status`, league_config
+`advice.team_status`). No D1 migration: a status card is a `moves` row of kind `status` (state `checked`; its status
+and the line saying what it changes in `check_json`).
+
+- **The tool** `propose_status({status})` is in **every** manager's tool list (`src/status.js STATUS_DEF`), live
+  whatever `MOVES_LIVE` says (a status is not a chat move). The model gives the word only: the Worker writes the entry
+  `Status: <manager> Rebuild` from **his signed-in session**, never from the model's text or the request body, so a GM
+  can only ever set its own manager's team. `GENERAL` carries `STATUS_RULES` (the same for everyone: cached).
+- **Every team's status is public:** the runs put it in the snapshot (`team_status`: each team's status and what each
+  status does to Advice, in the engine's words); every GM reads it from the cached block.
+- **The card** (`public/status.js`): "Set your team status to Rebuild?", the line from the snapshot, **Cancel / Save**;
+  "Saving · About a minute."; "Saved: your status is Rebuild (GM #K7Q2)."; "Not saved: …" (NEEDS NICK); stored once in
+  his chat as an `sdone` card. The page gets a `teamstatus` event (not `status`: that one is the thinking line).
+- **Save** (`POST /status_save`, his own card only: another manager's is 404) is a GM4 receipt and GM4's apply
+  (`entry.yml` with `{move: <id>}`): `gm_moves.apply_status` writes `config/TEAM_STATUS.json` through
+  `team_status.apply_receipt` (his own team only; idempotent on the code), facts-only. No group-chat post and no issue
+  (only a NEEDS NICK one). **Cancel** is `/move_cancel`; an unanswered card expires after a day. His cards ride
+  `/move_status` for every manager, moves live or not. A status row is never in a GM's pending list, never a move's
+  conflict, `/move_confirm` or `/move_check`.
+- **Tests:** `test/v5.test.js` (7).

@@ -100,6 +100,11 @@ every injury entry takes, phone issue or Save, and the drafts' dry-run pre-check
 the receipt's time and `by` "GM draft #K7Q2". Its cause is the phone entry's (pe.cause_of: "injury update:
 <player> out, back 12-20"); it prices like a phone entry; gm-finish opens no issue for it (only a NEEDS NICK
 one) and tells the Worker "applied" or "refused".
+
+V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md): a TEAM STATUS any manager saved from his own hub GM comes
+through the same door (gm_moves.apply_status: team_status.apply_receipt, his own team only). Its cause is
+"GM status #K7Q2"; it is facts-only (it moves no line and no title odds: Advice reads it at its next pricing
+run, and the hub shows it after this run); gm-finish opens no issue for it (only a NEEDS NICK one).
 """
 
 from __future__ import annotations
@@ -573,6 +578,11 @@ def cmd_apply(a) -> int:
                 causes.append(res.get("cause") or f"GM draft #{res['code']}")
                 actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
                                 "label": None, "unlabel": False, "facts_only": False, "injury": True,
+                                "gm": res["code"]})
+            elif res["verdict"] == "applied" and res.get("team_status"):   # V5: his team status; no price
+                causes.append(f"GM status #{res['code']}")
+                actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
+                                "label": None, "unlabel": False, "facts_only": True, "team_status": True,
                                 "gm": res["code"]})
             elif res["verdict"] == "applied" and res.get("queue"):    # G3c: Nick's queue; private, no price
                 causes.append(f"GM queue #{res['code']}")

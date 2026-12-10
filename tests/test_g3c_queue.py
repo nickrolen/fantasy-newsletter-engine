@@ -627,4 +627,4 @@ def test_the_worker_holds_no_queue_rule():
                  "free agent", "deadline", "add_budget"):
         assert word not in code, word
     idx = (WORKER / "src" / "index.js").read_text(encoding="utf-8")
-    assert "kind NOT IN ('journal', 'queue', 'injury')" in idx           # never in any GM's pending list (ID1: nor a draft)
+    assert "kind NOT IN ('journal', 'queue', 'injury', 'status')" in idx   # never in any GM's pending list (ID1: nor a draft; V5: nor a status)

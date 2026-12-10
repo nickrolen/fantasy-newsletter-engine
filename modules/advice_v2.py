@@ -475,6 +475,40 @@ WEIGHTINGS = (
 
 
 @dataclass(frozen=True)
+class StatusRule:
+    """V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md; Nick 12-08): a manager's own team status,
+    as Advice applies it (modules/team_status.status_rules builds it from league_config
+    advice.team_status; a manager who set Balanced, or none, has NO rule and his Advice is exactly
+    today's). Only existing knobs move:
+      weighting   replaces RECOMMENDED for HIS plan (Balanced and its options; goals with their own
+                  target are untouched): one of WEIGHTINGS, the engine's own table;
+      protection  "plan"       today's: the top settings.protected, his keeper candidates when he
+                               has little left to play for (protected_for);
+                  "top"        the top settings.protected always (never the little-left escalation);
+                  "candidates" his keeper candidates (injured_drop keeper_candidates) always.
+    The roster plan (the season pass: every line and title odds) never reads it."""
+    status: str               # "win_now" | "rebuild"
+    weighting: Weighting
+    protection: str           # "plan" | "top" | "candidates"
+
+    def __post_init__(self):
+        if self.status not in ("win_now", "rebuild"):
+            raise ValueError(f"a status rule is win_now's or rebuild's, not {self.status!r}")
+        if self.protection not in ("plan", "top", "candidates"):
+            raise ValueError(f"unknown protection {self.protection!r}")
+
+
+def weighting_for(inputs: "MondayInputs", manager: str, weighting: "Weighting") -> "Weighting":
+    """V5: the weighting his plan is ranked by. Only RECOMMENDED (Balanced, the default) is replaced,
+    and only for a manager with a status rule; any other weighting asked for (the replay's, a test's)
+    is used as given."""
+    rule = (inputs.team_status or {}).get(manager)
+    if rule is None or weighting is not RECOMMENDED:
+        return weighting
+    return rule.weighting
+
+
+@dataclass(frozen=True)
 class ManagerState:
     manager: str
     active: tuple                 # on the 15 (13 before 2025-26 week 16) active spots
@@ -576,6 +610,9 @@ class MondayInputs:
     # TA1: the live line's chain (simulator_betting.TagChain, every tag anchored:
     # with_fetch_anchors), or None. Exclusive with anchoring at `anchor` in the draws.
     tag_chain: Optional[sb.TagChain] = None
+    # V5: {manager: StatusRule} for each manager who set win-now or rebuild (team_status.status_rules);
+    # absent (Balanced, or not set): today's Advice for him, bit for bit
+    team_status: dict = field(default_factory=dict)
     _standins: dict = field(default_factory=dict, repr=False)
     _sims: dict = field(default_factory=dict, repr=False)
     _ctx: dict = field(default_factory=dict, repr=False)
@@ -981,7 +1018,33 @@ def protected_for(inputs: "MondayInputs", manager: str, settings: "Settings") ->
     little left to play for (injured_drop.little_left on his stakes at the
     horizon). The count is injured_drop.protected_count, the plan's own. A
     manager missing from inputs.stakes RAISES (44c); a world with no stakes
-    states him as None (the top settings.protected)."""
+    states him as None (the top settings.protected).
+
+    V5: a manager with a status rule (inputs.team_status) is protected by its
+    protection instead: "top" the top settings.protected always, "candidates"
+    his keeper candidates always ("plan": as above). The plan's own steps are
+    the season pass's and never read the status: a player the plan's
+    activation step drops at this window is gone whatever Advice protects, so
+    he is not counted protected here (plan_protected is the plan's set)."""
+    rule = (inputs.team_status or {}).get(manager)
+    if rule is None or rule.protection == "plan":
+        return plan_protected(inputs, manager, settings)
+    st = inputs.managers[manager]
+    cfg = inputs.drop_config
+    if cfg is None:
+        raise KeyError(f"{manager}'s team status protects by the keeper rules (injured_drop), and "
+                       "these inputs carry no drop_config")
+    n = int(settings.protected) if rule.protection == "top" else int(cfg.keeper_candidates)
+    prot = protected(st, n)
+    step = activation_step(inputs, manager)
+    if step:
+        prot = prot - frozenset(step["drops"])
+    return frozenset(prot)
+
+
+def plan_protected(inputs: "MondayInputs", manager: str, settings: "Settings") -> frozenset:
+    """The protection the plan's own rules use (protected_for before V5): the
+    top settings.protected, or his keeper candidates when he has little left."""
     st = inputs.managers[manager]
     cfg = inputs.drop_config
     if cfg is None:
@@ -1834,6 +1897,7 @@ def recommend(inputs: MondayInputs, manager: str, settings: Settings = Settings(
     a flat move (the points tie-break) never does. Pass `priced` to re-rank
     without re-pricing."""
     st = inputs.managers[manager]
+    weighting = weighting_for(inputs, manager, weighting)          # V5: his team status, if he set one
     if st.adds_left <= 0:
         return Recommendation(manager, None, (), weighting.name, math.inf, "no adds left")
     if priced is None:
@@ -1846,6 +1910,12 @@ def recommend(inputs: MondayInputs, manager: str, settings: Settings = Settings(
         # returner as a later IL move's follow-up drop; that undoes the earlier step, so the
         # move is not one of his (never priced into the ranking)
         priced = [p for p in priced if p.followup_drop not in lock]
+    if (inputs.team_status or {}).get(manager) is not None:
+        # V5: his status protects players the plan's own follow-up rule doesn't (rebuild: his keeper
+        # candidates); an IL move whose follow-up drop is one of them is not one of his moves
+        extra = prot - plan_protected(inputs, manager, settings)
+        if extra:
+            priced = [p for p in priced if p.followup_drop not in extra]
     gone = set((inputs.prior.get(manager) and _prior_drops(inputs.prior[manager])) or ())
     step = activation_step(inputs, manager)
     if step and set(step["drops"]) & prot:
@@ -2388,6 +2458,7 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
     if max_steps is not None and int(max_steps) < 1:
         raise ValueError(f"max_steps must be at least 1, not {max_steps}")
     st = inputs.managers[manager]
+    weighting = weighting_for(inputs, manager, weighting)          # V5: his team status, if he set one
     limit = st.adds_left if max_steps is None else min(st.adds_left, int(max_steps))
     cur = inputs
     rec = rec if rec is not None else recommend(inputs, manager, settings, weighting)

@@ -1457,8 +1457,9 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
         pp = av.Priced(moves[0], r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
                        r["dpts_later"], b["lbar"], followups[0], r["by_week"], r["dT_rs"], r["dT_po"],
                        rs_draws=r["rs_draws"])
-        target, pts = av.RECOMMENDED.score(pp), float(sum(pp.dpts))
-        key = av.rank_key(av.RECOMMENDED, pp)
+        w = av.weighting_for(inputs, manager, av.RECOMMENDED)      # V5: his team status, if he set one
+        target, pts = w.score(pp), float(sum(pp.dpts))
+        key = av.rank_key(w, pp)
     elif goal.target == "wins":
         wk = plan_weeks(inputs, manager, P, goal.weeks, settings, opponents, ties)
         base = base_weeks(goal.weeks)

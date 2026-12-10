@@ -1525,6 +1525,15 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     except (tb.TradeBlockError, ml.LedgerError) as e:
         raise HubInputError(str(e)) from None
 
+    # --- V5: every team's status (public: Nick 12-08, decision 1) and what each status does to Advice
+    # (team_status.advice_line: the config's rule, in words); a bad file or config refuses, like the block
+    from . import team_status as tsm
+    try:
+        tstatus = {"teams": tsm.current(base, managers),
+                   "advice": {s: tsm.advice_line(s) for s in tsm.STATUSES}}
+    except (tsm.TeamStatusError, tsm.TeamStatusConfigError) as e:
+        raise HubInputError(str(e)) from None
+
     # --- free agents (tasks 39, 41): status, playable games in two columns
     # chosen by the clock against this week's window close, ranked by points
     from . import absence
@@ -1674,6 +1683,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
         "advice_empty": "Advice is being rebuilt; it returns here once it is ready.",
         "moves": moves,
         "trade_block": tblock,
+        "team_status": tstatus,                              # V5
         "newsletter": newsletter,
         "cards": None,
         "sources": {"line": (Path("output") / f"live_lines_week{week}.json").as_posix(),

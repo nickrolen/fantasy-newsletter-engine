@@ -445,7 +445,9 @@ class Builder:
         g = latest.get("goals") or {}
         bw = int(self.hz["budget_week"])
         left = int(e["adds_left"])
-        head = {"adds": f"{left} add{'s' if left != 1 else ''} left{DOT}week {bw}", "window": self.window_text()}
+        head = {"adds": f"{left} add{'s' if left != 1 else ''} left{DOT}week {bw}", "window": self.window_text(),
+                # V5: the team status it was priced under ("Priced for Rebuild"); none for Balanced or not set
+                "priced": (e.get("team_status") or {}).get("priced_for")}
         view = {"m": m, "head": head, "grid": self.base(m), "chips": [], "panes": {}, "moves": {},
                 "default": "balanced", "team": self.team_of.get(m, m)}
         picker = [x for x in (g.get("goals") or []) if x.get("public")] if (g and not g.get("error")) else []

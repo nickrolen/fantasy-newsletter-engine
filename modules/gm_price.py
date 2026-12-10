@@ -1161,6 +1161,9 @@ def price_live(base_path=".", text: str = "", now: datetime = None, ctx=None, wi
                       "advice_run": (latest or {}).get("run_id"), "horizon": hz.label(),
                       "window_closes": hz.closes.isoformat(timespec="minutes")}
     res["opponents"] = {str(w): opp[req.manager].get(w) for w in weeks}
+    # V5: the team status it was priced under (it moves only which of his keepers Advice protects: the note
+    # above a protected drop; never these numbers)
+    res["team_status"] = al.status_dict((getattr(inp, "team_status", None) or {}).get(req.manager))
     return res
 
 
@@ -1275,6 +1278,10 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
              f"Pacific on the tags and stakes of run {src.get('tags_run', '?')}.")
     for n in res.get("notes") or []:
         L.append(n)
+    tsd = res.get("team_status") or {}
+    if tsd.get("priced_for"):                               # V5: his status, when he set Win-now or Rebuild
+        L.append(f"Team status: {tsd['label']} (it changes Advice's picks and which of his keepers Advice "
+                 "protects; not these numbers).")
     for s in res["steps"]:
         L.append("")
         if s["kind"] == "hold":
