@@ -473,8 +473,13 @@ def test_a_game_log_page_is_read_new_layout_and_old():
         NG.parse_gamelog(NEW_PAGE.replace('data-stat="tov"', 'data-stat="turnovers"'), "doejo01", "2024-25", STATS)
     with pytest.raises(NG.ShapeError, match="identity"):
         NG.parse_gamelog(NEW_PAGE.replace('data-stat="pts">22', 'data-stat="pts">23'), "doejo01", "2024-25", STATS)
+    narrow = NEW_PAGE.replace('colspan="26" >Did Not Dress', 'colspan="1" >Did Not Dress')
+    assert NG.parse_gamelog(narrow, "doejo01", "2024-25", STATS)[-1][5] == "Did Not Dress"   # the 1-wide row
+    with pytest.raises(NG.ShapeError, match="no column"):
+        NG.parse_gamelog(NEW_PAGE.replace('colspan="26" >Did Not Dress', 'colspan="1" >Rained out'),
+                         "doejo01", "2024-25", STATS)                     # an unknown text still refuses
     with pytest.raises(NG.ShapeError, match="no column"):                  # no stats and no spanning cell
-        NG.parse_gamelog(NEW_PAGE.replace('colspan="26" >Did Not Dress', '>Did Not Dress'), "doejo01", "2024-25", STATS)
+        NG.parse_gamelog(NEW_PAGE.replace('colspan="26" >Did Not Dress', '>Rained out'), "doejo01", "2024-25", STATS)
     with pytest.raises(NG.ShapeError, match="no regular-season game log table"):
         NG.parse_gamelog("<html></html>", "doejo01", "2024-25", STATS)
 

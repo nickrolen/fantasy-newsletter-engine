@@ -85,6 +85,7 @@ OPP = ("opp_name_abbr", "opp_id")
 LOC = ("game_location",)
 MP = ("mp",)
 REASON = ("reason",)
+MISSED_TEXTS = ("Inactive", "Did Not Play", "Did Not Dress", "Not With Team", "Suspended", "Player Suspended")
 TO_SCHEDULE = {"BRK": "BKN", "CHO": "CHA", "PHO": "PHX"}
 ABOUT = ("Every regular-season game of the players the hub shows, 2017-18 on, from basketball-reference's "
          "game logs: the league's eleven counts and minutes of a game played, the page's reason for one "
@@ -259,9 +260,15 @@ def parse_gamelog(doc: str, bid: str, season: str, stats: List[str]) -> List[lis
             # The live layout (12-10, the probe): a missed game has no stat cells; one cell spans them
             # (data-stat="is_starter" colspan="26": "Inactive", "Did Not Play", "Did Not Dress",
             # "Not With Team"). A row with neither stats nor such a cell still refuses below.
+            # 12-10, the full fetch: one row (thomptr01 2022-23, 04-09) spans 1 column, not 26, so
+            # the starter cell also counts when its text is one of the page's missed-game reasons
+            # (every missed row across all 1,807 fetched pages reads one of MISSED_TEXTS).
             span = re.search(r'<td[^>]*colspan="(\d+)"[^>]*>(.*?)</td>', body, re.S)
+            st = _cell(body, ("is_starter",))
             if span and int(span.group(1)) >= 10:
                 reason = html_lib.unescape(re.sub(r"<[^>]+>", "", span.group(2))).strip() or None
+            elif st in MISSED_TEXTS:
+                reason = st
         if reason:
             out.append([d, team, opp, None, None, reason])
             continue
