@@ -175,11 +175,27 @@ TIPS = {
            "passphrase, so anyone can pick any team. It's remembered in this browser only."),
     # PC1 (12-02): the player card's Schedule tab and Keeper cards (the age curve's tip went with its chart)
     "card_sched": ("How he'd fit",
-                   "Each game day is counted the way Advice counts an add: your lineup that day, filled from your "
-                   "players who will play, with him added and nobody dropped. Green: he'd add a start (an open "
-                   "seat he can fill). Amber: he plays, but starts only if you bench someone. A game before he "
+                   "Every week left in the season, with his team's games; tap a week for its days. Over the next "
+                   "three weeks each game day is counted the way Advice counts an add: your lineup that day, filled "
+                   "from your players who will play, with him added and nobody dropped. Green: he'd add a start (an "
+                   "open seat he can fill). Amber: he plays, but starts only if you bench someone. A game before he "
                    "could join your roster has no colour: a pickup or trade now joins at the next Monday window. "
                    "For your own player, green is a day he starts and amber a day he sits."),
+    # PC2 (12-09): the game log, the season picker, the career calendar and table
+    "card_log": ("Game log",
+                 "Every game of his team this season. vs proj: his fantasy points minus his projection for that "
+                 "game, as the nightly run read it that day; earlier games (lighter) against that week's projection. "
+                 "A missed game says why when a Yahoo tag, an injury entry or a rest entry recorded it. Start: "
+                 "\u2713 his manager started him, \u2013 he sat on a league bench."),
+    "card_pts": ("Fantasy points by game",
+                 "Each bar is a game he played; a short red mark is a team game he missed. Past seasons are scored "
+                 "at today's league scoring, so they compare with this season."),
+    "card_cal": ("Career calendar",
+                 "One row a season, one square a team game: the darker, the more fantasy points. Red: a game he "
+                 "missed. Grey: games still to come this season. Past seasons at today's league scoring."),
+    "card_seasons": ("By season",
+                     "MIN and FPPG are per game played. NBA rank: his FPPG among every NBA player with 20 or more "
+                     "games that season (none yet for this season). In this league: who rostered him, and how."),
     "keep_race": ("The keeper race",
                   "Every player on the roster, ranked by keep chance: the chance he's one of the team's keepers "
                   "next season. The dashed line is the team's keeper count."),
@@ -571,9 +587,9 @@ COLUMNS = {
         "status": ("Status", "His injury tag, or Healthy."),
         "age": ("Age", "His age today."),
         # 5e: the "I'm..." picker's column and filter
-        "vtv": ("Value to you", "The points he would add to YOUR team's best daily lineups over the next two "
-                                "weeks, swapped for the player whose loss costs you least: the same number as "
-                                "Players' Value to you. Shown once you pick your team with \u201cI'm\u2026\u201d."),
+        "vtv": ("Value to you", "The points he would add to YOUR team's best daily lineups over this range's "
+                                "weeks, swapped for the player whose loss costs you least over those weeks. "
+                                "Shown once you pick your team with \u201cI'm\u2026\u201d."),
         "light": ("Plays on my light days", "Free agents with a game on a day YOUR team has 4 or fewer players "
                                             "with a game, in this range. Not the same as \u201cGames on your "
                                             "empty-slot days\u201d (Team \u203a Schedule's link), which counts "

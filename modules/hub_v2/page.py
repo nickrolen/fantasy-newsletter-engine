@@ -273,6 +273,7 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-ask-box{width:100%;max-width:var(--reading-max);background:var(--dark);color:var(--ink-on-dark);border-radius:var(--radius-14);padding:var(--space-14) var(--space-16);display:flex;flex-direction:column;gap:var(--space-12);font-size:var(--type-body-size);line-height:var(--type-body-lh);text-align:left}
 .v2-ask-row{display:flex;gap:var(--space-8);justify-content:flex-end}
 .lh-info__pop{max-width:calc(100vw - 2 * var(--space-16))}
+.lh-info__pop.v2-pop-out{z-index:30}
 .v2-banner{background:var(--status-out-tint);color:var(--status-out);padding:var(--space-10) var(--space-16);font-size:var(--type-body-size);font-weight:700}
 .v2-calm{background:var(--surface-sunken);color:var(--ink-2);padding:var(--space-10) var(--space-16);font-size:var(--type-body-size)}
 .v2-check{background:var(--dark);color:var(--ink-on-dark);padding:var(--space-10) var(--space-16);font-size:var(--type-meta-size);white-space:pre-wrap}
@@ -1427,6 +1428,15 @@ try{navigator.clipboard.writeText(t).then(ok,old);}catch(x){old();}});
 """
 
 
+# PC2 (12-09; Nick: "when you click on OVR, pot, or dur to see definitions, they're
+# partly blocked by the selection banner"): WHY -- the card's OVR / POT / DUR popovers
+# sat in the tiles with z-index 5, the same as the card's sticky tabs (.pc-tabs), which
+# come later in the page and so painted over them; the hero's archetype and minutes
+# popovers sat inside .pc-who / .pc-arch, each its own stacking context at z-index 2.
+# THE FIX (closeTips / popLift / popHome in PAGE_JS): an open InfoTip popover is lifted
+# to the hub's top level while it shows (class v2-pop-out, z-index 30: above every bar
+# of every page) and put back on close; one whose button left the page is removed.
+# The explanation lives here, not in the script: comments in it ride in the first load.
 PAGE_JS = r"""
 (function(){
 var hub=document.getElementById('hub');
@@ -1543,6 +1553,7 @@ function legacy(){                // 5a: the current hub's #v-... links land on 
 }
 function route(){
   legacy();
+  closeTips(null);
   var r=location.hash.replace(/^#\/?/,'')||'home';
   // 5d1: a route's query (e.g. #/league/standings?hl=Garrett: the title-odds highlight)
   var q={},qi=r.indexOf('?');
@@ -1656,7 +1667,14 @@ function readout(hit){
 function closeTips(except){
   var bs=document.querySelectorAll('.lh-info > button[aria-expanded="true"]');
   for(var i=0;i<bs.length;i++){if(bs[i]!==except){bs[i].setAttribute('aria-expanded','false');
-    document.getElementById(bs[i].getAttribute('aria-controls')).hidden=true;}}
+    var pp=document.getElementById(bs[i].getAttribute('aria-controls'));pp.hidden=true;popHome(pp);}}
+  var L=hub.querySelectorAll('.v2-pop-out');
+  for(var j=0;j<L.length;j++){if(!L[j].v2H||!L[j].v2H.isConnected){hub.removeChild(L[j]);}}
+}
+function popLift(p){if(p.parentNode!==hub){p.v2H=p.parentNode;hub.appendChild(p);p.classList.add('v2-pop-out');}}
+function popHome(p){
+  if(!p||p.parentNode!==hub){return;}
+  p.classList.remove('v2-pop-out');var h=p.v2H;p.v2H=null;if(h&&h.isConnected){h.appendChild(p);}else{hub.removeChild(p);}
 }
 // 5c: an open InfoTip popover is placed by the page, inside the screen (Nick's
 // phone, 11-20: the left KPI tile's ran off the left edge), and fixed, so no
@@ -1664,6 +1682,7 @@ function closeTips(except){
 // its right edge on the button's as the design has it, then moved in from
 // either edge. Layout only.
 function placePop(btn,pop){
+  popLift(pop);
   var pad=8,vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;
   pop.style.position='fixed';pop.style.right='auto';pop.style.left='0px';pop.style.top='0px';
   var a=btn.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
@@ -1971,7 +1990,7 @@ document.addEventListener('click',function(e){
   t=e.target.closest('.lh-info > button');
   if(t){var open=t.getAttribute('aria-expanded')==='true';closeTips(t);
     var pp=document.getElementById(t.getAttribute('aria-controls'));
-    t.setAttribute('aria-expanded',String(!open));pp.hidden=open;if(!open){placePop(t,pp);}return;}
+    t.setAttribute('aria-expanded',String(!open));pp.hidden=open;if(!open){placePop(t,pp);}else{popHome(pp);}return;}
   if(!e.target.closest('.lh-info__pop')){closeTips(null);}
   t=e.target.closest('.lh-seg[data-seg] button');
   if(t){var seg=t.closest('.lh-seg');seen[seg.getAttribute('data-seg')]=t.getAttribute('data-pane');pick(seg,t.getAttribute('data-pane'));return;}

@@ -474,9 +474,20 @@ def teams_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
         active = {m: [p["name"] for p in rb["players"] if not p["in_il"]] for m, rb in payload["rosters"].items()}
         fa = list(dict.fromkeys(r["name"] for r in payload["free_agents"]["rows"]
                                 + (payload["free_agents"].get("range_rows") or [])))   # 5e: Value to you
+        # VTY1: Value to you over every Market range -- priced by the nightly (its fa_value_out),
+        # reused from its record (output/fa_value_ranges.json) by every other build
+        fa_out = ctx.get("fa_value_out")
+        rl = _range_list(ctx)
+        prior, prior_note = (None, None) if (fa_out is not None or rl is None) else tvm.read_ranges(base)
         tv = tvm.compute(data=ctx["data"], now=ctx["now"], week=ctx["week"], wk_dates=ctx["wk_dates"],
                          active=active, pool=list(ctx["pool"]) + [n for n in fa if n not in set(ctx["pool"])],
-                         tag_row=ctx["tag_row"], tags=ctx["tags"], fa=fa)
+                         tag_row=ctx["tag_row"], tags=ctx["tags"], fa=fa, ranges=rl,
+                         mode=None if rl is None else ("price" if fa_out is not None else "reuse"),
+                         prior=prior, prior_note=prior_note)
+        if rl is None:                           # Players keep Advice's two weeks; Market's ranges: dashes, said
+            tv["fa_stale"] = {"all": NO_RANGE_LIST, "managers": {}, "ranges": {}}
+        if fa_out is not None and tv.get("fa_record") is not None:
+            fa_out["record"] = tv["fa_record"]
         prices = tvm.title_prices(base, list(payload["rosters"]), tv["weeks"]) if tv["weeks"] else ({}, "", "")
         wk = {int(w): list(v) for w, v in ctx["wk_dates"].items()}
         today = ctx["today"]
@@ -499,14 +510,41 @@ def teams_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
     return v2, None
 
 
+NO_RANGE_LIST = "the hub build passed no range list (hub_state's teams step): Market's ranges show no Value to you"
+
+
+def _range_list(ctx: dict):
+    """VTY1: Market's ranges (hub_state.sched_ctx_ranges, the one list), which
+    Value to you prices, or None when the build passed none: then Value to
+    you is Advice's two weeks only, priced as before VTY1 (Players' column),
+    Market's ranges show dashes, and the run row says why (soft_notes) --
+    never the two weeks' number under another range's name."""
+    rl = ctx.get("range_list")
+    return None if rl is None else list(rl)
+
+
 def fa_value_view(tv: dict, prices: tuple, managers: list, fa: list) -> dict:
     """5e: "Value to you", the strings: {"weeks", "seconds", "n", "error",
     "values": {free agent: {manager: {"tv", "td", "drop", "tv_k", "td_k"}}}}
     (team_value.compute's fa_values, Title delta at each manager's price of a
-    point, as the roster's Title delta). Soft: an error leaves values empty."""
+    point, as the roster's Title delta). Soft: an error leaves values empty.
+    "values" is Advice's two weeks (Players' column, the GM's pool).
+
+    VTY1: "ranges" {range key: {free agent: {manager: {"tv", "tv_k",
+    "drop"}}}} (each Market range's own sum and own best drop; no Title
+    delta: no range table shows one), "stale" {"all": why or None,
+    "managers": {manager: why}, "ranges": {key: why}} (a reused number the
+    record can't stand behind is left out, and said), "source" ("priced" by
+    the nightly | "reused" from its record), "priced_at" (the record's run)
+    and "span" (the weeks priced). A tv from before VTY1 (no fa_ranges)
+    gives no range values: Market's column is then a dash, never the two
+    weeks' number under another range's name."""
     from .roster import _signed0, _signed1
     out = {"weeks": list(tv.get("weeks") or []), "seconds": tv.get("fa_seconds", 0.0), "n": len(fa),
-           "error": tv.get("fa_error"), "values": {}}
+           "error": tv.get("fa_error"), "values": {}, "ranges": {},
+           "stale": tv.get("fa_stale") or {"all": None, "managers": {}, "ranges": {}},
+           "source": tv.get("fa_source"), "priced_at": tv.get("fa_priced_at"), "span": list(tv.get("fa_span") or []),
+           "managers": list(managers)}
     if out["error"] or not tv.get("weeks"):
         if not tv.get("weeks") and not out["error"]:
             out["error"] = "no window left this season"
@@ -519,6 +557,12 @@ def fa_value_view(tv: dict, prices: tuple, managers: list, fa: list) -> dict:
                 "tv": _signed0(t["pts"]), "tv_k": round(t["pts"], 4),
                 "td": DASH if td is None else _signed1(td), "td_k": None if td is None else round(td, 4),
                 "drop": t["drop"] or ""}
+    for k, by_m in (tv.get("fa_ranges") or {}).items():
+        vk = out["ranges"].setdefault(k, {})
+        for m in managers:
+            for n, t in (by_m.get(m) or {}).items():
+                vk.setdefault(n, {})[m] = {"tv": _signed0(t["pts"]), "tv_k": round(t["pts"], 4),
+                                           "drop": t["drop"] or ""}
     return out
 
 
@@ -580,6 +624,15 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("fa_value") or {}).get("error")
     if e and e != "no window left this season":
         out.append(f"Value to you couldn't update: {e}")
+    st = (v2.get("fa_value") or {}).get("stale") or {}      # VTY1: a reused number never silently stale
+    if st.get("all"):
+        out.append(f"Value to you not shown (dashes): {st['all']}")
+    for m, why in sorted((st.get("managers") or {}).items()):
+        out.append(f"Value to you for {m} not shown (dashes): {why}")
+    for k, why in sorted((st.get("ranges") or {}).items()):
+        out.append(f"Value to you's {k} range not shown (dashes): {why}")
+    if st.get("horizon"):
+        out.append(f"Value to you on Players not shown (dashes): {st['horizon']}")
     e = (league_key("managers") or {}).get("error")       # MC2
     if e:
         out.append(f"Manager cards couldn't update: {e}")
@@ -822,7 +875,10 @@ SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
              # manager (~32 KB at Market's 50 rows a range). Read inside the build (Market's
              # ranges, the Players groups) before players_file cuts it, and after
              # attach_players (the page's builder, gm_pack.load_hub)
-             ("fa_value", "values"))
+             ("fa_value", "values"),
+             # VTY1 (12-09): Value to you by Market range (~110 KB: 7 ranges x 50 rows x 4 managers),
+             # the same rule: read inside the build (market.range_tables) before players_file cuts it
+             ("fa_value", "ranges"))
 # HB1 (12-07, the payload back under its headroom guard again): v2's own
 # top-level keys that ride in the side file too, under their bare name. The
 # same rule as SIDE_KEYS: no reader but the page's builder after

@@ -203,7 +203,8 @@ def test_the_players_tables_are_unchanged():
     pl = h[h.index('data-route="players"'):]
     pl = pl[:pl.index('<section class="v2-screen"', 10)]
     assert "data-pg=" not in pl and "v2-pager" not in pl
-    assert "pager" not in _src("modules/hub_v2/page_players.py")
+    import inspect
+    assert "pager" not in inspect.getsource(PP.players_screen) + inspect.getsource(PP.group_html)   # PC2: the card's game log pages
 
 
 # =============================================================================
@@ -333,7 +334,9 @@ def test_value_to_you_rides_in_the_side_file_and_comes_back():
     obj = json.loads(json.dumps(v2data.players_file(p)))
     assert "values" not in p["v2"]["fa_value"] and obj["moved"]["fa_value.values"] == want
     assert "fa_value.values" in p["v2"]["players_file"]["moved"]
-    assert set(p["v2"]["fa_value"]) == {"weeks", "seconds", "n", "error"}  # the rest stays
+    assert set(p["v2"]["fa_value"]) == {"weeks", "seconds", "n", "error",  # the rest stays
+                                        "stale", "source", "priced_at", "span", "managers"}   # (VTY1's)
+    assert "fa_value.ranges" in p["v2"]["players_file"]["moved"]            # VTY1: by range, too
     v2data.attach_players(p, obj)
     assert p["v2"]["fa_value"]["values"] == want
 

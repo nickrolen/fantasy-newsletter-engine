@@ -88,6 +88,7 @@ SYSTEM_FONT = {
     0x25C6: "diamond: a playoff title on the manager card",
     0x2605: "star: a League Championship on the manager card",
     0x2691: "flag: Advice's flag",
+    0x2713: "check mark: the player card's game log, a game his manager started him (PC2)",
 }
 
 # In the page's own script and never drawn: the two ends of the combining-mark

@@ -472,25 +472,31 @@ def build(base, payload: dict, ctx: dict) -> dict:
 def value_to_you(fv: Optional[dict], rows: list) -> dict:
     """5e: per Players row, {manager: (text, key)} for Value to you (vtv) and
     its Title delta (vtd), or None (a rostered player, or a free agent the
-    nightly didn't price: only Market's screened free agents are)."""
+    nightly didn't price: only Market's screened free agents are).
+
+    VTY1: ADVICE'S TWO WEEKS, always: the Players page has no range choice
+    (Market's ranges are Market's own), so this is fa_value "values", the
+    span's Advice-weeks sum, today's number to the bit. A manager the reused
+    record can't stand behind (his roster changed since the nightly priced
+    it: fa_value stale) gets a dash in his own string, (DASH, None)."""
     fv = fv or {}
     vals = fv.get("values") or {}
-    ms = sorted({m for v in vals.values() for m in v})
+    ms = sorted(set(fv.get("managers") or ()) | {m for v in vals.values() for m in v})
     out = {"vtv": [], "vtd": [], "managers": ms, "error": fv.get("error")}
     for z in rows:
         v = vals.get(z["name"]) if z["kind"] != "rostered" else None
-        if not v or set(v) != set(ms):
+        if not v:
             out["vtv"].append(None)
             out["vtd"].append(None)
             continue
-        out["vtv"].append({m: (v[m]["tv"], v[m]["tv_k"]) for m in ms})
-        out["vtd"].append({m: (v[m]["td"], v[m]["td_k"]) for m in ms})
+        out["vtv"].append({m: (v[m]["tv"], v[m]["tv_k"]) if m in v else (DASH, None) for m in ms})
+        out["vtd"].append({m: (v[m]["td"], v[m]["td_k"]) if m in v else (DASH, None) for m in ms})
     return out
 
 
 WHY = {
-    "vtv": "Rostered, or a free agent outside Market's lists (only they are priced each night); pick your team "
-           "with \u201cI'm\u2026\u201d to see it",
+    "vtv": "Rostered, or a free agent outside Market's lists (only they are priced each night), or not priced "
+           "since your roster changed (tonight's run reprices it); pick your team with \u201cI'm\u2026\u201d to see it",
     "vtd": "As Value to you; a dash too while the stakes file is missing",
     "rank": "No games this season (or his daily lines aren't cached yet)",
     "posrank": "No games this season, or no position on record",

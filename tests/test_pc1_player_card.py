@@ -143,7 +143,8 @@ def test_five_tabs_in_order_and_seasons_sections_in_order(syn):
         panes = re.findall(r'data-pane-of="([a-z]+)"', h)
         assert panes == ["season", "sched", "career", "keeper", "history"]
         season = h[h.index('data-pane-of="season"'):h.index('data-pane-of="sched"')]
-        order = [season.index(x) for x in ('class="lh-kpis"', ">Attributes<", ">Fantasy points by game<", ">Last 5 games<")]
+        # PC2 (12-09, on purpose): the game log replaced "Last 5 games"
+        order = [season.index(x) for x in ('class="lh-kpis"', ">Attributes<", ">Fantasy points by game<", ">Game log<")]
         assert order == sorted(order)
         assert "Keeper outlook" not in season                                         # it lives in Keeper now
     assert ".pc-tabs{position:sticky;top:0;" in PP.CARD_CSS
@@ -381,9 +382,15 @@ def test_the_tab_without_im_set_the_legend_b2b_and_the_past_days(syn):
         assert f'#hub[data-viewer="{m}"] .pc-d.f{i}o{{background:var(--status-q-tint)' in css
     cells = [c for w in sc["weeks"] for c in w["cells"]]
     assert [c["past"] for c in cells[:2]] == [True, True] and not any(c["past"] for c in cells[2:])
-    assert tab.count("pc-past") == 2                                         # Mon 11-30 and Tue 12-01, dimmed
+    # PC2 (12-09, on purpose): the tab lists every remaining week, each week's grid the 3-week grid's own
+    # cells where it reaches (days, games, b2b marks, past days, fit classes), so the counts run over all weeks
+    allc = [c for r in sc["all"]["rows"] for c in r["cells"]]
+    for w, r in zip(sc["weeks"], sc["all"]["rows"]):
+        assert [(c["day"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in w["cells"]] == \
+            [(c["day"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in r["cells"]]
+    assert tab.count("pc-past") == 2 == sum(c["past"] for c in allc)        # Mon 11-30 and Tue 12-01, dimmed
     b2b = [c for c in cells if c["b2b"]]
-    assert b2b and tab.count(" pc-b2b") == len(b2b)
+    assert b2b and tab.count(" pc-b2b") == sum(c["b2b"] for c in allc)
     # a free agent can't join until Mon 12-14: week 7's head says so, no colour classes there
     w7 = sc["weeks"][0]
     assert set(w7["plus"].values()) <= {"joins Mon 12-14", ""}

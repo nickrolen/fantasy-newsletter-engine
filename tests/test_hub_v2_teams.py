@@ -586,7 +586,9 @@ def test_bars_up_to_40_games_then_a_line():
 
 
 def test_the_card_renders_the_line_past_40():
-    src = inspect.getsource(PP._season_html)                                # PC1: the Season tab's own
+    # PC2 (12-09, on purpose): the line past 40 is the fallback's only (a card with no season on file);
+    # with a season on file every game is a bar, a missed one a short red mark (Nick, 12-09)
+    src = inspect.getsource(PP._bars_html)
     assert 'if b.get("line"):' in src and "_line(b[\"line\"]" in src
 
 

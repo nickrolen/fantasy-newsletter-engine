@@ -357,3 +357,12 @@ output/team_pictures
 # AN1: the automatic newsletter's state (config/STATE_MANIFEST.json): each issue's run record and the API usage log
 output/auto_newsletter_week*.json
 data/newsletter_usage.jsonl
+
+# PC2 (12-09): the daily projection log (modules/projection_log): league state
+data/projection_log.jsonl
+
+# VTY1 (12-09): the nightly's Value to you by range (modules/hub_v2/team_value): league state
+output/fa_value_ranges.json
+
+# ID1 (12-09): the drafted injury entries' record (modules/injury_drafts): league state
+output/injury_drafts.json

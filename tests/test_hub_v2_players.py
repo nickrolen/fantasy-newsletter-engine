@@ -376,7 +376,9 @@ def test_the_card_is_the_one_builders_data_plus_the_ratings(syn):
         assert v["season"]["grades"] == P.tiles(z["grades"])
         if z["kind"] == "rostered":
             assert [t["name"] for t in v["season"]["grades"]] == p["v2"]["players"]["grade_labels"]
-        assert v["career"]["rows"][0]["fppg"] == "28.3"
+        # PC2 (12-09, on purpose): Career is the calendar and the season table (glog), not the league seasons
+        cal = v["career"]["cal"]
+        assert [r["s"] for r in v["career"]["table"]] == ([r["s"] for r in cal["rows"]] if cal else [])
     # a card that disagrees with the Players row raises (one FPPG everywhere)
     bad = json.loads(json.dumps(cards))
     k = sorted(bad["cards"])[0]

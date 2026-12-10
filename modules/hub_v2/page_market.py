@@ -38,6 +38,7 @@ CSS = """
 .v2-mk-fa td{vertical-align:middle}
 .v2-mk-fa .lh-sub{display:block}
 .v2-mk-fa th:last-child,.v2-mk-fa td:last-child{text-align:right}
+#hub[data-viewer] .v2-mk-vun{display:block}
 .v2-mk-list{display:flex;flex-direction:column}
 .v2-mk-item{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-6) 0}
 .v2-mk-item:first-child{border-top:0}
@@ -255,7 +256,21 @@ def range_table(t: dict, default: bool) -> str:
                  + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[3:]) + "</tr>")
     o.append(f'</tbody></table></div>{pager.nav_html(len(t["default_rows"]))}</div>'
              f'<div class="lh-table-note">{clean(t["note"])}</div>')
+    o.append(_vu_note(t.get("vu_note")))
     return "".join(o)
+
+
+def _vu_note(vn) -> str:
+    """VTY1: the one line under a range's table when its Value to you is a
+    dash (market.vu_note): every viewer's, or only that manager's (.v2-vu-v),
+    shown once a team is picked (.v2-vu, made a block by .v2-mk-vun), like
+    the column."""
+    if not vn:
+        return ""
+    if "all" in vn:
+        return f'<div class="lh-table-note v2-vu v2-mk-vun">{clean(vn["all"])}</div>'
+    return ('<div class="lh-table-note v2-vu v2-mk-vun">' + "".join(
+        f'<span class="v2-vu-v" data-m="{clean(m)}">{clean(t)}</span>' for m, t in vn.items()) + "</div>")
 
 
 def _available(a: dict, ids, info, parts: dict = None) -> str:

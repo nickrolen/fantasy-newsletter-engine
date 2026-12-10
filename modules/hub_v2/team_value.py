@@ -39,19 +39,59 @@ free agent": advice prices that move's win-chance change x the leverage;
 d(win) ~ density x d(points) for a small change, so the two agree to first
 order, and exactly in sign.
 
+VALUE TO YOU BY RANGE (VTY1, Nick 12-09: "value to you should follow the
+range"): each free agent F for each manager's active roster R, over Market's
+seven ranges (hub_v2.ranges) and Advice's two weeks, from ONE pricing a night:
+
+    V_r(F) = max_P total_r(R - P + F) - total_r(R)
+
+  the span    every day from Advice's first week through the last week any
+              range shows (the Cup's, today): ONE context, the same draws
+              (common random numbers: keyed by player and day, so a day's
+              draws never depend on how many days the context holds);
+  P           each active player, or no one while R has an open spot;
+  total_r     roster_totals' own sum over the range's days (each day's
+              simulated best lineup, summed in day order, then the mean):
+              Advice's two weeks are summed exactly as Team value's window,
+              so that value is TODAY'S Value to you to the bit;
+  the drop    per range: the drop that maximises THAT range's total (over two
+              weeks the cheapest loss may be a hurt player; over the rest of
+              the season someone else). Ties by name, as before.
+  by week     each (F, P) pair's points by week are kept too (rounded), so a
+              later run can re-derive a range whose weeks moved (the Monday
+              close moves the join week) without pricing again.
+
+NIGHTLY ONLY: span_price runs in the nightly's hub build (hub_state.build's
+fa_value_out); every other build reuses that night's record
+(output/fa_value_ranges.json, read_ranges) through reuse():
+  - the record must be this league day's, schema RANGES_SCHEMA; else every
+    value is a dash and the reason is named (fa_stale["all"]);
+  - per manager: his active roster must be the one priced; else his values
+    are dashes until the next nightly (fa_stale["managers"][m]);
+  - a free agent the record lacks (new to a list since) is a dash;
+  - a range whose days are the record's is the record's number exactly; one
+    whose weeks moved (after the close) is re-derived from the by-week
+    values: the sum over its weeks, its own best drop.
+
 RAISES (TeamValueError) on a missing input. A missing stakes file (the
 bootstrap) is not raised: Title delta then shows a dash and says why.
 """
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, datetime
-from typing import Dict, List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence
 
 SIMS = 48            # advice's screen sims (advice_v2.Settings.screen_sims): the same precision
 SEED = 20261118
 SHORTLIST = 8        # free agents tried in each player's place
+RANGES_RELPATH = Path("output") / "fa_value_ranges.json"   # VTY1: the nightly's record (state)
+RANGES_SCHEMA = 1
+HORIZON = "_h"       # the span's own key for Advice's two weeks (Players' Value to you, Team value's window)
+WEEK_DP = 4          # the record's by-week values: rounded (re-derivation only; a priced range is exact)
 
 
 class TeamValueError(RuntimeError):
@@ -72,7 +112,8 @@ def horizon(now: datetime, week: int, wk_dates: dict, nba_schedule) -> tuple:
 
 def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str, List[str]],
             pool: List[str], tag_row: dict, tags: dict, sims: int = SIMS, seed: int = SEED,
-            shortlist: int = SHORTLIST, fa: Optional[List[str]] = None) -> dict:
+            shortlist: int = SHORTLIST, fa: Optional[List[str]] = None, ranges: Optional[Sequence] = None,
+            mode: Optional[str] = None, prior: Optional[dict] = None, prior_note: Optional[str] = None) -> dict:
     """{"weeks": [w...], "kind", "seconds", "sims", "values": {manager: {name:
     {"pts", "by_week": {w: pts}, "repl"}}}} or, with no window left this
     season, {"weeks": [], ...} and no values. tags: the hub's rostered tags
@@ -82,7 +123,18 @@ def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str,
     adds to that manager's best daily lineups over the same window, swapped
     for the active player whose loss costs least (no drop when the active
     roster has an open spot), the mirror of Team value; "fa_error" says why
-    when it fails (soft: Team value stands), "fa_seconds" what it cost."""
+    when it fails (soft: Team value stands), "fa_seconds" what it cost.
+
+    VTY1: ranges (hub_v2.ranges.Range list, Market's) with mode "price" (the
+    nightly) prices Value to you over every range from one span
+    (span_price), or with mode "reuse" (every other build) reads `prior`
+    (read_ranges' record, None when unusable: prior_note says why) through
+    reuse(). Then also "fa_ranges" {range key: {manager: {name: {"pts",
+    "drop"}}}}, "fa_stale" {"all": why or None, "managers": {manager: why}},
+    "fa_source" ("priced" | "reused"), "fa_span" (the span's weeks) and, when
+    priced, "fa_record" (write_ranges' record). "fa_values" is then Advice's
+    two weeks from the same pricing (today's number, to the bit). ranges
+    None: Advice's two weeks only, as before VTY1."""
     from .. import marginal_value as mv
     from ..hub_state import free_agent_tags
     from ..projections import load_player_projections, populate_actual_stats
@@ -149,14 +201,35 @@ def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str,
         values[m] = out
     secs = round(time.perf_counter() - t0, 2)
     fa_values, fa_error, t1 = {}, None, time.perf_counter()
+    extra = {}
+    if ranges is not None and mode not in ("price", "reuse"):
+        raise TeamValueError(f"Value to you by range needs mode 'price' or 'reuse', not {mode!r}")
     if fa:
+        fa_n = [n for n in fa if n not in set(rostered)]
         try:
-            fa_values = _fa_values(ctx, tot, active, bases, [n for n in fa if n not in set(rostered)], weeks)
+            if ranges is None:
+                fa_values = _fa_values(ctx, tot, active, bases, fa_n, weeks)
+            elif mode == "price":
+                mv.release_caches(ctx)              # the span changes ctx.days: day-indexed caches go
+                res = span_price(ctx, active, fa_n, ranges, weeks, by_week, teams)
+                fa_values, extra = res["horizon"], {
+                    "fa_ranges": res["ranges"], "fa_stale": {"all": None, "managers": {}, "ranges": {}},
+                    "fa_source": "priced", "fa_span": res["span"],
+                    "fa_record": record(res, now=now, kind=kind, horizon=weeks, active=active, sims=sims,
+                                        seed=seed, ranges=ranges)}
+            else:
+                res = reuse(prior, prior_note, now=now, horizon=weeks, active=active, fa=fa_n, ranges=ranges,
+                            wk_dates=wk_dates)
+                fa_values, extra = res["horizon"], {
+                    "fa_ranges": res["ranges"], "fa_stale": res["stale"], "fa_source": "reused",
+                    "fa_span": res["span"], "fa_priced_at": res["priced_at"]}
         except Exception as e:                       # noqa: BLE001 -- "Value to you" is soft (5e)
             fa_error = f"{type(e).__name__}: {e}".splitlines()[0][:300]
+            fa_values, extra = {}, {}
     mv.release_caches(ctx)
-    return {"weeks": list(weeks), "kind": kind, "seconds": secs, "sims": sims, "values": values,
-            "fa_values": fa_values, "fa_error": fa_error, "fa_seconds": round(time.perf_counter() - t1, 2)}
+    return dict({"weeks": list(weeks), "kind": kind, "seconds": secs, "sims": sims, "values": values,
+                 "fa_values": fa_values, "fa_error": fa_error,
+                 "fa_seconds": round(time.perf_counter() - t1, 2)}, **extra)
 
 
 def _fa_values(ctx, tot, active: Dict[str, List[str]], bases: dict, fa: List[str], weeks) -> dict:
@@ -181,6 +254,288 @@ def _fa_values(ctx, tot, active: Dict[str, List[str]], bases: dict, fa: List[str
                        "drop": best[2]}
         out[m] = vals
     return out
+
+
+# =============================================================================
+# VTY1: Value to you by range, one span a night
+# =============================================================================
+
+def span_weeks(ranges: Sequence, horizon: Sequence[int]) -> List[int]:
+    """The span: Advice's first week through the last week any range shows
+    (every week between, so the context's days run unbroken from the window's
+    first day, as Team value's do). RAISES on a range before the horizon (the
+    ranges start at the join week, the horizon's first)."""
+    hz = [int(w) for w in horizon]
+    ws = hz + [int(w) for r in ranges for w in r.weeks]
+    if not hz:
+        raise TeamValueError("no horizon: Value to you has no window to price")
+    if min(ws) < hz[0]:
+        raise TeamValueError(f"a range starts at week {min(ws)}, before Advice's first week {hz[0]}")
+    return list(range(hz[0], max(ws) + 1))
+
+
+def _names(ctx, roster) -> tuple:
+    """roster_totals' own spelling and order (canonical, sorted): the same day
+    keys, so the same cached day totals and the same sums."""
+    return tuple(sorted({c for c in (ctx.players.canonical(n) for n in roster) if c is not None}))
+
+
+def _day_keys(ctx, names: tuple) -> list:
+    """Per ctx day, the (day index, playing) key roster_totals uses."""
+    return [(di, tuple(n for n in names if ctx.player(n).team in teams))
+            for di, (_d, _w, teams) in enumerate(ctx.days)]
+
+
+def _sum(arrs, idx):
+    """roster_totals' sum: zeros, then each day in order (bit for bit)."""
+    import numpy as np
+    out = None
+    for i in idx:
+        out = (np.zeros(arrs[i].shape) if out is None else out)
+        out += arrs[i]
+    return out
+
+
+def span_price(ctx, active: Dict[str, List[str]], fa: List[str], ranges: Sequence, horizon: Sequence[int],
+               week_dates: dict, teams_by_date: dict) -> dict:
+    """Every (free agent, drop) pair over the span, each range's sum and its
+    own best drop (the module docstring). {"span": [w], "horizon": {manager:
+    {name: {"pts", "by_week", "drop"}}} (Advice's two weeks, today's shape),
+    "ranges": {key: {manager: {name: {"pts", "drop"}}}}, "by_week": {manager:
+    {name: {drop or "": [pts per span week]}}}, "days": {key: [first, last,
+    n]}, "seconds"}. week_dates / teams_by_date: Team value's own
+    (marginal_value._week_dates of config SCHEDULE.json, _teams_by_date).
+    Mutates ctx.days/ctx.weeks to the span (the caller released the day
+    caches)."""
+    from .. import marginal_value as mv
+    from ..data_loader import LEAGUE_STRUCTURE
+    t0 = time.perf_counter()
+    spots = int(LEAGUE_STRUCTURE["starters"]) + int(LEAGUE_STRUCTURE["bench"])
+    miss = [n for n in fa if n not in ctx.players]
+    if miss:
+        raise TeamValueError(f"no projection for the free agents {', '.join(miss)}: no Value to you")
+    span = span_weeks(ranges, horizon)
+    wk = {int(w): list(v) for w, v in week_dates.items()}    # Team value's own (config SCHEDULE.json)
+    gone = [w for w in span if w not in wk]
+    if gone:
+        raise TeamValueError(f"the span's weeks {gone} are not in the schedule")
+    first_day = ctx.days[0][0]
+    # the span's days, in week then day order, as Team value's window builds them (compute)
+    ctx.days = [(d, w, frozenset(teams_by_date.get(d, ()))) for w in span for d in wk[w]]
+    ctx.weeks = list(span)
+    if ctx.days[0][0] != first_day:
+        raise TeamValueError(f"the span starts {ctx.days[0][0]}, not the window's first day {first_day}")
+    ctx._missed.clear()                              # tag chains read ctx.days: rebuilt over the span
+    ctx._avail.clear()
+    pos = {d: i for i, (d, _w, _t) in enumerate(ctx.days)}
+    hz_days = [d for w in horizon for d in wk[int(w)]]
+    sets = {HORIZON: [pos[d] for d in hz_days]}
+    for r in ranges:
+        bad = [d for d in r.days if d not in pos]
+        if bad:
+            raise TeamValueError(f"the range {r.key} has days outside the span: {bad[:3]}")
+        sets[r.key] = [pos[d] for d in r.days]
+    widx = {w: [i for i, (_d, ww, _t) in enumerate(ctx.days) if ww == w] for w in span}
+
+    def arrays(keys):
+        return [mv._day_totals(ctx, di, pl)[0] for di, pl in keys]
+
+    out_r = {k: {} for k in sets}
+    out_w = {}
+    for m, R in active.items():
+        names_R = _names(ctx, R)
+        base = arrays(_day_keys(ctx, names_R))
+        b_set = {k: float(_sum(base, ix).mean()) for k, ix in sets.items()}
+        b_wk = {w: float(_sum(base, ix).mean()) for w, ix in widx.items()}
+        drops = list(R) + ([None] if len(R) < spots else [])
+        rest_keys = {p: _day_keys(ctx, _names(ctx, [x for x in R if x != p])) for p in drops}
+        rest_arr = {p: arrays(k) for p, k in rest_keys.items()}      # cached: shared by every free agent
+        res_r = {k: {} for k in sets}
+        res_w = {}
+        for f in fa:
+            cf = ctx.players.canonical(f)
+            pf = ctx.player(cf)
+            plays = [cf if pf.team in ctx.days[di][2] else None for di in range(len(ctx.days))]
+            best = {k: None for k in sets}
+            wrow = {}
+            for p in drops:
+                names = _names(ctx, [x for x in R if x != p] + [f])
+                arrs, added = [], []
+                for di, pl_rest in rest_keys[p]:
+                    if plays[di] is None:
+                        arrs.append(rest_arr[p][di])
+                    else:
+                        key = tuple(n for n in names if ctx.player(n).team in ctx.days[di][2])
+                        arrs.append(mv._day_totals(ctx, di, key)[0])
+                        added.append((di, key))
+                for k, ix in sets.items():
+                    v = float(_sum(arrs, ix).mean())
+                    b = best[k]
+                    if b is None or v > b[0] or (v == b[0] and str(p) < str(b[1])):
+                        best[k] = (v, p)
+                wrow["" if p is None else p] = [round(float(_sum(arrs, widx[w]).mean()) - b_wk[w], WEEK_DP)
+                                                for w in span]
+                for key in added:                    # this free agent's days: never asked for again
+                    ctx._day.pop(key, None)
+            for k in sets:
+                v, p = best[k]
+                res_r[k][f] = {"pts": v - b_set[k], "drop": p}
+            res_w[f] = wrow
+        for k in sets:
+            out_r[k][m] = res_r[k]
+        out_w[m] = res_w
+        ctx._fill.clear()                            # fills are keyed by who plays: no manager shares them
+    hz = {}
+    for m, d in out_r[HORIZON].items():
+        hz[m] = {f: {"pts": x["pts"], "drop": x["drop"],
+                     "by_week": {int(w): out_w[m][f]["" if x["drop"] is None else x["drop"]][span.index(int(w))]
+                                 for w in horizon}}
+                 for f, x in d.items()}
+    return {"span": span, "horizon": hz, "ranges": {k: v for k, v in out_r.items() if k != HORIZON},
+            "by_week": out_w, "days": {k: _days_sig([ctx.days[i][0] for i in ix]) for k, ix in sets.items()},
+            "seconds": round(time.perf_counter() - t0, 2)}
+
+
+def _days_sig(ds) -> list:
+    """[first, last, n] of a range's days (ISO), the record's check."""
+    return [ds[0].isoformat(), ds[-1].isoformat(), len(ds)] if ds else [None, None, 0]
+
+
+def record(res: dict, *, now: datetime, kind, horizon, active: Dict[str, List[str]], sims: int, seed: int,
+           ranges: Sequence = ()) -> dict:
+    """The nightly's record (output/fa_value_ranges.json): what reuse() needs
+    to show tonight's numbers all day. Each range's values exactly (json
+    round-trips a float) with its drop. By-week values (WEEK_DP) only in a
+    record priced BEFORE Monday's close (kind "monday", the 12:01 AM window
+    night): the close moves the join week a week on, and the relative ranges
+    (and Advice's two weeks) are then re-derived from them, so only the weeks
+    those ranges can reach are kept (the week after the horizon's first
+    through the later of three weeks on and the Rest of season's last). Any
+    other night the join week stays put until the next nightly."""
+    from ..advice_v2 import MONDAY
+
+    def rng(d):
+        return {m: {f: [x["pts"], x["drop"]] for f, x in sorted(xs.items())} for m, xs in d.items()}
+    bw = None
+    if kind == MONDAY:
+        h0 = int(horizon[0])
+        ros = [int(w) for r in ranges if r.key == "ros" for w in r.weeks]
+        keep = [w for w in res["span"] if h0 + 1 <= w <= max([h0 + 3] + ros)]
+        col = {w: i for i, w in enumerate(res["span"])}
+        bw = {"weeks": keep,
+              "values": {m: {f: {p: [ws[col[w]] for w in keep] for p, ws in rows.items()} for f, rows in d.items()}
+                         for m, d in res["by_week"].items()}}
+    return {"schema": RANGES_SCHEMA, "league_day": now.date().isoformat(), "priced_at": now.isoformat(),
+            "kind": kind, "horizon": [int(w) for w in horizon], "span": list(res["span"]), "sims": int(sims),
+            "seed": int(seed), "rosters": {m: sorted(v) for m, v in active.items()},
+            "days": res["days"],
+            "ranges": dict({HORIZON: rng(res["horizon"])}, **{k: rng(v) for k, v in res["ranges"].items()}),
+            "by_week": bw}
+
+
+def write_ranges(base, rec: dict) -> Path:
+    """The nightly writes the record (after the hub is written): LF, compact."""
+    p = Path(base) / RANGES_RELPATH
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(rec, separators=(",", ":"), ensure_ascii=False) + "\n")
+    return p
+
+
+def read_ranges(base) -> tuple:
+    """(record, None) or (None, why): the file's absence or a wrong shape is
+    named, never raised (Value to you is soft) and never silently used."""
+    p = Path(base) / RANGES_RELPATH
+    if not p.exists():
+        return None, f"{RANGES_RELPATH.as_posix()} is missing (the nightly writes it)"
+    try:
+        rec = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, f"{RANGES_RELPATH.as_posix()} can't be read ({type(e).__name__})"
+    if not isinstance(rec, dict) or rec.get("schema") != RANGES_SCHEMA:
+        return None, f"{RANGES_RELPATH.as_posix()} is schema {rec.get('schema') if isinstance(rec, dict) else None!r}, " \
+                     f"not {RANGES_SCHEMA}"
+    for k in ("league_day", "priced_at", "horizon", "span", "rosters", "days", "ranges", "by_week"):
+        if k not in rec:
+            return None, f"{RANGES_RELPATH.as_posix()} has no {k!r}"
+    return rec, None
+
+
+def _best(rows: dict, idx: List[int]) -> tuple:
+    """(points, drop) from by-week values: the sum over idx, its own best drop
+    (ties by name, as span_price's; "" is the open spot)."""
+    best = None
+    for p, ws in rows.items():
+        v = sum(ws[i] for i in idx)
+        key = "None" if p == "" else p
+        if best is None or v > best[0] or (v == best[0] and key < best[2]):
+            best = (v, None if p == "" else p, key)
+    return best[0], best[1]
+
+
+def reuse(rec: Optional[dict], note: Optional[str], *, now: datetime, horizon, active: Dict[str, List[str]],
+          fa: List[str], ranges: Sequence, wk_dates: dict) -> dict:
+    """Tonight's numbers on a build that doesn't price (the module docstring's
+    rule). {"horizon": {manager: {name: {"pts", "by_week", "drop"}}},
+    "ranges": {key: {manager: {name: {"pts", "drop"}}}}, "stale": {"all",
+    "managers", "ranges"}, "span", "priced_at"}. A value it can't stand
+    behind is left out (the page's dash) and the reason is in "stale"."""
+    empty = {"horizon": {}, "ranges": {r.key: {} for r in ranges},
+             "stale": {"all": None, "managers": {}, "ranges": {}}, "span": [], "priced_at": None}
+    if rec is None:
+        empty["stale"]["all"] = note or "no record of tonight's pricing"
+        return empty
+    today = now.date().isoformat()
+    empty["priced_at"] = rec.get("priced_at")
+    if rec["league_day"] != today:
+        empty["stale"]["all"] = (f"last priced for {rec['league_day']}, not today ({today}): the nightly "
+                                 "prices Value to you")
+        return empty
+    wk = {int(w): list(v) for w, v in wk_dates.items()}
+    bw = rec.get("by_week") or {}
+    col = {int(w): i for i, w in enumerate(bw.get("weeks") or [])}
+    want = {HORIZON: ([int(w) for w in horizon], [d for w in horizon for d in wk[int(w)]])}
+    for r in ranges:
+        want[r.key] = (list(r.weeks), list(r.days))
+    stale_m, stale_r = {}, {}
+    when = f"the nightly priced it ({str(rec.get('priced_at'))[:16]})"
+    for m, R in active.items():
+        if sorted(R) != list(rec["rosters"].get(m) or []):
+            stale_m[m] = f"his roster changed since {when}: the next nightly reprices it"
+    out = {k: {} for k in want}
+    for k, (weeks, days) in want.items():
+        same = rec["ranges"].get(k) is not None and rec["days"].get(k) == _days_sig(days)
+        derive = (not same and bool(col) and all(w in col for w in weeks)
+                  and days == [d for w in weeks for d in wk[w]])          # whole weeks: derivable by week
+        if not same and not derive:
+            stale_r[k] = f"its weeks moved since {when}: the next nightly prices them"
+            continue
+        for m in active:
+            if m in stale_m:
+                continue
+            got = {}
+            for f in fa:
+                if same:
+                    x = (rec["ranges"][k].get(m) or {}).get(f)
+                    if x is not None:
+                        got[f] = {"pts": float(x[0]), "drop": x[1]}
+                else:
+                    rows = (bw["values"].get(m) or {}).get(f)
+                    if rows:
+                        pts, drop = _best(rows, [col[w] for w in weeks])
+                        got[f] = {"pts": float(pts), "drop": drop}
+            out[k][m] = got
+    hz = {}
+    for m, d in out[HORIZON].items():
+        hz[m] = {}
+        for f, x in d.items():
+            rows = ((bw.get("values") or {}).get(m) or {}).get(f) or {}
+            ws = rows.get("" if x["drop"] is None else x["drop"])
+            hz[m][f] = dict(x, by_week={int(w): ws[col[int(w)]] for w in horizon if ws and int(w) in col})
+    return {"horizon": hz, "ranges": {k: v for k, v in out.items() if k != HORIZON},
+            "stale": {"all": None, "managers": stale_m, "ranges": {k: v for k, v in stale_r.items() if k != HORIZON},
+                      **({"horizon": stale_r[HORIZON]} if HORIZON in stale_r else {})},
+            "span": [int(w) for w in rec["span"]], "priced_at": rec.get("priced_at")}
 
 
 def title_prices(base, managers, weeks: List[int]) -> tuple:

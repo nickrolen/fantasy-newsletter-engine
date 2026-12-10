@@ -20,8 +20,14 @@ v2.players.card_sched: modules/hub_v2/pcard.schedule), the Keeper tab's ring,
 the team's keeper race and keepers like him (pcard.race / pcard.likes, from
 the payload's rosters and Players rows); the age curve is gone.
 4a3: the Season tab's minutes line (MIN and MIN delta, the Players row's
-strings) and the last-5 table's MIN (the row's min_g: a game's minutes as
-soon as its day has them; "loading" before; a dash on an injured day).
+strings).
+PC2 (12-09, claude/HANDOFF_PC2_PLAYER_CARD_REWORK_2026-12-09.md): the game
+log replaces "Last 5 games" (every game of his team this season, 10 a page);
+"Fantasy points by game" picks a season (this one, and each past season on
+file); Career is the career calendar and the season table (the FPPG line
+chart and the old cards are gone); Schedule lists every remaining week, a
+tap opening its day grid. Their data and strings: modules/hub_v2/glog.py
+(v2.players.card_log and card_weeks).
 
 The page (page.card_html) prints it; the card's file is encrypted by its
 content (publish.py), as hub_cards' are, and fetched on the tap.
@@ -38,7 +44,6 @@ from .players import tiles
 MINUS = "\u2212"
 DASH = "\u2014"
 UP, DOWN = "\u25b2", "\u25bc"
-LAST_N = 5
 # the line charts' frame (viewBox units; the design's 356-wide phone chart)
 W, H = 356, 160
 X0, X1, Y0, Y1 = 36, 300, 12, 128
@@ -194,7 +199,7 @@ def _starts(n: int) -> str:
     return f"{n} start" + ("" if n == 1 else "s")
 
 
-SCHED_ERR = "The schedule couldn't update on this run."
+SCHED_ERR = "How he'd fit couldn't update on this run."      # PC2: the weeks still list (glog.WEEKS_ERR if not)
 
 
 def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> dict:
@@ -216,7 +221,8 @@ def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> d
             past = iso < today
             fit = [letters[m][j] for m in managers]
             cls = " ".join(f"f{i}{x}" for i, x in enumerate(fit) if x not in ("-", "p"))
-            cells.append({"day": _dl(iso), "opp": opp, "b2b": bool(b2b and opp), "past": past, "cls": cls})
+            cells.append({"day": _dl(iso), "opp": opp, "b2b": bool(b2b and opp), "past": past, "cls": cls,
+                          "iso": iso})
             if opp and not past:
                 games += 1
                 idx.append(j)
@@ -237,7 +243,7 @@ def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> d
                 plus[m] = f"joins {_md(join)}"
             else:
                 plus[m] = f"+{_starts(mm)} for you"
-        weeks.append({"label": f"Wk {wk['w']}" + (" \u00b7 rest" if rest else ""),
+        weeks.append({"label": f"Wk {wk['w']}" + (" \u00b7 rest" if rest else ""), "w": int(wk["w"]),
                       "games": f"{games} game" + ("" if games == 1 else "s"), "plus": plus, "cells": cells})
     return {"error": "", "weeks": weeks, "fit_for": {m: team_of.get(m, m) for m in managers}}
 
@@ -359,18 +365,18 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
              "ctx": row["total_rank"] or "No games this season yet", "dir": ""}
     k_l14 = {"label": "Last 14", "value": row["l14"], "ctx": row.get("l14_ctx") or "No games in the last 14 days",
              "dir": row.get("l14_dir") or ""}
-    games = [g for g in card.get("sparkline") or [] if g.get("season") == ctx["season"]]
-    games.sort(key=lambda g: g["date"])
-    bar = bars(games, fppg, card.get("last_10") or [])
-    last = []
-    min_g = row.get("min_g") or {}
-    opp_g = row.get("opp_g") or {}
-    for g in (card.get("last_10") or [])[:LAST_N]:
-        iso = str(g["date"])[:10]
-        o = g.get("opponent") or opp_g.get(iso) or ""        # 5d1 s.3: the NBA schedule's when the log has none
-        last.append({"day": _day(g["date"]), "opp": o or DASH,
-                     "fp": "INJ" if g.get("injured") else f"{float(g['fp']):.1f}",
-                     "min": DASH if g.get("injured") else min_g.get(iso, "loading")})
+    from . import glog as G
+    gl = ctx.get("glog") or {}
+    gl_err = gl.get("error") or ("" if gl else G.LOG_ERR)
+    cl = None if gl_err else (gl.get("cards") or {}).get(row["key"])
+    seasons = list((cl or {}).get("seasons") or [])
+    charts = [G.season_chart(s, row["fppg"] if s["s"] == ctx["season"] else None) for s in seasons]
+    if not charts:                                   # no season on file (or the log failed): this season's bars
+        games = [g for g in card.get("sparkline") or [] if g.get("season") == ctx["season"]]
+        games.sort(key=lambda g: g["date"])
+        bar = bars(games, fppg, card.get("last_10") or [])
+    else:
+        bar = None
     if row["min_k"] is None and row["min"] == DASH:
         minutes = ""                                   # no games: the tiles say so
     elif row["min_k"] is None:
@@ -380,25 +386,24 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     keep = {"text": card.get("keep_text") or ("Free agents have no keep chance." if not rostered else DASH)}
     season = {"kpis": [k_fppg, k_gp, k_tot, k_l14],
               "league": (card.get("league_season") or {}).get("text") or "",
-              "grades": tiles(row["grades"]), "bars": bar, "keep": keep, "last": last, "minutes": minutes}
+              "grades": tiles(row["grades"]), "bars": bar, "keep": keep, "minutes": minutes,
+              "charts": charts,                                         # PC2: one per season, oldest first
+              "chart_default": (ctx["season"] if any(c["s"] == ctx["season"] for c in charts)
+                                else (charts[-1]["s"] if charts else "")),
+              "log": G.log_view(cl, gl.get("order") or [], gl_err)}   # PC2: replaces the last 5 games
 
     # ---------------------------------------------------------------- career
-    car = card.get("career") or {}
-    crows = []
-    pts = []
-    for s in car.get("season_breakdown") or []:
-        crows.append({"season": s["season"], "gp": str(int(s["gp"])), "fppg": f"{float(s['fppg']):.1f}",
-                      "total": f"{float(s['total_fp']):,.0f}", "who": ", ".join(s.get("managers") or []) or DASH})
-        pts.append((s["season"], float(s["fppg"]), f"{float(s['fppg']):.1f} FPPG in {int(s['gp'])} games"))
-    career = {"rows": crows,
-              "total": ({"gp": str(int(car["career_gp"])), "fppg": f"{float(car['career_fppg']):.1f}",
-                         "total": f"{float(car['career_fp']):,.0f}",
-                         "seasons": f"{int(car['seasons_played'])} season" + ("s" if int(car["seasons_played"]) != 1 else "")}
-                        if crows else None),
-              "chart": line(pts, lambda v: f"{v:.0f}", f"His FPPG in each season in the league"
-                            + (f", {pts[0][0]} to {pts[-1][0]}" if pts else "")),
-              "note": "Seasons on a league roster (this season: every NBA game)." if crows else
-                      "He has not been on a league roster before."}
+    # PC2: the career calendar (the same seasons as the chart's dropdown) and the season table
+    if gl_err:
+        career = {"cal": None, "table": [], "note": G.LOG_ERR}
+    elif not seasons:
+        career = {"cal": None, "table": [], "note": "No NBA seasons on file for him yet."}
+    else:
+        career = {"cal": G.calendar_view(seasons),
+                  "table": G.table_view(cl, card, ctx["season"], row["gp"] if cs is not None else None,
+                                        row["fppg"] if cs is not None else None,
+                                        row["min"] if row["min"] != DASH else None),
+                  "note": ""}
 
     # ---------------------------------------------------------------- keeper
     from .pcard import _pct_num, likes as _likes
@@ -447,6 +452,14 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
                         "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
     history = {"own": own, "drafts": drafts, "trades": trades, "records": records}
     sched = sched_view(ctx.get("sched"), row["key"], list(ctx.get("managers") or []), ctx.get("team_of") or {})
+    # PC2: every remaining week, a tap opening its day grid; the 3-week grid's fit colours where it has them
+    fit_cells = {c["iso"]: c["cls"] for w in sched["weeks"] for c in w["cells"]}
+    plus = {w["w"]: w["plus"] for w in sched["weeks"]}
+    wv = G.weeks_view(ctx.get("cweeks"), (cl or {}).get("team") or (row["nba"] if row["nba"] != DASH else ""),
+                      fit_cells)
+    for r in wv["rows"]:
+        r["plus"] = plus.get(int(r["w"].split()[-1]), {})
+    sched["all"] = wv
     return {"key": card.get("card") or row["key"], "hero": hero, "season": season, "sched": sched,
             "career": career, "keeper": keeper, "history": history}
 
@@ -466,6 +479,8 @@ def views(payload: dict, cards_obj: dict) -> dict:
            "team_size": {m: str(len(rb["players"])) for m, rb in payload["rosters"].items()},
            # PC1: the Schedule tab's data, the keeper races (once per team), every row for "keepers like him"
            "sched": v2["players"].get("card_sched"), "managers": order,
+           # PC2: the game log, the seasons and the career table; every remaining week
+           "glog": v2["players"].get("card_log"), "cweeks": v2["players"].get("card_weeks"),
            "team_of": {m: v2["teams"][m]["team"] for m in order if m in (v2.get("teams") or {})},
            "race": {m: race(payload["rosters"][m], v2["teams"][m]) for m in order
                     if m in payload["rosters"] and m in (v2.get("teams") or {})},

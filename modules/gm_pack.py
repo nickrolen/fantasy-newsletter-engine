@@ -590,6 +590,11 @@ def newsletters(pack: Pack, payload: dict, ins: Inputs) -> list:
     return done
 
 
+def _weeks_text(ws) -> str:
+    ws = [int(w) for w in ws or []]
+    return "none" if not ws else (str(ws[0]) if len(ws) == 1 else f"{ws[0]}-{ws[-1]}")
+
+
 def market(pack: Pack, v2: dict, moved: dict):
     P = v2["players"]
     g = P.get("groups") or {}
@@ -612,15 +617,23 @@ def market(pack: Pack, v2: dict, moved: dict):
             row["value_to_you_title_odds"] = {m: x.get("td") for m, x in vu[r["name"]].items()}
             row["value_to_you_drop"] = {m: x.get("drop") for m, x in vu[r["name"]].items()}
         pool.append(lean(row))
+    fvb = v2.get("fa_value") or {}
     pack.add("market", "market:pool", {"free_agents": pool,
-                                       "value_to_you": "Market's Value to you: points over the weeks "
-                                                       f"{(v2.get('fa_value') or {}).get('weeks')}, title odds in points, "
-                                                       "and the drop it pairs with"})
+                                       "value_to_you": "Value to you over Advice's two weeks (the Players page's): "
+                                                       f"points over weeks {_weeks_text(fvb.get('weeks'))}, title "
+                                                       "odds in points, and the drop it pairs with. Each Market "
+                                                       "range has its own (market:range:<key>)"})
     rg = moved.get("market.ranges") or {}
     labels = {x.get("key"): f"{x.get('label')} ({x.get('sub')})" for x in rg.get("list") or []}
     for k, t in (rg.get("avail") or {}).items():
+        # VTY1: each range's own Value to you (its weeks' sum) and its own best drop, by name
+        rows = [dict({x: y for x, y in r.items() if x not in ("vu", "vd")},
+                     **({"value_to_you": r["vu"]} if r.get("vu") else {}),
+                     **({"value_to_you_drop": r["vd"]} if r.get("vd") else {})) for r in t.get("rows") or []]
         pack.add("market", f"market:range:{k}", lean({"range": labels.get(k, k), "weeks": t.get("weeks"),
-                                                      "free_agents": t.get("rows")}))
+                                                      "value_to_you": "points over this range's weeks, with the "
+                                                                      "drop that costs least over them",
+                                                      "free_agents": rows}))
     if rg.get("stash"):
         pack.add("market", "market:stash", lean({"by_range": {labels.get(k, k): v for k, v in rg["stash"].items()}}))
     by_wk = {}

@@ -96,6 +96,10 @@ button.v2-gtile[aria-pressed="true"]{border-color:var(--ink-strong)}
 # small pieces
 # =============================================================================
 
+# PC2 (12-09), the two listeners after plOpen in JS: the card's season picker (data-pcs)
+# shows its season's chart; a week's row (data-wkg) opens its day grid, one at a time
+# in the card, a second tap closing it; a calendar game (data-l) says what it was in
+# the calendar's readout. (Comments here, not in the script: they'd ride in the first load.)
 JS = r"""
 // 5d2 s.3: the Players tab's Detailed groups. A chip shows its group's table
 // (published: a lazy part, opened on the chip's first tap); the search and
@@ -115,6 +119,16 @@ function plOpen(g,on){
   window.HUB.part(JSON.parse(g.getAttribute('data-part'))).then(function(p){g.innerHTML=p.html;plFilter();},
     function(){g.innerHTML='<p class="v2-card-load">This part could not be opened. Reload the page.</p>';});
 }
+document.addEventListener('change',function(e){var t=e.target;if(!t.matches||!t.matches('[data-pcs]')){return;}
+  var k=t.getAttribute('data-pcs'),ps=document.querySelectorAll('[data-pcs-of^="'+k+'|"]');
+  for(var i=0;i<ps.length;i++){ps[i].hidden=ps[i].getAttribute('data-pcs-of')!==k+'|'+t.value;}});
+document.addEventListener('click',function(e){if(!e.target.closest){return;}var w=e.target.closest('[data-wkg]');
+  if(w){var on=w.getAttribute('aria-expanded')!=='true',bs=w.closest('.pc-wks').querySelectorAll('[data-wkg]');
+    for(var i=0;i<bs.length;i++){var me=bs[i]===w&&on;bs[i].setAttribute('aria-expanded',String(me));
+      document.getElementById(bs[i].getAttribute('data-wkg')).hidden=!me;}return;}
+  var c=e.target.closest('.pc-cal i[data-l]');
+  if(c){var a=c.closest('.pc-cal'),o=a.querySelector('.pc-on');if(o){o.classList.remove('pc-on');}c.classList.add('pc-on');
+    document.querySelector('[data-readout="'+a.getAttribute('data-cal')+'"]').textContent=c.getAttribute('data-l');}});
 document.addEventListener('click',function(e){
   var t=e.target.closest?e.target.closest('[data-pgrp]'):null;
   if(t){plGroup(t.getAttribute('data-pgrp'));return;}
@@ -506,41 +520,92 @@ def _season_html(s: dict, ids, tcls: str) -> str:
     else:
         o.append('<p class="v2-p">No grades yet (see OVR).</p>')                      # HC1 P4
     o.append("</section>")
-    b = s["bars"]
-    o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Fantasy points by game'
-             '</h2><span class="lh-meta">this season</span></div>')
-    if b.get("line"):                              # 4c2: past card.BAR_MAX_GAMES, a line
-        o.append(_line(b["line"], ids.next("ch")))
-        o.append('<div class="v2-axis">' + "".join(f"<span>{clean(t)}</span>" for t in b["axis"]) + "</div>")
-    elif b["bars"]:
-        cid = ids.next("bars")
-        o.append(f'<div class="lh-bars v2-bars{" " + tcls if tcls else ""}" role="group" aria-label="{clean(b["aria"])}" '
-                 f'data-bars="{cid}">')
-        for x in b["bars"]:
-            inner = '<span class="v2-inj"></span>' if x["inj"] else f'<span style="height:{clean(x["h"])}"></span>'
-            o.append(f'<button type="button" class="v2-bar" aria-pressed="false" aria-label="{clean(x["label"])}" '
-                     f'data-label="{clean(x["label"])}">{inner}</button>')
-        if b["avg"]:
-            o.append(f'<span class="lh-bars__avg" style="--y:{clean(b["avg"]["y"])}"></span>'
-                     f'<span class="lh-bars__avglabel" style="--y:{clean(b["avg"]["y"])}">{clean(b["avg"]["t"])}</span>')
-        o.append("</div>")
-        o.append('<div class="v2-axis">' + "".join(f"<span>{clean(t)}</span>" for t in b["axis"]) + "</div>")
-        o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a bar for the game.</div>')
-    else:
-        o.append(f'<p class="v2-p">{clean(b["aria"])}</p>')
+    o.append(_charts_html(s, ids, tcls))
+    o.append(_log_html(s["log"], ids))
+    o.append("</div>")
+    return "".join(o)
+
+
+def _bars_html(b: dict, ids, tcls: str) -> str:
+    """One BarChart (the engine's scaled bars); a missed game is a short mark."""
+    if b.get("line"):                              # 4c2: the old card's line (the fallback's, past 40 games)
+        return (_line(b["line"], ids.next("ch")) + '<div class="v2-axis">'
+                + "".join(f"<span>{clean(t)}</span>" for t in b["axis"]) + "</div>")
+    if not b["bars"]:
+        return f'<p class="v2-p">{clean(b["aria"])}</p>'
+    cid = ids.next("bars")
+    o = [f'<div class="lh-bars v2-bars{" " + tcls if tcls else ""}" role="group" aria-label="{clean(b["aria"])}" '
+         f'data-bars="{cid}">']
+    for x in b["bars"]:
+        miss = x.get("miss") or x.get("inj")
+        inner = '<span class="v2-inj"></span>' if miss else f'<span style="height:{clean(x["h"])}"></span>'
+        o.append(f'<button type="button" class="v2-bar" aria-pressed="false" aria-label="{clean(x["label"])}" '
+                 f'data-label="{clean(x["label"])}">{inner}</button>')
+    if b["avg"]:
+        o.append(f'<span class="lh-bars__avg" style="--y:{clean(b["avg"]["y"])}"></span>'
+                 f'<span class="lh-bars__avglabel" style="--y:{clean(b["avg"]["y"])}">{clean(b["avg"]["t"])}</span>')
+    o.append("</div>")
+    o.append('<div class="v2-axis">' + "".join(f"<span>{clean(t)}</span>" for t in b["axis"]) + "</div>")
+    if b.get("caption"):
+        o.append(f'<p class="lh-sub pc-cap">{clean(b["caption"])}</p>')
+    o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a bar for the game.</div>')
+    return "".join(o)
+
+
+def _charts_html(s: dict, ids, tcls: str) -> str:
+    """PC2 s.4: "Fantasy points by game", a season picker over one chart per
+    season (this season first shown); with no season on file, this season's
+    bars as before."""
+    o = ['<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Fantasy points by game'
+         '</h2>']
+    charts = s.get("charts") or []
+    if not charts:
+        o.append(f'<span class="lh-meta">this season</span></div>{_bars_html(s["bars"], ids, tcls)}</section>')
+        return "".join(o)
+    pid = ids.next("pcs")
+    o.append(_info(ids, "card_pts"))
+    o.append("</div>")
+    if len(charts) > 1:
+        o.append(f'<label class="v2-fchip v2-spick pc-spick">Season<select data-pcs="{pid}" aria-label="Season">'
+                 + "".join(f'<option value="{clean(c["s"])}"{" selected" if c["s"] == s["chart_default"] else ""}>'
+                           f'{clean(c["s"])}</option>' for c in reversed(charts)) + "</select></label>")
+    for c in charts:
+        hid = "" if c["s"] == s["chart_default"] else " hidden"
+        o.append(f'<div data-pcs-of="{pid}|{clean(c["s"])}"{hid}>{_bars_html(c, ids, tcls)}</div>')
     o.append("</section>")
-    o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">Last 5 games'
-             '</h2></div>')
-    if s["last"]:
-        o.append('<table class="lh-table v2-last"><thead><tr>'
-                 + "".join(f'<th>{colh_btn("last5", k, lab)}</th>' for k, lab in (("day", "Day"), ("opp", "Opp"),
-                                                                                ("fp", "FP"), ("min", "MIN")))
-                 + '</tr></thead><tbody>'
-                 + "".join(f'<tr><td>{clean(g["day"])}</td><td>{clean(g["opp"])}</td><td>{clean(g["fp"])}</td>'
-                           f'<td>{clean(g["min"])}</td></tr>' for g in s["last"]) + "</tbody></table>")
-    else:
-        o.append('<p class="v2-p v2-empty">No games this season yet.</p>')
-    o.append("</section></div>")
+    return "".join(o)
+
+
+LOG_COLS = (("day", "Date"), ("opp", "Opp"), ("fp", "FP"), ("vs", "vs proj"), ("min", "MIN"), ("pts", "PTS"),
+            ("reb", "REB"), ("ast", "AST"), ("stl", "STL"), ("blk", "BLK"), ("to", "TO"), ("tpm", "3PM"),
+            ("fg", "FG"), ("ft", "FT"), ("st", "Start"))
+
+
+def _log_html(lg: dict, ids) -> str:
+    """PC2 s.2: the game log, newest first, 10 a page (hub_v2/pager), the date
+    column sticky; a missed game one row with its reason."""
+    from . import pager
+    o = ['<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">Game log</h2>'
+         + _info(ids, "card_log") + "</div>"]
+    if not lg["rows"]:
+        o.append(f'<p class="v2-p v2-empty v2-pad">{clean(lg["note"])}</p></section>')
+        return "".join(o)
+    o.append('<div data-pgbox><div class="v2-scroll"><table class="lh-table pc-log" data-pg="10"><thead><tr>'
+             + "".join(f'<th class="pc-l-{k}">{clean(lab)}</th>' for k, lab in LOG_COLS) + "</tr></thead><tbody>")
+    for i, r in enumerate(lg["rows"]):
+        off = pager.off(i)
+        st = f'<td class="pc-l-st">{clean(r["start"])}</td>'
+        if r["miss"]:
+            o.append(f'<tr data-i="{i}"{off} class="pc-miss"><td class="pc-l-day">{clean(r["day"])}</td>'
+                     f'<td>{clean(r["opp"])}</td><td colspan="12" class="pc-why">{clean(r["miss"])}</td>{st}</tr>')
+            continue
+        vcls = {"up": " lh-delta--up", "down": " lh-delta--down"}.get(r["vdir"], "")
+        vw = " pc-vw" if r["vw"] else ""
+        o.append(f'<tr data-i="{i}"{off}><td class="pc-l-day">{clean(r["day"])}</td><td>{clean(r["opp"])}</td>'
+                 f'<td><b>{clean(r["fp"])}</b></td><td class="lh-delta{vcls}{vw}">{clean(r["vs"])}</td>'
+                 f'<td>{clean(r["min"])}</td>' + "".join(f"<td>{clean(c)}</td>" for c in r["cats"])
+                 + f'<td>{clean(r["fg"])}</td><td>{clean(r["ft"])}</td>{st}</tr>')
+    o.append("</tbody></table></div>" + pager.nav_html(len(lg["rows"])) + "</div></section>")
     return "".join(o)
 
 
@@ -550,50 +615,80 @@ def _vu(texts: dict) -> str:
 
 
 def _sched_html(sc: dict, ids) -> str:
-    """PC1 s.1b: his games, a row of seven days per line, three fantasy
-    weeks; each game day carries every manager's fit class (the page colours
-    the viewer's: card_css)."""
+    """PC2 s.6: every remaining fantasy week, one row each (Week, Dates,
+    Games, B2B, Opponents); a tap on a row opens that week's day grid (PC1's
+    grid, one week: each game day carries every manager's fit class where the
+    three-week fit reaches; the page colours the viewer's: card_css), a
+    second tap closes it, one open at a time."""
     o = ['<div class="v2-pane" data-pane-of="sched" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">Upcoming schedule</h2>{_info(ids, "card_sched", "next 3 weeks")}</div>']
-    if sc["error"]:
-        o.append(f'<p class="v2-p">{clean(sc["error"])}</p></section></div>')
+         f'<h2 class="lh-eyebrow">Schedule</h2>{_info(ids, "card_sched", "every week left")}</div>']
+    al = sc.get("all") or {"error": "The schedule couldn't update on this run.", "rows": []}
+    if al["error"]:
+        o.append(f'<p class="v2-p">{clean(al["error"])}</p></section></div>')
         return "".join(o)
-    o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"])}</b> (you).</p>'
-             '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>'
-             '<p class="pc-leg pc-vonly"><span><i class="pc-k pc-ks"></i>Starts for you (an open seat)</span>'
-             '<span><i class="pc-k pc-ko"></i>Only if you bench someone</span>'
-             '<span><i class="pc-k"></i>No game</span><span><i class="pc-k pc-kb"></i>back-to-back</span></p>'
-             '<p class="pc-leg pc-noview"><span><i class="pc-k pc-kb"></i>back-to-back</span></p>')
-    for w in sc["weeks"]:
-        o.append(f'<div class="pc-wkh"><b>{clean(w["label"])}</b><span>{clean(w["games"])}'
-                 + (f'<span class="pc-vonly"> &middot; <em>{_vu(w["plus"])}</em></span>' if any(w["plus"].values())
-                    else "") + '</span></div><div class="pc-grid">')
+    if sc["error"]:
+        o.append(f'<p class="v2-p">{clean(sc["error"])}</p>')
+    else:
+        o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"])}</b> (you).</p>'
+                 '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>'
+                 '<p class="pc-leg pc-vonly"><span><i class="pc-k pc-ks"></i>Starts for you (an open seat)</span>'
+                 '<span><i class="pc-k pc-ko"></i>Only if you bench someone</span>'
+                 '<span><i class="pc-k"></i>No game</span><span><i class="pc-k pc-kb"></i>back-to-back</span></p>'
+                 '<p class="pc-leg pc-noview"><span><i class="pc-k pc-kb"></i>back-to-back</span></p>')
+    wid = ids.next("wk")
+    o.append('<div class="pc-wks" role="list"><div class="pc-wkr pc-wkhd" aria-hidden="true"><span>Week</span>'
+             '<span>Dates</span><span>G</span><span>B2B</span><span>Opponents</span></div>')
+    for i, w in enumerate(al["rows"]):
+        gid = f"{wid}-{i}"
+        lab = (f'<em class="pc-wkl">{clean(w["label"])}</em>' if w["label"] else "") \
+            + ('<em class="pc-wkl pc-now">now</em>' if w["now"] else "")
+        o.append(f'<div role="listitem"><button type="button" class="pc-wkr v2-tap" aria-expanded="false" '
+                 f'aria-controls="{gid}" data-wkg="{gid}"><span><b>{clean(w["w"])}</b>{lab}</span>'
+                 f'<span>{clean(w["dates"])}</span><span>{clean(w["games"])}</span><span>{clean(w["b2b"])}</span>'
+                 f'<span class="pc-opps">{clean(w["opps"])}</span></button><div class="pc-wkg" id="{gid}" hidden>')
+        if any((w.get("plus") or {}).values()):
+            o.append(f'<p class="lh-sub pc-vonly">{_vu(w["plus"])}</p>')
+        o.append('<div class="pc-grid">')
         for c in w["cells"]:
             cls = "pc-d" + (" pc-g " + c["cls"] if c["opp"] else "") + (" pc-past" if c["past"] else "") \
                 + (" pc-b2b" if c["b2b"] else "")
             o.append(f'<div class="{cls.strip()}"><span>{clean(c["day"])}</span>'
                      + (f'<b>{clean(c["opp"])}</b>' if c["opp"] else "") + "</div>")
-        o.append("</div>")
-    o.append("</section></div>")
+        o.append("</div></div></div>")
+    o.append("</div></section></div>")
     return "".join(o)
 
 
 def _career_html(c: dict, ids) -> str:
+    """PC2 s.5: the career calendar (one row a season, one cell a team game:
+    its fantasy points' band, missed in red, this season's games to come in
+    grey; a tap shows the game) and the season table."""
     o = ['<div class="v2-pane" data-pane-of="career" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         '<h2 class="lh-eyebrow">FPPG by season</h2></div>' + _line(c["chart"], ids.next("ch")) + "</section>"]
-    o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">By season</h2>'
-             '</div>')
-    if c["rows"]:
-        o.append('<div class="v2-scroll"><table class="lh-table"><thead><tr>'
-                 + "".join(f'<th>{colh_btn("career", k, lab)}</th>' for k, lab in (
-                     ("season", "Season"), ("gp", "GP"), ("fppg", "FPPG"), ("total", "Total"), ("with", "With")))
-                 + '</tr></thead><tbody>'
-                 + "".join(f'<tr><td>{clean(r["season"])}</td><td>{clean(r["gp"])}</td><td>{clean(r["fppg"])}</td>'
-                           f'<td>{clean(r["total"])}</td><td>{clean(r["who"])}</td></tr>' for r in c["rows"]))
-        t = c["total"]
-        o.append(f'<tr class="lh-group"><td>Career &middot; {clean(t["seasons"])}</td><td>{clean(t["gp"])}</td>'
-                 f'<td>{clean(t["fppg"])}</td><td>{clean(t["total"])}</td><td></td></tr></tbody></table></div>')
-    o.append(f'<div class="lh-table-note">{clean(c["note"])}</div></section></div>')
+         '<h2 class="lh-eyebrow">Career calendar</h2>' + _info(ids, "card_cal") + "</div>"]
+    if c.get("cal") is None:
+        o.append(f'<p class="v2-p">{clean(c["note"])}</p></section></div>')
+        return "".join(o)
+    cid = ids.next("cal")
+    o.append(f'<div class="pc-cal" data-cal="{cid}">')
+    for r in c["cal"]["rows"]:
+        o.append(f'<div class="pc-cr"><span class="pc-cs">{clean(r["s"])}</span><span class="pc-cc" role="img" '
+                 f'aria-label="{clean(r["aria"])}">'
+                 + "".join(f'<i class="{x["c"]}" data-l="{clean(x["label"])}"></i>' for x in r["cells"])
+                 + "</span></div>")
+    o.append("</div>")
+    o.append('<p class="pc-leg">' + "".join(f'<span><i class="pc-k pc-ck {k}"></i>{clean(t)}</span>'
+                                             for k, t in c["cal"]["key"]) + "</p>")
+    o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a game for its points.</div>'
+             "</section>")
+    o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">By season'
+             '</h2>' + _info(ids, "card_seasons") + '</div><div class="v2-scroll"><table class="lh-table pc-seas">'
+             "<thead><tr><th>Season</th><th>Team</th><th>GP</th><th>MIN</th><th>FPPG</th><th>NBA rank</th>"
+             "<th>In this league</th></tr></thead><tbody>")
+    for r in c["table"]:
+        o.append(f'<tr><td>{clean(r["s"])}</td><td>{clean(r["team"])}</td><td>{clean(r["gp"])}</td>'
+                 f'<td>{clean(r["min"])}</td><td>{clean(r["fppg"])}</td><td>{clean(r["rank"])}</td>'
+                 f'<td class="pc-lg">{clean(r["league"])}</td></tr>')
+    o.append("</tbody></table></div></section></div>")
     return "".join(o)
 
 
@@ -776,6 +871,42 @@ CARD_CSS = """
 .pc-rec{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-8);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft)}
 .pc-rec .lh-sub{display:block}
 .pc-rkp{align-self:start;font-size:var(--type-meta-size);font-weight:700;background:var(--team-tint,var(--surface-sunken));color:var(--team-ink,var(--ink-2));border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);white-space:nowrap}
+.pc .v2-bar>span.v2-inj{background:var(--status-out);height:var(--space-6)}
+.pc-cap{margin:0}
+.pc-spick{align-self:flex-start}
+.pc-log{font-variant-numeric:tabular-nums}
+.pc-log th,.pc-log td{white-space:nowrap;text-align:right}
+.pc-log th.pc-l-day,.pc-log td.pc-l-day{position:sticky;left:0;z-index:1;background:var(--surface);text-align:left}
+.pc-log td:nth-child(2),.pc-log th:nth-child(2){text-align:left}
+.pc-log tr.pc-miss td{color:var(--ink-3)}
+.pc-log td.pc-why{text-align:left;font-style:italic}
+.pc-log td.pc-vw{opacity:0.6}
+.pc-log td.pc-l-st,.pc-log th.pc-l-st{text-align:center}
+.pc-wks{display:flex;flex-direction:column}
+.pc-wkr{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);text-align:left}
+button.pc-wkr{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);cursor:pointer}
+button.pc-wkr[aria-expanded="true"]{background:var(--surface-subtle)}
+button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(var(--space-2) * -1)}
+.pc-wkhd{border-top:0;min-height:0;font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}
+.pc-wkr b{font-family:var(--font-display);white-space:nowrap}
+.pc-wkl{font-style:normal;font-size:var(--type-small-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-6);margin-left:var(--space-4)}
+.pc-wkl.pc-now{background:var(--ink);color:var(--surface)}
+.pc-opps{overflow-wrap:anywhere;color:var(--ink-2)}
+.pc-wkg{padding:var(--space-6) 0 var(--space-10)}
+.pc-cal{display:flex;flex-direction:column;gap:var(--space-4);cursor:pointer}
+.pc-cr{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:var(--space-6);align-items:center}
+.pc-cs{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.pc-cc{display:flex;gap:var(--hairline);height:var(--space-14)}
+.pc-cc>i{flex:1 1 0;min-width:0;border-radius:var(--hairline);background:var(--line-soft)}
+.pc-cc>i.l,.pc-ck.l{background:var(--seq-2)}
+.pc-cc>i.m,.pc-ck.m{background:var(--seq-3)}
+.pc-cc>i.h,.pc-ck.h{background:var(--seq-4)}
+.pc-cc>i.x,.pc-ck.x{background:var(--status-out)}
+.pc-cc>i.f,.pc-ck.f{background:var(--surface);box-shadow:inset 0 0 0 var(--hairline) var(--line)}
+.pc-cc>i.pc-on{outline:var(--space-2) solid var(--ink-strong)}
+.pc-seas th,.pc-seas td{white-space:nowrap}
+.pc-seas th:nth-child(-n+2),.pc-seas td:nth-child(-n+2),.pc-seas td.pc-lg,.pc-seas th:last-child{text-align:left}
+.pc-seas td.pc-lg{white-space:normal;min-width:12em}
 @media (min-width:{{bp-wide}}){
  .pc-tabs{top:calc(var(--tap-min) + var(--space-8) + var(--hairline))}
 }

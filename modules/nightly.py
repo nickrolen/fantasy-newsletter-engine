@@ -129,6 +129,12 @@ s.2.4 and s.4 the design. The nightly run:
                    with plain names and no card files, and is recorded (the
                    run's "cards" block, CARDS FAILED in the summary); the
                    page, the encryption and the plaintext scan still refuse
+   8b projlog      PC2 (before actuals: actuals stays right before the hub):
+                   modules/projection_log.step -- each tracked player's
+                   projection for today's game (before the first tip; the
+                   first run's kept), and once the weekly captures' for the
+                   weeks before the log began. Soft: a failure is the run's
+                   "projlog" block and PROJECTION LOG FAILED, never a stop.
   10 the record    output/nightly_runs.jsonl: one row per run
 
 FAILURE POLICY (refresh_service's): any step that refuses stops the run; the
@@ -268,25 +274,25 @@ STEP_TIMEOUT_S = 900
 # it when advice.hub is on); not refresh_facts, not closing.
 STEPS = {
     "nightly": ("engine", "logs", "sync", "trade_block", "team_pictures", "settings", "schedule", "tags",
-                "nba_report", "returns", "ledger", "line", "title_odds", "advice", "actuals", "hub", "nudges"),
+                "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub", "nudges"),
     # Step 3a: the nightly path without the log pull; actuals stays right
     # before the hub, as in every mode that builds one (F1)
     "refresh": ("engine", "banked", "sync", "settings", "tags", "nba_report", "ledger", "line",
-                "title_odds", "advice", "actuals", "hub"),
+                "title_odds", "advice", "projlog", "actuals", "hub"),
     # task 49: a refresh after a trade-block entry, which changes no price: the
     # refresh without line and title_odds (no win-% point, no title-odds row);
     # mode "refresh" with facts_only (--refresh --facts-only)
     "refresh_facts": ("engine", "banked", "sync", "line_engine", "settings", "tags", "nba_report",
                       "ledger", "actuals", "hub"),
     "pretip": ("engine", "window", "logs", "sync", "settings", "tags", "nba_report", "ledger", "line",
-               "title_odds", "advice", "actuals", "hub"),
+               "title_odds", "advice", "projlog", "actuals", "hub"),
     # Step 3b: a Monday poll that found a new Yahoo transaction (the guard job's
     # scripts/monday_poll.py): the refresh, its cause named from what the sync logged
     "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
-             "title_odds", "advice", "actuals", "hub"),
+             "title_odds", "advice", "projlog", "actuals", "hub"),
     # Step 3b: the afternoon tag check, about an hour before the day's first tip
     "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
-                  "line", "title_odds", "advice", "actuals", "hub"),
+                  "line", "title_odds", "advice", "projlog", "actuals", "hub"),
     "closing": ("engine", "window", "sync", "closing"),
     # G3d: the window's 12:01 AM run (`nightly.py --window`), before the nightly on a window
     # Monday: what the checklist reads, then the ledger step that publishes it. No pricing,
@@ -1410,6 +1416,31 @@ class Run:
             return {"error": err, "seconds": round(time.perf_counter() - t0, 2)}
         return dict(r, error=None, seconds=round(time.perf_counter() - t0, 2))
 
+    # -- PC2: each tracked player's projection for today's game, saved (modules/projection_log.py)
+    def step_projlog(self):
+        """PC2 (12-09): data/projection_log.jsonl. The run's first projection
+        of each tracked player with a game today, before the day's first tip
+        (a later run adds only the players not yet logged), and, once, the
+        weekly captures for every week before the log began. SOFT: it feeds
+        only the player cards' game log, so a failure is recorded (the run's
+        "projlog" block, PROJECTION LOG FAILED in the summary) and the run
+        goes on."""
+        from . import projection_log as PL
+        if self._afternoon_unchanged():
+            return "skipped: nothing changed since the last line (the nightly logged today)"
+        t0 = time.perf_counter()
+        try:
+            out = PL.step(self.base, now=self.now, run_id=self.run_id, mode=self.mode)
+        except Exception as e:                       # noqa: BLE001 -- recorded loudly, never stops the run
+            err = f"{type(e).__name__}: {e}".splitlines()[0][:500]
+            self.ctx["projlog"] = {"error": err, "seconds": round(time.perf_counter() - t0, 2)}
+            self.ctx.setdefault("cards_lines", []).append(
+                f"PROJECTION LOG FAILED: {err} -- the game log's vs proj for today's games will show a dash")
+            return f"FAILED (recorded, the run goes on): {err}"
+        self.ctx["projlog"] = {"error": None, "written": out["written"], "day_rows": out["day_rows"],
+                               "week_rows": out["week_rows"], "seconds": round(time.perf_counter() - t0, 2)}
+        return PL.summary(out)
+
     # -- 9
     def step_hub(self):
         import build_hub
@@ -1419,6 +1450,8 @@ class Run:
         # decisions 2-3: only the nightly run builds the matchup paragraph; a
         # refresh or a pre-tip run shows last night's, byte for byte
         night_out, cards_out, ratings_out, players_out, awards_out = {}, {}, {}, {}, {}
+        # VTY1: only the nightly prices Value to you over every range; the rest reuse its record
+        fa_value_out = {} if self.mode == "nightly" else None
         payload = hub_state.build(self.base, now=self.now, allow_engine_mismatch=self.allow_dirty,
                                   previous_engine_ok=self.mode in REFRESH_MODES,
                                   echo=lambda *a: None,
@@ -1426,7 +1459,7 @@ class Run:
                                   night_out=night_out, nba_report=self.ctx.get("nba_report"),
                                   returns=self.ctx.get("returns"),       # HF1: this run's flags
                                   cards_out=cards_out, ratings_out=ratings_out, players_out=players_out,
-                                  awards_out=awards_out)
+                                  awards_out=awards_out, fa_value_out=fa_value_out)
         # 5a: config hub.version. Under "v2" the new hub is the hub, so its
         # soft failures (the new keys, the ratings) are hard here, before
         # anything is written: the run fails, the failure issue opens, nothing
@@ -1471,6 +1504,13 @@ class Run:
             hub_state.write_players(self.base, players_out)
         if self.mode == "nightly" and night_out.get("night") is not None:
             hub_matchups.write_night(self.base, night_out["night"], run_id=self.run_id)
+        fa_rec_note = ""
+        if fa_value_out and fa_value_out.get("record") is not None:      # VTY1: the day's Value to you
+            from .hub_v2 import team_value as _tvm
+            try:
+                _tvm.write_ranges(self.base, fa_value_out["record"])
+            except OSError as e:                     # soft: the day's other runs then name it and show dashes
+                fa_rec_note = f" -- VALUE TO YOU RECORD NOT WRITTEN: {type(e).__name__}: {e}"
         self.ctx["headshots"] = hub_cards.coverage(self.base, payload) if cards is not None else None
         enc = bool(os.environ.get("HUB_PASSPHRASE"))
         res = build_hub.run(self.base, preview_only=not enc, echo=lambda *a: None)
@@ -1508,7 +1548,8 @@ class Run:
                + (f", first load {rep['served_bytes']:,} of {rep['budget_bytes']:,} bytes" if rep else "")
                + (" -- OVER BUDGET" if rep.get("over_budget") else "")
                + (f" -- lazy files over the cap: {rep['over_cap']}" if rep.get("over_cap") else "")) \
-            + "".join(f" -- {x}" for x in _v2data_notes(payload, players_out))      # 5e: the soft Home cards
+            + "".join(f" -- {x}" for x in _v2data_notes(payload, players_out)) \
+            + fa_rec_note                                                           # VTY1
 
     def _ratings_record(self, rt: dict, published: bool) -> dict:
         """4c1: the ratings step's record (the run's "ratings" block), and the
@@ -1699,6 +1740,8 @@ class Run:
             row["mvp"] = self.ctx["mvp"]
         if self.ctx.get("actuals") is not None:
             row["actuals"] = self.ctx["actuals"]
+        if self.ctx.get("projlog") is not None:                  # PC2
+            row["projlog"] = self.ctx["projlog"]
         if self.ctx.get("keeper_watch") is not None:
             row["keeper_watch"] = self.ctx["keeper_watch"]
         if self.ctx.get("pretip_playerlist") is not None:

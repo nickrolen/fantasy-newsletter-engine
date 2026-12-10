@@ -180,7 +180,10 @@ def range_tables(payload: dict, ctx: dict) -> dict:
         # empty-slot days fit= uses
         light_days = ({m: [d for d in r_.days if src.day(m, d).kind == "light"]
                        for m in payload["v2"]["team_order"]} if src is not None else {})
-        fv = (payload["v2"].get("fa_value") or {}).get("values") or {}
+        # VTY1 (Nick 12-09): Value to you follows the range -- this range's own sum over its weeks,
+        # with its own best drop (team_value.span_price); a range it has no number for is a dash
+        fvb = payload["v2"].get("fa_value") or {}
+        fv = (fvb.get("ranges") or {}).get(r_.key) or {}
         for r in free:
             n = r["name"]
             pj = proj.get(n)
@@ -204,9 +207,12 @@ def range_tables(payload: dict, ctx: dict) -> dict:
             cells["pfppg"] = f"{float(pjv):.1f}"         # Nick 11-30: the rate beside the total
             fit = [m for m, ds in fit_days.items() if fa_av.playable(n, ds)]
             light = [m for m, ds in light_days.items() if ds and fa_av.playable(n, ds)]
+            vals = fv.get(n)                        # VTY1: a manager the record can't stand behind: a dash
             row = {"name": n, "cells": cells, "games": games, "fit": " ".join(fit), "light": " ".join(light),
-                   "vu": {m: x["tv"] for m, x in fv[n].items()} if n in fv else None}
-            vu_k.append({m: x["tv_k"] for m, x in fv[n].items()} if n in fv else None)
+                   "vu": ({m: vals[m]["tv"] if m in vals else DASH for m in payload["v2"]["team_order"]}
+                          if vals else None),
+                   "vd": {m: x["drop"] for m, x in vals.items()} if vals else None}   # VTY1: the drop (GM)
+            vu_k.append({m: x["tv_k"] for m, x in vals.items()} if vals else None)
             if r_.key == "ros":                          # 5e (5D2 decision 8): totals, the weeks in a tap
                 row["games"] = [{"n": str(tot), "b": bucket(int(tot), ROS_GAME_EDGES),
                                  "tip": {"h": f"{n}: {r_.label}", "b": DOT.join(
@@ -225,7 +231,8 @@ def range_tables(payload: dict, ctx: dict) -> dict:
         ros = r_.key == "ros"
         out_av[r_.key] = {"weeks": ([{"label": f"Games {DOT.strip()} {len(weeks)} wks"}] if ros else
                                     [{"label": x["label"]} for x in weeks]), "rows": rows, "orders": orders,
-                          "note": f"{r_.label}: {r_.sub}."}         # HC1 K2: the rest is the best_available InfoTip
+                          "note": f"{r_.label}: {r_.sub}.",         # HC1 K2: the rest is the best_available InfoTip
+                          "vu_note": vu_note(fvb, r_.key, payload["v2"]["team_order"])}
         st = []
         for r in payload["stash"]["rows"]:
             n = r["name"]
@@ -237,9 +244,31 @@ def range_tables(payload: dict, ctx: dict) -> dict:
         out_st[r_.key] = st
     keys_l = [r.key for r in rl]
     default = DEFAULT_RANGE if DEFAULT_RANGE in keys_l else (keys_l[0] if keys_l else None)
-    return {"list": [{"key": r.key, "label": r.label, "sub": r.sub} for r in rl], "default": default,
+    # VTY1: the dash's line rides on the range's list entry (view.market joins it into the tab)
+    return {"list": [dict({"key": r.key, "label": r.label, "sub": r.sub},
+                          **({"vu_note": out_av[r.key]["vu_note"]} if out_av[r.key].get("vu_note") else {}))
+                     for r in rl], "default": default,
             "avail": out_av, "stash": out_st,
             "sorts": [{"k": k, "label": lab} for k, lab in RANGE_SORTS]}
+
+
+# VTY1: the one line a dash needs (the hub text rule: short, plain, only when it applies)
+VU_NOTE_ALL = "Value to you isn't priced today yet. Tonight's run prices it."
+VU_NOTE_MANAGER = "Value to you: your roster changed since last night's pricing. Tonight's run reprices it."
+VU_NOTE_RANGE = "Value to you: this range's weeks moved since last night's pricing. Tonight's run prices them."
+
+
+def vu_note(fv: dict, key: str, managers: list) -> Optional[dict]:
+    """VTY1: why this range's Value to you is a dash, when the reused record
+    can't stand behind it: {"all": text} (every viewer) or {manager: text}
+    (that viewer only); None when every number is there."""
+    st = (fv or {}).get("stale") or {}
+    if (fv or {}).get("error"):
+        return None                                  # the run's own failure: the soft note names it
+    if st.get("all") or key in (st.get("ranges") or {}):
+        return {"all": VU_NOTE_ALL if st.get("all") else VU_NOTE_RANGE}
+    ms = {m: VU_NOTE_MANAGER for m in managers if m in (st.get("managers") or {})}
+    return ms or None
 
 
 # =============================================================================

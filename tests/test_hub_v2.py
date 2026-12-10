@@ -106,8 +106,9 @@ def build_synth_payload() -> dict:
     import hub_v2_box_fixture as BF                     # BX1: the box score and the week picker
     import hub_v2_preview_fixture as PF                 # BX2: the day preview, the upcoming weeks
     import hub_v2_pcard_fixture as CF                   # PC1: the player card's Schedule tab
-    return CF.add_card_sched(PF.add_previews(BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(MF.add_market(
-        add_synth_teams(add_synth_players(_synth_payload_4b())))))))))
+    import hub_v2_glog_fixture as GF                    # PC2: the card's game log, seasons and every week
+    return GF.add_card_log(CF.add_card_sched(PF.add_previews(BF.add_box(TF.add_tstats(SF.add_sched(LF.add_league(
+        MF.add_market(add_synth_teams(add_synth_players(_synth_payload_4b()))))))))))
 
 
 def _synth_payload_4b() -> dict:

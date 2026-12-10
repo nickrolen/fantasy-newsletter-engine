@@ -40,26 +40,27 @@ def test_the_step_order_of_every_mode_is_pinned():
         # nudge last (it reads the night's player actuals, and opens issues only)
         # task 49: the trade block's upkeep right after the sync (the rosters it checks)
         # 4c3: the team pictures once a night, after the sync (their Yahoo read is its own)
+        # PC2 (12-09): the projection log (soft) before actuals, wherever the lines are priced
         "nightly": ("engine", "logs", "sync", "trade_block", "team_pictures", "settings", "schedule", "tags",
-                    "nba_report", "returns", "ledger", "line", "title_odds", "advice", "actuals", "hub", "nudges"),
+                    "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub", "nudges"),
         # step 3a: the refresh is the nightly path without the log pull
         # advice v2 (11-11): every mode that prices runs advice after title_odds
         "refresh": ("engine", "banked", "sync", "settings", "tags", "nba_report", "ledger", "line",
-                    "title_odds", "advice", "actuals", "hub"),
+                    "title_odds", "advice", "projlog", "actuals", "hub"),
         # task 49: the facts-only refresh (a trade-block entry): no line, no title odds, no advice
         "refresh_facts": ("engine", "banked", "sync", "line_engine", "settings", "tags", "nba_report",
                           "ledger", "actuals", "hub"),
         "pretip": ("engine", "window", "logs", "sync", "settings", "tags", "nba_report", "ledger", "line",
-                   "title_odds", "advice", "actuals", "hub"),
+                   "title_odds", "advice", "projlog", "actuals", "hub"),
         "closing": ("engine", "window", "sync", "closing"),
         # H52: the cloud's closing run right after the close, then the hub
         "closing_hub": ("engine", "window", "sync", "closing", "actuals", "hub"),
         # step 3b: a Monday poll's refresh, its cause from the synced transactions
         "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
-                 "title_odds", "advice", "actuals", "hub"),
+                 "title_odds", "advice", "projlog", "actuals", "hub"),
         # step 3b: the afternoon tag check
         "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
-                      "line", "title_odds", "advice", "actuals", "hub"),
+                      "line", "title_odds", "advice", "projlog", "actuals", "hub"),
         # G3d: the window's 12:01 AM run, before the nightly on a window Monday: what the
         # checklist reads, then the ledger step that publishes it (no pricing, no hub)
         "window": ("engine", "logs", "sync", "settings", "tags", "nba_report", "ledger"),

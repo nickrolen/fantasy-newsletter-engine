@@ -242,6 +242,8 @@ NEITHER_ON_PURPOSE = {
     "output/live_lines_week*": "season_reset's WEEK_KEYED glob; each real file is ignored state or a "
                                "tracked demo",
     "output/stats_report_week*": "season_reset's WEEK_KEYED glob; each real file is ignored state",
+    # PC2 (12-09): public NBA game logs, committed as engine data once Nick's one-time fetch passes its check
+    "data/historical/NBA_GAMELOGS.json": "PC2: committed engine data after the fetch (public NBA stats)",
 }
 
 
