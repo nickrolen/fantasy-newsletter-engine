@@ -366,3 +366,7 @@ output/fa_value_ranges.json
 
 # ID1 (12-09): the drafted injury entries' record (modules/injury_drafts): league state
 output/injury_drafts.json
+
+# The claude.ai Project's docs from before 2026-12-01, archived 12-10 to free room in the Project
+# (handoffs, results, notes): league data, never public.
+project_archive/
