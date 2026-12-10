@@ -672,6 +672,24 @@ jobs:
           python scripts/nightly.py "$@" 2>&1 | tee "$RUNNER_TEMP/run.log"
           exit "${PIPESTATUS[0]}"
 
+      # ID1 (item 29; Nick 12-09: its own step): drafted injury entries after the nightly, so the newsletter's
+      # key never sits in the engine's main run. Reads this run's tag record and the NBA report from disk, the
+      # Worker's card states, one news search a player (the newsletter's key, caps and usage log), pushes the
+      # cards; writes output/injury_drafts.json (state). Soft: it never fails the night.
+      - name: Drafted injury entries (ID1)
+        id: injury-drafts
+        if: inputs.mode == 'nightly' && steps.run.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 12
+        working-directory: engine
+        env:
+          ANTHROPIC_NEWSLETTER_KEY: ${{ secrets.ANTHROPIC_NEWSLETTER_KEY }}
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+        run: |
+          python scripts/injury_drafts.py run 2>&1 | tee "$RUNNER_TEMP/injury-drafts.log"
+          exit "${PIPESTATUS[0]}"
+
       # -- always (good or refused): copy back, commit only if something changed
       - name: Copy the state back
         id: overlay-out

@@ -896,5 +896,18 @@
                 "title_odds_path": {"enabled": true, "move_min": 10}
             }
         }
-    }
+    },
+  "injury_drafts": {
+    "_comment": "ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md; Nick 12-08, Item 29; 12-09: its own workflow step after the nightly, free agents at the O nudge's threshold): the drafted injury entries (modules/injury_drafts, scripts/injury_drafts.py run). The model, key, prices and monthly cap are the newsletter's (newsletter.drafting); the free agents are the O-past-3-games nudge's (live_refresh.o_nudge.free_agent_min_projected_fppg).",
+    "mode": "on",
+    "per_night": 6,
+    "due_days": 2,
+    "valid_days": 3,
+    "effort": "medium",
+    "max_tokens": 8000,
+    "web_search_max_uses": 3,
+    "monthly_cap_usd": 25,
+    "step_budget_s": 420,
+    "keep_days": 60
+  }
 }
