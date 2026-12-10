@@ -435,6 +435,9 @@ def run_v2_publish(base_path=".", *, preview_only: bool = False, state=None, out
          f"PBKDF2-SHA256 x {r['iterations']:,}.")
     echo(f"  index.html as served: {r['served_bytes']:,} bytes of the {r['budget_bytes']:,} budget"
          + (" -- OVER BUDGET" if r["over_budget"] else ""))
+    if r.get("first_visit_bytes") is not None:        # HUB-C: the fonts are their own files
+        echo(f"  first visit (index.html + the font files): {r['first_visit_bytes']:,} bytes; "
+             f"a repeat visit (fonts cached): {r['repeat_visit_bytes']:,}")
     if r["over_cap"]:
         echo(f"  lazy files over {r['lazy_cap_bytes']:,} bytes: {r['over_cap']}")
     echo(f"Plaintext scan: {r['terms']} terms, no hits"

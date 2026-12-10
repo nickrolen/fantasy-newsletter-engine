@@ -1394,6 +1394,21 @@ def render(vm: dict, *, cards: dict = None) -> str:
     return "\n".join(o)
 
 
+def strip_script_comments(html: str) -> str:
+    """HUB-C (12-10): the published page with its own script (script(), the
+    page's one plain <script>) carried without its full-line // comments and
+    without each line's leading indent: the same code, fewer bytes (about
+    4 KB gzipped). Safe because no string in the script runs across a line
+    end: with a backtick or a line ending in a backslash anywhere in it, the
+    page comes back unchanged. The preview keeps the script as written."""
+    js = script()
+    whole = f"<script>{js}</script>"
+    if html.count(whole) != 1 or "`" in js or any(ln.endswith("\\") for ln in js.split("\n")):
+        return html
+    lean = "\n".join(ln.lstrip(" \t") for ln in js.split("\n") if not ln.lstrip(" \t").startswith("//"))
+    return html.replace(whole, f"<script>{lean}</script>")
+
+
 # 5c: "Forget this phone" asks first (Nick, 11-20; the reviewer's call): an
 # in-page confirm, never the browser's confirm() dialog
 FORGET_ASK = ('<div class="v2-ask" id="forget-ask" role="alertdialog" aria-modal="true" aria-labelledby="forget-q" '
@@ -1840,7 +1855,7 @@ function plFilter(){
     if(PF.age&&t.getAttribute('data-age')!==PF.age){ok=false;}
     if(PF.h&&t.getAttribute('data-h')!=='1'){ok=false;}
     t.hidden=!ok;if(ok&&t.closest('#pl-table')){any=true;}}
-  document.getElementById('pl-none').hidden=any;
+  document.getElementById('pl-none').hidden=any||!document.getElementById('pl-table');
 }
 function plSort(key,tbl){
   tbl=tbl||document.getElementById('pl-table');var orders=JSON.parse(tbl.getAttribute('data-porders'));

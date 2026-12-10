@@ -14,6 +14,9 @@ After it, the target's files are exactly:
     photos/*.enc         the headshots, encrypted
     parts/*.enc          the new hub's lazy parts (5a, hub.version "v2" only):
                          League's History chips and Awards, encrypted
+    fonts/<sha16>.woff2  the new hub's fonts (HUB-C): public typefaces, plain,
+                         each named by its bytes' hash; and fonts/OFL.txt,
+                         their licence (SIL Open Font License 1.1)
     .nojekyll            GitHub Pages: serve the files as they are
 and nothing else (the repo's first README included: it is removed). .git is
 never touched or scanned.
@@ -29,6 +32,7 @@ nothing. The workflow commits and pushes only after this exits 0.
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -40,6 +44,10 @@ NOJEKYLL = ".nojekyll"
 # 5a: parts/ holds the new hub's lazy parts (League's History chips, Awards),
 # encrypted by content like cards/ (hub.version "v2"; the current hub writes none)
 PUBLISHED_DIRS = ("issues", "cards", "photos", "parts")
+# HUB-C: the new hub's fonts, the one plain kind besides index.html (public typefaces, no league data:
+# the scan below still reads them) -- exactly these names
+FONT_FILE = re.compile(r"fonts/[0-9a-f]{16}\.woff2")
+FONT_LICENCE = "fonts/OFL.txt"
 
 
 class DeployRefused(RuntimeError):
@@ -61,7 +69,7 @@ def stage(base, target, terms=None, out=print) -> dict:
     if not (target / ".git").exists():
         raise DeployRefused(f"--target {target} is not a git checkout of the hub repo")
     want = _files(src)
-    bad = [f for f in want if f != "index.html"
+    bad = [f for f in want if f != "index.html" and f != FONT_LICENCE and not FONT_FILE.fullmatch(f)
            and not (f.split("/")[0] in PUBLISHED_DIRS and f.count("/") == 1
                     and f.endswith(".enc"))]
     if bad:

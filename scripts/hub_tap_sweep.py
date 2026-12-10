@@ -266,7 +266,10 @@ def wait_ready(page):
         if([...s.querySelectorAll('.v2-ts-load')].some(x=>!x.closest('[hidden]'))) return false;
         const p=[...s.querySelectorAll('[data-part]')].filter(x=>!x.closest('[hidden]') && x.getAttribute('data-loaded')!=='1'
           && !x.matches('""" + ON_TAP_PARTS + """'));
-        return p.length===0; }""", timeout=8000)
+        // HUB-C: a Players table in several parts (data-parts): the Simple table on the screen's
+        // first show, a Detailed group on its chip -- waited for until it is in
+        const q=[...s.querySelectorAll('[data-parts]')].filter(x=>!x.closest('[hidden]') && x.getAttribute('data-loaded')!=='1');
+        return p.length===0 && q.length===0; }""", timeout=8000)
     page.wait_for_timeout(120)
 
 

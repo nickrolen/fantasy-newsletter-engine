@@ -249,7 +249,8 @@ def build(base_path, payload: dict, passphrase: str, *, terms: List[str] = None,
             "iterations": bundle["iter"], "cards": card_ref, "card_files": sorted(card_files)}
 
 
-CONTENT_DIRS = ("cards", "photos", "parts")
+CONTENT_DIRS = ("cards", "photos", "parts", "fonts")
+FONT_LICENCE = "OFL.txt"          # HUB-C: fonts/OFL.txt, the fonts' licence (hub_v2.fonts.LICENCE_PATH)
 
 
 def clear_superseded(out: Path, dirs=CONTENT_DIRS) -> List[str]:
@@ -260,12 +261,17 @@ def clear_superseded(out: Path, dirs=CONTENT_DIRS) -> List[str]:
     a stray. The cloud's directory starts empty every run. 5a: parts/ too,
     the new hub's lazy parts (hub.version "v2"), so a desk build switched back
     to v1 clears them instead of refusing them as strays; the current hub
-    never writes parts/."""
+    never writes parts/. HUB-C: fonts/ too -- the new hub's font files
+    (<sha16>.woff2, named by their bytes the same way) and fonts/OFL.txt,
+    their licence, which the v2 build writes again."""
     import hashlib
     removed = []
     for d in dirs:
-        for p in sorted((Path(out) / d).glob("*.enc")) if (Path(out) / d).is_dir() else []:
-            if p.is_file() and p.name == hashlib.sha256(p.read_bytes()).hexdigest()[:16] + ".enc":
+        for p in sorted((Path(out) / d).glob("*")) if (Path(out) / d).is_dir() else []:
+            if not p.is_file():
+                continue
+            named = p.suffix in (".enc", ".woff2") and p.name == hashlib.sha256(p.read_bytes()).hexdigest()[:16] + p.suffix
+            if named or (d == "fonts" and p.name == FONT_LICENCE):
                 p.unlink()
                 removed.append(f"{d}/{p.name}")
     return removed

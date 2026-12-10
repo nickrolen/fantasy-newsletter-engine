@@ -610,6 +610,9 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
         + len(((p["v2"]["league"].get("managers") or {}).get("cards")) or {})   # 5d2: next week's previews; MC2: the cards
     assert len(rep["screen_parts"]) == n_screens and "odds" in rep["league_parts"]["bytes"]
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)     # 5d1 s.8: past seasons' parts
+    fonts = [f for f in rep["files"] if f.startswith("fonts/")]          # HUB-C: the font files and their licence
+    assert len(fonts) == 5 and "fonts/OFL.txt" in fonts
+    rep["files"] = [f for f in rep["files"] if not f.startswith("fonts/")]
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
         9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
         + ("finish" in rep["league_parts"]["bytes"])                    # 12-08: the finish card under the chart
@@ -815,7 +818,11 @@ def test_the_synthetic_publish_page_is_within_the_budget(tmp_path):
     rep = v2pub.build(tmp_path, p, PASS, salt=b"\x01" * 16, out_dir=tmp_path / "pub", iterations=1000, terms=TERMS,
                       now=GEN)
     assert rep["served_bytes"] <= budget_bytes()
-    assert rep["fonts_served_bytes"] > 50_000              # the fonts are in it
+    # HUB-C: the fonts are their own files beside index.html (none in it); a first visit fetches them too
+    woff = {f: n for f, n in rep["font_files"].items() if f.endswith(".woff2")}
+    assert rep["fonts_served_bytes"] == 0 and len(woff) == 4 and sum(woff.values()) > 50_000
+    assert rep["first_visit_bytes"] == rep["served_bytes"] + sum(woff.values())
+    assert rep["repeat_visit_bytes"] == rep["served_bytes"]
 
 
 # =============================================================================

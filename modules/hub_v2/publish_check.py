@@ -38,6 +38,11 @@ does, before Nick flips hub.version to "v2" (5a; scripts/build_hub.py --v2
              (fonts.SYSTEM_FONT), or is never drawn (fonts.NOT_DRAWN). Any
              other character REFUSES, named (the issues, whole newsletters in
              their own frame with their own fonts, are not read);
+          6e. (HUB-C) the font files: every @font-face loads one of the
+             files the shell preloads (fonts/<sha16>.woff2, named by its
+             bytes), each the file fonts/coverage.json records for that face,
+             with font-display: block; no font embedded in the page; the
+             licence (fonts/OFL.txt) beside them (font_files_check);
           7. the banners the page carries (stale, engine mismatch, the H52
              closing-line note, the line header) and the sizes: the first
              load against hub.first_load_budget_kb, each lazy file against
@@ -87,6 +92,61 @@ def open_part(out_dir: Path, ref: dict, gz: bool = True):
     blob = (Path(out_dir) / ref["file"]).read_bytes()
     pt = hub_crypto.open_sealed(hub_crypto.unb64(ref["key"]), blob)
     return json.loads(gzip.decompress(pt)) if gz else pt
+
+
+def font_files_check(out_dir: Path, shell: str, page: str) -> dict:
+    """HUB-C: the published fonts. Every @font-face of the page loads one of
+    the files the shell preloads (fonts/<sha16>.woff2, its name its bytes'
+    hash), each the very file the coverage record names for that face (so the
+    glyphs are today's, character for character: fonts.audit's coverage), the
+    page embeds no font, and the licence (fonts/OFL.txt) is published beside
+    them. {"files": [published font paths], "problems": [...], "faces": n}."""
+    import hashlib
+    from . import fonts as hub_fonts
+    out = Path(out_dir)
+    problems = []
+    rec = hub_fonts.record()
+    want = {f["file"]: (f["family"], rec[f["file"]]["sha256"]) for f in hub_fonts.faces()}
+    pre = re.findall(r'<link rel="preload" href="(fonts/[0-9a-f]{16}\.woff2)" as="font" type="font/woff2" crossorigin>',
+                     shell)
+    if pre and "font-src data: 'self'" not in shell:
+        problems.append("the shell preloads font files and its policy does not allow them ('self')")
+    used = []
+    for block in re.findall(r"@font-face\s*\{([^}]*)\}", page):
+        fam = re.search(r"font-family:\s*'([^']+)'", block)
+        url = re.search(r"src:\s*url\(([^)]*)\)", block)
+        if not (fam and url):
+            problems.append(f"an @font-face without a family or a source: {block[:60]!r}")
+            continue
+        u = url.group(1)
+        if u.startswith("data:"):
+            problems.append(f"the page embeds a {fam.group(1)} font (published, the fonts are their own files)")
+            continue
+        if u not in pre:
+            problems.append(f"the page's {fam.group(1)} font {u} is not one the shell preloads")
+        f = out / u
+        if not f.is_file():
+            problems.append(f"the font file {u} is not published")
+            continue
+        sha = hashlib.sha256(f.read_bytes()).hexdigest()
+        if Path(u).stem != sha[:16]:
+            problems.append(f"{u} is not named by its bytes")
+        match = [n for n, (fm, h) in want.items() if h == sha and fm == fam.group(1)]
+        if not match:
+            problems.append(f"{u} is not one of the hub's {fam.group(1)} font files (fonts/coverage.json)")
+        if not re.search(r"font-display:\s*block", block):
+            problems.append(f"{u}: its @font-face does not wait for it (font-display: block)")
+        used += match
+    if sorted(used) != sorted(want):
+        problems.append(f"the page's font files are not the hub's faces: {sorted(used)} vs {sorted(want)}")
+    if set(pre) != {u for u in re.findall(r"src:\s*url\((fonts/[^)]*)\)", page)}:
+        problems.append("the shell preloads other font files than the page loads")
+    lic = out / hub_fonts.LICENCE_PATH
+    if not lic.is_file() or b"SIL OPEN FONT LICENSE" not in lic.read_bytes():
+        problems.append(f"the fonts' licence ({hub_fonts.LICENCE_PATH}) is not published beside them")
+    files = sorted(set(pre) | ({hub_fonts.LICENCE_PATH} if lic.is_file() else set()))
+    return {"files": files, "problems": problems, "faces": len(used),
+            "bytes": sum((out / u).stat().st_size for u in pre if (out / u).is_file())}
 
 
 def routes(page: str) -> dict:
@@ -320,6 +380,9 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     inner = open_page(shell, THROWAWAY_PASSPHRASE)
     page = inner["page"]
     reached = {"index.html"}
+    fcheck = font_files_check(out, shell, page)      # HUB-C: the fonts, their own files beside index.html
+    problems += fcheck["problems"]
+    reached |= set(fcheck["files"])
     shown = {"page": page}                           # 5c: every published piece's HTML, for the text audit
     # 5b: the lazy screens (team pages, last week's matchups): each opened, and
     # its HTML checked with the page's own (links, cards, parts, pictures)
@@ -345,20 +408,31 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
     opened = {"screens": len(screens_opened), "parts": {}, "cards": 0, "photos": 0, "issues": 0, "pictures": 0}
     # League's History chips and Awards (5d1 s.8: and the past seasons' parts
     # their pickers hold, opened from inside them: a queue, not one pass)
-    todo = list(re.findall(r"data-part='([^']*)'", page))
+    # HUB-C: a lazy table cut into parts (data-parts, a list in the table's order: the Players
+    # tables) is opened as the page opens it -- every part, joined into one piece of HTML
+    def found(h):
+        return ([[json.loads(_html.unescape(x))] for x in re.findall(r"data-part='([^']*)'", h)]
+                + [json.loads(_html.unescape(x)) for x in re.findall(r"data-parts='([^']*)'", h)])
+    todo = found(page)
     while todo:
-        raw = todo.pop(0)
-        ref = json.loads(_html.unescape(raw))
-        if ref.get("file") in opened["parts"]:
+        refs = todo.pop(0)
+        if not isinstance(refs, list) or not refs:
+            problems.append(f"a data-parts that is not a list of parts: {refs!r}"[:200])
+            continue
+        if refs[0].get("file") in opened["parts"]:
             continue
         try:
-            obj = open_part(out, ref)
-            if not str(obj.get("html") or "").strip():
-                problems.append(f"{ref['file']}: an empty part")
-            opened["parts"][ref["file"]] = len(obj["html"])
-            shown[f"part {ref['file']}"] = str(obj["html"])
-            reached.add(ref["file"])
-            todo += re.findall(r"data-part='([^']*)'", str(obj["html"]))
+            htmls = []
+            for ref in refs:
+                obj = open_part(out, ref)
+                if not str(obj.get("html") or "").strip():
+                    problems.append(f"{ref['file']}: an empty part")
+                opened["parts"][ref["file"]] = len(obj["html"])
+                reached.add(ref["file"])
+                htmls.append(str(obj["html"]))
+            joined = "".join(htmls)
+            shown["part " + "+".join(r["file"] for r in refs)] = joined
+            todo += found(joined)
         except Exception as e:                       # noqa: BLE001 -- named
             problems.append(f"{ref.get('file')}: {type(e).__name__}: {e}")
     if not opened["parts"]:
@@ -443,7 +517,8 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
                         problems.append(f"headshot of {key}: not an image")
                     reached.add(ent["photo"]["file"])
                     opened["photos"] += 1
-            for raw in re.findall(r'data-card="([^"]+)"', page):
+            linked = page + "".join(h for k, h in shown.items() if k.startswith("part "))   # HUB-C: the Players rows
+            for raw in re.findall(r'data-card="([^"]+)"', linked):
                 if raw not in idx["cards"]:
                     problems.append(f"the page links card {raw}, which the index lacks")
         except Exception as e:                       # noqa: BLE001 -- named
@@ -529,6 +604,11 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
             "banners": banners, "text_audit": audit, "first_load": rep["served_bytes"], "budget": rep["budget_bytes"],
             "target": target, "over_target": rep["served_bytes"] > target,
             "headroom": rep["budget_bytes"] - rep["served_bytes"], "fonts": rep["fonts_served_bytes"],
+            # HUB-C: the font files, and what a first and a repeat visit fetch
+            "font_files": fcheck, "first_visit": rep.get("first_visit_bytes"),
+            "repeat_visit": rep.get("repeat_visit_bytes"), "players_parts": rep.get("players_parts") or {},
+            "largest_lazy": max(((n, f) for f, n in rep["sizes"].items()
+                                 if f != "index.html" and not f.startswith(("issues/", "fonts/"))), default=(0, None)),
             "pictures": len(pictures or []), "picture_notes": list(picture_notes),
             "card_errors": list(card_errors),
             "groups": {g: group(g + "/") for g in ("parts", "cards", "photos", "issues")},
@@ -541,10 +621,16 @@ def summary(rep: dict) -> list:
     g = rep["groups"]
     lines = [f"Publish check of {rep['dir']} (a throwaway key; the league passphrase and salt were not read):",
              f"  first load (index.html as served): {rep['first_load']:,} bytes of {rep['budget']:,} "
-             f"({rep['headroom']:,} left; fonts {rep['fonts']:,}; {rep['pictures']} team picture(s) inline)",
+             f"({rep['headroom']:,} left; fonts in it {rep['fonts']:,}; {rep['pictures']} team picture(s) inline)",
              f"  first-load target: {rep['target']:,} bytes ("
              + (f"OVER THE TARGET by {rep['first_load'] - rep['target']:,}" if rep["over_target"]
                 else f"{rep['target'] - rep['first_load']:,} under") + ")",
+             # HUB-C: the fonts are their own files: a first visit fetches them too, a repeat visit doesn't
+             f"  first visit (index.html + {len([f for f in rep['font_files']['files'] if f.endswith('.woff2')])} "
+             f"font files): {rep['first_visit'] or rep['first_load']:,} bytes; repeat visit (fonts cached): "
+             f"{rep['repeat_visit'] or rep['first_load']:,} bytes",
+             f"  Players parts: " + ", ".join(f"{k} {n:,}" for k, n in rep["players_parts"].items())
+             + f"; largest lazy file {rep['largest_lazy'][0]:,} B ({rep['largest_lazy'][1]})",
              f"  routes: {len(rep['routes']['links'])} links, {len(rep['routes']['screens'])} screens, "
              f"{len(rep['routes']['unresolved'])} unresolved",
              f"  opened: {len(rep['opened']['parts'])} History/Awards parts (largest {g['parts']['largest']:,} B), "

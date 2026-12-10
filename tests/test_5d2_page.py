@@ -258,7 +258,7 @@ def test_published_groups_and_ranges_are_lazy_parts(tmp_path):
     rep = v2pub.build(tmp_path, p, TH.PASS, salt=b"\x02" * 16, out_dir=tmp_path / "_to_delete" / "x" / "publish",
                       iterations=1000, terms=TH.TERMS, now=TH.GEN, strict_issues=False)
     assert set(rep["players_parts"]) == {"value", "season", "form", "box", "schedule", "health", "market", "career",
-                                         "all"}
+                                         "all", "simple"}           # HUB-C: the Simple table too
     # HUB-B (12-09): the default range is a part too (50 rows; opened when Market is shown)
     assert rep["market_range_parts"] and "next3" in rep["market_range_parts"]
 

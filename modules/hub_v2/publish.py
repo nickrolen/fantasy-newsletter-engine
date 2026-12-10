@@ -69,6 +69,22 @@ encrypted parts too (parts/<sha16>.enc, content-keyed, opened by HUB.part):
         ride in the matchup pages' Box score panes and on the picker)
 The plaintext preview keeps all of them inline.
 
+HUB-C (12-10; Nick: "any change you can make that reduces file sizes, but
+doesnt actually take anything OFF the hub itslef, do it!"): nothing on any
+screen changes; only how the bytes travel --
+    the Players tables: every Detailed group AND the Simple table are lazy
+        (players_files), each cut by split_rows between its rows into parts
+        of at most PLAYERS_PART_BYTES (45,000, under the 60 KB cap however
+        long the list grows); the page opens a table's parts together and
+        joins them into the one table (page_players: plParts)
+    the fonts: their own files, fonts/<sha16>.woff2 (named by their bytes, so
+        a phone keeps them across publishes) and fonts/OFL.txt, their licence;
+        the shell preloads them (hub_page.shell_html fonts=) and the page's
+        @font-face rules load them (fonts.serve_from_files: font-display
+        block, no reflow); the report's first_visit_bytes / repeat_visit_bytes
+    the page script without its comment lines and indents (page.
+        strip_script_comments)
+
 An ARCHETYPE PREVIEW (build_hub.py --v2 --archetype-preview) is never built in
 publish mode: build() refuses a payload that carries one.
 """
@@ -85,11 +101,12 @@ class V2PublishError(RuntimeError):
     pass
 
 
-def shell(bundle_json: str, gz: bool = True) -> str:
+def shell(bundle_json: str, gz: bool = True, fonts=()) -> str:
     """The new hub's index.html (gz=True), or, for the size comparison only,
-    the page sealed plain in the current shell (gz=False; never written)."""
+    the page sealed plain in the current shell (gz=False; never written).
+    fonts (HUB-C): the font files the shell preloads (fonts.served)."""
     from .. import hub_page
-    return hub_page.shell_html(bundle_json, "v2" if gz else "v1")
+    return hub_page.shell_html(bundle_json, "v2" if gz else "v1", fonts if gz else ())
 
 
 def seal(passphrase: str, inner: bytes, gz: bool, **kw) -> dict:
@@ -313,24 +330,68 @@ def _goal_mark():
     return lambda t: page._mono(t)
 
 
+PLAYERS_PART_BYTES = 45_000                     # HUB-C: each Players part, as served (well under LAZY_CAP_BYTES)
+SEAL_OVERHEAD = 12 + 16                          # a sealed part: the IV and AES-GCM's tag around the gzip
+
+
+def sealed_bytes(html: str) -> int:
+    """The bytes a part holding html is served as (hub_cards._gz, then
+    hub_crypto.seal_by_content: exact, without sealing)."""
+    from .. import hub_cards
+    return len(hub_cards._gz({"html": html})) + SEAL_OVERHEAD
+
+
+_ROW_END = re.compile(r"</tr>(?=<tr[ >])")
+
+
+def split_rows(html: str, limit: int = None) -> list:
+    """HUB-C: a lazy table's HTML as the fewest pieces, cut only between two
+    of its rows, each piece's part served within limit; joined in order they
+    are html exactly (the page joins them into the one table). One piece when
+    the whole fits. The cuts split the rows into equal counts; a piece over
+    the limit (gzip packs a shorter piece less well) adds one more piece. No
+    cut fits (a single row over the limit): V2PublishError. limit: default
+    PLAYERS_PART_BYTES (read at the call)."""
+    limit = PLAYERS_PART_BYTES if limit is None else limit
+    if sealed_bytes(html) <= limit:
+        return [html]
+    cuts = [m.end() for m in _ROW_END.finditer(html)]
+    for n in range(2, len(cuts) + 2):
+        at = sorted({cuts[(k * (len(cuts) + 1)) // n - 1] for k in range(1, n)})
+        pieces = [html[a:b] for a, b in zip([0] + at, at + [len(html)])]
+        if all(sealed_bytes(x) <= limit for x in pieces):
+            return pieces
+    raise V2PublishError(f"a table no cut between its rows brings under {limit:,} bytes a part")
+
+
 def players_files(vm: dict, root_key: bytes, terms=()) -> tuple:
-    """5d2 s.3: ({relative path: bytes}, {group: ref}, {group: bytes}) -- each
-    of the Players tab's Detailed groups (page_players.group_html) as one
-    encrypted part, opened on its chip's first tap; Simple stays in the page."""
+    """5d2 s.3: ({relative path: bytes}, {group: [ref, ...]}, {part name:
+    bytes}) -- each of the Players tab's Detailed groups (page_players.
+    group_html), opened on its chip's first tap, and (HUB-C) the Simple table
+    (page_players.simple_table_html, key "simple"), opened on the Players
+    screen's first show. Each is cut by split_rows into parts of at most
+    PLAYERS_PART_BYTES (in the table's order; the page opens them together
+    and joins them into the one table). Part names: the group's key, then
+    "<key>#2", "<key>#3"... for its further parts."""
     import hashlib
     from .. import hub_crypto, hub_cards
     from . import page_players
-    det = (vm.get("players") or {}).get("detail")
-    if not det:
+    pv = vm.get("players") or {}
+    det = pv.get("detail")
+    tables = [(g["key"], page_players.group_html(g, det)) for g in (det or {}).get("groups") or []]
+    if pv.get("rows_default") is not None:
+        tables.append(("simple", page_players.simple_table_html(pv)))
+    if not tables:
         return {}, {}, {}
     K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
     files, refs, sizes = {}, {}, {}
-    for g in det["groups"]:
-        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": page_players.group_html(g, det)}), terms)
-        rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
-        files[rel] = blob
-        refs[g["key"]] = {"file": rel, "key": hub_crypto.b64(k)}
-        sizes[g["key"]] = len(blob)
+    for key, html in tables:
+        for n, piece in enumerate(split_rows(html)):
+            k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": piece}), terms)
+            rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+            files[rel] = blob
+            refs.setdefault(key, []).append({"file": rel, "key": hub_crypto.b64(k)})
+            sizes[key if n == 0 else f"{key}#{n + 1}"] = len(blob)
     return files, refs, sizes
 
 
@@ -466,7 +527,7 @@ def screen_files(vm: dict, html: str, root_key: bytes, terms=()) -> tuple:
     return html, files, sizes
 
 
-CONTENT_DIRS = ("cards", "photos", PART_DIR)
+CONTENT_DIRS = ("cards", "photos", PART_DIR, "fonts")   # HUB-C: + the font files
 LAZY_CAP_BYTES = 60_000                         # design/league-hub/README.md: each lazy file as served
 
 
@@ -509,7 +570,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     the archive, as the current hub's build requires; a scratch measurement
     of a made-up payload may list issues no archive holds."""
     from .. import hub_archive, hub_crypto, hub_publish
-    from . import view, page
+    from . import view, page, fonts as hub_fonts
     base = Path(base)
     if out_dir is None:
         if not live:
@@ -567,6 +628,12 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     vm["league"]["money_html"] = None             # MV1: nor the Money segment
     vm["lazy_screens"] = lazy_routes(vm)
     html = page.render(vm)
+    ffiles, fonts_served = {}, []
+    if gz:                                        # HUB-C: the fonts as their own files, preloaded by the shell
+        fs = hub_fonts.served()
+        html = hub_fonts.serve_from_files(html, fs["hrefs"])
+        ffiles, fonts_served = fs["files"], fs["fonts"]
+        html = page.strip_script_comments(html)   # HUB-C: the page script's comment lines and indents
     try:
         html, sfiles, ssizes = screen_files(vm, html, root, terms)
     except hub_crypto.SealExhausted as e:
@@ -580,6 +647,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     cfiles.update(tsfiles)
     cfiles.update(bxfiles)
     cfiles.update(fofiles)
+    cfiles.update(ffiles)                         # HUB-C: fonts/<sha16>.woff2 and fonts/OFL.txt
     if cards is not None:
         try:
             files2, cref, crep = card_files(base, payload, cards, root, terms)
@@ -592,7 +660,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     inner = json.dumps(inner_obj, separators=(",", ":")).encode("utf-8")
     for attempt in range(1, hub_publish.MAX_RESEAL + 1):
         bundle = seal(passphrase, inner, gz, **kw)
-        sh = shell(hub_crypto.bundle_json(bundle), gz).encode("utf-8")
+        sh = shell(hub_crypto.bundle_json(bundle), gz, fonts_served).encode("utf-8")
         if not hub_publish.hits(sh, terms):
             break
     else:
@@ -619,6 +687,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     budget = budget_bytes(base)
     lazy = {f: n for f, n in sizes.items() if f != "index.html"}
     over_cap = sorted(f for f, n in lazy.items() if n > LAZY_CAP_BYTES and not f.startswith("issues/"))
+    font_bytes = sum(sizes[f] for f in fonts_served)
     return {"dir": str(out), "files": scan["files"], "sizes": sizes, "terms": len(terms), "reseals": attempt - 1,
             "gzip": gz, "live": live, "card_files": crep, "league_parts": lrep, "players_parts": plsizes,
             "picture_parts": {m: (out / r["file"]).stat().st_size for m, r in prefs.items()},
@@ -629,7 +698,10 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
             "front_parts": forep,
             "iterations": bundle["iter"], "bundle_salt": bundle["salt"],
             "budget_bytes": budget, "over_budget": len(sh) > budget, "lazy_cap_bytes": LAZY_CAP_BYTES,
-            "over_cap": over_cap,
+            "over_cap": over_cap, "font_files": {f: sizes[f] for f in ffiles},
+            # HUB-C: the first visit fetches index.html and the preloaded fonts; a repeat visit index.html
+            # alone (the fonts' names change only with their bytes: the phone's cache answers, or a 304)
+            "first_visit_bytes": len(sh) + font_bytes, "repeat_visit_bytes": len(sh),
             **measure(html, len(sh), other if gz else len(sh), inner)}
 
 

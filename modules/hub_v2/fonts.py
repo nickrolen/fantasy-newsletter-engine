@@ -3,7 +3,12 @@ hub_v2/fonts.py -- what the hub's fonts draw, and the check that every
 character the hub shows is drawn by them (AG3a, 2026-11-28).
 
 THE FONTS: Manrope and Archivo Narrow, each a "latin" and a "latin-ext" woff2
-in design/league-hub/fonts/, embedded in the page as base64 (tokens.css). They
+in design/league-hub/fonts/, embedded in the page as base64 (tokens.css) --
+in the preview; PUBLISHED (HUB-C, 12-10), each is its own file beside
+index.html, fonts/<sha16>.woff2 (served(): the same bytes, named by them, so
+a phone keeps them across publishes), with the two families' licence,
+fonts/OFL.txt (both are SIL Open Font License 1.1, no Reserved Font Name:
+serving them as files is allowed with the licence beside them). They
 are SUBSETS, cut by scripts/subset_hub_fonts.py from the files as downloaded
 (design/league-hub/fonts/source/, never embedded) to KEEP below; every weight
 is kept (the files are variable fonts, smaller than the static weights the
@@ -21,6 +26,10 @@ RAISES (the record and the file are written together, by the script).
     audit(pieces)   every character of {where: html} that is not covered,
                     not in SYSTEM_FONT and not in NOT_DRAWN: the publish check
                     refuses it by name (publish_check, step 6d)
+    served()        HUB-C: the published font files and the licence file
+    serve_from_files(page, hrefs)
+                    HUB-C: the page's @font-face rules pointed at those files
+                    (font-display: block) instead of the embedded copies
 """
 
 from __future__ import annotations
@@ -222,3 +231,73 @@ def audit(pieces: dict, rec: dict = None) -> dict:
             "system": sorted(cp for cp in seen if cp in SYSTEM_FONT and cp not in ok),
             "not_drawn": sorted(cp for cp in seen if cp in NOT_DRAWN and cp not in ok),
             "uncovered": [(describe(cp), seen[cp]) for cp in bad]}
+
+
+# =============================================================================
+# HUB-C (12-10): the fonts as their own files when published
+# =============================================================================
+
+FONT_DIR = "fonts"
+LICENCE_PATH = f"{FONT_DIR}/OFL.txt"
+# each family's licence, as downloaded with it (design/league-hub/fonts/): SIL OFL 1.1, no Reserved Font Name
+LICENCES = {"Manrope": "OFL-Manrope.txt", "Archivo Narrow": "OFL-ArchivoNarrow.txt"}
+
+
+def served() -> dict:
+    """{"files": {served path: bytes}, "hrefs": {font file name: served path},
+    "fonts": [served path, in faces() order], "licence": LICENCE_PATH}: every
+    face's file (record() checked: the files the coverage record names), at
+    fonts/<the first 16 hex of its SHA-256>.woff2, so its name changes only
+    when its bytes do; and fonts/OFL.txt, the families' licences (a family
+    with no licence file RAISES)."""
+    record()
+    files, hrefs, order = {}, {}, []
+    for f in faces():
+        if f["file"] in hrefs:
+            continue
+        b = (tokens.FONTS / f["file"]).read_bytes()
+        rel = f"{FONT_DIR}/{hashlib.sha256(b).hexdigest()[:16]}.woff2"
+        files[rel] = b
+        hrefs[f["file"]] = rel
+        order.append(rel)
+    parts = []
+    for fam in sorted({f["family"] for f in faces()}):
+        if fam not in LICENCES or not (tokens.FONTS / LICENCES[fam]).is_file():
+            raise FontError(f"no licence file for the font family {fam!r} (fonts.LICENCES)")
+        parts.append((tokens.FONTS / LICENCES[fam]).read_bytes().replace(b"\r\n", b"\n").rstrip(b"\n"))
+    files[LICENCE_PATH] = (f"The hub's fonts: {', '.join(sorted(LICENCES))}. Each family's licence follows.\n\n"
+                           .encode("ascii") + b"\n\n\n".join(parts) + b"\n")
+    return {"files": files, "hrefs": hrefs, "fonts": order, "licence": LICENCE_PATH}
+
+
+_FACE = re.compile(r"@font-face\s*\{[^}]*\}")
+_DATA_FONT = re.compile(r"data:font/woff2;base64,([A-Za-z0-9+/=]+)")
+
+
+def serve_from_files(page: str, hrefs: dict) -> str:
+    """The page with each @font-face's embedded font (a data URI) replaced by
+    its served file (hrefs: served()["hrefs"]) and its font-display set to
+    block: text waits (at most the browser's block period, about 3 s) for the
+    font the shell preloaded, instead of drawing in a fallback and reflowing
+    when it lands. Every embedded font must be one of the files, and no font
+    data may be left in the page: else FontError."""
+    import base64
+    by_data = {}
+    for name, rel in hrefs.items():
+        by_data[base64.b64encode((tokens.FONTS / name).read_bytes()).decode("ascii")] = rel
+    n = [0]
+
+    def face(m):
+        def one(d):
+            if d.group(1) not in by_data:
+                raise FontError("an @font-face embeds a font that is not one of the hub's font files")
+            n[0] += 1
+            return by_data[d.group(1)]
+        out = _DATA_FONT.sub(one, m.group(0))
+        return re.sub(r"font-display:(\s*)swap", r"font-display:\1block", out)
+    page = _FACE.sub(face, page)
+    if _DATA_FONT.search(page):
+        raise FontError("font data is left in the page outside an @font-face")
+    if n[0] != len(faces()):
+        raise FontError(f"the page's @font-face rules point at {n[0]} file(s); the hub has {len(faces())} faces")
+    return page

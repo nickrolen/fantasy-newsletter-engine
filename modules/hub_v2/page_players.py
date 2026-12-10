@@ -7,6 +7,8 @@ in the CSS.
 
     players_screen(vm, ids)   #/players: search, All/Rostered/Free agents,
                               the filter chips, the sortable table, Risers
+    simple_table_html(pv)     the Simple table (HUB-C: inline in the preview,
+                              a lazy part when published)
     card_screen(vm)           #/players/<key>: the shell the card loads into
     compare_screens(vm)       #/players/compare/<a> (pick the second player)
                               and #/players/compare/<a>/<b>
@@ -96,6 +98,12 @@ button.v2-gtile[aria-pressed="true"]{border-color:var(--ink-strong)}
 # small pieces
 # =============================================================================
 
+# HUB-C (12-10): a lazy Players table rides in one or more parts (data-parts, a list in the
+# table's order: publish.split_rows keeps each under PLAYERS_PART_BYTES); plParts opens them
+# together and joins their HTML into the one table, exactly as written. The Detailed groups
+# open on their chip's first tap (into the section); the Simple table on the Players screen's
+# first show (plRoute; the placeholder is REPLACED by the table, so the published DOM is the
+# preview's). data-loaded: "p" while opening, "1" once in (the tap sweep waits for it).
 # PC2 (12-09), the two listeners after plOpen in JS: the card's season picker (data-pcs)
 # shows its season's chart; a week's row (data-wkg) opens its day grid, one at a time
 # in the card, a second tap closing it; a calendar game (data-l) says what it was in
@@ -114,11 +122,22 @@ function plGroup(key){
 }
 function plOpen(g,on){
   g.hidden=!on;
-  if(!on||!g.getAttribute('data-part')||g.getAttribute('data-loaded')||!window.HUB||!window.HUB.part){return;}
-  g.setAttribute('data-loaded','1');
-  window.HUB.part(JSON.parse(g.getAttribute('data-part'))).then(function(p){g.innerHTML=p.html;plFilter();},
-    function(){g.innerHTML='<p class="v2-card-load">This part could not be opened. Reload the page.</p>';});
+  if(on){plParts(g,false);}
 }
+function plParts(el,swap){
+  if(!el.getAttribute('data-parts')||el.getAttribute('data-loaded')||!window.HUB||!window.HUB.part){return;}
+  el.setAttribute('data-loaded','p');
+  Promise.all(JSON.parse(el.getAttribute('data-parts')).map(function(r){return window.HUB.part(r);})).then(function(ps){
+    var h=ps.map(function(p){return p.html;}).join('');
+    if(swap){el.outerHTML=h;}else{el.innerHTML=h;el.setAttribute('data-loaded','1');}plFilter();},
+    function(){el.innerHTML='<p class="v2-card-load">This part could not be opened. Reload the page.</p>';el.setAttribute('data-loaded','1');});
+}
+function plRoute(){
+  if(location.hash.replace(/^#\/?/,'').split('?')[0]!=='players'){return;}
+  var el=document.querySelector('[data-plsimple]');if(el){plParts(el,true);}
+}
+window.addEventListener('hashchange',plRoute);
+setTimeout(plRoute,0);
 document.addEventListener('change',function(e){var t=e.target;if(!t.matches||!t.matches('[data-pcs]')){return;}
   var k=t.getAttribute('data-pcs'),ps=document.querySelectorAll('[data-pcs-of^="'+k+'|"]');
   for(var i=0;i<ps.length;i++){ps[i].hidden=ps[i].getAttribute('data-pcs-of')!==k+'|'+t.value;}});
@@ -210,19 +229,37 @@ def players_screen(vm: dict, ids) -> str:
                        f'{clean(g["label"])}</button>' for g in det["groups"]) + "</div>")
     parts = pv.get("parts") or {}
     for g in det["groups"]:
-        ref = parts.get(g["key"])
-        if ref is not None:                       # published: the group is a lazy part, opened on its chip
-            import json as _json
+        refs = parts.get(g["key"])
+        if refs is not None:                      # published: the group is lazy, its parts opened on its chip
             o.append(f'<section class="lh-card lh-card--flush" data-pgroup="{clean(g["key"])}" hidden '
-                     f"data-part='{clean(_json.dumps(ref, separators=(',', ':')))}'>"
+                     f"data-parts='{_refs_attr(refs)}'>"
                      '<p class="v2-part-load">Opening&hellip;</p></section>')
         else:
             o.append(f'<section class="lh-card lh-card--flush" data-pgroup="{clean(g["key"])}" hidden>'
                      + group_html(g, det) + "</section>")
     o.append('<section class="lh-card lh-card--flush" data-section="players" id="pl-simple"><div class="lh-sechead v2-pad">'
-             f'<h2 class="lh-eyebrow">Players</h2>{_info(ids, "players", pv["count"])}</div>'
-             f'<div class="v2-scroll"><table class="lh-table v2-pt" id="pl-table" data-pcol="{clean(pv["default"])}" '
-             f'data-pdir="d" data-porders=\'{clean(pv["orders_json"])}\'><thead><tr>')
+             f'<h2 class="lh-eyebrow">Players</h2>{_info(ids, "players", pv["count"])}</div>')
+    srefs = parts.get("simple")
+    if srefs is not None:                         # HUB-C: published, the table is lazy (plRoute opens it)
+        o.append(f"<div data-plsimple data-parts='{_refs_attr(srefs)}'>"
+                 '<p class="v2-part-load">Opening&hellip;</p></div>')
+    else:
+        o.append(simple_table_html(pv))
+    o.append('<p class="v2-p v2-empty" id="pl-none" hidden>No player matches.</p>'
+             # HC1 P1/P3: the ratings' date and the change's; who is listed is the players InfoTip's
+             f'<div class="lh-table-note">Ratings as of {clean(pv["as_of"])}'
+             + (f'; {clean(pv["change_note"])}.' if pv["change_note"] else ". No weekly change yet.")
+             + '</div></section>')
+    o.append(_risers_and_end(pv))
+    return "".join(o)
+
+
+def simple_table_html(pv: dict) -> str:
+    """The Players screen's Simple table (its scroll box): inline in the
+    preview; published, its own lazy part (HUB-C: publish.players_files,
+    opened on the screen's first show). Byte for byte the same either way."""
+    o = [f'<div class="v2-scroll"><table class="lh-table v2-pt" id="pl-table" data-pcol="{clean(pv["default"])}" '
+         f'data-pdir="d" data-porders=\'{clean(pv["orders_json"])}\'><thead><tr>']
     for k, lab in PLAYER_COLS:
         sort = ' aria-sort="descending"' if k == pv["default"] else ""
         cls = ' class="v2-sticky"' if k == "name" else ""
@@ -243,11 +280,18 @@ def players_screen(vm: dict, ids) -> str:
                  f'<td><span class="lh-pot">{clean(r["pot"])}</span></td><td>{clean(r["dur"])}</td>'
                  f'<td>{clean(r["fppg"])}</td>'
                  f'<td>{clean(r["next"])}</td></tr>')
-    o.append('</tbody></table></div><p class="v2-p v2-empty" id="pl-none" hidden>No player matches.</p>'
-             # HC1 P1/P3: the ratings' date and the change's; who is listed is the players InfoTip's
-             f'<div class="lh-table-note">Ratings as of {clean(pv["as_of"])}'
-             + (f'; {clean(pv["change_note"])}.' if pv["change_note"] else ". No weekly change yet.")
-             + '</div></section>')
+    o.append('</tbody></table></div>')
+    return "".join(o)
+
+
+def _refs_attr(refs: list) -> str:
+    """HUB-C: a lazy table's parts, in the table's order, as its data-parts."""
+    import json as _json
+    return clean(_json.dumps(list(refs), separators=(",", ":")))
+
+
+def _risers_and_end(pv: dict) -> str:
+    o = []
     if pv["risers"] is not None:
         o.append('<section class="lh-card v2-gap8" data-section="risers"><div class="lh-sechead">'
                  '<h2 class="lh-eyebrow">Risers this week</h2><span class="lh-meta">OVR change</span></div>')

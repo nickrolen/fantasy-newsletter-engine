@@ -287,8 +287,11 @@ def test_a_stray_file_refuses_and_clear_superseded_takes_the_parts_too(tmp_path)
         v2pub.build(tmp_path, p, PASS, salt=SALT, out_dir=out, iterations=1000, terms=T2.TERMS, now=GEN, pictures=[])
     (out / "parts" / "notes.txt").unlink()
     gone = hub_publish.clear_superseded(out)        # the current hub's own build clears the new hub's parts
-    assert gone and all(g.startswith("parts/") for g in gone) and not list((out / "parts").glob("*.enc"))
+    # HUB-C: and its font files and their licence
+    assert gone and all(g.startswith(("parts/", "fonts/")) for g in gone) and not list((out / "parts").glob("*.enc"))
+    assert not list((out / "fonts").glob("*")) and sum(g.startswith("fonts/") for g in gone) == 5
     assert "parts" in hub_publish.CONTENT_DIRS and "parts" in v2pub.CONTENT_DIRS
+    assert "fonts" in hub_publish.CONTENT_DIRS and "fonts" in v2pub.CONTENT_DIRS
 
 
 @pytest.mark.parametrize("plant", ["<!-- lore:phase-x -->", "Marcus Guard", "PICTURE"])

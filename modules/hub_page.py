@@ -46,6 +46,7 @@ TWO MODES
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from typing import Optional
 
@@ -1001,25 +1002,41 @@ OLD_BROWSER_TEXT = "This browser is too old to open the hub. Update iOS or Chrom
 SHELL_VERSIONS = ("v1", "v2")
 
 
-def shell_html(bundle_json: str, version: str = "v1") -> str:
+_FONT_HREF = re.compile(r"fonts/[0-9a-f]{16}\.woff2")
+
+
+def shell_html(bundle_json: str, version: str = "v1", fonts=()) -> str:
     """The published index.html: the unlock form, the encrypted bundle and
     the WebCrypto decryptor. It holds no league content: no name, no number.
     version (5a, config hub.version): "v1" is the live hub's shell, byte for
     byte as before; "v2" is the new hub's -- the same form and the same
     stored key, plus "font-src data:" in its Content-Security-Policy (the new
     page embeds its fonts) and SHELL_JS_V2 (a gzipped bundle; the old-browser
-    message)."""
+    message). fonts (HUB-C, v2 only): the page's font files beside
+    index.html (fonts/<sha16>.woff2, named by their bytes): the policy lets
+    the page load fonts from the hub's own address too ('self'), and the head
+    preloads each file, so the fonts download while the page is unlocked and
+    a phone keeps them across publishes (their names change only with their
+    bytes). No fonts: the shell as before."""
     if version not in SHELL_VERSIONS:
         raise ValueError(f"shell version {version!r}: one of {SHELL_VERSIONS}")
     if "</" in bundle_json:
         raise ValueError("bundle JSON must not contain '</'")
+    fonts = list(fonts)
+    if fonts and version != "v2":
+        raise ValueError("only the v2 shell loads font files")
+    bad = [f for f in fonts if not _FONT_HREF.fullmatch(f)]
+    if bad:
+        raise ValueError(f"font files are fonts/<16 hex>.woff2, not {bad}")
     return "\n".join([
         "<!DOCTYPE html>", '<html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta name="robots" content="noindex">',
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
         "script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
-        "frame-src blob:; img-src data: blob:" + ("; font-src data:" if version == "v2" else "") + "\">",
+        "frame-src blob:; img-src data: blob:" + ("; font-src data:" if version == "v2" else "")
+        + (" 'self'" if fonts else "") + "\">"]
+        + [f'<link rel="preload" href="{f}" as="font" type="font/woff2" crossorigin>' for f in fonts] + [
         "<title>League Hub</title>", f'<style id="shell-style">{SHELL_CSS}</style></head><body>',
         '<form class="u" id="unlock" hidden autocomplete="off">',
         '<div style="display:flex;flex-direction:column;gap:8px"><div class="t">League Hub</div>',
