@@ -36,7 +36,8 @@ def test_the_manifest_names_the_rules():
     assert man.merge_rule(HIST) == "append_jsonl"
     assert man.merge_rule(CAL) == "calibration_log"
     cloud = sorted(p for p, r in man.merges if r == "cloud_wins")
-    assert cloud == ["output/hub_state.json", "output/mvp_odds.json", "output/nba_top_night.json",
+    assert cloud == ["output/fa_value_ranges.json", "output/hub_state.json",          # VTY1 (12-09)
+                     "output/injury_drafts.json", "output/mvp_odds.json", "output/nba_top_night.json",  # ID1
                      "output/night_paragraph.json",
                      "output/nightly_last.json", "output/stakes.json", "output/title_odds_latest.json"]
     assert man.merge_rule("config/ROSTERS.json") is None

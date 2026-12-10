@@ -651,16 +651,16 @@ def test_the_cards_last_5_min_and_season_line(synm):
     n_lines = 0
     for k, v in views.items():
         z = rows[k]
-        for g, src in zip(v["season"]["last"], cards["cards"][k]["last_10"][:C.LAST_N]):
-            want = DASH if src["injured"] else z["min_g"].get(src["date"], "loading")
-            assert g["min"] == want
+        # PC2 (12-09): the game log replaced the last 5 games; its MIN is the cache's min_days, as min_g is
+        for g in v["season"]["log"]["rows"]:
+            assert g["miss"] or g["min"] == DASH or g["min"].isdigit()
         if z["min_k"] is not None:
             assert v["season"]["minutes"] == f"MIN {z['min']} a game this season \u00b7 MIN \u0394 {z['mind']}"
             n_lines += 1
     assert n_lines > 0
     h = v2pub.card_html_all(p, cards)
     for k, one in h.items():
-        assert 'data-colh="last5|fp"' in one and 'data-colh="last5|min"' in one     # 5d1 s.5: headers with definitions
+        assert "Game log" in one                                                   # PC2: the log replaced last 5
         if rows[k]["min_k"] is not None:
             assert 'aria-label="What MIN means">' in one
             line_ = views[k]["season"]["minutes"]
@@ -673,8 +673,7 @@ def test_the_card_line_says_loading_before_the_backfill_and_nothing_with_no_game
                         {"date": "2026-10-30", "fp": 0.0, "injured": True, "opponent": ""},
                         {"date": "2026-10-29", "fp": 20.0, "injured": False, "opponent": ""}]}
     v = _view(card, row)
-    assert [g["min"] for g in v["season"]["last"]] == ["30", DASH, "loading"]
-    assert v["season"]["minutes"] == "MIN loading \u00b7 MIN \u0394 loading"
+    assert v["season"]["minutes"] == "MIN loading \u00b7 MIN \u0394 loading"     # PC2: no last-5 table now
     v = _view({"last_10": []}, dict(row, min=DASH, mind=DASH, min_g={}))
     assert v["season"]["minutes"] == ""
 
@@ -687,7 +686,7 @@ def _view(card: dict, mins: dict) -> dict:
                 "chip": {"text": "FA", "slot": "", "team": "Free agent"}, "m": "", "chips": [], "healthy": True,
                 "ovr": DASH, "ovr_d": None, "ring": None, "pot": DASH, "pot_d": None, "fa_pct": "", "fa_pct_w": "",
                 "ovr_note": "free agent", "team_gp": "4", "total_rank": "", "l14": "20.0", "grades": None,
-                "keep_rank": "", "key": "zed-alpha"}, **mins)
+                "keep_rank": "", "key": "zed-alpha", "nba": "AAA"}, **mins)
     from modules.ratings import config as rcfg
     return C.view(c, row, {"season": "2026-27", "curve": rcfg()["pot"]["age_curve"], "team_size": {}})
 
@@ -701,11 +700,13 @@ def test_the_new_pieces_obey_the_4b_4c_rules(synm):
         assert not re.search(r"#[0-9A-Fa-f]{6}\b", h) and "px" not in re.sub(r"<svg.*?</svg>", "", h, flags=re.S)
     import inspect
     body = inspect.getsource(PP._season_html)                               # PC1: the Season tab's own
-    for frag in ('clean(g["min"])', 'clean(s["minutes"])', '_info(ids, "min")'):
+    for frag in ('clean(s["minutes"])', '_info(ids, "min")'):
         assert frag in body
-    seg = body[body.index('s.get("minutes")') - 200:body.index('("min", "MIN")') + 200]
-    for banned in ("round(", "float(", "sum(", "sorted(", "max(", "min(", "int("):
-        assert banned not in seg, banned                                     # display only
+    log = inspect.getsource(PP._log_html)                                   # PC2: the game log's MIN column
+    assert 'clean(r["min"])' in log and ("min", "MIN") in PP.LOG_COLS
+    for seg in (body, log):
+        for banned in ("round(", "float(", "sum(", "sorted(", "max(", "min(", "int("):
+            assert banned not in seg, banned                                 # display only
     # every number on a card is an engine string (the minutes included)
     for k, h in v2pub.card_html_all(p, cards).items():
         known = " ".join(strings(p)) + " " + " ".join(strings(C.views(p, cards)[k])) + " " + \

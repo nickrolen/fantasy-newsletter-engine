@@ -296,8 +296,12 @@ def test_the_nightly_guard_is_one_definition_shared_with_nightly_py(tmp_path):
 
 def test_the_guard_tips_equal_price_locks_on_every_window_day():
     from modules import price_lock
-    from modules.data_loader import load_nba_schedule, NBA_SCHEDULE_FILE
-    sched = load_nba_schedule(ROOT / NBA_SCHEDULE_FILE)
+    from modules.data_loader import load_nba_schedule
+    from modules import nba_schedule as ns
+    # The file the guard reads (the refetched copy when there is one), with the stand-ins as of a fixed
+    # day before the unscheduled window: on the league clock the stand-ins move with the day, and from
+    # the window's last day on, the engine's file alone owes games nobody can place (reviewer, 12-10)
+    sched = load_nba_schedule(ns.schedule_path(ROOT), today=date(2026, 11, 1))
     for d in rg.window_days(ROOT):
         assert rg.first_tip(ROOT, d) == price_lock.first_tip(d, sched), d
 
