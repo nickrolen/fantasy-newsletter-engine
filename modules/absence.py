@@ -48,6 +48,8 @@ amended IA1, Nick 11-28; IA2, 11-29)
   0. an OFS tag                            -> out, every remaining game.
   1. INJURY_OVERRIDES out_weeks / out_from -> out. The tag does not apply.
   2. return_date in return_week            -> out before the date.
+                                              After it (not on it), RB5: the
+                                              baseline (baseline_applies).
   3. the NBA report, for a game it covers  -> that game: plays / Q's step /
      (his team submitted)                     D's step / a certain miss.
   4. Nick's "plays" entry                  -> from its date, the tag does not
@@ -569,6 +571,52 @@ def override_governs(week, week_dates: Sequence[date], out_weeks=(), return_week
     """An INJURY_OVERRIDES entry touches this week, so it -- not the tag, not
     the baseline -- decides the player's availability in it."""
     return tag_suppressed(week, week_dates, out_weeks, return_week, out_from)
+
+
+def baseline_applies(week, d: date, week_dates: Sequence[date], out_weeks=(), return_week=None,
+                     return_date=None, out_from: Optional[date] = None, *,
+                     player: str = None) -> bool:
+    """Does the baseline hazard (precedence step 7) apply to this player on
+    game day d of `week`? Per GAME, where override_governs is per WEEK.
+
+    It is `not override_governs(...)`, EXCEPT True on a game of his RETURN
+    WEEK strictly AFTER his return_date: RB4's reading B (claude/
+    RB4_RESULT_2026-12-09.md: history's returners missed 16.8% of those
+    games, which the engine priced as certain plays), built by RB5 (Nick
+    12-09: "I say yes, if you agree"). There he misses at his plain rate:
+    the stationary chain's own draws (BaselineBlocks), like any other game
+    no entry decides.
+
+    Unchanged (RB5, pinned by tests/test_rb5_return_week_baseline.py):
+      - the return-date game itself: a certain play (RB4 scored only the
+        games after it); games before it: out (the callers' eligibility);
+      - a return_games entry without a date: its pro-rate, and no baseline
+        anywhere in that week;
+      - an out_weeks week, and a week with out_from inside it: governed
+        whole (no baseline);
+      - tags: tag_suppressed stays per week, so a Q/D/O tag stays
+        suppressed for the whole return week;
+      - the chain's start: override_absence still counts every game of the
+        return week as governed, so an entry player keeps the STATIONARY
+        start through his return week (RB2), even with the anchor after his
+        return date (a healthy start there would be RB4's H, not chosen).
+    override_governs stays the per-week answer for its other readers (the
+    tag gate, the state hash, the calibration log, team health).
+
+    return_date goes through parse_return_date, the one parser (a malformed
+    date raises, naming `player`). d must be a day of week_dates' span: a
+    caller asking about another week's day RAISES."""
+    if week_dates and not (min(week_dates) <= d <= max(week_dates)):
+        raise ValueError(f"baseline_applies: {d} is not in week {week} "
+                         f"({min(week_dates)} to {max(week_dates)})")
+    if not override_governs(week, week_dates, out_weeks, return_week, out_from):
+        return True
+    if return_week is None or return_week != week or week in set(out_weeks or ()):
+        return False
+    if out_from is not None and tag_suppressed(week, week_dates, (), None, out_from):
+        return False                    # an out_from inside the week governs it whole
+    rd = parse_return_date(return_date, player)
+    return rd is not None and d > rd
 
 
 # =============================================================================

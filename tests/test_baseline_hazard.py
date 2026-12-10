@@ -665,18 +665,33 @@ def test_a_tagged_player_is_not_charged_twice():
 
 
 def test_no_baseline_in_a_week_an_override_governs():
+    # RB5 (Nick 12-09): baseline after the return date. The return-date game is a
+    # certain play; the return week's games after it run the stationary chain's own
+    # draws. A return_games entry without a date keeps the whole week baseline-free.
     data, teams, weeks = _week_world()
     anchor = date.fromisoformat(weeks[0]["start_date"])
     p = teams["Nick"].players["P0Nick"]
     p.return_week, p.return_date = 2, weeks[1]["start_date"]     # back on day one of week 2
     try:
         draws = sb.KeyedDraws(SEED, 2000)
-        for d in sb.get_dates_in_week(weeks[1]):
-            assert sb.availability_on(data, teams, weeks[1], {}, draws, "Nick", "P0Nick", d, anchor).all()
+        base = sb.baseline_blocks(data, teams, draws, anchor, ["Nick"])["P0Nick"]
+        week2 = sb.get_dates_in_week(weeks[1])
+        assert sb.availability_on(data, teams, weeks[1], {}, draws, "Nick", "P0Nick", week2[0], anchor).all()
+        for d in week2[1:]:
+            a = sb.availability_on(data, teams, weeks[1], {}, draws, "Nick", "P0Nick", d, anchor)
+            assert np.array_equal(a, ~base.missed(d)), d
+            assert not a.all()
         d = sb.get_dates_in_week(weeks[2])[0]
         assert not sb.availability_on(data, teams, weeks[2], {}, draws, "Nick", "P0Nick", d, anchor).all()
     finally:
         p.return_week, p.return_date = None, None
+    # no date: the pro-rate (here every game), and no baseline anywhere in the week
+    data, teams, weeks = _week_world()          # a fresh world: the plan is cached on data
+    p = teams["Nick"].players["P0Nick"]
+    p.return_week, p.return_games, p.total_week_games = 2, 7, 7
+    draws = sb.KeyedDraws(SEED, 2000)
+    for d in week2:
+        assert sb.availability_on(data, teams, weeks[1], {}, draws, "Nick", "P0Nick", d, anchor).all()
 
 
 def test_an_override_is_not_netted_once_its_weeks_are_over():
@@ -702,15 +717,22 @@ def test_an_override_is_not_netted_once_its_weeks_are_over():
     out = np.stack([~sb.availability_on(data, teams, weeks[(d - anchor).days // 7], {}, draws,
                                          "Nick", "P0Nick", d, anchor) for d in dates], axis=1)
     got = out.sum(axis=1).mean()
-    expected = 10 + (82 - 70) / 82 * (77 - 14)                     # the entry's, then the plain rate
+    # RB5 (Nick 12-09): baseline after the return date -- the plain rate now also runs on
+    # week 2's three games after the return (77 - 14 + 3 = 66 games at the rate)
+    expected = 10 + (82 - 70) / 82 * (77 - 14 + 3)                 # the entry's, then the plain rate
     netted = 10 + (82 - 70 - 10) / (82 - 14) * (77 - 14)           # what B gave him
     assert got == pytest.approx(expected, abs=0.4)
     assert abs(got - netted) > 1.0
-    # the entry's weeks are decided by the entry: every game of week 1 and week 2 before
-    # the return missed, every game of week 2 from it played (no rate there)
+    # the entry decides its weeks up to the return: every game of week 1 and of week 2
+    # before the return missed, the return-date game played; after it, the chain's draws
     ret = date.fromisoformat(p.return_date)
     for j, d in enumerate(dates[:14]):
-        assert out[:, j].all() if d < ret else not out[:, j].any(), d
+        if d < ret:
+            assert out[:, j].all(), d
+        elif d == ret:
+            assert not out[:, j].any(), d
+        else:
+            assert np.array_equal(out[:, j], base.missed(d)), d
 
 
 # 7 -- one availability model

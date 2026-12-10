@@ -520,14 +520,14 @@ def entry_available(n: int, entry: tuple, d: date, u_rate, tag_block, base_block
     """bool[n]: is this plan entry available on d. Precedence (absence.py):
     a season-long out (OFS) first, then an override's pro-rate, else the
     tag's block on the games it covers, else the baseline -- never the tag
-    and the baseline on the same game, and no baseline in a week an override
-    governs (entry[7] False). A date the NBA's injury report has him Out
-    (TagBlock.forced, step 3b) is a certain miss, ahead of all but OFS. A
-    game the report has him playing (TagBlock.plays, IA1) is played: no tag,
-    no baseline (an override's own pro-rate still applies: entries come
-    first, absence.py PRECEDENCE). IA2: on a game the tag's chain leaves, in a
-    week no override governs, Nick's rest entry (TagBlock.rest_missed) and
-    then the baseline -- a rest night is a miss whatever the baseline draws."""
+    and the baseline on the same game, and no baseline where an override
+    governs (entry[7] False: absence.baseline_applies, per game since RB5).
+    A date the NBA's injury report has him Out (TagBlock.forced, step 3b) is
+    a certain miss, ahead of all but OFS. A game the report has him playing
+    (TagBlock.plays, IA1) is played: no tag, no baseline (an override's own
+    pro-rate still applies: entries come first, absence.py PRECEDENCE). IA2:
+    on a game the tag's chain leaves, where the baseline applies (entry[7]),
+    Nick's rest entry (TagBlock.rest_missed) and then the baseline -- a rest night is a miss whatever the baseline draws."""
     if base_block is not None and base_block.season_out:
         return np.zeros(n, dtype=bool)      # OFS: every remaining game
     if tag_block is not None and d in tag_block.forced:
@@ -918,9 +918,11 @@ def _week_plan(data, team_projections, week_data, managers):
     projected_fppg, baseline applies, roster key), ...]), ...] with players
     in projection order. The roster key is the name the roster (and so the
     tag and baseline draws) use; entry[0] is PLAYERLIST's spelling, which
-    differs for a few players (S. Gilgeous-Alexander). "baseline applies" is False in a week an INJURY_OVERRIDES entry
-    governs (absence.override_governs). Cached on
-    `data` by the identity of the projections.
+    differs for a few players (S. Gilgeous-Alexander). "baseline applies" is
+    absence.baseline_applies, per game (RB5, Nick 12-09): False in a week an
+    INJURY_OVERRIDES entry governs, except on his return week's games after
+    his return date. Cached on `data` by the identity of the projections
+    (the plan is still per week, so the key is unchanged).
     """
     cache = data.__dict__.setdefault("_week_plans", {})
     key = (id(team_projections), week_data["week"], week_data.get("start_date"), tuple(managers),
@@ -936,9 +938,6 @@ def _week_plan(data, team_projections, week_data, managers):
         roster_key = {id(p): k for k, p in team_projections[manager].players.items()}
         ordered = sorted(team_projections[manager].players.values(), key=lambda p: -p.projected_fppg)
         days = []
-        governed = {player.player_name: absence.override_governs(
-                        week_num, dates, player.out_weeks, player.return_week, player.out_from)
-                    for player in ordered}
         for game_date in dates:
             playing = _playing_teams(data, game_date)
             entries = []
@@ -956,7 +955,10 @@ def _week_plan(data, team_projections, week_data, managers):
                 entries.append((player.player_name, mean, std,
                                 _position_group(player.positions), rate,
                                 frozenset(player.positions or ()), float(player.projected_fppg),
-                                not governed[player.player_name], roster_key[id(player)]))
+                                absence.baseline_applies(week_num, game_date, dates, player.out_weeks,
+                                                         player.return_week, player.return_date,
+                                                         player.out_from, player=player.player_name),
+                                roster_key[id(player)]))
             days.append((game_date, entries))
         plan[manager] = days
     cache[key] = (team_projections, plan)

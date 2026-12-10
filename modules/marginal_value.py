@@ -683,8 +683,9 @@ def _draws(ctx: MVContext, p: MVPlayer, d: date, week: int) -> np.ndarray:
         blocked = tag_missed(ctx, p).get(d)
         if blocked is not None:
             out &= ~blocked
-        elif not absence.override_governs(week, _dates_of_week(ctx, week), p.out_weeks,
-                                          p.return_week, p.out_from):
+        elif absence.baseline_applies(week, d, _dates_of_week(ctx, week), p.out_weeks,
+                                      p.return_week, p.return_date, p.out_from, player=p.name):
+            # RB5 (Nick 12-09): per game -- his return week's games after the return date too
             b = b0
             m = b.missed(d) if b is not None else None
             if m is not None:

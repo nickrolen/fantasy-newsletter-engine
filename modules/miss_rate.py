@@ -45,13 +45,15 @@ near zero at any depth. That is the gate:
 THE PER-WEEK CHECK EXCLUDES OVERRIDE WEEKS (Nick, 11-25; S1, from 32 sec. 7)
     The weeks 1-15 gate counts an entry's games as misses, as the history
     band does. The per-week gate (simulated_by_week) measures only games no
-    INJURY_OVERRIDES entry governs: absence.override_governs, the engine's own
-    test, per player and week (out_weeks, the return week, an out_from inside
-    the week). An entry's ruled-out games are certain misses and its return
-    week runs no baseline, so either way the week says nothing about the
-    chain -- one new entry could fail a correct engine. The history band is
-    unchanged (history has no entries), and the excluded games are counted
-    and printed.
+    INJURY_OVERRIDES entry governs: the games where absence.baseline_applies
+    is False, the engine's own test, per player and GAME (out_weeks, the
+    return week, an out_from inside the week). An entry's ruled-out games are
+    certain misses and the rest of its weeks run no baseline, so either way
+    those games say nothing about the chain -- one new entry could fail a
+    correct engine. Since RB5 (Nick 12-09) a return week's games after the
+    return date run the baseline: they are ordinary games here, counted.
+    The history band is unchanged (history has no entries), and the excluded
+    games are counted and printed.
 """
 from __future__ import annotations
 
@@ -158,9 +160,9 @@ def simulated(data, team_projections, weeks, injury_statuses, draws,
     """The engine's per-game miss rate over `weeks`, from the same draws a
     week matrix reads. {"games", "missed" (expected), "rate", "by_manager",
     "unprojected_games", "excluded_games"} -- rate over rostered players with
-    a projection. exclude_governed: leave out every game in a week an
-    INJURY_OVERRIDES entry governs for that player (absence.override_governs),
-    counted in excluded_games (the per-week check; the weeks 1-15 gate counts
+    a projection. exclude_governed: leave out every game an INJURY_OVERRIDES
+    entry governs for that player (absence.baseline_applies False; per game
+    since RB5), counted in excluded_games (the per-week check; the weeks 1-15 gate counts
     them as misses)."""
     from modules import absence
     from modules import simulator_betting as sb
@@ -178,8 +180,6 @@ def simulated(data, team_projections, weeks, injury_statuses, draws,
         plan = sb._week_plan(data, team_projections, wd, managers)
         for m in managers:
             planned = {(d, e[8]): e for d, es in plan[m] for e in es}
-            governs = {key: absence.override_governs(int(w), dates, p.out_weeks, p.return_week, p.out_from)
-                       for key, p in team_projections[m].players.items()}
             for d in dates:
                 playing = sb._playing_teams(data, d)
                 for key, p in team_projections[m].players.items():
@@ -188,13 +188,17 @@ def simulated(data, team_projections, weeks, injury_statuses, draws,
                     if (p.projected_fppg or 0) <= 0:
                         unprojected += 1
                         continue
+                    # RB5 (Nick 12-09): per game -- a return week's games after the
+                    # return date run the baseline, so they are ordinary planned games
+                    governed = not absence.baseline_applies(int(w), d, dates, p.out_weeks, p.return_week,
+                                                            p.return_date, p.out_from, player=key)
                     e = planned.get((d, key))
-                    if e is None and not governs[key]:
+                    if e is None and not governed:
                         raise ValueError(
                             f"{key} ({m}) has no plan entry on {d} (week {w}) and no INJURY_OVERRIDES "
                             "entry governs that week: the plan dropped him for a reason this check "
                             "does not know")
-                    if exclude_governed and governs[key]:
+                    if exclude_governed and governed:
                         excluded += 1
                         continue
                     if e is None:                     # an override rules him out
