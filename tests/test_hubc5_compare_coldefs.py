@@ -326,7 +326,7 @@ setTimeout(() => {
 def test_compares_parts_open_together_join_in_order_and_run_the_latest_show():
     js = page.script()
     src = _js_between(js, "var CMP=null,", "function mk(")
-    r = subprocess.run(["node", "-e", CMP_RUN], input=src, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", "-e", CMP_RUN], input=src, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
     assert o["pending"] == "p" and o["ranBefore"] == 0                 # opening (the tap sweep waits); nothing drawn
@@ -387,7 +387,7 @@ setTimeout(() => {
 def test_a_popover_opened_before_the_definitions_land_says_opening_then_fills_in():
     js = page.script()
     src = _js_between(js, "var COLDEFS=null,", "document.addEventListener('click',function(e){\n  var b=e.target")
-    r = subprocess.run(["node", "-e", COL_RUN], input=src, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(["node", "-e", COL_RUN], input=src, capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
     assert o["defsBefore"] is None                                    # not cached as empty
