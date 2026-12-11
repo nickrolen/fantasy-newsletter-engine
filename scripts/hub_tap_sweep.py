@@ -269,6 +269,10 @@ def wait_ready(page):
         // HUB-C: a Players table in several parts (data-parts): the Simple table on the screen's
         // first show, a Detailed group on its chip -- waited for until it is in
         const q=[...s.querySelectorAll('[data-parts]')].filter(x=>!x.closest('[hidden]') && x.getAttribute('data-loaded')!=='1');
+        // HUB-C5: the column definitions (fetched after unlock) in before any popover is checked, and
+        // Compare's rows in (its data rides in the pick list's parts)
+        if(document.querySelector('[data-coldefs]')) return false;
+        if(s.querySelector('#cmp-rows > .v2-part-load')) return false;
         return p.length===0 && q.length===0; }""", timeout=8000)
     page.wait_for_timeout(120)
 

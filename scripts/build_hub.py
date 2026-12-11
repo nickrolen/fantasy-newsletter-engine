@@ -438,6 +438,9 @@ def run_v2_publish(base_path=".", *, preview_only: bool = False, state=None, out
     if r.get("first_visit_bytes") is not None:        # HUB-C: the fonts are their own files
         echo(f"  first visit (index.html + the font files): {r['first_visit_bytes']:,} bytes; "
              f"a repeat visit (fonts cached): {r['repeat_visit_bytes']:,}")
+    if r.get("compare_parts") is not None:            # HUB-C5: two more blocks out of the first load
+        echo(f"  Compare parts: " + (", ".join(f"{k} {n:,}" for k, n in r["compare_parts"].items()) or "none")
+             + f"; column definitions part: {r['coldefs_part']:,}")
     if r["over_cap"]:
         echo(f"  lazy files over {r['lazy_cap_bytes']:,} bytes: {r['over_cap']}")
     echo(f"Plaintext scan: {r['terms']} terms, no hits"

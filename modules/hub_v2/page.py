@@ -1403,15 +1403,27 @@ def render(vm: dict, *, cards: dict = None) -> str:
         o.append(pst.templates(vm))                # TS2: Team > Stats' frames and chips, the same way
         o.append(pfo.templates(vm))                # FO1: each team's Front office, the same way
         o.append(bx_tpl)                           # BX1: the box score and the week picker's weeks
-    # 5d1 s.5: every column's definition, once (the header popovers read it)
-    from .infotips import columns_flat
-    cdefs = json.dumps(columns_flat(), separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
-    o.append(f'<script type="application/json" id="v2-coldefs">{cdefs}</script>')
+    # 5d1 s.5: every column's definition, once (the header popovers read it). HUB-C5: published, a
+    # lazy part (publish.coldefs_files), fetched right after unlock (the page's colLoad)
+    if vm.get("coldefs_ref") is not None:
+        o.append(f"<div data-coldefs data-part='{clean(json.dumps(vm['coldefs_ref'], separators=(',', ':')))}' "
+                 "hidden></div>")
+    else:
+        o.append(coldefs_html())
     if cards is not None:
         blob = json.dumps(cards, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
         o.append(f'<script type="application/json" id="v2-cards">{blob}</script>')
     o.append(f"<script>{script()}</script></body></html>")
     return "\n".join(o)
+
+
+def coldefs_html() -> str:
+    """5d1 s.5: every column's definition, once (#v2-coldefs, infotips.columns_flat; the header
+    popovers read it): inline in the preview; published (HUB-C5), this exactly, as one lazy part
+    (publish.coldefs_files) that the page puts where its placeholder was."""
+    from .infotips import columns_flat
+    cdefs = json.dumps(columns_flat(), separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
+    return f'<script type="application/json" id="v2-coldefs">{cdefs}</script>'
 
 
 def strip_script_comments(html: str) -> str:
@@ -1542,16 +1554,33 @@ document.addEventListener('click',function(e){
 // with the current direction: sorting moves inside the popover. It is placed
 // like an InfoTip (placePop: inside the screen), and a tap elsewhere, Escape
 // or a second tap on the header closes it.
-var COLDEFS=null,COLPOP=null,colFor=null,colPass=false;
-function colDefs(){if(!COLDEFS){var e=document.getElementById('v2-coldefs');COLDEFS=e?JSON.parse(e.textContent):{};}
-  return COLDEFS;}
+// HUB-C5: published, the definitions are a lazy part ([data-coldefs]) fetched right after unlock
+// (colLoad), so a popover normally never waits; one opened before it lands says "Opening..." and
+// fills in when it does (null from colDefs: not in yet).
+var COLDEFS=null,COLPOP=null,colFor=null,colPass=false,colWait=false;
+function colDefs(){if(!COLDEFS){var e=document.getElementById('v2-coldefs');if(!e){return null;}
+  COLDEFS=JSON.parse(e.textContent);}return COLDEFS;}
+var COLFAIL='This part could not be opened. Reload the page.';
+function colLoad(){
+  var el=document.querySelector('[data-coldefs]');
+  if(!el||colWait||!window.HUB||!window.HUB.part){return;}
+  colWait=true;
+  window.HUB.part(JSON.parse(el.getAttribute('data-part'))).then(function(p){
+    el.outerHTML=p.html;colWait=false;if(colFor){colOpen(colFor);}},
+    function(){colWait=false;if(colFor){placePop(colFor,colNote(COLFAIL));}});
+}
+setTimeout(colLoad,0);
+function colNote(t){var box=colBox();box.textContent='';box.appendChild(mk('span','',t));return box;}
 function colBox(){if(!COLPOP){COLPOP=document.createElement('div');COLPOP.className='lh-info__pop v2-colpop';
   COLPOP.id='v2-colpop';COLPOP.setAttribute('role','dialog');COLPOP.hidden=true;hub.appendChild(COLPOP);}return COLPOP;}
 function colDir(btn){var th=btn.closest('th'),s=th?th.getAttribute('aria-sort'):null;
   return s==='descending'?'Sorted \u25be':(s==='ascending'?'Sorted \u25b4':'Not sorted by this');}
 function colClose(){if(COLPOP){COLPOP.hidden=true;}if(colFor){colFor.setAttribute('aria-expanded','false');colFor=null;}}
 function colOpen(btn){
-  var d=colDefs()[btn.getAttribute('data-colh')];if(!d){return;}
+  var D=colDefs();
+  if(!D){colLoad();var nb=colNote(colWait?'Opening\u2026':COLFAIL);
+    nb.hidden=false;colFor=btn;btn.setAttribute('aria-expanded','true');placePop(btn,nb);return;}
+  var d=D[btn.getAttribute('data-colh')];if(!d){return;}
   var box=colBox();box.textContent='';box.appendChild(mk('b','',d[0]));box.appendChild(mk('span','',d[1]));
   if(btn.hasAttribute('data-sort')||btn.hasAttribute('data-psort')){
     var row=mk('span','v2-colsort'),sb=mk('button','v2-btn v2-colsort-b','Sort'),st=mk('span','v2-colsort-st',colDir(btn));
@@ -1893,8 +1922,30 @@ function plSort(key,tbl){
 }
 // Compare: the better value in a row is the one whose ENGINE order key is
 // larger; a missing key (null) wins nothing, and Age's keys are all null
-var CMP=null,cmpA='';
-function cmpData(){if(!CMP){CMP=JSON.parse(document.getElementById('v2-cmp').textContent);}return CMP;}
+var CMP=null,cmpA='',cmpWait=null,cmpSeq=0;
+function cmpData(){if(!CMP){var e=document.getElementById('v2-cmp');if(e){CMP=JSON.parse(e.textContent);}}return CMP;}
+// HUB-C5: published, the pick list and Compare's data ride in lazy parts ([data-cmppick], its
+// data-parts in the list's order), opened on Compare's first show and joined as a Players table's
+// are: the buttons go where the placeholder was; the data blocks (data-cmp) are read, then lifted
+// out. cmpReady(fn): fn at once when the data is in (always, in the preview), else when it lands;
+// only the latest call's fn runs (a later Compare screen replaces an earlier one's wait).
+function cmpReady(fn){
+  var n=++cmpSeq,run=function(){if(n===cmpSeq){fn();}};
+  if(cmpData()){run();return;}
+  var el=document.querySelector('[data-cmppick]');
+  if(!el||!window.HUB||!window.HUB.part){return;}
+  if(cmpWait){cmpWait.push(run);return;}
+  cmpWait=[run];el.setAttribute('data-loaded','p');
+  Promise.all(JSON.parse(el.getAttribute('data-parts')).map(function(r){return window.HUB.part(r);})).then(function(ps){
+    var t=document.createElement('template');t.innerHTML=ps.map(function(p){return p.html;}).join('');
+    var bs=t.content.querySelectorAll('script[data-cmp]'),D={rows:{}};
+    for(var i=0;i<bs.length;i++){var o=JSON.parse(bs[i].textContent);
+      if(o.labels){D.labels=o.labels;D.keys=o.keys;}for(var k in o.rows){D.rows[k]=o.rows[k];}bs[i].remove();}
+    CMP=D;el.replaceWith(t.content);var w=cmpWait;cmpWait=null;for(var j=0;j<w.length;j++){w[j]();}},
+    function(){cmpWait=null;el.setAttribute('data-loaded','1');
+      var m='<p class="v2-card-load">This part could not be opened. Reload the page.</p>';el.innerHTML=m;
+      var rs=document.getElementById('cmp-rows');if(rs){rs.innerHTML=m;}});
+}
 function mk(tag,cls,text){var e=document.createElement(tag);if(cls){e.className=cls;}if(text!==undefined){e.textContent=text;}return e;}
 var RING='<svg width="56" height="56" viewBox="0 0 56 56" role="img"><circle class="lh-ring__track" cx="28" cy="28" r="22" '+
   'fill="none" stroke-width="5"/><circle class="lh-ring__arc" cx="28" cy="28" r="22" fill="none" stroke-width="5" '+
@@ -1918,7 +1969,7 @@ function cmpSide(p,key,right){
     if(p.arch_preview){a.appendChild(mk('span','v2-preview','Preview'));}s.appendChild(a);}
   return s;
 }
-function showCompare(a,b){
+function showCompare(a,b){cmpReady(function(){
   var D=cmpData(),A=D.rows[a],B=D.rows[b],hero=document.getElementById('cmp-hero'),rows=document.getElementById('cmp-rows');
   hero.textContent='';rows.textContent='';
   if(!A||!B){rows.appendChild(mk('p','v2-p','One of these players is not in the hub any more.'));return;}
@@ -1934,11 +1985,11 @@ function showCompare(a,b){
     r.appendChild(lb);
     r.appendChild(mk('span','v2-cmp-v'+(yw?' v2-win':''),y.t));rows.appendChild(r);
   }
-}
+});}
 function showPick(a){
-  cmpA=a;var A=cmpData().rows[a];
-  document.getElementById('cmp-a-name').textContent=A?A.name:'';
-  var inp=document.getElementById('cmp-search');inp.value='';pickFilter();
+  cmpA=a;var inp=document.getElementById('cmp-search');inp.value='';
+  cmpReady(function(){var A=cmpData().rows[a];document.getElementById('cmp-a-name').textContent=A?A.name:'';
+    pickFilter();});
 }
 function pickFilter(){
   var q=fq(document.getElementById('cmp-search').value),bs=document.querySelectorAll('.v2-pick');

@@ -379,7 +379,12 @@ def card_screen(vm: dict) -> str:
 
 
 def compare_screens(vm: dict) -> str:
+    """The two Compare screens. Inline in the preview: the pick list and Compare's data (#v2-cmp).
+    HUB-C5: published, both ride in Compare's lazy parts (publish.compare_files; vm players
+    "cmp_parts"): the pick list holds a placeholder (data-cmppick, its data-parts) and the compare
+    screen's rows say "Opening..." until the page's cmpReady has them in."""
     pv = vm["players"]
+    refs = pv.get("cmp_parts")
     o = ['<section class="v2-screen" data-route="compare-pick" data-detail="1" hidden>'
          f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
          '<span class="lh-meta">Compare</span></div><div class="v2-stack">'
@@ -387,20 +392,44 @@ def compare_screens(vm: dict) -> str:
          f'<label class="v2-search">{SEARCH}<input type="search" id="cmp-search" autocomplete="off" '
          'placeholder="Search for a player" aria-label="Search for the second player"></label>'
          '<section class="lh-card v2-list" id="cmp-pick">']
-    for r in pv["pick"]:
-        o.append(f'<button type="button" class="v2-pick" data-pick="{clean(r["key"])}" data-q="{clean(r["data"]["q"])}">'
-                 f'<span class="v2-minw"><span class="lh-name">{clean(r["name"])}</span>'
-                 f'<span class="lh-sub">{clean(r["chip"]["team"])} &middot; {clean(r["meta"])}</span></span>'
-                 f'<span class="lh-ovr">{clean(r["ovr"])}</span></button>')
+    if refs is not None:                          # HUB-C5: published, the list is lazy (cmpReady opens it)
+        o.append(f"<div data-cmppick data-parts='{_refs_attr(refs)}'>"
+                 '<p class="v2-part-load">Opening&hellip;</p></div>')
+    else:
+        o.append(pick_html(pv["pick"]))
     o.append('</section></div></section>')
     o.append('<section class="v2-screen" data-route="compare" data-detail="1" hidden>'
              f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
              '<span class="lh-meta">Compare</span></div><div class="v2-stack"><section class="lh-hero">'
-             '<div class="v2-cmp-hero" id="cmp-hero"></div></section><section class="lh-card" id="cmp-rows"></section>'
+             '<div class="v2-cmp-hero" id="cmp-hero"></div></section><section class="lh-card" id="cmp-rows">'
+             + ('<p class="v2-part-load">Opening&hellip;</p>' if refs is not None else "") + '</section>'
              '<div class="lh-table-note">Bold: the better value in each row.</div></div></section>')   # HC1 P7
-    blob = pv["cmp_json"].replace("</", "<\\/")
-    o.append(f'<script type="application/json" id="v2-cmp">{blob}</script>')
+    if refs is None:
+        blob = pv["cmp_json"].replace("</", "<\\/")
+        o.append(f'<script type="application/json" id="v2-cmp">{blob}</script>')
     return "".join(o)
+
+
+def pick_html(rows: list) -> str:
+    """Compare's pick list: one button a player (vm players "pick", in its order). Inline in the
+    preview; published (HUB-C5), in Compare's lazy parts, byte for byte the same buttons."""
+    return "".join(
+        f'<button type="button" class="v2-pick" data-pick="{clean(r["key"])}" data-q="{clean(r["data"]["q"])}">'
+        f'<span class="v2-minw"><span class="lh-name">{clean(r["name"])}</span>'
+        f'<span class="lh-sub">{clean(r["chip"]["team"])} &middot; {clean(r["meta"])}</span></span>'
+        f'<span class="lh-ovr">{clean(r["ovr"])}</span></button>' for r in rows)
+
+
+def compare_part_html(rows: list, cmp: dict, first: bool) -> str:
+    """HUB-C5: one of Compare's lazy parts -- the pick buttons of rows (pick_html), then their
+    Compare data as a JSON data block (data-cmp: {"rows"}, the first part also "labels" and "keys";
+    cmp is the preview's #v2-cmp object). The page reads the blocks and lifts them out, so the
+    pick list's DOM is the preview's. Only joins: every value is the view model's."""
+    import json as _json
+    obj = {"labels": cmp["labels"], "keys": cmp["keys"]} if first else {}
+    obj["rows"] = {r["key"]: cmp["rows"][r["key"]] for r in rows}
+    blob = _json.dumps(obj, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
+    return pick_html(rows) + f'<script type="application/json" data-cmp>{blob}</script>'
 
 
 # =============================================================================

@@ -257,7 +257,8 @@ def test_every_lazy_part_decrypts_by_its_content_and_every_file_is_reached(tmp_p
                                            + len(rep["build"]["players_parts"])            # 5d2: Players groups,
                                            + len(rep["build"]["market_range_parts"])            # Market ranges,
                                            + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team,
-                                           + rep["build"]["box_parts"]["files"]) and n_seasons   # BX1: box, weeks
+                                           + rep["build"]["box_parts"]["files"]                 # BX1: box, weeks
+                                           + len(rep["build"]["compare_parts"]) + 1) and n_seasons   # HUB-C5
     assert rep["opened"]["screens"] == len(rep["build"]["screen_parts"]) > 0
     assert rep["opened"]["issues"] == 1 and not rep["orphans"]
     assert rep["scan"]["control"] and rep["routes"]["unresolved"] == []
@@ -465,11 +466,14 @@ def test_in_jsdom_the_new_shell_opens_says_wrong_passphrase_and_names_an_old_bro
 def test_in_jsdom_compare_keeps_its_data_once_published(synth_published):
     """The shell's mount re-created every <script> as code: Compare's data block
     (type application/json, id v2-cmp) lost its id and threw. The v2 shell
-    leaves data blocks as they are."""
+    leaves data blocks as they are. HUB-C5: published, Compare's data rides in
+    its lazy parts (the pick list's data-parts), opened on the screen's show."""
+    import html as _h
     out, p = synth_published
     page = pc.open_page((out / "index.html").read_text(encoding="utf-8"), PASS)["page"]
-    data = json.loads(re.search(r'<script type="application/json" id="v2-cmp">(.*?)</script>', page, re.S).group(1))
-    keys = sorted(data["rows"])[:2]
+    assert 'id="v2-cmp"' not in page
+    refs = json.loads(_h.unescape(re.search(r"data-cmppick data-parts='([^']*)'", page).group(1)))
+    keys = sorted(re.findall(r'data-pick="([^"]+)"', "".join(pc.open_part(out, r)["html"] for r in refs)))[:2]
     r = _shell(out, {"hash": f"#/players/compare/{keys[0]}/{keys[1]}"})
     assert r["mounted"] and r["screen"] == ["compare"] and r["cmp_rows"] > 0 and r["errors"] == [], json.dumps(r)
 

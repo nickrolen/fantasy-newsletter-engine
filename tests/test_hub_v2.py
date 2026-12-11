@@ -629,7 +629,9 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
         + len(rep["players_parts"]) + len(rep["market_range_parts"])    # 5d2: Players groups, Market ranges
         + len(rep["advice_team_parts"])                                 # AR1: each team's Advice page
         + rep["stats_parts"]["files"]                                   # TS2: Team > Stats' frames and chips
-        + rep["box_parts"]["files"])                                    # BX1: the box score and the past weeks
+        + rep["box_parts"]["files"]                                     # BX1: the box score and the past weeks
+        + len(rep["compare_parts"]) + 1)                                # HUB-C5: Compare's parts, the definitions
+    assert rep["compare_parts"] and rep["coldefs_part"]
     assert rep["files"][1] == f"issues/{e['enc']}"
     assert (out / "issues" / e["enc"]).read_bytes() == (tmp_path / "output" / "hub_archive" / e["enc"]).read_bytes()
     assert all(re.fullmatch(r"parts/[0-9a-f]{16}\.enc", f) for f in rep["files"][2:])

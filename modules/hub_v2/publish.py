@@ -85,6 +85,15 @@ screen changes; only how the bytes travel --
     the page script without its comment lines and indents (page.
         strip_script_comments)
 
+HUB-C5 (12-10; Nick, 3:50 PM: "Do it now."): two more data blocks leave the
+first load, nothing on any screen changes --
+    Compare's pick list and its data (compare_files: page_players.
+        compare_part_html), opened on Compare's first show (the page's
+        cmpReady), in the fewest parts of at most PLAYERS_PART_BYTES (split_items)
+    every column's definition (coldefs_files: page.coldefs_html), one part
+        fetched right after unlock (the page's colLoad); a header popover
+        opened before it lands says "Opening..." and fills in when it does
+
 An ARCHETYPE PREVIEW (build_hub.py --v2 --archetype-preview) is never built in
 publish mode: build() refuses a payload that carries one.
 """
@@ -364,6 +373,63 @@ def split_rows(html: str, limit: int = None) -> list:
     raise V2PublishError(f"a table no cut between its rows brings under {limit:,} bytes a part")
 
 
+def split_items(items: list, html_of, limit: int = None) -> list:
+    """HUB-C5: split_rows' rule for a lazy piece built item by item (Compare's
+    players): [html_of(chunk, first)] for the fewest chunks, cut into equal
+    counts in the items' order, each piece's part served within limit. A
+    single item over the limit: V2PublishError. limit: default
+    PLAYERS_PART_BYTES (read at the call)."""
+    limit = PLAYERS_PART_BYTES if limit is None else limit
+    n = len(items)
+    for k in range(1, n + 1):
+        at = [(j * n) // k for j in range(k + 1)]
+        pieces = [html_of(items[a:b], j == 0) for j, (a, b) in enumerate(zip(at, at[1:]))]
+        if all(sealed_bytes(x) <= limit for x in pieces):
+            return pieces
+    raise V2PublishError(f"a list no cut between its items brings under {limit:,} bytes a part")
+
+
+def compare_files(vm: dict, root_key: bytes, terms=()) -> tuple:
+    """HUB-C5: ({relative path: bytes}, [ref, ...] or None, {part name:
+    bytes}) -- Compare's pick list and its data (the preview's #v2-cmp), as
+    page_players.compare_part_html pieces cut by split_items (in the list's
+    order; the page opens them together on Compare's first show). Part names:
+    "compare", then "compare#2"... The pick list and the data must name the
+    same players in the same order (they are built together: view.players)."""
+    import hashlib
+    from .. import hub_crypto, hub_cards
+    from . import page_players
+    pv = vm.get("players") or {}
+    rows = pv.get("pick") or []
+    if not rows or not pv.get("cmp_json"):
+        return {}, None, {}
+    cmp = json.loads(pv["cmp_json"])
+    if list(cmp["rows"]) != [r["key"] for r in rows]:
+        raise V2PublishError("Compare's data and its pick list name different players")
+    K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
+    files, refs, sizes = {}, [], {}
+    for n, piece in enumerate(split_items(rows, lambda chunk, first: page_players.compare_part_html(chunk, cmp, first))):
+        k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": piece}), terms)
+        rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+        files[rel] = blob
+        refs.append({"file": rel, "key": hub_crypto.b64(k)})
+        sizes["compare" if n == 0 else f"compare#{n + 1}"] = len(blob)
+    return files, refs, sizes
+
+
+def coldefs_files(root_key: bytes, terms=()) -> tuple:
+    """HUB-C5: ({relative path: bytes}, ref, bytes) -- every column's
+    definition (page.coldefs_html, the preview's #v2-coldefs exactly), one
+    part, fetched right after unlock (the page's colLoad)."""
+    import hashlib
+    from .. import hub_crypto, hub_cards
+    from . import page as _page
+    K = hub_crypto.subkey(root_key, hub_crypto.CARDS_INFO)
+    k, blob = hub_crypto.seal_by_content(K, hub_cards._gz({"html": _page.coldefs_html()}), terms)
+    rel = f"{PART_DIR}/{hashlib.sha256(blob).hexdigest()[:16]}.enc"
+    return {rel: blob}, {"file": rel, "key": hub_crypto.b64(k)}, len(blob)
+
+
 def players_files(vm: dict, root_key: bytes, terms=()) -> tuple:
     """5d2 s.3: ({relative path: bytes}, {group: [ref, ...]}, {part name:
     bytes}) -- each of the Players tab's Detailed groups (page_players.
@@ -612,6 +678,8 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
         tsfiles, tsrefs, tsrep = stats_files(vm, root, terms)              # TS2
         bxfiles, bxrep = box_files(vm, root, terms)                         # BX1
         fofiles, forefs, forep = front_files(vm, root, terms)               # FO1
+        cmfiles, cmrefs, cmsizes = compare_files(vm, root, terms)          # HUB-C5
+        cdfiles, cdref, cdsize = coldefs_files(root, terms)                # HUB-C5
     except hub_crypto.SealExhausted as e:
         raise hub_publish.PlaintextLeak(str(e)) from None
     for tp in vm.get("team_pages") or []:          # 5b: the full picture rides on the 72 TeamMark
@@ -623,6 +691,8 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
         vm["market"]["parts"] = mrefs
     vm["league"]["parts"] = lrefs
     vm["players"]["parts"] = plrefs
+    vm["players"]["cmp_parts"] = cmrefs           # HUB-C5: Compare's pick list and data (None: inline)
+    vm["coldefs_ref"] = cdref                     # HUB-C5: the column definitions
     vm["league"]["history"] = None                # never in the page itself: only its encrypted files
     vm["league"]["awards_html"] = None            # 4c5: nor the Awards segment
     vm["league"]["money_html"] = None             # MV1: nor the Money segment
@@ -647,6 +717,8 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     cfiles.update(tsfiles)
     cfiles.update(bxfiles)
     cfiles.update(fofiles)
+    cfiles.update(cmfiles)                        # HUB-C5
+    cfiles.update(cdfiles)
     cfiles.update(ffiles)                         # HUB-C: fonts/<sha16>.woff2 and fonts/OFL.txt
     if cards is not None:
         try:
@@ -690,6 +762,7 @@ def build(base, payload: dict, passphrase: str, *, salt: bytes, out_dir=None, it
     font_bytes = sum(sizes[f] for f in fonts_served)
     return {"dir": str(out), "files": scan["files"], "sizes": sizes, "terms": len(terms), "reseals": attempt - 1,
             "gzip": gz, "live": live, "card_files": crep, "league_parts": lrep, "players_parts": plsizes,
+            "compare_parts": cmsizes, "coldefs_part": cdsize,                                 # HUB-C5
             "picture_parts": {m: (out / r["file"]).stat().st_size for m, r in prefs.items()},
             "market_parts": {k: (out / r["file"]).stat().st_size for k, r in mrefs.items() if k not in ("ranges", "advice")},
             "market_range_parts": {k: (out / r["file"]).stat().st_size for k, r in (mrefs.get("ranges") or {}).items()},

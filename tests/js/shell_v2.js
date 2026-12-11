@@ -66,6 +66,11 @@ async function until(fn, ms = 15000) {
   out.mounted = !!w.HUB;
   out.msg = (d.getElementById('msg') || {}).textContent || '';
   if (w.HUB) {
+    // HUB-C5: the column definitions (fetched right after unlock) and, on the compare screen,
+    // Compare's data (its lazy parts) are in before anything is read
+    await until(() => !d.querySelector('[data-coldefs]'));
+    const cmpScr = d.querySelector('.v2-screen[data-route="compare"]');
+    if (cmpScr && !cmpScr.hidden) { await until(() => !d.querySelector('#cmp-rows > .v2-part-load')); }
     const vis = [...d.querySelectorAll('.v2-screen')].filter((s) => !s.hidden).map((s) => s.getAttribute('data-route'));
     out.screen = vis;
     out.hash = w.location.hash;

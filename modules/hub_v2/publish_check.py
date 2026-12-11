@@ -607,6 +607,8 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
             # HUB-C: the font files, and what a first and a repeat visit fetch
             "font_files": fcheck, "first_visit": rep.get("first_visit_bytes"),
             "repeat_visit": rep.get("repeat_visit_bytes"), "players_parts": rep.get("players_parts") or {},
+            # HUB-C5: Compare's pick list and data, and the column definitions, out of the first load
+            "compare_parts": rep.get("compare_parts") or {}, "coldefs_part": rep.get("coldefs_part"),
             "largest_lazy": max(((n, f) for f, n in rep["sizes"].items()
                                  if f != "index.html" and not f.startswith(("issues/", "fonts/"))), default=(0, None)),
             "pictures": len(pictures or []), "picture_notes": list(picture_notes),
@@ -631,6 +633,8 @@ def summary(rep: dict) -> list:
              f"{rep['repeat_visit'] or rep['first_load']:,} bytes",
              f"  Players parts: " + ", ".join(f"{k} {n:,}" for k, n in rep["players_parts"].items())
              + f"; largest lazy file {rep['largest_lazy'][0]:,} B ({rep['largest_lazy'][1]})",
+             f"  Compare parts: " + (", ".join(f"{k} {n:,}" for k, n in rep["compare_parts"].items()) or "none")
+             + f"; column definitions part: " + (f"{rep['coldefs_part']:,}" if rep["coldefs_part"] else "none"),
              f"  routes: {len(rep['routes']['links'])} links, {len(rep['routes']['screens'])} screens, "
              f"{len(rep['routes']['unresolved'])} unresolved",
              f"  opened: {len(rep['opened']['parts'])} History/Awards parts (largest {g['parts']['largest']:,} B), "
