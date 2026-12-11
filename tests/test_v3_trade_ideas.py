@@ -277,6 +277,7 @@ def _helps_all(trade):
     return _res(trade, {trade.a: (0.03, 0.01, 0.01, 2.0), trade.b: (0.02, 0.02, 0.01, 2.0)})
 
 
+@pytest.mark.slow    # the whole screen on G2b's league: 8.1-8.9 s on Nick's 3.14 (12-11)
 def test_build_every_idea_passes_the_rules_and_is_g2s_own_card(league, monkeypatch):
     blob, seen, tw = _build(league, monkeypatch, _helps_all)
     assert blob["shortlist"] and seen
@@ -297,6 +298,7 @@ def test_build_every_idea_passes_the_rules_and_is_g2s_own_card(league, monkeypat
         assert len(names) == len(set(names))                     # no two ideas share a player
 
 
+@pytest.mark.slow    # the whole screen on G2b's league: 8.1-8.9 s on Nick's 3.14 (12-11)
 def test_build_drops_an_idea_that_helps_one_side_only(league, monkeypatch):
     one = lambda trade: _res(trade, {trade.a: (0.05, 0.05, 0.02, 5.0), trade.b: (-0.01, -0.01, -0.01, -3.0)})
     blob, seen, _tw_ = _build(league, monkeypatch, one, ns=_flat(league))
