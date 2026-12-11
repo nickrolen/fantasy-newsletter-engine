@@ -280,12 +280,19 @@ def move_border(a, b) -> str:
 
 
 def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callable,
-               base_day: Optional[Callable] = None) -> dict:
+               base_day: Optional[Callable] = None, earlier_label: Optional[str] = None) -> dict:
     """The base grid with a move applied: by_week {week: move_days rows for
     that week's grid days} (the same days, in order; each row carries its
     day_after Day). Returns {"weeks": [{"w", "label", "lead", "total",
     "change", "dir", "cells"}], "notes": [the explanation lines], "delta":
     {week: net starts}, "lo": {week: the sure starts with the move}}.
+
+    Nick 12-10 ("Name it, split the totals"): earlier_label names the steps the
+    move is priced after (a claim week's "Balanced's move", "the activation").
+    Given with base_day, a week whose change against the roster as it is differs
+    from the move's own net says both: "+1 starts (Balanced's move +1, this move
+    +0)", so the grid's total and the card's own "same starts" never look like a
+    contradiction.
 
     BN1 (Nick, 12-04): EVERY cell is the with-the-move cell, day_cell on the
     row's day_after (its starts, its "+N", its fill, its hole): the base cell
@@ -344,8 +351,11 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
         if base_day is not None and "lo" in wk and r0 != int(wk["lo"]):
             raise GridError(f"week {wk['w']}: the base days' starts {r0} are not the base grid's {wk['lo']}")
         ch = s0 - r0 if base_day is not None else net     # decision 1: against the grid shown
+        chg = f"{_signed(ch)} starts"
+        if base_day is not None and earlier_label and ch != net:     # Nick 12-10: the split
+            chg += f" ({earlier_label} {_signed(ch - net)}, this move {_signed(net)})"
         weeks.append({"w": wk["w"], "label": wk["label"], "lead": wk["lead"],
-                      "total": f"{rng(s0, s1)} starts", "change": f"{_signed(ch)} starts",
+                      "total": f"{rng(s0, s1)} starts", "change": chg,
                       "dir": "up" if ch > 0 else "down" if ch < 0 else "", "cells": cells})
     return {"weeks": weeks, "notes": merged_notes(changed, positions), "delta": delta, "lo": lo}
 

@@ -392,7 +392,8 @@ def test_a_hold_says_so_in_balanceds_place_and_an_activation_comes_first():
         adv["managers"]["Marcus"]["activation"] = {"back": [], "drops": [], "text": "Activate Some Returner from IL."}
     p = _view(act)["teams"]["Marcus"]["panes"]
     assert p["balanced"]["pre"] == "First: Activate Some Returner from IL." and p["next"]["pre"]
-    assert not p["week:9"]["pre"]                                           # a claim is on Balanced's roster
+    # a claim is on Balanced's roster; Nick 12-10 ("Name it, split the totals"): the pane names those steps
+    assert p["week:9"]["pre"].startswith("Each claim assumes Balanced\u2019s moves first: + ")
 
 
 def test_the_window_line_and_the_adds_line():
@@ -441,3 +442,25 @@ def test_chip_order_claim_line_and_availability():
     for w, t in own.items():
         if w < 9:
             assert t == "+0", (w, t)
+
+
+def test_a_claims_grid_names_balanceds_steps_and_its_split_adds_up():
+    """Nick 12-10 ("Name it, split the totals"): a claim is priced after Balanced's
+    steps; its grid's head names them, and a week whose change against the roster as
+    it is differs from the claim's own says both, and the two parts add up."""
+    import re
+    tv = _view()["teams"]["Marcus"]
+    claims = [mv for mv in tv["moves"].values() if mv.get("grid") and "first: + " in (mv.get("head") or "")]
+    assert claims, "no claim move priced after Balanced's steps in the AR1 world"
+    split = 0
+    for mv in claims:
+        assert mv["head"].startswith("Balanced’s move") and "then + " in mv["head"]
+        for w in mv["grid"]:
+            g = re.fullmatch(r"([+−−]?\d+) starts(?: \(Balanced’s moves? ([+−−]?\d+), this move ([+−−]?\d+)\))?",
+                             w["change"])
+            assert g, w["change"]
+            if g.group(2) is not None:
+                n = lambda t: int(t.replace("−", "-").replace("−", "-"))
+                assert n(g.group(1)) == n(g.group(2)) + n(g.group(3)) and n(g.group(2)) != 0
+                split += 1
+    assert split, "no week in the AR1 world shows the split"

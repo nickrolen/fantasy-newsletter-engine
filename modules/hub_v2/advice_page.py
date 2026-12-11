@@ -378,6 +378,14 @@ class Builder:
                            + (f" (IL: {x['to_il']})" if x.get("to_il") else "")
                            + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts)
         out["head"] = mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")
+        # Nick 12-10 ("Name it, split the totals"): the steps this move is priced after
+        steps = [x for x in earlier if x.get("add")]
+        if steps:
+            out["head"] = (("Balanced\u2019s move" if len(steps) == 1 else "Balanced\u2019s moves") + " first: "
+                           + DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
+                                      for x in steps) + f"{DOT}then " + out["head"])
+        elabel = (("Balanced\u2019s move" if len(steps) == 1 else "Balanced\u2019s moves") if steps
+                  else "the activation" if earlier else None)
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
         title = ({"label": "Title odds", "value": _pct(d.get("title_odds")),
                   "dir": "flat" if d.get("title_odds") is None else ("up" if d["title_odds"] > 0 else
@@ -388,7 +396,7 @@ class Builder:
             out["tiles"] = al.day_tiles(None, win, title)
             xs_all, delta = [], {}
         else:
-            mvw = gd.moved_view(base, by, self.positions, lambda d: self.src.day(m, d))
+            mvw = gd.moved_view(base, by, self.positions, lambda d: self.src.day(m, d), earlier_label=elabel)
             out["grid"], out["notes"] = mvw["weeks"], mvw["notes"]
             xs_all = [x for w in self.weeks for x in by[int(w["w"])]]
             out["tiles"] = al.day_tiles(_pts3(d, self.weeks, xs_all), win, title)
@@ -599,6 +607,12 @@ class Builder:
             p["adds"] = f"{left} week-{K - 1} add{'s' if left != 1 else ''} left"
             earlier = list(earlier0) + [_mv(d) for d in (self.latest["managers"][m].get("plan") or [])] \
                 if not cl.get("balanced_adds") == [] else list(earlier0)
+            steps = [x for x in earlier if x.get("add")]
+            if steps:                                    # Nick 12-10: name the steps the claims assume
+                p["pre"] = (("Each claim assumes Balanced\u2019s move first: " if len(steps) == 1
+                             else "Each claim assumes Balanced\u2019s moves first: ")
+                            + DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
+                                       for x in steps) + f"{DOT}joins {gd.dmd(self.eff)}")
             joins = date.fromisoformat(str(cl.get("joins") or self.wk[K][0].isoformat())[:10])
             self._rows(p, m, goal, opts, earlier, joins=joins, roster=f"claim:{K}", moves=moves,
                        budget=K - 1, left=left, claim=cl)
