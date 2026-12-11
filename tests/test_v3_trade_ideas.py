@@ -521,3 +521,64 @@ def test_real_state_the_screen_and_shortlist_read_only():
     blob = ti.build(ctx, rules=R, sims=20000, now=ctx.now, price_fn=rec)
     assert blob["screened"]["singles"] > 0 and len(seen) == len(blob["shortlist"]) <= R.max_priced
     assert hash_state.record() == before
+
+
+# -- Nick 12-11: the trade ideas run inside the nightly, right before the hub --------------------------------
+
+def test_trade_ideas_is_a_nightly_step_right_before_the_hub():
+    from modules import nightly
+    st = nightly.STEPS["nightly"]
+    assert st.index("trade_ideas") == st.index("hub") - 1
+    for mode, steps in nightly.STEPS.items():
+        if mode != "nightly":
+            assert "trade_ideas" not in steps, mode
+
+
+def test_the_workflow_no_longer_runs_trade_ideas_after_the_hub():
+    wf = (Path(__file__).resolve().parent.parent / "deploy" / "state-repo" / ".github" / "workflows"
+          / "run.yml").read_text(encoding="utf-8")
+    assert "scripts/trade_ideas.py" not in wf
+    assert "- name: Trade ideas (V3)" not in wf
+
+
+class _R:
+    def __init__(self, rc, out="", err=""):
+        self.returncode, self.stdout, self.stderr = rc, out, err
+
+
+def _bare_run(tmp_path):
+    from modules import nightly
+    r = nightly.Run.__new__(nightly.Run)
+    r.base, r.ctx = tmp_path, {}
+    return r
+
+
+def test_the_step_returns_the_scripts_summary_line(tmp_path, monkeypatch):
+    from modules import nightly
+    seen = {}
+
+    def fake(cmd, **kw):
+        seen["cmd"], seen["cwd"] = cmd, kw.get("cwd")
+        return _R(0, "screening\ntrade ideas: 6 ideas (4 trades kept of 12 shortlisted; …); wrote trade_ideas.json\n")
+    monkeypatch.setattr(nightly.subprocess, "run", fake)
+    r = _bare_run(tmp_path)
+    out = r.step_trade_ideas()
+    assert out.startswith("trade ideas: 6 ideas")
+    assert seen["cmd"][1:] == ["scripts/trade_ideas.py", "run"] and seen["cwd"] == str(tmp_path)
+    assert r.ctx["trade_ideas"]["error"] is None
+
+
+def test_the_step_is_soft_a_failure_or_timeout_never_raises(tmp_path, monkeypatch):
+    from modules import nightly
+    monkeypatch.setattr(nightly.subprocess, "run",
+                        lambda cmd, **kw: _R(1, "trade ideas: FAILED (ValueError); trade_ideas.json records it; 3 s\n"))
+    r = _bare_run(tmp_path)
+    out = r.step_trade_ideas()
+    assert out.startswith("FAILED (recorded, the run goes on): exit 1")
+    assert r.ctx["trade_ideas"]["error"].startswith("trade ideas: FAILED")
+
+    def boom(cmd, **kw):
+        raise nightly.subprocess.TimeoutExpired(cmd, nightly.STEP_TIMEOUT_S)
+    monkeypatch.setattr(nightly.subprocess, "run", boom)
+    r = _bare_run(tmp_path)
+    assert r.step_trade_ideas().startswith("FAILED (recorded, the run goes on): ran past")

@@ -106,6 +106,16 @@ s.2.4 and s.4 the design. The nightly run:
                    output/nba_top_night.json isn't last night's; for Home's
                    Last night only, so a failure is recorded (the "actuals"
                    block's "nba_top", NBA TOP GAMES FAILED) and never stops the run
+   8c trade_ideas  (nightly only; Nick 12-11) V3's trade ideas
+                   (scripts/trade_ideas.py run, a child process) right before
+                   the hub (after actuals: the ratings read them), so the
+                   night's ideas are on the hub it builds.
+                   Soft: a failure or a timeout is recorded on this step's
+                   line and never stops the run (the script writes the
+                   file's "error"; the hub then shows the still-current
+                   ideas or its one line). Was its own workflow step after
+                   the hub, which left the ideas off the hub until the next
+                   build.
    9 hub           hub_state.build, then build_hub (encrypted when
                    HUB_PASSPHRASE is set, --preview-only otherwise).
                    5a: config hub.version picks the hub that publishes
@@ -129,7 +139,8 @@ s.2.4 and s.4 the design. The nightly run:
                    with plain names and no card files, and is recorded (the
                    run's "cards" block, CARDS FAILED in the summary); the
                    page, the encryption and the plaintext scan still refuse
-   8b projlog      PC2 (before actuals: actuals stays right before the hub):
+   8b projlog      PC2 (before actuals: actuals stays right before the hub,
+                   or before 8c trade_ideas in the nightly):
                    modules/projection_log.step -- each tracked player's
                    projection for today's game (before the first tip; the
                    first run's kept), and once the weekly captures' for the
@@ -274,7 +285,8 @@ STEP_TIMEOUT_S = 900
 # it when advice.hub is on); not refresh_facts, not closing.
 STEPS = {
     "nightly": ("engine", "logs", "sync", "trade_block", "team_pictures", "settings", "schedule", "tags",
-                "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub", "nudges"),
+                "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals",
+                "trade_ideas", "hub", "nudges"),
     # Step 3a: the nightly path without the log pull; actuals stays right
     # before the hub, as in every mode that builds one (F1)
     "refresh": ("engine", "banked", "sync", "settings", "tags", "nba_report", "ledger", "line",
@@ -1624,6 +1636,31 @@ class Run:
                 lines.append(f"AWARDS HISTORY FAILED: {msg} -- the races miss those weeks until a run appends them")
         self.ctx["awards_lines"] = lines
         return rec
+
+    # -- 8c (nightly only; Nick 12-11): V3's trade ideas, right before the hub
+    def step_trade_ideas(self):
+        """scripts/trade_ideas.py run, as a child process, so the hub this run
+        builds shows tonight's ideas. Soft, like projlog: a non-zero exit or a
+        timeout is recorded on this step's line and the run goes on (the
+        script records an error in output/trade_ideas.json itself). Its log
+        line names no player or manager (counts and seconds only)."""
+        t0 = time.perf_counter()
+        cmd = [sys.executable, "scripts/trade_ideas.py", "run"]
+        try:
+            r = subprocess.run(cmd, cwd=str(self.base), capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env=child_env(), timeout=STEP_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            self.ctx["trade_ideas"] = {"error": f"ran past {STEP_TIMEOUT_S}s",
+                                       "seconds": round(time.perf_counter() - t0, 2)}
+            return f"FAILED (recorded, the run goes on): ran past {STEP_TIMEOUT_S}s"
+        lines = [ln for ln in (r.stdout or "").splitlines() if ln.startswith("trade ideas:")]
+        line = lines[-1] if lines else ""
+        self.ctx["trade_ideas"] = {"error": None if r.returncode == 0 else (line or f"exit {r.returncode}"),
+                                   "seconds": round(time.perf_counter() - t0, 2)}
+        if r.returncode != 0:
+            tail = " | ".join((r.stdout + "\n" + r.stderr).strip().splitlines()[-3:])
+            return f"FAILED (recorded, the run goes on): exit {r.returncode}: {tail}"
+        return line or "trade ideas: done (no summary line)"
 
     # -- (nightly, last; step 3b s.3): the O-past-3-games nudge
     def step_nudges(self):
