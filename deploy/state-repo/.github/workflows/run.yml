@@ -993,6 +993,9 @@ jobs:
       #    per game, deduped by title; the nightly closes those whose game is over
       - name: Open or close the NBA-report issues
         if: always() && steps.run.outcome == 'success' && (steps.run.outputs.nba_flags == 'true' || inputs.mode == 'nightly')
+        # 12-11: issues only; a GitHub API hiccup here (12-10's 503) must not turn a good run red. The next
+        # run's plan reconciles them (deduped by title), so nothing is lost.
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           ROWS: ${{ steps.before.outputs.rows }}
