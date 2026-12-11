@@ -72,7 +72,8 @@ const mviews = new Map();     // GM4: the Worker's view of each of his moves, by
 const moveEls = new Map();    // GM4: mid -> [card, box] on screen
 const mstoring = new Set();   // GM4: outcomes being stored
 let mpollT = null;
-let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first
+let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first; ID2: his flag cards too
+let draftsDrawn = false;      // ID2: the hub's "In your GM" link (#cards) opens the cards on the first draw
 let offers = [];              // T2: his trade offers, sent and received (the Worker's views), newest first
 let offersLive = false;       // T2: TRADES_LIVE is on for him (/offer_status)
 let opollT = null;
@@ -1095,10 +1096,12 @@ function drawDrafts(err = {}) {
   if (!box) return;
   const head = draftsSummary(drafts);
   if (!head) { box.hidden = true; box.textContent = ""; return; }
+  const first = !draftsDrawn;
+  draftsDrawn = true;
   const wasOpen = box.querySelector("details")?.open ?? false;
   box.textContent = "";
   const d = el("details", "dbox");
-  d.open = wasOpen;
+  d.open = wasOpen || (first && globalThis.location?.hash === "#cards");                               // ID2: the hub's link
   const sm = el("summary", "dsum", head);
   d.append(sm);
   const list = el("div", "dlist");
@@ -1115,9 +1118,14 @@ function draftEl(v, err) {
   const t = el("div");
   t.append(el("p", "ph", view.head));
   t.append(el("p", "dwho", view.player));
+  if (view.card === "flag") {                                                              // ID2: the flag's own words
+    if (view.why) t.append(el("p", "psm dflag", view.why));
+    if (view.cardNote) t.append(el("p", "psm", view.cardNote));
+  }
   if (view.line) t.append(el("p", "mv dline", view.line));
   if (view.when) t.append(el("p", "pwhen", view.when));
-  if (view.why) t.append(el("p", "psm", view.why));
+  if (view.card !== "flag" && view.why) t.append(el("p", "psm", view.why));
+  if (view.newsWhy) t.append(el("p", "psm", view.newsWhy));
   if (view.quote) t.append(el("p", "psm dq", `"${view.quote}"`));
   if (view.sources.length) {
     const sp = el("p", "psm dsrc");
@@ -1133,6 +1141,18 @@ function draftEl(v, err) {
   }
   if (view.reason) t.append(el("p", "preason", view.reason));
   if (view.note) t.append(el("p", "psm", view.note));
+  if (view.choices?.length) {                                // ID2: one Save per choice, its exact phone-entry line under it
+    const col = el("div", "dchs");
+    view.choices.forEach((c, k) => {
+      const x = el("button", k ? "btn sec dch" : "btn dch");
+      x.type = "button";
+      x.append(el("span", "dchl", c.label));
+      if (c.line) x.append(el("code", "dchc", c.line));
+      x.addEventListener("click", () => saveDraft(v, box, c.i));
+      col.append(x);
+    });
+    t.append(col);
+  }
   if (view.buttons.length) {
     const row = el("div", "pbtns");
     for (const b of view.buttons) {
@@ -1151,12 +1171,14 @@ function draftEl(v, err) {
 }
 
 // His Save: the receipt; the next run writes the entry through the phone path's checks (polled until it says Saved).
-async function saveDraft(v, box) {
+// ID2: on a flag card, the choice he tapped (its index; the Worker writes its stored line).
+async function saveDraft(v, box, choice) {
   if (!me) return;
   const who = me;
   for (const b of box.querySelectorAll("button")) b.disabled = true;
   try {
-    const r = await api("/draft_save", { manager: who.manager, token: who.token, move: v.id });
+    const r = await api("/draft_save", { manager: who.manager, token: who.token, move: v.id,
+      ...(Number.isInteger(choice) ? { choice } : {}) });
     if (me !== who) return;
     if (r.draft) drafts = drafts.map((x) => (x.id === v.id ? r.draft : x));
     drawDrafts();

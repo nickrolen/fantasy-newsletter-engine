@@ -78,6 +78,15 @@ checks, as Nick's phone issue -- with the receipt's time and "GM draft #K7Q2" as
 "Not saved: <the reason>". No group-chat post and no issue (an injury entry is Nick's own), only a NEEDS NICK
 one. It prices like a phone entry (not facts-only).
 
+ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md; Nick 12-11): A FLAG CARD. Every open flag on the
+hub's Home line is also a card in his GM (modules/flag_cards), with the flag's own choices; his Save on one choice
+is the same receipt (kind "injury"), its text the chosen line, and the receipt says it is a flag card ("card":
+"flag", its "key"). apply_injury takes the card's forms (injury_drafts.CARD_FORMS: a return date, a removal, a
+rest entry, its removal, a rest flag's "no entry") through the same injury_change and overrides.apply, `by`
+"GM card #K7Q2". "Keep it as is" (text flag_cards.KEEP_PREFIX + the player) writes no entry: it records the
+acknowledgement (injury_drafts.record_ack) that quiets the flag until it changes. A "no entry" and a Keep change
+no price ("facts_only"); every other choice prices like a phone entry.
+
 V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md; Nick 12-08): A TEAM STATUS. Every manager's GM offers
 "Set your team status to Rebuild?" (propose_status, no check job: modules/team_status is the rule, run
 here at the apply); his Save is a GM4 receipt of kind "status" whose text the Worker writes from HIS
@@ -397,8 +406,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
         return apply_journal(base, mid, code, m, text, at)
     if kind == "queue":                              # G3c: private until the window: no post
         return apply_queue(base, mid, code, m, text, at, now)
-    if kind == "injury":                             # ID1: his Save on a drafted injury entry
-        return apply_injury(base, mid, code, m, text, at, now)
+    if kind == "injury":                             # ID1: his Save on a drafted injury entry; ID2: a flag card
+        return apply_injury(base, mid, code, m, text, at, now, card=receipt.get("card"), key=receipt.get("key"))
     if kind == "status":                             # V5: his own team status
         return apply_status(base, mid, code, m, text, at)
     pb = str(receipt.get("post_body") or f"{m}: {text.split(':', 1)[-1].strip()}")
@@ -530,7 +539,13 @@ def injury_by(code: str) -> str:
     return f"GM draft #{code}"
 
 
-def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: datetime, now: datetime) -> dict:
+def card_by(code: str) -> str:
+    """ID2: the override-history row's `by` for a flag card's choice he saved (its idempotence key)."""
+    return f"GM card #{code}"
+
+
+def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: datetime, now: datetime,
+                 card: str = None, key: str = None) -> dict:
     """ID1: a drafted injury entry he saved, into config/INJURY_OVERRIDES.json through the phone path's own
     function (scripts/apply_entry.injury_change: overrides.py's add / out for season / set-return and their
     checks), then overrides.apply (the file and its history row, `by` "GM draft #K7Q2", the receipt's time).
@@ -539,30 +554,48 @@ def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: da
     history row's `by`. Never raises."""
     import importlib
     import sys
-    from . import injury_entries as ie, override_history as oh, phone_entries as pe
+    from . import flag_cards as fc, injury_drafts as idr, injury_entries as ie, override_history as oh
+    from . import phone_entries as pe
     from .data_loader import COMMISSIONER
     base = Path(base_path)
+    flag = card == "flag"
     out = {"job": mid, "code": code, "manager": manager, "kind": "injury", "injury": True,
            "at": at.isoformat(timespec="seconds"), "entry_id": None, "reason": None, "player": None, "cause": None,
-           "post": post_text(f"{manager}: drafted injury entry", code, at)}
+           "facts_only": False, "post": post_text(f"{manager}: {'flag card' if flag else 'drafted injury entry'}",
+                                                  code, at)}
     if not COMMISSIONER:
         return {**out, "verdict": "needs_nick", "reason": "the league config names no commissioner: nothing was written"}
     if manager != COMMISSIONER:
         return {**out, "verdict": "needs_nick",
                 "reason": f"only the commissioner saves drafted injury entries: this receipt is {manager}'s, and "
                           "nothing was written"}
+    if flag and fc.keep_player(text) is not None:     # ID2: "Keep it as is": no entry, the flag goes quiet
+        if not key:
+            return {**out, "verdict": "refused", "reason": "a Keep receipt carries its card's key: nothing was kept"}
+        try:
+            got = idr.record_ack(base, key, code, at)
+        except ValueError as e:
+            return {**out, "verdict": "refused", "reason": str(e)}
+        except Exception as e:                       # noqa: BLE001 -- Nick rules; never silent
+            return {**out, "verdict": "needs_nick",
+                    "reason": f"the engine failed while keeping it ({type(e).__name__}); nothing was written"}
+        return {**out, "verdict": got["verdict"], "player": got["player"], "action": "keep", "facts_only": True,
+                "cause": f"GM card #{code}: kept as is ({got['player']})"}
+    forms = idr.CARD_FORMS if flag else idr.ID1_FORMS
     try:
-        if any(r.get("by") == injury_by(code) for r in oh.read(base)):
+        if any(r.get("by") in (injury_by(code), card_by(code)) for r in oh.read(base)):
             return {**out, "verdict": "already"}
         p = pe.parse_title(text)
-        if p.get("kind") != "injury" or p.get("form") not in ("add", "season", "set-return"):
-            raise pe.TitleRefused("a drafted entry is a new injury entry or a return date")
+        if p.get("kind") != "injury" or p.get("form") not in forms:
+            raise pe.TitleRefused("a flag card's choice is a return date, a removal or a rest entry" if flag
+                                  else "a drafted entry is a new injury entry or a return date")
         sp = str(Path(__file__).resolve().parent.parent / "scripts")
         if sp not in sys.path:
             sys.path.insert(0, sp)
         ae = importlib.import_module("apply_entry")
         ov = importlib.import_module("overrides")
-        ch = ae.injury_change(base, p, created_at=at, now=now, by=injury_by(code), issue=None)
+        ch = ae.injury_change(base, p, created_at=at, now=now, by=card_by(code) if flag else injury_by(code),
+                              issue=None)
         ov.apply(base, ch)
     except (pe.TitleRefused, ie.EntryRefused) as e:
         return {**out, "verdict": "refused", "reason": _strip_forms(str(e).split("\n\n")[0])}
@@ -572,8 +605,9 @@ def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: da
     try:
         cause = pe.cause_of(ch["action"], ch["player"], ch["after"])
     except Exception:                                # noqa: BLE001 -- the entry is saved
-        cause = f"GM draft #{code}"
-    return {**out, "verdict": "applied", "player": ch["player"], "action": ch["action"], "cause": cause}
+        cause = card_by(code) if flag else injury_by(code)
+    return {**out, "verdict": "applied", "player": ch["player"], "action": ch["action"], "cause": cause,
+            "facts_only": ch["action"] == "rest-no-entry"}           # HF1: a "no entry" changes no price
 
 
 # =============================================================================

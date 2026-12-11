@@ -137,14 +137,14 @@ test("a draft is stored once as his card; a newer draft for a player supersedes 
   const a = draft();
   const [s, b] = await jsonOf(await push([a, draft({ player: "Beta Player", line: null, saveable: false,
     why_not: "No return date in the news yet: nothing to save.", return_text: "No return date in the news" })]));
-  assert.equal(s, 200); assert.deepEqual(b, { stored: 2, known: 0, superseded: 0 });
+  assert.equal(s, 200); assert.deepEqual(b, { stored: 2, known: 0, superseded: 0, closed: 0, renewed: 0 });
   const [r1, r2] = rows();
   assert.deepEqual([r1.kind, r1.state, r1.manager, r1.chat_id, r1.text], ["injury", "checked", "Marcus", null, a.line]);
   assert.equal(r2.text, "");
   assert.ok(r1.valid_until <= Math.floor(Date.now() / 1000) + DRAFT_MAX_DAYS * 86400);
-  assert.deepEqual((await jsonOf(await push([a])))[1], { stored: 0, known: 1, superseded: 0 });     // the same key again
+  assert.deepEqual((await jsonOf(await push([a])))[1], { stored: 0, known: 1, superseded: 0, closed: 0, renewed: 0 });     // the same key again
   assert.deepEqual((await jsonOf(await push([draft({ line: "Injury: Alpha Player left hamstring strain, back 12/27" })])))[1],
-    { stored: 1, known: 0, superseded: 1 });
+    { stored: 1, known: 0, superseded: 1, closed: 0, renewed: 0 });
   assert.equal(rows()[0].state, "expired"); assert.equal(rows()[0].reason, "A newer draft replaced it.");
   const far = draft({ valid_until: new Date(Date.now() + 30 * 86400e3).toISOString() });
   await push([far]);
@@ -250,7 +250,7 @@ test("his GM reads his open drafts; no other manager's prompt carries one", asyn
   const [nick, tyler] = seen.anthropic;
   assert.ok(nick.system[2].text.includes(SENTINEL) && !nick.system[2].cache_control);
   assert.ok(!nick.system[0].text.includes(SENTINEL) && !nick.system[1].text.includes(SENTINEL));
-  assert.ok(!JSON.stringify(tyler).includes(SENTINEL) && !JSON.stringify(tyler).includes("Drafted injury entries"));
+  assert.ok(!JSON.stringify(tyler).includes(SENTINEL) && !JSON.stringify(tyler).includes("Cards waiting for him"));   // ID2's head
   assert.match(draftsText([]), /none waiting\.$/);
 });
 
@@ -271,7 +271,7 @@ test("the card: Save / Cancel, nothing to save, saving, saved, refused, expired;
   assert.equal(draftCardView({ ...v, state: "needs_nick", reason: "only the commissioner" }).tone, "no");
   assert.equal(draftCardView({ ...v, expires: Date.now() / 1000 - 1 }).head, "Expired");
   assert.equal(draftsSummary([{ state: "checked" }, { state: "checked" }, { state: "confirmed" }]),
-    "Drafted injury entries · 2 waiting · 1 saving");
+    "Waiting for you · 2 · 1 saving");
   assert.equal(draftsSummary([]), null);
   assert.equal(sourceLabel({ url: "https://www.nba.com/news/x" }), "nba.com");
   assert.equal(safeUrl("http://x.com"), null);

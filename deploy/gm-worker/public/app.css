@@ -193,3 +193,9 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .dcard .dline{font-size:15px!important;word-break:break-word}
 .dcard .dq{font-style:italic}
 .dcard .dsrc a{color:var(--bluei);text-decoration:underline;min-height:24px;display:inline-block}
+/* ID2: a flag card's choices, one Save each, the exact phone-entry line under its name */
+.dcard .dflag{color:var(--ink2)}
+.dchs{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.dchs .dch{flex-direction:column;align-items:flex-start;white-space:normal;text-align:left;border-radius:12px;padding:8px 14px;gap:2px}
+.dchs .dchl{font-weight:800}
+.dchs .dchc{font:600 12px/1.3 ui-monospace,Menlo,Consolas,monospace;opacity:.85;word-break:break-word}

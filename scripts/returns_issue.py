@@ -62,8 +62,10 @@ def returns_block(runs_file: str, skip: int):
 
 
 def _all(block) -> list:
+    """Every flag the run lists, except (ID2) one Nick kept as is in his GM ("kept": the nightly's mark,
+    open_flags.mark_kept): not listed, so its issue closes the next night."""
     b = block or {}
-    return list(b.get("issues") or []) + list(b.get("rest_issues") or [])
+    return [i for i in list(b.get("issues") or []) + list(b.get("rest_issues") or []) if not i.get("kept")]
 
 
 def titles(block) -> list:

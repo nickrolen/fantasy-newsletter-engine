@@ -58,6 +58,12 @@ FLAGS ("flags", HF1, Nick 12-03): the flags the nightly raised as GitHub
 issues that are still unanswered (modules/open_flags.hub_view: the run's
 returns block, filtered against INJURY_OVERRIDES as it stands), for the line
 at the top of Home that only the commissioner's "I'm..." shows.
+ID2 (Nick 12-11): every open flag is also a card in his GM (modules/flag_cards);
+"in_gm" says the cards are on (injury_drafts mode and flag_cards both "on"), so
+each row can link to his GM beside its Copy buttons (nothing removed). A flag
+he kept as is in his GM is left out (open_flags.hub_view with ctx "flag_acks",
+the drafts record's acknowledgements, when the build passes them; else the
+run's own "kept" marks).
 
 No rule numbers in any string (Nick, 11-22). Both cards build SOFTLY
 (data.home_soft): a failure leaves {"error"} and the card says "Couldn't
@@ -338,8 +344,15 @@ def flags(ctx: dict) -> dict:
     from ..data_loader import COMMISSIONER
     if not COMMISSIONER:
         raise HomeError("config/league_config.json names no commissioner: nobody to show the flags to")
-    return dict(open_flags.hub_view(ctx.get("returns"), ctx.get("overrides_raw") or {}, ctx["today"]),
-                viewer=str(COMMISSIONER))
+    from .. import injury_drafts
+    try:
+        c = injury_drafts.config()
+        in_gm = c["mode"] == "on" and c["flag_cards"] == "on"
+    except injury_drafts.InjuryDraftsConfigError:
+        in_gm = False                                # no cards: the Copy buttons alone, as HF1
+    return dict(open_flags.hub_view(ctx.get("returns"), ctx.get("overrides_raw") or {}, ctx["today"],
+                                    acks=ctx.get("flag_acks")),
+                viewer=str(COMMISSIONER), in_gm=in_gm)
 
 
 def window(ctx: dict) -> dict:

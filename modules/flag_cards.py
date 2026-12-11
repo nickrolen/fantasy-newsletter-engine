@@ -1,0 +1,371 @@
+"""
+flag_cards.py -- ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md; Nick 12-11, 6:55 AM: "the guys who get
+flagged in the hub like this, just ALSO get injury cards for the GM as well, then I don't have to do anything but
+review cards in the morning"): EVERY OPEN FLAG ON THE HUB'S HOME LINE IS ALSO A CARD IN NICK'S GM.
+
+THE LIST: modules/open_flags.open_now -- the run's returns block with the answered flags and the kept ones left out:
+the same list the hub's line shows. Each nightly (modules/injury_drafts.run, after ID1's drafting), plan() gives every
+open flag a card, or keeps its open one (renewed: its valid_until moves on, so an open flag's card never lapses), and
+closes the card of a flag that closed ("No longer needed: ..."). The card carries the flag's key (open_flags.flag_key),
+which is how the card and the hub's row are the same flag.
+
+THE CARDS. Each choice is ONE PHONE-ENTRY LINE -- the flag's own entries (open_flags.entries, the Copy buttons' text)
+with the MM/DD filled -- or "Keep it as is". One Save each.
+  return-passed, rostered or a fetched free agent: ID1's news check (one call, inside the night's cap; the free agents
+      below the stash threshold are added to the pool for it). The card says what the news said: a date, or "No new
+      date in the news" with the sources it read, or that the news wasn't checked yet (the cap, a failed call).
+        Push to <the news date> | Push to his next game (<day>, from his team's schedule)   Injury: X back MM/DD
+        Remove the entry                                                                  Injury remove: X
+        Keep it as is                                                                     (no change; quiet)
+  return-passed, inert (on no roster and not in the fetched free agents: his entry moves no number): no news call.
+      "His entry affects nothing now (not on a roster)", plus a game the engine knows he played since (the NBA
+      report's Available/Probable, or a box score in the actuals). Choices: Remove it (first) | Keep it.
+  rest-flag: no call (the pattern is the data's own count). The flag's three: Every second night (Rest: X b2b) | Now
+      and then (Rest: X 1 in 4) | Not a pattern: stop asking (Rest: X no entry).
+  rest-review: Keep it (Rest: X <its shape> review MM/DD: the default review period from today) | Change it | Stop it.
+  rest-ofs: Remove it (Rest remove: X) | Keep it.
+"His next game" is his team's first game AFTER today in the NBA schedule file (real games only, no stand-ins): the
+flag fires because Yahoo still has him out today. Every line is pre-checked through the phone path's own checks
+(injury_drafts.precheck: writes nothing); a choice refused tonight is left off the card, and the record says why.
+
+KEEP IT AS IS writes no entry. Its receipt's text is KEEP_PREFIX + the player; gm_moves.apply_injury records an
+acknowledgement (injury_drafts.record_ack: the flag's key, the code, the time) in output/injury_drafts.json. A kept
+flag is QUIET -- no hub row (open_flags.hub_view with the acknowledgements), no card, and with the nightly patch no
+GitHub issue -- until its signature changes (a new return date, a new tag, another sat second night, ...). The
+acknowledgement is dropped the night its flag closes.
+
+THE CARD'S FIELDS (the record's; card_payload() is what the Worker stores): key (this card), card "flag", flag_kind,
+flag_key, subject ("injury" or "rest": a newer card supersedes an open one of the same player and subject), player,
+scope, owner, title, why (open_flags.why), news ({status, return_text, quote, reason, sources, confidence} or None),
+note, choices ([{label, line}] or [{label, keep: true}]), drafted_at, valid_until.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Optional
+
+KEEP_PREFIX = "Keep as is: "                 # a Keep receipt's text (not a phone entry: gm_moves.apply_injury)
+SUBJECTS = {"return-passed": "injury", "rest-flag": "rest", "rest-review": "rest", "rest-ofs": "rest"}
+TITLES = {"return-passed": "Return date passed", "rest-flag": "Rest pattern", "rest-review": "Rest entry to review",
+          "rest-ofs": "Rest entry, out for season"}
+DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+OPEN_STATES = ("checked", "confirmed")      # the Worker's: waiting, or being saved
+PLAYS = ("Available", "Probable")
+NO_LONGER = "No longer needed: "
+
+
+class FlagCardError(ValueError):
+    """A flag that can't become a card (named in the step's notes; never stops the other cards)."""
+
+
+# =============================================================================
+# small pieces
+# =============================================================================
+
+def keep_text(player: str) -> str:
+    return f"{KEEP_PREFIX}{player}"
+
+
+def keep_player(text) -> Optional[str]:
+    """The player of a Keep receipt's text, or None for any other text."""
+    t = str(text or "")
+    if not t.startswith(KEEP_PREFIX):
+        return None
+    return t[len(KEEP_PREFIX):].strip() or None
+
+
+def _fold(name) -> str:
+    from .move_ledger import _fold as f
+    return f(str(name))
+
+
+def day_text(d: date) -> str:
+    """"Sat 12-13"."""
+    return f"{DOW[d.weekday()]} {d.month:02d}-{d.day:02d}"
+
+
+def fill(line: str, d: date) -> str:
+    """The flag's entry with its MM/DD filled (the phone grammar's MM/DD)."""
+    if "MM/DD" not in line:
+        raise FlagCardError(f"no MM/DD to fill in {line!r}")
+    return line.replace("MM/DD", f"{d.month:02d}/{d.day:02d}")
+
+
+def team_dates(base) -> dict:
+    """{NBA team: sorted game dates}: the NBA schedule file's REAL games (no stand-ins)."""
+    from . import injury_entries as ie, nba_schedule as ns
+    return ie.team_games(ns.read_raw(ns.schedule_path(base)))
+
+
+def next_game(dates, today: date) -> Optional[date]:
+    """His team's first game after today, or None."""
+    later = sorted(d for d in (dates or ()) if d > today)
+    return later[0] if later else None
+
+
+def played_since(base, name: str, since: date, today: date) -> Optional[str]:
+    """What the engine knows of a game he played on or after `since` (before today): a box score in the actuals
+    cache, else the NBA report's Available/Probable for a game. None when it knows of none. SOFT: never raises."""
+    try:
+        from . import player_actuals as pa
+        f = _fold(name)
+        blob = pa.load(base, required=False) or {}
+        best = None
+        for rec in (blob.get("players") or {}).values():
+            if _fold(rec.get("name")) != f:
+                continue
+            for d, v in (rec.get("days") or {}).items():
+                dd = date.fromisoformat(d[:10])
+                if since <= dd < today and isinstance(v, list) and len(v) > 1 and (v[1] or 0) >= 1:
+                    best = max(best, dd) if best else dd
+        if best:
+            return f"He played {day_text(best)} (box score)."
+        from . import nba_injury_report as nr
+        seen = None
+        for r in nr.read_rows(base):
+            for e in r.get("entries") or []:
+                if _fold(e.get("player")) != f or str(e.get("status")) not in PLAYS:
+                    continue
+                g = date.fromisoformat(str(e.get("game_date"))[:10])
+                if since <= g < today and (seen is None or g > seen[0]):
+                    seen = (g, str(e.get("status")))
+        if seen:
+            return f"The NBA report listed him {seen[1]} for {day_text(seen[0])}."
+    except Exception:                                    # noqa: BLE001 -- a note only
+        return None
+    return None
+
+
+def card_key(flag_key: str, news_key, at: datetime) -> str:
+    return hashlib.sha256(json.dumps(["flag", flag_key, news_key, at.isoformat()]).encode()).hexdigest()[:12]
+
+
+def is_open(c: dict, now: datetime) -> bool:
+    """A card waiting (or being saved) on the Worker, as far as the record knows."""
+    st = c.get("worker_state")
+    live = bool(c.get("valid_until")) and datetime.fromisoformat(c["valid_until"]) > now
+    return st in OPEN_STATES or (st is None and bool(c.get("pushed")) and live)
+
+
+# =============================================================================
+# the news (ID1's draft about this very entry)
+# =============================================================================
+
+def news_for(rec: dict, player: str, entry_return) -> Optional[dict]:
+    """The newest ID1 draft for him about his entry as it stands (its signature's entry_return), with an answer
+    (checked), or None."""
+    f, want = _fold(player), str(entry_return or "")[:10]
+    hits = [d for d in rec.get("drafts") or [] if _fold(d.get("player")) == f and d.get("checked")
+            and str((d.get("signature") or {}).get("entry_return") or "")[:10] == want]
+    return max(hits, key=lambda d: d["drafted_at"]) if hits else None
+
+
+def news_view(d: Optional[dict], checked_tonight: bool) -> dict:
+    """The card's news block: {"status": "date" | "no-date" | "not-checked", "return_text", "quote", "reason",
+    "sources", "confidence", "date"}. "date": ISO, only when the news gave a saveable date."""
+    if d is None:
+        return {"status": "not-checked", "return_text": None, "quote": None, "sources": [], "confidence": None,
+                "reason": ("The news wasn't checked tonight (the night's limit, or the call failed): it's checked "
+                           "on a coming night." if checked_tonight else "The news wasn't checked for him."),
+                "date": None}
+    ck = d.get("checked") or {}
+    base = {"return_text": d.get("return_text"), "quote": ck.get("quote"), "sources": ck.get("sources") or [],
+            "confidence": ck.get("confidence"), "reason": ck.get("reason")}
+    if d.get("status") == "card" and d.get("line") and ck.get("date"):
+        return {**base, "status": "date", "date": ck["date"]}
+    season = ck.get("kind") == "season" and not d.get("line")
+    return {**base, "status": "no-date", "date": None,
+            "return_text": "Out for the season (the news)" if season else "No new date in the news",
+            "reason": " ".join(x for x in (ck.get("reason"), d.get("why_not")) if x) or None}
+
+
+# =============================================================================
+# one card
+# =============================================================================
+
+def choices(issue: dict, *, push_day: Optional[date] = None, push_label: Optional[str] = None, inert: bool = False,
+            review_day: Optional[date] = None) -> list:
+    """The card's choices, best first: [{"label", "line"}] or [{"label", "keep": True}]. Lines from
+    open_flags.entries (the one definition), MM/DD filled."""
+    from . import open_flags as of
+    k, p = of.kind_of(issue), str(issue["player"])
+    ent = of.entries(issue)
+    keep = {"label": "Keep it as is", "keep": True}
+    if k == "return-passed":
+        remove = ent[1][1]
+        if inert:
+            return [{"label": "Remove it", "line": remove}, {"label": "Keep it", "keep": True}]
+        out = [{"label": push_label, "line": fill(ent[0][1], push_day)}] if push_day else []
+        return out + [{"label": "Remove the entry", "line": remove}, keep]
+    if k == "rest-flag":
+        return [{"label": lab, "line": e} for lab, e in ent]
+    if k == "rest-review":
+        out = []
+        for lab, e in ent:
+            if "MM/DD" in e:
+                if review_day is None:
+                    continue
+                out.append({"label": f"Keep it (review {day_text(review_day)})", "line": fill(e, review_day)})
+            else:
+                out.append({"label": lab, "line": e})
+        return out
+    return [{"label": ent[0][0], "line": ent[0][1]}, {"label": "Keep it", "keep": True}]      # rest-ofs
+
+
+def build(issue: dict, ctx: dict) -> dict:
+    """One flag's card (the record's row; not yet keyed or pushed). ctx: today, now, base, fx (injury_drafts.facts),
+    rec, team_dates, review_days, precheck (line -> refusal or None), checked_tonight (set of folded names)."""
+    from . import open_flags as of
+    from .data_loader import PlayerIndex
+    k, p = of.kind_of(issue), str(issue["player"])
+    today, fx = ctx["today"], ctx["fx"]
+    pool = PlayerIndex(dict(fx["pool"]))
+    hit = pool.get(p)
+    rost = PlayerIndex({n: True for n in fx.get("raw_rostered") or ()})
+    fa_list = fx.get("raw_free_agents")
+    fas = PlayerIndex({n: True for n in fa_list or ()})
+    if hit is not None:
+        scope, owner = hit["scope"], hit.get("owner")
+    elif rost.get(p) is not None:
+        scope, owner = "rostered", None
+    elif fas.get(p) is not None:
+        scope, owner = "free agent", None
+    else:
+        scope, owner = "not rostered", None
+    card = {"card": "flag", "flag_kind": k, "flag_key": of.flag_key(issue), "subject": SUBJECTS[k], "player": p,
+            "scope": scope, "owner": owner, "title": TITLES[k], "why": of.why(issue), "news": None, "note": None,
+            "news_key": None, "signature": of.signature(issue), "refused_choices": []}
+    opts = {}
+    if k == "return-passed":
+        inert = scope == "not rostered" and fa_list is not None
+        rd = date.fromisoformat(str(issue["return_date"])[:10])
+        if inert:
+            card["note"] = " ".join(x for x in ("His entry affects nothing now (not on a roster).",
+                                                played_since(ctx["base"], p, rd, today)) if x)
+            opts["inert"] = True
+        else:
+            if scope == "not rostered":
+                card["note"] = "His Yahoo tag is unknown tonight (the free agents weren't fetched)."
+            d = news_for(ctx["rec"], p, issue.get("return_date"))
+            nv = news_view(d, _fold(p) in ctx.get("checked_tonight", ()))
+            card["news"], card["news_key"] = nv, (d or {}).get("key")
+            push = None
+            if nv["status"] == "date":
+                nd = date.fromisoformat(nv["date"])
+                line = fill(of.entries(issue)[0][1], nd)
+                why = ctx["precheck"](line)
+                if why is None:
+                    push = (nd, f"Push to {day_text(nd)} (the news)")
+                else:
+                    card["refused_choices"].append({"line": line, "why": why})
+                    nv.update(status="no-date", reason=f"The news date ({day_text(nd)}) can't be saved: {why}")
+            if push is None:
+                team = (hit or {}).get("nba_team")
+                ng = next_game(ctx["team_dates"].get(str(team or "").upper()), today) if team else None
+                if ng is not None:
+                    push = (ng, f"Push to his next game ({day_text(ng)})")
+                else:
+                    card["refused_choices"].append({"line": of.entries(issue)[0][1],
+                                                    "why": "no next game found in his team's schedule"})
+            if push:
+                opts.update(push_day=push[0], push_label=push[1])
+    elif k == "rest-review":
+        opts["review_day"] = today + timedelta(days=int(ctx["review_days"]))
+    out = []
+    for c in choices(issue, **opts):
+        if c.get("keep"):
+            out.append(c)
+            continue
+        why = ctx["precheck"](c["line"])
+        if why is None:
+            out.append(c)
+        else:
+            card["refused_choices"].append({"line": c["line"], "why": why})
+    card["choices"] = out
+    return card
+
+
+def card_payload(c: dict) -> dict:
+    """What the Worker stores for a flag card."""
+    return {k: c.get(k) for k in ("key", "card", "flag_kind", "flag_key", "subject", "player", "scope", "owner",
+                                  "title", "why", "news", "note", "choices", "drafted_at", "valid_until")}
+
+
+# =============================================================================
+# the night's plan
+# =============================================================================
+
+def _gone_why(kind: str, answered: bool) -> str:
+    if answered:
+        return NO_LONGER + ("his entry was changed." if kind == "return-passed" else "his rest entry was changed.")
+    return NO_LONGER + {"return-passed": "the nightly no longer flags his return date.",
+                        "rest-flag": "the data no longer flags a pattern.",
+                        "rest-review": "his rest entry isn't due for review now.",
+                        "rest-ofs": "the flag cleared (his tag, or the entry)."}.get(kind, "the flag closed.")
+
+
+def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: dict, precheck, review_days: int,
+         checked_tonight=()) -> dict:
+    """The night's flag cards: {"new": [cards to push], "renew": [keys], "closed": [{key, why}], "notes": [...],
+    "open": n open flags, "acks_dropped": n}. Updates rec in place (rec["flag_cards"], rec["acks"])."""
+    from . import open_flags as of
+    today = now.date()
+    cards, acks = rec.setdefault("flag_cards", []), rec.setdefault("acks", [])
+    issues = of.open_now(block, blob, today, acks)
+    all_open = {of.flag_key(i) for i in of.flags(block) if of.still_open(i, blob, today)}
+    before = len(acks)
+    if block is not None:
+        rec["acks"] = acks = [a for a in acks if a.get("flag_key") in all_open]
+    out = {"new": [], "renew": [], "closed": [], "notes": [], "open": len(issues), "acks_dropped": before - len(acks)}
+    ctx = {"today": today, "now": now, "base": Path(base), "fx": fx, "rec": rec, "precheck": precheck,
+           "review_days": review_days, "checked_tonight": set(checked_tonight)}
+    try:
+        ctx["team_dates"] = team_dates(base)
+    except Exception as e:                               # noqa: BLE001 -- the push-to-next-game choice is left off
+        ctx["team_dates"] = {}
+        out["notes"].append(f"the NBA schedule couldn't be read ({type(e).__name__}): no next-game choices")
+    latest = {}
+    for c in sorted(cards, key=lambda c: c["drafted_at"]):
+        latest[c["flag_key"]] = c
+    until = (now + timedelta(days=cfg["valid_days"])).isoformat(timespec="seconds")
+    wanted = set()
+    for i in issues:
+        fk = of.flag_key(i)
+        wanted.add(fk)
+        try:
+            new = build(i, ctx)
+        except Exception as e:                           # noqa: BLE001 -- one flag never stops the others
+            out["notes"].append(f"{i.get('player')} ({of.kind_of(i)}): no card ({type(e).__name__}: {e})")
+            continue
+        cur = latest.get(fk)
+        if cur is not None and is_open(cur, now) and cur.get("news_key") == new["news_key"]:
+            if cur.get("worker_state") == "checked" or (cur.get("worker_state") is None and cur.get("pushed")):
+                cur["valid_until"] = until
+                out["renew"].append(cur["key"])
+            continue                                     # being saved: it keeps its card
+        if cur is not None and not cur.get("pushed") and cur.get("worker_state") is None \
+                and cur.get("news_key") == new["news_key"] and cur.get("choices") == new["choices"]:
+            cur["valid_until"] = until                   # never reached the Worker: send it again
+            out["new"].append(cur)
+            continue
+        new.update(key=card_key(fk, new["news_key"], now), drafted_at=now.isoformat(timespec="seconds"),
+                   valid_until=until, pushed=False, worker_state=None, code=None, worker_reason=None, choice=None)
+        cards.append(new)
+        out["new"].append(new)
+    fresh = {(_fold(c["player"]), c["subject"]) for c in out["new"]}
+    in_block = {of.flag_key(i): i for i in of.flags(block)}
+    for fk, c in latest.items():
+        if fk in wanted or not is_open(c, now) or c.get("worker_state") == "confirmed" or not c.get("pushed"):
+            continue
+        if (_fold(c["player"]), c["subject"]) in fresh:
+            why = NO_LONGER + "a newer card replaced it."
+        else:
+            i = in_block.get(fk)
+            why = _gone_why(c["flag_kind"], i is not None and not of.still_open(i, blob, today))
+        out["closed"].append({"key": c["key"], "why": why})
+        c["closing"] = why
+    return out

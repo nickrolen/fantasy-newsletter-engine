@@ -48,8 +48,13 @@
 //   POST /injury_drafts     (upload token)               ID1: the nightly's drafted injury entries {manager, drafts,
 //                                                        built_at}: one card each (moves rows of kind "injury"),
 //                                                        the commissioner's only
+//                                                        ID2: also flag cards (one per open hub flag, with choices),
+//                                                        "renew" [{key, valid_until}] and "closed" [{key, why}]
 //   GET  /injury_drafts     (upload token)               ID1: every draft's state (by the engine's key), for the next night
+//                                                        (ID2: and a flag card's saved choice)
 //   POST /draft_save   {manager, token, move}            ID1: his Save on a drafted entry: the receipt, the apply dispatched
+//                      (ID2: + choice)                   ID2: a flag card's Save names its choice (an index); the text is
+//                                                        the STORED choice's line (or Keep's), never the page's
 //                                                        (his Cancel is /move_cancel; his cards ride /move_status's "drafts")
 //   POST /status_save  {manager, token, move}            V5: his Save on a team status card (every manager, his own
 //                                                        team only): the receipt, the apply dispatched (Cancel is
@@ -95,8 +100,8 @@ import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalTe
   JOURNAL_BYTES } from "./journal.js";
 import { STATUS, STATUS_DEF, StatusRefused, normStatus, statusText, adviceLine, proposedText, STATUS_VALID_S }
   from "./status.js";
-import { DraftRefused, checkDraftPush, draftView, draftsText, DRAFT_MAX_DAYS, DRAFT_LIST_DAYS, DRAFT_STATE_DAYS,
-  DRAFTS_BYTES } from "./drafts.js";
+import { DraftRefused, checkDraftPush, checkRenew, checkClosed, choiceText, draftView, draftsText, DRAFT_MAX_DAYS,
+  DRAFT_LIST_DAYS, DRAFT_STATE_DAYS, DRAFTS_BYTES } from "./drafts.js";
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage, PROPOSE_TRADE, PROPOSE_TRADE_DEF, TradeShapeRefused, normTrade,
   isTrade, timeoutFor } from "./pricing.js";
@@ -133,6 +138,9 @@ import { OFFER_ID_RE, OPEN, LIST_DAYS as OFFER_LIST_DAYS, GM_DAYS, AGREED_DAYS, 
 // "checked" (his card), never in any chat, any GM's pending list, a move's conflict, /move_confirm or /move_check. His
 // cards ride /move_status ("drafts"); Save (/draft_save) is GM4's receipt and apply (gm_moves.apply_injury, the phone
 // path's checks); Cancel is /move_cancel; the sweep expires an unanswered card. His GM reads the open ones (his block).
+// ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md): every open hub flag is also a card (src/drafts.js
+// checkFlagCard): the same rows, with choices; Save names one (choiceText writes the text from the stored card); the
+// apply's job and the receipts say "card" and "key" for an injury row, so the engine knows a flag card's choice.
 
 // V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md): each manager's TEAM STATUS (src/status.js). propose_status is in
 // EVERY manager's tool list, live whatever MOVES_LIVE says (a status is not a chat move); the model gives the status
@@ -1583,7 +1591,7 @@ async function handleMoveJob(request, env, id) {
   }
   if (RECEIPT_STATES.includes(row.state)) {
     return { purpose: "apply", id: row.id, code: row.code, manager: row.manager, kind: row.kind, text: row.text,
-      confirmed_at: row.confirmed_at, state: row.state, post_body: checkOf(row).post_body || null };
+      confirmed_at: row.confirmed_at, state: row.state, post_body: checkOf(row).post_body || null, ...injuryRef(row) };
   }
   throw new HttpError(409, `the move is ${row.state}`);
 }
@@ -1639,7 +1647,7 @@ async function handleMoveReceipts(request, env) {
   const r = (await env.DB.prepare("SELECT id, code, manager, kind, text, confirmed_at, check_json FROM moves WHERE state = 'confirmed' "
     + "ORDER BY confirmed_ms LIMIT 50").all()).results || [];
   return { receipts: r.map((x) => ({ id: x.id, code: x.code, manager: x.manager, kind: x.kind, text: x.text,
-    confirmed_at: x.confirmed_at, post_body: checkOf(x).post_body || null })) };
+    confirmed_at: x.confirmed_at, post_body: checkOf(x).post_body || null, ...injuryRef(x) })) };
 }
 
 // The apply's callback: applied (the ledger entry, Nick's issue) or needs Nick (the ledger refused it: a race
@@ -1802,6 +1810,14 @@ async function handleStatusSave(env, body, ip) {
 
 // ---------------------------------------------------------------- drafted injury entries (ID1)
 
+// ID2: an injury row's receipt says which card it is: "flag" (a flag card's choice: gm_moves takes the card's forms and
+// Keep) or "draft" (ID1), and the engine's key (Keep records its acknowledgement by it). {} for any other kind.
+function injuryRef(row) {
+  if (row.kind !== "injury") return {};
+  const c = checkOf(row);
+  return { card: c.card === "flag" ? "flag" : "draft", key: typeof c.key === "string" ? c.key : null };
+}
+
 // POST /injury_drafts, the same auth as /snapshot: the night's drafts, one card each. A key already stored stores
 // nothing (the engine resends a card it couldn't send); a newer draft for a player expires his older open card.
 async function handleInjuryDrafts(request, env) {
@@ -1810,27 +1826,43 @@ async function handleInjuryDrafts(request, env) {
   const comm = commissioner(env);
   if (!comm) throw new HttpError(503, "COMMISSIONER isn't set: the drafts have no reader");
   if (b.manager !== comm) throw new HttpError(403, "drafted injury entries are the commissioner's only");
-  let ds;
-  try { ds = checkDraftPush(b); } catch (e) {
+  let ds, renew, closed;
+  try { ds = checkDraftPush(b); renew = checkRenew(b); closed = checkClosed(b); } catch (e) {
     if (e instanceof DraftRefused) throw new HttpError(400, e.message);
     throw e;
   }
   const now = nowSec();
-  let stored = 0, known = 0, superseded = 0;
+  let stored = 0, known = 0, superseded = 0, closedN = 0, renewed = 0;
+  // ID2: a card whose flag closed (answered, or no longer true) goes first: "No longer needed: ..."
+  for (const c of closed) {
+    const r = await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE manager = ? AND kind = 'injury' "
+      + "AND state = 'checked' AND json_extract(check_json, '$.key') = ? RETURNING id").bind(now, c.why, comm, c.key).all();
+    closedN += (r.results || []).length;
+  }
   for (const d of ds) {
     const have = await env.DB.prepare("SELECT id FROM moves WHERE kind = 'injury' AND json_extract(check_json, '$.key') = ?")
       .bind(d.key).first();
     const until = Math.min(Math.floor(d.valid_until_ms / 1000), now + DRAFT_MAX_DAYS * 86400);
     if (have || until <= now) { known++; continue; }
+    // a newer card supersedes an open one of the same player and subject (ID2: a rest card never replaces an injury one)
     const old = await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE manager = ? AND kind = 'injury' "
-      + "AND state = 'checked' AND json_extract(check_json, '$.player') = ? RETURNING id").bind(now, "A newer draft replaced it.", comm, d.player).all();
+      + "AND state = 'checked' AND json_extract(check_json, '$.player') = ? "
+      + "AND COALESCE(json_extract(check_json, '$.subject'), 'injury') = ? RETURNING id")
+      .bind(now, d.card === "flag" ? "A newer card replaced it." : "A newer draft replaced it.", comm, d.player, d.subject).all();
     superseded += (old.results || []).length;
     const { valid_until_ms: _u, line, ...keep } = d;
     await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until, check_json) "
       + "VALUES (?, ?, NULL, 'injury', ?, 'checked', ?, ?, ?, ?)").bind(newChatId(), comm, line || "", now, now, until, JSON.stringify(keep)).run();
     stored++;
   }
-  return { stored, known, superseded };
+  // ID2: an open flag's card waits on (its valid_until moves on, at most DRAFT_MAX_DAYS from now)
+  for (const r of renew) {
+    const until = Math.min(Math.floor(r.until_ms / 1000), now + DRAFT_MAX_DAYS * 86400);
+    const u = await env.DB.prepare("UPDATE moves SET valid_until = ? WHERE manager = ? AND kind = 'injury' AND state = 'checked' "
+      + "AND json_extract(check_json, '$.key') = ? AND json_extract(check_json, '$.card') = 'flag' RETURNING id").bind(until, comm, r.key).all();
+    renewed += (u.results || []).length;
+  }
+  return { stored, known, superseded, closed: closedN, renewed };
 }
 
 // GET /injury_drafts: every draft's state by the engine's key (the last DRAFT_STATE_DAYS), after the sweep (so an
@@ -1840,7 +1872,9 @@ async function handleInjuryDraftStates(request, env) {
   await moveSweep(env);
   const rows = (await env.DB.prepare("SELECT state, code, reason, check_json FROM moves WHERE kind = 'injury' AND created > ? "
     + "ORDER BY created LIMIT 500").bind(nowSec() - DRAFT_STATE_DAYS * 86400).all()).results || [];
-  return { drafts: rows.map((r) => ({ key: checkOf(r).key || null, state: r.state, code: r.code || null, reason: r.reason || null })) };
+  return { drafts: rows.map((r) => { const c = checkOf(r);
+    return { key: c.key || null, state: r.state, code: r.code || null, reason: r.reason || null,
+      choice: Number.isInteger(c.chosen) ? c.chosen : null }; }) };
 }
 
 // His cards: open ones, and settled ones for DRAFT_LIST_DAYS (how they ended).
@@ -1877,14 +1911,26 @@ async function handleDraftSave(env, body, ip) {
   const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'injury'").bind(id, m).first();
   if (!row) throw new HttpError(404, "no such draft");
   if (row.state !== "checked") throw new HttpError(409, draftStateText(row));
-  if (!checkOf(row).saveable || !row.text) throw new HttpError(409, "this draft has nothing to save");
+  const chk = checkOf(row);
+  let text = row.text, chosen = null;
+  if (chk.card === "flag") {                              // ID2: the choice's STORED line (or Keep's), never the page's
+    try { text = choiceText(chk, body.choice); } catch (e) {
+      if (e instanceof DraftRefused) throw new HttpError(400, e.message);
+      throw e;
+    }
+    chosen = body.choice;
+  } else if (body.choice !== undefined && body.choice !== null) {
+    throw new HttpError(400, "only a flag card has choices");
+  }
+  if (!chk.saveable || !text) throw new HttpError(409, "this draft has nothing to save");
   const ms = Date.now();
   let got = null;
   for (let i = 0; i < 8 && !got; i++) {
     try {
       got = await env.DB.prepare("UPDATE moves SET state = 'confirmed', code = ?, confirmed_ms = ?, confirmed_at = ?, "
-        + "dispatch_tries = 0, dispatch_ok = 0 WHERE id = ? AND manager = ? AND kind = 'injury' AND state = 'checked' "
-        + "AND valid_until >= ? RETURNING *").bind(newCode(), ms, new Date(ms).toISOString(), id, m, nowSec()).first();
+        + "dispatch_tries = 0, dispatch_ok = 0, text = ?, check_json = CASE WHEN ? IS NULL THEN check_json "
+        + "ELSE json_set(check_json, '$.chosen', ?) END WHERE id = ? AND manager = ? AND kind = 'injury' AND state = 'checked' "
+        + "AND valid_until >= ? RETURNING *").bind(newCode(), ms, new Date(ms).toISOString(), text, chosen, chosen, id, m, nowSec()).first();
       if (!got) break;
     } catch (e) {
       if (!/UNIQUE|constraint/i.test(String(e?.message))) throw e;

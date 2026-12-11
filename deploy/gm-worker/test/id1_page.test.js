@@ -1,6 +1,6 @@
 // ID1's click-through, without a browser (GP1's harness: test/fake_dom.js): the real chat page (public/app.js) against the
 // real Worker (src/index.js), moves OFF (drafts are live whatever MOVES_LIVE says). Made-up league; Marcus is the
-// commissioner. The nightly pushes two drafts; his page shows one line at the top ("Drafted injury entries · 2 waiting")
+// commissioner. The nightly pushes two drafts; his page shows one line at the top ("Waiting for you · 2")
 // that opens into the cards: the saveable one with its line, when he's back, the reason, the source as a link and
 // Cancel / Save; the other with why there's nothing to save and Dismiss. Save: the receipt and entry.yml's dispatch (the
 // id only); "Saving"; the apply's callback; "Saved (GM #…)". Dismiss: "Dismissed". Nothing goes into a chat.
@@ -96,7 +96,7 @@ test("drafted injury entries on the real page and Worker (moves off)", { timeout
       drafted_at: "2026-12-09T00:20:00-08:00", valid_until: until3() }] });
   assert.equal(pushed.stored, 2);
   await seenUntil(() => !$("drafts").hidden && dcards().length === 2, "the drafts line");
-  assert.equal($("drafts").querySelector("summary").textContent, "Drafted injury entries · 2 waiting");
+  assert.equal($("drafts").querySelector("summary").textContent, "Waiting for you · 2");
   const [b, a] = dcards();                                              // newest first; pushed together: by id
   const save = [a, b].find((c) => /Alpha Player/.test(c.textContent)), info = [a, b].find((c) => /Beta Player/.test(c.textContent));
   assert.match(save.textContent, /^Save this injury entry\?Alpha Player · MarcusInjury: Alpha Player left hamstring strain, back 12\/20Back Sun 12-20/);

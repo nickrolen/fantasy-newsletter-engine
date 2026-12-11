@@ -133,6 +133,7 @@ STATE_CLASSES = {
     "data/projection_log.jsonl": ("move", "PC2: this season's projection for each tracked player's games, by date"),
     "output/fa_value_ranges.json": ("move", "VTY1: the nightly's Value to you record; next season's first nightly writes its own (a record from another league day is never used)"),
     "output/injury_drafts.json": ("move", "ID1: this season's drafted injury entries and their cards' states"),
+    "output/trade_ideas.json": ("move", "V3: this season's last trade ideas (a new season's first nightly writes its own; an idea's window is checked before it is shown)"),
     "config/PLAYER_AGES.json": ("carry", "the age cache is cross-season by design"),
     "output/nightly_last.json": ("carry", "the night marker: one league day, read to admit one nightly a night"),
     "output/hub_salt.json": ("secret", "kept so remembered phones stay unlocked; never copied or opened"),

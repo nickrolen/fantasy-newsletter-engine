@@ -1802,6 +1802,9 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     if payload["v2"] is not None:
         payload["v2"], payload["v2_error"] = v2data.market_soft(base, payload, {
             "scorecard": scorecard,                                   # V4
+            # V3: the night's trade ideas (output/trade_ideas.json), stale ones dropped; soft
+            "trade_ideas": trade_ideas_step(base, now, data, list(managers), echo=echo) if advice_raw is not None
+            else None,
             "fa_av": fa_av,
             "col_specs": [{"w": c["week"], "label": c["label"],
                            "sub": "rest" if (fcols["mode"] == "this" and i == 0) else "",
@@ -1826,7 +1829,9 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "nba_top": nba_top_night.read(base), "actuals": actuals, "player_info": player_info,
             # HF1: the open flags (this run's returns block, else the latest run row's)
             "returns": returns if returns is not None else open_flags.latest_block(base),
-            "overrides_raw": load_injury_overrides(base / "config" / "INJURY_OVERRIDES.json")}, echo=echo)
+            "overrides_raw": load_injury_overrides(base / "config" / "INJURY_OVERRIDES.json"),
+            # ID2: the flags he kept as is in his GM (the drafts record's acknowledgements): off the line
+            "flag_acks": open_flags.acks_of(base)}, echo=echo)
     # 4c4: the League tab (modules/hub_v2/league.py): standings, the title-odds
     # chart, power history, awards, the archive; History goes to the side file
     if payload["v2"] is not None:
@@ -1952,6 +1957,23 @@ def ratings_fa_step(base, rt: dict, payload: dict, live, actuals: dict, info: di
              f"{rt['fa_error']}")
     rt["fa_seconds"] = round(_time.perf_counter() - t0, 2)
     return rt
+
+
+def trade_ideas_step(base, now, data, managers, echo=print) -> dict:
+    """V3 (claude/HANDOFF_V3_ADVICE_TRADE_IDEAS_2026-12-11.md s.2b-2c): the night's trade ideas as they stand
+    now (modules/trade_ideas: read, then current() on today's coming rosters, pick owners, window and
+    deadline -- an idea whose players moved is dropped, every idea goes when its window passed). SOFT: on any
+    error the card says "Trade ideas couldn't be made tonight." and the run's echo names why; the hub goes on."""
+    from . import trade_ideas as ti
+    try:
+        cur = ti.current(ti.read(base), **ti.live_now(base, now, data, managers))
+    except Exception as e:                           # noqa: BLE001 -- soft: the card's own line
+        why = f"{type(e).__name__}: {e}".splitlines()[0][:300]
+        echo(f"TRADE IDEAS NOT SHOWN (the card says so; the hub goes on): {why}")
+        return {"teams": {}, "error": why, "dropped": [], "as_of": None}
+    if cur.get("dropped"):
+        echo(f"trade ideas: {len(cur['dropped'])} dropped as stale")
+    return cur
 
 
 def ratings_step(base, live, actuals: dict, echo=print) -> dict:

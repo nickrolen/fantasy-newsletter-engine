@@ -277,6 +277,30 @@ the night's drafts go to `POST /injury_drafts` (the upload token; the commission
   `/move_check`.
 - **Tests:** `test/id1.test.js` (8), `test/id1_page.test.js` (the click-through).
 
+## ID2: every hub flag is also a card (Nick's only)
+
+`claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md` (Nick, 12-11: "then I don't have to do anything but review
+cards in the morning"). Each nightly the same step (`modules/injury_drafts.run`, with `modules/flag_cards.py`) gives
+every open flag on the hub's Home line (`open_flags.open_now`: a passed return date, a rest pattern, a rest entry to
+review or out for the season) a card, or keeps its open one. No D1 migration: a flag card is the same `moves` row of
+kind `injury`, with `"card": "flag"` in `check_json`.
+
+- **The card:** the flag's own words, what the news said (a passed return date: ID1's news check, folded into the
+  card), and **1-4 choices, one Save each**, each the exact phone-entry line it writes (the flag's Copy-button entries,
+  MM/DD filled), or **Keep it as is**. The line at the top counts every waiting card ("Waiting for you · 4"); the hub's
+  "In your GM" link (`#cards`) opens it.
+- **Save** (`POST /draft_save` with `choice`: its index): the Worker writes the row's text from the **stored** choice
+  (`choiceText`), never from the page, and the receipt (`/move_job`, `/move_receipts`) says `card: "flag"` and the
+  engine's `key`. The apply is ID1's (`gm_moves.apply_injury`) with the card's forms (a return date, a removal, a rest
+  entry, its removal, a "no entry"), `by` "GM card #K7Q2". **Keep** writes no entry: its text is `Keep as is: <player>`,
+  and the apply records an acknowledgement in `output/injury_drafts.json` that quiets the flag until it changes.
+  After the Save the card reads "Saved: Rest: Marcus b2b (GM #K7Q2)." or "Kept as is (GM #K7Q2).".
+- **The push** also carries `renew` ([{key, valid_until}]: an open flag's card waits on) and `closed` ([{key, why}]: the
+  flag closed, "No longer needed: ..."). A newer card supersedes an open one of the same player **and subject**
+  (`injury` or `rest`), so a rest card never replaces an injury one. `GET /injury_drafts` returns each card's `choice`.
+- **His GM** lists the waiting cards with their choices in his block (never another manager's).
+- **Tests:** `test/id2.test.js` (7), `test/id2_page.test.js` (the click-through).
+
 ## V5: each manager's team status (`claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md`)
 
 Nick, 12-08: "Each manager sets his own in his GM chat (a Save card); shown on the hub to everyone." Win-now, Balanced

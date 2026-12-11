@@ -335,6 +335,8 @@ LAYOUT_CSS += (
     ".v2-fl-err{margin:0;color:var(--status-out);font-weight:700}"
     ".v2-fl-gh{display:flex;justify-content:space-between;align-items:center;min-height:var(--tap-min);"
     "padding:0 var(--space-16);border-top:var(--hairline) solid var(--line);font-weight:700}"
+    # ID2 (Nick 12-11): each flag is also a card in his GM; the row links to it beside the Copy buttons
+    ".v2-fl-gm{display:inline-flex;align-items:center;min-height:var(--tap-min);font-weight:700}"
 )
 LAYOUT_CSS += ps.CSS                       # 5d2: Team > Schedule, Matchups > Next week
 LAYOUT_CSS += tones.CSS                    # S7: the week colours (every screen that tones a week)
@@ -709,9 +711,11 @@ def _flags(vm: dict) -> str:
          + '</span><span class="v2-fl-chev" aria-hidden="true">&rsaquo;</span></summary><div class="v2-fl-body">']
     if f["check_failed"]:
         o.append(f'<p class="v2-fl-err">{clean(f["check_failed"])}</p>')
+    gm = f'{vm["gm_url"]}#cards' if f.get("in_gm") and vm.get("gm_url") else None   # ID2: his GM's cards
     for r in f["rows"]:
         o.append(f'<div class="v2-fl"><b>{clean(r["player"])}</b>'
                  f'<span class="v2-fl-w">{clean(r["why"])}</span>'
+                 + (f'<a class="v2-fl-gm lh-link" href="{clean(gm)}">In your GM&nbsp;&rsaquo;</a>' if gm else "")
                  + "".join(f'<div class="v2-fe"><span class="v2-minw"><i>{clean(lab)}</i><code>{clean(e)}</code></span>'
                            '<button type="button" class="v2-fe-b" data-copy>Copy</button></div>'
                            for lab, e in r["entries"]) + "</div>")

@@ -642,9 +642,12 @@ class Run:
         rest_issues = self._rest_issues()
         if rest_issues is not None:     # IA2; absent when none, so older rows read the same
             self.ctx["returns"].update(rest_issues)
+        # ID2: a flag he kept as is in his GM is marked: no GitHub issue (returns_issue), off the hub's line
+        open_flags.mark_kept(self.ctx["returns"], open_flags.acks_of(self.base) or [])
         bits = [f"removed {r['player']} (back {r['return_date'][5:]}, tag {r['tag']})" for r in removed]
-        bits += [f"issue: {i['title']}" for i in issues]
-        bits += [f"issue: {i['title']}" for i in (rest_issues or {}).get("rest_issues") or []]
+        bits += [f"issue: {i['title']}" + (" (kept as is in the GM)" if i.get("kept") else "") for i in issues]
+        bits += [f"issue: {i['title']}" + (" (kept as is in the GM)" if i.get("kept") else "")
+                 for i in (rest_issues or {}).get("rest_issues") or []]
         if (rest_issues or {}).get("rest_flags_error"):
             bits.append(f"REST FLAGS FAILED: {rest_issues['rest_flags_error']}")
         bits += [f"plays entry dropped: {x['player']} (from {x['plays_from'][5:]}; {x['why']})"

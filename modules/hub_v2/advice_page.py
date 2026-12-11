@@ -785,9 +785,13 @@ def build(latest: Optional[dict], ctx: dict, order: list, team_of: dict, key_of,
         view["empty"] = latest["season_over"]
         return view
     b = Builder(latest, ctx, order, team_of, key_of, keep, show_title=show_title, odds_of=odds_of)
+    ideas = ctx.get("trade_ideas")              # V3: trade_ideas.current's view (hub_state), or None (no card)
     for m in order:
         t = b.team(m)
         for mv in t["moves"].values():
             mv.pop("_by", None)
+        if ideas is not None:
+            from ..trade_ideas import team_view
+            t["ideas"] = team_view(ideas, m)
         view["teams"][m] = t
     return view

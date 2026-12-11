@@ -576,9 +576,10 @@ def cmd_apply(a) -> int:
                                 "gm": res["code"]})
             elif res["verdict"] == "applied" and res.get("injury"):   # ID1: his saved draft; prices like a phone entry
                 causes.append(res.get("cause") or f"GM draft #{res['code']}")
+                # ID2: a flag card's "no entry" or "Keep it as is" changes no price (facts_only)
                 actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,
-                                "label": None, "unlabel": False, "facts_only": False, "injury": True,
-                                "gm": res["code"]})
+                                "label": None, "unlabel": False, "facts_only": bool(res.get("facts_only")),
+                                "injury": True, "gm": res["code"]})
             elif res["verdict"] == "applied" and res.get("team_status"):   # V5: his team status; no price
                 causes.append(f"GM status #{res['code']}")
                 actions.append({"issue": None, "verdict": "applied", "comment": None, "close": False,

@@ -19,12 +19,27 @@
 //               expires it; the engine redrafts only if something changed.
 //   HIS GM      draftsText() lists the open drafts in HIS manager block (never cached, never another manager's), so his
 //               GM can talk about them; it has no tool to save or change one.
+//
+// ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md; Nick 12-11): EVERY OPEN FLAG ON THE HUB'S HOME LINE IS ALSO
+// A CARD (the engine's modules/flag_cards). A flag card ("card": "flag") carries its flag's key and kind, the flag's own
+// words, what the news said (a passed return date), and 1-4 CHOICES: each a phone-entry line the engine pre-checked, or
+// "Keep it as is". Each choice is its own Save (/draft_save with "choice": its index): the Worker writes the row's text
+// from the STORED choice (choiceText: never from the page), so the receipt is the chosen line, applied by the same
+// path as a drafted entry. Keep's text is KEEP_PREFIX + the player (gm_moves.apply_injury records the acknowledgement
+// that quiets the flag). The push also renews open flag cards (renew: their valid_until) and closes the cards whose
+// flag closed (closed: "No longer needed: ..."). A newer card supersedes an open one of the same player and SUBJECT
+// ("injury": a drafted entry or a passed return date; "rest": a rest flag), so an injury card never replaces a rest one.
 
 export const DRAFT_MAX_DAYS = 7;               // a card waits at most this long, whatever the push says
 export const DRAFT_LIST_DAYS = 2;              // a settled card stays on his page this long
 export const DRAFT_STATE_DAYS = 30;            // GET /injury_drafts reads back this far
 export const DRAFTS_BYTES = 200_000;           // a POST /injury_drafts body
-export const DRAFTS_MAX = 20;                  // drafts a push
+export const DRAFTS_MAX = 40;                  // drafts a push (ID2: the flag cards ride it too)
+export const RENEW_MAX = 60;                   // ID2: open flag cards renewed, cards closed, a push
+export const KEEP_PREFIX = "Keep as is: ";     // ID2: a Keep receipt's text (= modules/flag_cards.KEEP_PREFIX; a test pins it)
+export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs"];
+export const CHOICES_MAX = 4;
+const CHOICE_RE = /^(Injury|Injury remove|Rest|Rest remove): \S/;
 export const DRAFTS_PROMPT = 8;                // open drafts named in his prompt
 
 export class DraftRefused extends Error {}
@@ -51,9 +66,56 @@ function source(s) {
     date: str(s.date, 40, "source date") };
 }
 
+function checkNews(n) {
+  if (n === null || n === undefined) return null;
+  if (typeof n !== "object" || Array.isArray(n)) throw new DraftRefused("a card's news is malformed");
+  if (!["date", "no-date", "not-checked"].includes(n.status)) throw new DraftRefused("a card's news is malformed");
+  const sources = n.sources === undefined || n.sources === null ? [] : n.sources;
+  if (!Array.isArray(sources) || sources.length > 5) throw new DraftRefused("a card's sources are malformed");
+  if (n.confidence !== null && n.confidence !== undefined && !["high", "medium", "low"].includes(n.confidence)) {
+    throw new DraftRefused("a card's confidence is malformed");
+  }
+  return { status: n.status, return_text: str(n.return_text, 120, "return"), quote: str(n.quote, 400, "quote"),
+    reason: str(n.reason, 600, "reason"), sources: sources.map(source), confidence: n.confidence || null,
+    date: str(n.date, 10, "date") };
+}
+
+// ID2: one flag card, checked. RAISES DraftRefused (never quoting the card).
+export function checkFlagCard(d) {
+  const key = str(d.key, 12, "key", { nullable: false });
+  const flagKey = str(d.flag_key, 12, "flag key", { nullable: false });
+  if (!KEY_RE.test(key) || !KEY_RE.test(flagKey)) throw new DraftRefused("a card's key is malformed");
+  if (!FLAG_KINDS.includes(d.flag_kind)) throw new DraftRefused("a card's flag kind is malformed");
+  if (!["injury", "rest"].includes(d.subject)) throw new DraftRefused("a card's subject is malformed");
+  if (!["rostered", "free agent", "not rostered"].includes(d.scope)) throw new DraftRefused("a card's scope is malformed");
+  const cs = Array.isArray(d.choices) ? d.choices : null;
+  if (!cs || cs.length > CHOICES_MAX) throw new DraftRefused("a card's choices are malformed");
+  const player = str(d.player, 80, "player", { nullable: false });
+  let keeps = 0;
+  const choices = cs.map((c) => {
+    if (!c || typeof c !== "object" || Array.isArray(c)) throw new DraftRefused("a card's choice is malformed");
+    const label = str(c.label, 80, "choice label", { nullable: false });
+    if (c.keep === true) { keeps++; return { label, keep: true }; }
+    const line = str(c.line, 256, "choice line", { nullable: false });
+    if (!CHOICE_RE.test(line)) throw new DraftRefused("a card's choice isn't an injury or rest entry");
+    return { label, line };
+  });
+  if (keeps > 1) throw new DraftRefused("a card has more than one Keep");
+  const until = Date.parse(String(d.valid_until || ""));
+  if (!Number.isFinite(until)) throw new DraftRefused("a card's valid_until is malformed");
+  return {
+    key, card: "flag", flag_kind: d.flag_kind, flag_key: flagKey, subject: d.subject, player, scope: d.scope,
+    owner: str(d.owner, 40, "owner"), title: str(d.title, 60, "title"), why: str(d.why, 300, "why"),
+    note: str(d.note, 300, "note"), news: checkNews(d.news), choices, line: null, saveable: choices.length > 0,
+    why_not: choices.length ? null : "No choice can be saved tonight.", drafted_at: str(d.drafted_at, 40, "time"),
+    valid_until_ms: until,
+  };
+}
+
 // One pushed draft, checked: what the card and the apply need. RAISES DraftRefused (never quoting the draft).
 export function checkDraft(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) throw new DraftRefused("a draft is malformed");
+  if (d.card === "flag") return checkFlagCard(d);                                         // ID2
   const key = str(d.key, 12, "key", { nullable: false });
   if (!KEY_RE.test(key)) throw new DraftRefused("a draft's key is malformed");
   const line = str(d.line, 256, "line");
@@ -72,7 +134,7 @@ export function checkDraft(d) {
     throw new DraftRefused("a draft's confidence is malformed");
   }
   return {
-    key, line, saveable, why_not: whyNot,
+    key, line, saveable, why_not: whyNot, subject: "injury",
     player: str(d.player, 80, "player", { nullable: false }), scope: d.scope, owner: str(d.owner, 40, "owner"),
     draft_kind: d.draft_kind, trigger: str(d.trigger, 300, "trigger"), injury: str(d.injury, 80, "injury"),
     return_text: str(d.return_text, 120, "return"), quote: str(d.quote, 400, "quote"), reason: str(d.reason, 400, "reason"),
@@ -90,9 +152,50 @@ export function checkDraftPush(body) {
   return out;
 }
 
+// ID2: the push's renew list ([{key, valid_until}]) and closed list ([{key, why}]). RAISE DraftRefused.
+export function checkRenew(body) {
+  const rs = body?.renew ?? [];
+  if (!Array.isArray(rs) || rs.length > RENEW_MAX) throw new DraftRefused("bad renew");
+  return rs.map((r) => {
+    if (!r || typeof r !== "object" || !KEY_RE.test(String(r.key || ""))) throw new DraftRefused("a renewed card is malformed");
+    const until = Date.parse(String(r.valid_until || ""));
+    if (!Number.isFinite(until)) throw new DraftRefused("a renewed card's valid_until is malformed");
+    return { key: r.key, until_ms: until };
+  });
+}
+
+export function checkClosed(body) {
+  const cs = body?.closed ?? [];
+  if (!Array.isArray(cs) || cs.length > RENEW_MAX) throw new DraftRefused("bad closed");
+  return cs.map((c) => {
+    if (!c || typeof c !== "object" || !KEY_RE.test(String(c.key || ""))) throw new DraftRefused("a closed card is malformed");
+    const why = str(c.why, 200, "why", { nullable: false });
+    if (!why.startsWith("No longer needed: ")) throw new DraftRefused("a closed card says why: \"No longer needed: ...\"");
+    return { key: c.key, why };
+  });
+}
+
+// ID2: the receipt's text for choice i of a stored flag card -- the stored line, or Keep's. RAISES DraftRefused.
+export function choiceText(c, i) {
+  if (!c || c.card !== "flag") throw new DraftRefused("only a flag card has choices");
+  const cs = Array.isArray(c.choices) ? c.choices : [];
+  if (!Number.isInteger(i) || i < 0 || i >= cs.length) throw new DraftRefused("no such choice");
+  return cs[i].keep ? `${KEEP_PREFIX}${c.player}` : cs[i].line;
+}
+
 // What the page gets for one draft row (his own; never another manager's).
 export function draftView(r, check) {
   const c = check || {};
+  if (c.card === "flag") {                                                                // ID2
+    return { id: r.id, card: "flag", state: r.state, code: r.code || null, reason: r.reason || null,
+      expires: r.valid_until || null, confirmed_ms: r.confirmed_ms || null, line: r.text || null,
+      saveable: c.saveable === true, why_not: c.why_not || null, player: c.player || "", scope: c.scope || null,
+      owner: c.owner || null, flag_kind: c.flag_kind || null, title: c.title || null, why: c.why || null,
+      note: c.note || null, news: c.news || null, drafted_at: c.drafted_at || null,
+      choices: (Array.isArray(c.choices) ? c.choices : []).map((x) => (x.keep ? { label: x.label, keep: true }
+        : { label: x.label, line: x.line })),
+      chosen: Number.isInteger(c.chosen) ? c.chosen : null };
+  }
   return { id: r.id, state: r.state, code: r.code || null, reason: r.reason || null, expires: r.valid_until || null,
     confirmed_ms: r.confirmed_ms || null, line: r.text || null, saveable: c.saveable === true, why_not: c.why_not || null,
     player: c.player || "", scope: c.scope || null, owner: c.owner || null, draft_kind: c.draft_kind || null,
@@ -104,12 +207,21 @@ export function draftView(r, check) {
 // His GM's block: the drafts waiting for his Save (the commissioner's only; "" when there are none).
 export function draftsText(rows) {
   const open = rows.filter((r) => r.state === "checked" || r.state === "confirmed");
-  const head = "Drafted injury entries (the league's nightly run drafts them from the news; each is a card at the top of "
-    + "his page; only his tap on Save writes one, through the same checks as a phone entry, and Cancel drops it; you "
-    + "can't save or change them -- talk about them, quote their sources, and say what you'd do):";
+  const head = "Cards waiting for him (the league's nightly run makes them: drafted injury entries from the news, and a "
+    + "card for every open flag on the hub's Home line -- a passed return date, a rest pattern, a rest entry to review "
+    + "-- each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
+    + "checks as a phone entry; you can't save or change them -- talk about them, quote their sources, and say which "
+    + "choice you'd take and why):";
   if (!open.length) return `${head} none waiting.`;
   const lines = open.slice(0, DRAFTS_PROMPT).map((r) => {
     const c = r.check || {};
+    if (c.card === "flag") {                                                              // ID2
+      const who = `${c.player}${c.owner ? ` (${c.owner}'s)` : c.scope === "free agent" ? " (free agent)" : ""}`;
+      const news = c.news ? ` News: ${c.news.return_text || c.news.status}${c.news.reason ? ` (${c.news.reason})` : ""}.` : "";
+      const opts = (c.choices || []).map((x) => (x.keep ? "keep it as is" : `"${x.line}"`)).join(" | ");
+      const what = r.state === "confirmed" ? ` (saving now: "${r.text}")` : "";
+      return `- ${who}: ${c.title || "flag"}. ${c.why || ""}${c.note ? ` ${c.note}` : ""}${news} Choices: ${opts || "none"}${what}.`;
+    }
     const what = r.state === "confirmed" ? " (saving now)" : c.saveable ? "" : ` (nothing to save: ${c.why_not || "no line"})`;
     const src = (c.sources || []).slice(0, 3).map((s) => [s.outlet, s.date].filter(Boolean).join(" ")).filter(Boolean);
     return `- ${c.player}${c.owner ? ` (${c.owner}'s)` : c.scope === "free agent" ? " (free agent)" : ""}: `

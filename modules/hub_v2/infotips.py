@@ -399,6 +399,12 @@ TIPS["advice_scorecard"] = ("Scorecard",
                             "window opened. Followed: he made that add and drop. Points: the added player's real "
                             "points in games he'd have started on this roster, minus the dropped player's, over the "
                             "weeks Advice priced. Pred: what Advice predicted. Every pick: all of them, followed or not.")
+# V3 (12-11): Advice's Trade ideas card (modules/trade_ideas.py, hub_v2/ideas_card.py)
+TIPS["trade_ideas"] = ("Trade ideas",
+                       "Trades the engine found that help both teams on at least one line: a week's win %, title "
+                       "odds, money or next season (keepers and picks). Each is priced like a GM trade, from the "
+                       "Monday it would take effect. Ranked for this team, by his team status. Updated nightly; "
+                       "an idea whose players moved is dropped. Everyone sees every team's ideas.")
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
                        "odds. Under it: your chance to win that week, from the same run.")

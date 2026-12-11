@@ -547,10 +547,14 @@ def money_expected(sp, *, as_of: datetime, kind: str = "gm-trade") -> dict:
 
 
 def run_passes(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, known_base: dict,
-               team_projections=None) -> tuple:
+               team_projections=None, base_pass=None) -> tuple:
     """(baseline pass, trade pass): season_sim.run_season through the Cup, the nightly's call, with the
     ledger's known moves and with the trade added (advice_v2.merge_known). Same seed, sims, tags and
-    anchors: common random numbers. data.known_moves is restored after."""
+    anchors: common random numbers. data.known_moves is restored after.
+    base_pass (V3, 12-11): the baseline pass already run on the SAME data, seed, sims, tags, anchors and
+    known_base (trade_ideas prices several trades against one baseline: run_season is deterministic in
+    those, so it is the pass this call would run; tests/test_v3_trade_ideas.py pins it bit for bit). It is
+    checked against the call's sims and through; None (every other caller): both passes run, as before."""
     from . import advice_v2 as av
     from .projections import load_all_team_projections
     from .season_sim import run_season
@@ -558,8 +562,15 @@ def run_passes(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchor
     had = "known_moves" in data.__dict__
     prev = data.__dict__.get("known_moves")
     out = []
+    knowns = (av.merge_known(known_base), av.merge_known(known_base, trade.known()))
+    if base_pass is not None:
+        if int(base_pass.num_simulations) != int(sims) or base_pass.through != "cup":
+            raise _refuse(f"the baseline pass given ({base_pass.num_simulations} sims through "
+                          f"{base_pass.through}) is not this pricing's ({int(sims)} through the Cup)")
+        out.append(base_pass)
+        knowns = knowns[1:]
     try:
-        for known in (av.merge_known(known_base), av.merge_known(known_base, trade.known())):
+        for known in knowns:
             data.known_moves = {int(w): v for w, v in known.items()}
             out.append(run_season(data, num_simulations=int(sims), seed=int(seed), injury_statuses=statuses,
                                   team_projections=tps, through="cup", tag_anchors=tag_anchors))
@@ -660,10 +671,10 @@ def history_lines(base, inputs=None) -> list:
 
 def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, known_base: dict, now: datetime,
           keep: Mapping[str, Mapping[str, float]], lines: Sequence[dict], picks_in_round: Callable,
-          next_draft: int, rules=None, team_projections=None, min_gp: int = None) -> dict:
+          next_draft: int, rules=None, team_projections=None, min_gp: int = None, base_pass=None) -> dict:
     """The trade priced for BOTH teams (JSON-able numbers; public() makes the strings). keep: {manager:
     {player: keep chance}} (advice's ManagerState.keep); lines: history_lines'. RAISES TradeRefused when
-    the money can't be priced."""
+    the money can't be priced. base_pass (V3): run_passes'."""
     import numpy as np
     from . import draft_values as dv
     left = trade.unresolved()
@@ -674,7 +685,7 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
     t0 = time.perf_counter()
     data.plan_now = now
     base, aft = run_passes(data, trade, seed=seed, sims=sims, statuses=statuses, tag_anchors=tag_anchors,
-                           known_base=known_base, team_projections=team_projections)
+                           known_base=known_base, team_projections=team_projections, base_pass=base_pass)
     t_pass = time.perf_counter() - t0
     mb, ro_b = money_expected(base, as_of=now)
     ma, ro_a = money_expected(aft, as_of=now)
@@ -835,8 +846,7 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
                sims: int = None) -> dict:
     """The trade on today's files, seen by `manager` (default: the request's first). Returns the result with
     "as_of", the run the tags came from, and the seconds."""
-    from . import advice_goals as ag, gm_context, move_ledger as ml, tag_records
-    from .title_odds_run import line_anchors
+    from . import advice_goals as ag, gm_context
     sims = int(sims) if sims is not None else trade_sims()
     t0 = time.perf_counter()
     if ctx is None:
@@ -859,30 +869,42 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
         from . import gm_trade_choice as gc
         trade = with_choices(trade, gc.choose(ctx.inputs, trade, rules=rules))
     t_choice = round(time.perf_counter() - t_c, 2)
-    t1 = time.perf_counter()
-    tag_row = tag_records.latest(ctx.base)
-    statuses = tag_records.as_tags(tag_row)
-    known_base = ml.known_moves(ctx.base, now=ctx.now) if ml.mode() == "on" else {}
-    keep = {m: dict(st.keep) for m, st in ctx.inputs.managers.items()}
-    lines = history_lines(ctx.base)
-    from .data_loader import CURRENT_SEASON
-    res = price(ctx.data, trade, seed=season_seed(ctx.base, int(ctx.data.current_week)),
-                sims=sims, statuses=statuses, tag_anchors=line_anchors(ctx.base),
-                known_base=known_base, now=ctx.now, keep=keep, lines=lines, picks_in_round=tw.picks_in_round,
-                next_draft=int(CURRENT_SEASON[:4]) + 1, rules=rules)
+    res = price(ctx.data, trade, sims=sims, now=ctx.now, rules=rules, **pricing_args(ctx, tw))
     res["seconds"]["context"] = t_ctx
     res["seconds"]["checks"] = round(t_c - t0 - t_ctx, 2)
     res["seconds"]["choices"] = t_choice
     res["seconds"]["total"] = round(time.perf_counter() - t0, 2)
-    res["as_of"] = ctx.now.isoformat(timespec="seconds")
-    res["sources"] = {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
-                      "horizon": ctx.hz.label()}
+    res.update(live_extras(ctx, trade))
+    return res
+
+
+def pricing_args(ctx, tw: TradeWorld) -> dict:
+    """price()'s inputs on today's files (price_live's own; V3's trade ideas price with exactly these): the
+    week's live-line seed, the latest tag record, the line's anchors, the ledger's known moves, advice's keep
+    chances, the slot history's lines, the picks per round and the next draft. A pure extraction (12-11):
+    price_live's numbers are unchanged."""
+    from . import move_ledger as ml, tag_records
+    from .data_loader import CURRENT_SEASON
+    from .title_odds_run import line_anchors
+    tag_row = tag_records.latest(ctx.base)
+    return {"seed": season_seed(ctx.base, int(ctx.data.current_week)), "statuses": tag_records.as_tags(tag_row),
+            "tag_anchors": line_anchors(ctx.base),
+            "known_base": ml.known_moves(ctx.base, now=ctx.now) if ml.mode() == "on" else {},
+            "keep": {m: dict(st.keep) for m, st in ctx.inputs.managers.items()},
+            "lines": history_lines(ctx.base), "picks_in_round": tw.picks_in_round,
+            "next_draft": int(CURRENT_SEASON[:4]) + 1}
+
+
+def live_extras(ctx, trade: Trade) -> dict:
+    """The live result's "as_of", "sources" and (V5) each side's "team_status" (price_live's own)."""
     # V5: each side's team status (it moves only the protection an engine-chosen drop respects, G2b's
     # advice_v2.protected_for; the season passes and every number above never read it)
     from . import advice_live as al
     rules = getattr(ctx.inputs, "team_status", None) or {}
-    res["team_status"] = {m: al.status_dict(rules.get(m)) for m in (trade.a, trade.b)}
-    return res
+    return {"as_of": ctx.now.isoformat(timespec="seconds"),
+            "sources": {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
+                        "horizon": ctx.hz.label()},
+            "team_status": {m: al.status_dict(rules.get(m)) for m in (trade.a, trade.b)}}
 
 
 def check_live(base_path=".", text: str = "", manager: str = None, now: datetime = None, ctx=None) -> dict:

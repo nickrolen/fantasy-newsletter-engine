@@ -49,7 +49,8 @@ ENV = {"GM_WORKER_URL": "https://gm.test", "GM_UPLOAD_TOKEN": "up-test", "ANTHRO
 ESPN = "https://www.espn.com/nba/story/_/id/1/x"
 ATH = "https://www.nytimes.com/athletic/2/y"
 DRAFTS = {"mode": "on", "per_night": 6, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
-          "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60}
+          "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
+          "flag_cards": "off"}                          # ID2's flag cards: tests/test_id2_flag_cards.py
 
 
 def cfg_full(**over):

@@ -59,6 +59,9 @@ GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
                  move_ledger's reader): the Worker sends and accepts no trade
                  offer after it (missing: named in "missing", and no offer goes);
   run.id         the run's id, the same one the data pack carries (run_id).
+  trade_ideas    V3: every team's trade ideas (output/trade_ideas.json, the nightly's own step;
+                 trade_ideas.current drops an idea whose players moved), each with G2's priced card
+                 as text and its one-line why for each side (trade_ideas_part).
 The size budget is BUDGET_CHARS (about 35K tokens, the design's): over it,
 the free agents past FA_CORE_N move to the pack (a lookup), and the snapshot
 says so ("free_agents_note"). MAX_CHARS stays the hard limit.
@@ -398,7 +401,8 @@ def build(ctx, hub_state=None) -> dict:
              "calendar": lambda: all_weeks(ctx),                                      # GT1: into league
              "slots": lambda: _slots(list(ctx.managers)),                             # GT1: into league
              "team_status": lambda: team_status_part(base, list(ctx.managers)),        # V5: public, all four
-             "trade_deadline": lambda: _trade_deadline()}                             # T2: into league
+             "trade_deadline": lambda: _trade_deadline(),                             # T2: into league
+             "trade_ideas": lambda: trade_ideas_part(ctx)}                            # V3: public, every team's
     for k, fn in parts.items():
         try:
             snap[k] = fn()
@@ -423,6 +427,28 @@ def build(ctx, hub_state=None) -> dict:
     snap["chars"] = size
     snap["core_chars"] = core
     return snap
+
+
+def trade_ideas_part(ctx) -> dict:
+    """V3: every team's trade ideas (public: Nick 12-10, decision 2), as they stand now (trade_ideas.current:
+    an idea whose players moved is dropped). {"as_of", "note", "trades": {id: {"request", "teams", "summary",
+    "why", "schedule_fit"}}, "teams": {manager: {"ideas": [id], "note"}}}. "summary" is G2's priced card as
+    text (gm_trade.summary_text, from the first side's column); the GM talks one through and prices it with
+    propose_trade, one of his 3 (Nick 12-10, decision 1). Nothing is re-priced here."""
+    from . import trade_ideas as ti
+    cur = ti.current(ti.read(ctx.base), **ti.live_now(ctx.base, ctx.now, ctx.data, list(ctx.managers)))
+    trades, teams = {}, {}
+    for m, t in (cur.get("teams") or {}).items():
+        teams[m] = {"ideas": [x["id"] for x in t["ideas"]], "note": t.get("note")}
+        for x in t["ideas"]:
+            trades[x["id"]] = {"request": x["request"], "teams": [x["a"], x["b"]],
+                               "summary": x["summary"][x["a"]], "why": [x["why"][x["a"]], x["why"][x["b"]]],
+                               "schedule_fit": bool(x.get("schedule_fit")),
+                               "priced_for": {k: (x["lines"][k] or {}).get("status") for k in (x["a"], x["b"])}}
+    return {"as_of": cur.get("as_of"), "error": "the night's trade ideas couldn't be made" if cur.get("error")
+            else None, "note": "Engine-made trade ideas that help both teams on at least one line (a week's win "
+            "%, title odds, money, or next season: keepers and picks), priced nightly with the GM's own trade "
+            "pricing. Public: every GM sees every team's.", "trades": trades, "teams": teams}
 
 
 def _trade_deadline() -> str:

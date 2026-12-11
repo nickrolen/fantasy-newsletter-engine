@@ -690,6 +690,21 @@ jobs:
           python scripts/injury_drafts.py run 2>&1 | tee "$RUNNER_TEMP/injury-drafts.log"
           exit "${PIPESTATUS[0]}"
 
+      # V3 (Nick 12-10: up to 3 trade ideas a team, refreshed nightly; its own step, like ID1's): after a clean
+      # nightly, screen every 1-for-1, 2-for-1 and pick-swap balancer, price the shortlist with G2's pricing
+      # (simulations.trade_sims, one shared baseline pass) and keep the ideas that help both sides; writes
+      # output/trade_ideas.json (state). The hub reads it at its next build; the GM snapshot below carries it at
+      # once. No secret, no network. Soft: it never fails the night (trade_ideas.max_seconds stops the pricing first).
+      - name: Trade ideas (V3)
+        id: trade-ideas
+        if: inputs.mode == 'nightly' && steps.run.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: engine
+        run: |
+          python scripts/trade_ideas.py run 2>&1 | tee "$RUNNER_TEMP/trade-ideas.log"
+          exit "${PIPESTATUS[0]}"
+
       # -- always (good or refused): copy back, commit only if something changed
       - name: Copy the state back
         id: overlay-out

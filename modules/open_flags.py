@@ -41,10 +41,33 @@ hub_view(block, blob, today) is the hub's {"rows", "summary", "check_failed"};
 nothing shows when both are empty. Shown only to "I'm <commissioner>"
 (modules/hub_v2/page.py, client side like the picker itself: the flags name
 players and dates, nothing private).
+
+ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md; Nick 12-11): EVERY
+OPEN FLAG IS ALSO A CARD IN NICK'S GM (modules/flag_cards, modules/injury_drafts
+.run). This module stays the one list of "what needs Nick":
+    signature(issue)   what the flag is about, as it stands tonight (the kind,
+                       the player folded, and the facts its question rests on:
+                       a passed return date and his tag; a rest pattern's
+                       count and its latest sat night; a review date and the
+                       entry's shape). A changed signature is a new question.
+    flag_key(issue)    its 12-hex hash: the card carries it, so the card and
+                       the hub's row are the same flag.
+    kept(issue, acks)  "Keep it as is" was saved on this flag's card (an
+                       acknowledgement in output/injury_drafts.json, written by
+                       the card's Save: modules/gm_moves.apply_injury). It holds
+                       while the signature is the same: the flag is QUIET (no
+                       row on the hub, no card) until something changes.
+    open_now(...)      the open flags, kept ones left out: the cards' list and
+                       the hub's rows are this one list.
+hub_view(..., acks) leaves out kept flags (acks: the record's, when the hub's
+build passes them; else the run's own "kept" marks, nightly's mark_kept).
+Each row carries its "key" (the card's flag key).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from typing import List, Optional, Tuple
 
@@ -153,6 +176,72 @@ def still_open(issue: dict, blob: dict, today: date) -> bool:
     return True                                                       # rest-ofs
 
 
+def _fold(name) -> str:
+    from .move_ledger import _fold as f
+    return f(str(name))
+
+
+def signature(issue: dict) -> dict:
+    """ID2: what the flag is about tonight (the module docstring). Same signature, same question."""
+    k, p = kind_of(issue), str(issue.get("player") or "")
+    if not p:
+        raise FlagError(f"a flag with no player ({issue.get('title')!r})")
+    sig = {"kind": k, "player": _fold(p)}
+    if k == "return-passed":
+        sig.update(return_date=str(issue.get("return_date") or "")[:10] or None, tag=issue.get("tag"))
+    elif k == "rest-flag":
+        sat = [str(d)[:10] for d, s in (issue.get("recent") or []) if s]
+        sig.update(last=list(issue.get("last") or []) or None, last_sat=sat[-1] if sat else None)
+    elif k == "rest-review":
+        sig.update(review_on=str(issue.get("review_on") or "")[:10] or None, form=issue.get("form"))
+    return sig
+
+
+def flag_key(issue: dict) -> str:
+    """ID2: the flag's 12-hex key (its signature's hash): the card carries it."""
+    return hashlib.sha256(json.dumps(signature(issue), sort_keys=True).encode()).hexdigest()[:12]
+
+
+def kept(issue: dict, acks) -> bool:
+    """ID2: "Keep it as is" was saved on this flag's card, for this very signature."""
+    k = flag_key(issue)
+    return any(isinstance(a, dict) and a.get("flag_key") == k for a in (acks or ()))
+
+
+def mark_kept(block, acks):
+    """ID2: the run's block with each kept flag marked "kept": True (the nightly marks them, so the
+    flag's GitHub issue closes and the hub's line skips them without the record). Returns the block."""
+    for i in flags(block):
+        if kept(i, acks):
+            i["kept"] = True
+        else:
+            i.pop("kept", None)
+    return block
+
+
+def acks_of(base):
+    """ID2: the drafts record's acknowledgements (output/injury_drafts.json "acks"), or None when it can't be read
+    (the hub then falls back to the run's own "kept" marks). SOFT: never raises."""
+    try:
+        from .injury_drafts import read_record
+        return list(read_record(base).get("acks") or [])
+    except Exception:                                                # noqa: BLE001 -- a flag shows rather than hides
+        return None
+
+
+def open_now(block, blob: dict, today: date, acks=None) -> list:
+    """ID2: the open flags (still_open), kept ones left out (acks given: the record's; None: the
+    block's own "kept" marks). The cards' list and the hub's rows are this one list."""
+    out = []
+    for i in flags(block):
+        if not still_open(i, blob, today):
+            continue
+        if (kept(i, acks) if acks is not None else bool(i.get("kept"))):
+            continue
+        out.append(i)
+    return out
+
+
 def summary(rows: list, error: Optional[str]) -> str:
     """The closed line: "3 need an entry · 1 return date passed · 2 rest patterns"."""
     def n_of(k):
@@ -168,16 +257,15 @@ def summary(rows: list, error: Optional[str]) -> str:
     return " · ".join(head + [b for b in bits if b] + tail)
 
 
-def hub_view(block, blob: dict, today: date) -> dict:
-    """{"rows": [{"player", "kind", "why", "entries": [[label, entry]]}],
+def hub_view(block, blob: dict, today: date, acks=None) -> dict:
+    """{"rows": [{"player", "kind", "why", "entries": [[label, entry]], "key"}],
     "summary", "check_failed", "new_issue"}: the open flags of a run's returns block,
-    the answered ones dropped. rows [] and check_failed None: nothing to show."""
+    the answered ones dropped, and (ID2) the kept ones (open_now). rows [] and
+    check_failed None: nothing to show. "key": the flag's card (flag_key)."""
     rows = []
-    for i in flags(block):
-        if not still_open(i, blob, today):
-            continue
+    for i in open_now(block, blob, today, acks):
         rows.append({"player": str(i["player"]), "kind": kind_of(i), "why": why(i),
-                     "entries": [[lab, e] for lab, e in entries(i)]})
+                     "entries": [[lab, e] for lab, e in entries(i)], "key": flag_key(i)})
     err = CHECK_FAILED if (block or {}).get("rest_flags_error") else None
     return {"rows": rows, "summary": summary(rows, err), "check_failed": err, "new_issue": NEW_ISSUE_URL}
 

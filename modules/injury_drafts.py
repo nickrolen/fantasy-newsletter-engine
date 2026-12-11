@@ -79,6 +79,17 @@ injury_drafts.keep_days.
 
 PRIVACY AND THE KEY: the key is read by auto_newsletter_api.read_key only and never printed. The step's
 detail names counts and players (as the nudge's does), never a source's text.
+
+ID2 (claude/HANDOFF_ID2_EVERY_FLAG_A_GM_CARD_2026-12-11.md; Nick 12-11): EVERY OPEN FLAG ON THE HUB'S LINE IS ALSO
+A CARD (modules/flag_cards; injury_drafts.flag_cards "on"). The step reads the latest run's returns block
+(open_flags.latest_block: the nightly's Run step wrote it just before) and INJURY_OVERRIDES; open_flags.open_now
+is the list. A passed return date for a player in the pool is ID1's "due" news check as before -- the free agents
+below the stash threshold are added to the pool for it (facts(also=...)) -- but its result is FOLDED into the
+flag's card (no separate draft card for him). Cards that need no call (inert, rest, keep) are outside the cap: the
+cap (per_night) counts model calls only. With no key, the calls are skipped and the flag cards still go. The push
+also renews the open flag cards (renew: their valid_until) and closes the cards whose flag closed (closed).
+THE RECORD gains "flag_cards" (every flag card, its key, its flag's key, its choices, its state on the Worker,
+which choice was saved) and "acks" (each "Keep it as is" saved: record_ack, from gm_moves.apply_injury).
 """
 
 from __future__ import annotations
@@ -107,7 +118,9 @@ PLAYS_STATUSES = ("Available", "Probable")
 INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
 REQUIRED = ("mode", "per_night", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
-            "monthly_cap_usd", "step_budget_s", "keep_days")
+            "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards")
+ID1_FORMS = ("add", "season", "set-return")                       # a drafted entry (ID1)
+CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry")   # a flag card's choices (ID2)
 
 
 class InjuryDraftsConfigError(ValueError):
@@ -138,6 +151,9 @@ def config(cfg: dict = None) -> dict:
     out = {k: blob[k] for k in REQUIRED}
     if out["mode"] not in ("on", "off"):
         raise InjuryDraftsConfigError(f"injury_drafts.mode must be \"on\" or \"off\", not {out['mode']!r}")
+    if out["flag_cards"] not in ("on", "off"):
+        raise InjuryDraftsConfigError(f"injury_drafts.flag_cards must be \"on\" or \"off\", not "
+                                      f"{out['flag_cards']!r}")
     if out["effort"] not in EFFORTS:
         raise InjuryDraftsConfigError(f"injury_drafts.effort must be one of {EFFORTS}, not {out['effort']!r}")
     for k, lo, hi in (("per_night", 1, 20), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
@@ -170,20 +186,48 @@ def api_config(cfg: dict, full: dict = None) -> dict:
 # =============================================================================
 
 def read_record(base) -> dict:
+    """The record: {"schema", "drafts", "flag_cards" (ID2), "acks" (ID2)}; the ID2 lists default empty (a
+    record from before ID2)."""
     p = Path(base) / RECORD_REL
     if not p.is_file():
-        return {"schema": SCHEMA, "drafts": []}
+        return {"schema": SCHEMA, "drafts": [], "flag_cards": [], "acks": []}
     blob = json.loads(p.read_text(encoding="utf-8"))
     if blob.get("schema") != SCHEMA or not isinstance(blob.get("drafts"), list):
         raise ValueError(f"{RECORD_REL.as_posix()} is not a schema-{SCHEMA} drafts record")
+    for k in ("flag_cards", "acks"):
+        if not isinstance(blob.setdefault(k, []), list):
+            raise ValueError(f"{RECORD_REL.as_posix()}: {k} is not a list")
     return blob
 
 
 def write_record(base, rec: dict, now: datetime, keep_days: int) -> None:
+    """Drafts older than keep_days go; a flag card goes once it is closed AND older than keep_days (an open
+    flag's card stays while it is open); the acknowledgements stay (plan() drops them as their flags close)."""
     from .data_loader import atomic_write_json
+    from .flag_cards import is_open
     cut = now - timedelta(days=keep_days)
     keep = [d for d in rec["drafts"] if datetime.fromisoformat(d["drafted_at"]) >= cut]
-    atomic_write_json(Path(base) / RECORD_REL, {"schema": SCHEMA, "drafts": keep})
+    cards = [c for c in rec.get("flag_cards") or [] if is_open(c, now)
+             or datetime.fromisoformat(c["drafted_at"]) >= cut]
+    atomic_write_json(Path(base) / RECORD_REL, {"schema": SCHEMA, "drafts": keep, "flag_cards": cards,
+                                                "acks": list(rec.get("acks") or [])})
+
+
+def record_ack(base, key: str, code: str, at: datetime) -> dict:
+    """ID2: "Keep it as is" saved on flag card `key` (gm_moves.apply_injury, receipt `code` at `at`): its flag goes
+    quiet (open_flags.kept) until the flag's signature changes. {"verdict": "applied" | "already", "player",
+    "flag_key"}. RAISES ValueError when the card isn't in the record (nothing written)."""
+    from .data_loader import atomic_write_json
+    rec = read_record(base)
+    c = next((c for c in rec["flag_cards"] if c.get("key") == key), None)
+    if c is None:
+        raise ValueError("that card isn't in the drafts record (output/injury_drafts.json): nothing was kept")
+    if any(a.get("code") == code for a in rec["acks"]):
+        return {"verdict": "already", "player": c["player"], "flag_key": c["flag_key"]}
+    rec["acks"].append({"flag_key": c["flag_key"], "player": c["player"], "kind": c["flag_kind"], "key": key,
+                        "code": code, "at": at.isoformat(timespec="seconds")})
+    atomic_write_json(Path(base) / RECORD_REL, rec)
+    return {"verdict": "applied", "player": c["player"], "flag_key": c["flag_key"]}
 
 
 def _fold(name) -> str:
@@ -200,14 +244,17 @@ def latest_by_player(rec: dict) -> dict:
 
 
 def merge_states(rec: dict, states: list) -> int:
-    """The Worker's states (GET /injury_drafts) onto the record's drafts, by key. Returns how many changed."""
+    """The Worker's states (GET /injury_drafts) onto the record's drafts and (ID2) flag cards, by key; a flag
+    card's saved choice too. Returns how many changed."""
     by_key = {str(s.get("key")): s for s in states if isinstance(s, dict)}
     n = 0
-    for d in rec["drafts"]:
+    for d in list(rec["drafts"]) + list(rec.get("flag_cards") or []):
         s = by_key.get(d.get("key"))
         if not s:
             continue
         new = {"worker_state": s.get("state"), "code": s.get("code"), "worker_reason": s.get("reason")}
+        if d.get("card") == "flag":
+            new["choice"] = s.get("choice")
         if any(d.get(k) != v for k, v in new.items()):
             d.update(new)
             n += 1
@@ -246,9 +293,12 @@ def tag_since(records: list, name: str, tag: str) -> Optional[str]:
     return start
 
 
-def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg_full: dict = None) -> dict:
+def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg_full: dict = None,
+          also=()) -> dict:
     """What the engine already knows, read from state (nothing fetched, nothing written):
-    {"today", "week", "run_id", "pool": {name: {...}}, "entries", "plays", "report_ok"}."""
+    {"today", "week", "run_id", "pool": {name: {...}}, "entries", "plays", "report_ok", "raw_rostered",
+    "raw_free_agents" (None: the tag record has no free-agent list)}. also (ID2): free agents in the pool
+    whatever their projection (a passed return date's flag: its news check)."""
     import pandas as pd
     from . import nba_injury_report as nr, o_nudge, tag_records
     from .data_loader import PlayerIndex
@@ -286,13 +336,14 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
                                                               "game_date": g.isoformat(),
                                                               "reason": str(e.get("reason") or "")})
     pool = {}
+    also_x = PlayerIndex({str(n): True for n in also or ()})
 
     def add(name, tag, scope):
         p = plx.get(name)
         row_ = pl.get(p) if p else None
         fppg = float(row_["projectedFPPG"]) if row_ is not None and row_.get("projectedFPPG") == row_.get(
             "projectedFPPG") else None
-        if scope == "free agent" and (fppg is None or fppg < fa_min):
+        if scope == "free agent" and (fppg is None or fppg < fa_min) and also_x.get(name) is None:
             return
         nt = notes.get(name) or {}
         pool[name] = {"player": name, "scope": scope, "owner": owner.get(name) if scope == "rostered" else None,
@@ -310,7 +361,8 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
     for n, v in pool.items():
         v["since"] = tag_since(records, n, v["tag"]) or row["league_day"]
     return {"today": today, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
-            "report_ok": rep is not None}
+            "report_ok": rep is not None, "raw_rostered": list(raw_r),
+            "raw_free_agents": list(raw_fa) if "free_agents" in t else None}
 
 
 # =============================================================================
@@ -632,16 +684,18 @@ def _apply_entry():
     return apply_entry
 
 
-def precheck(base, line: str, now: datetime) -> Optional[str]:
+def precheck(base, line: str, now: datetime, forms=ID1_FORMS) -> Optional[str]:
     """None when `line` passes the phone path's own checks (phone_entries.parse_title, then
-    apply_entry.injury_change -> overrides.py's add/set-return: the name, the date in the season and not
-    past, the entry's existence); else the refusal's words. WRITES NOTHING."""
+    apply_entry.injury_change -> overrides.py's own: the name, the date in the season and not past, the entry's
+    existence, a rest entry's shape); else the refusal's words. WRITES NOTHING. forms: the phone forms allowed
+    (ID1's drafts: a new entry or a return date; ID2's flag cards: CARD_FORMS)."""
     from . import injury_entries as ie, phone_entries as pe
     ae = _apply_entry()
     try:
         p = pe.parse_title(line)
-        if p.get("kind") != "injury" or p.get("form") not in ("add", "season", "set-return"):
-            return "the draft isn't a new entry or a return date"
+        if p.get("kind") != "injury" or p.get("form") not in forms:
+            return ("the draft isn't a new entry or a return date" if tuple(forms) == ID1_FORMS
+                    else f"not one of a card's entries ({p.get('form')})")
         ae.injury_change(Path(base), p, created_at=now, now=now, by="ID1 pre-check", issue=None)
     except (pe.TitleRefused, ie.EntryRefused) as e:
         return str(e).split("\n\n")[0].strip()
@@ -707,11 +761,19 @@ def card_payload(d: dict) -> dict:
             "confidence": ck.get("confidence"), "drafted_at": d["drafted_at"], "valid_until": d["valid_until"]}
 
 
-def push(url: str, token: str, manager: str, cards: list, built_at: str) -> dict:
+def push(url: str, token: str, manager: str, cards: list, built_at: str, renew=(), closed=()) -> dict:
+    """POST /injury_drafts: the cards (ID1's drafts and ID2's flag cards), the open flag cards to renew (their
+    keys and new valid_until) and the cards whose flag closed ({key, why})."""
+    from .flag_cards import card_payload as flag_payload
     from .gm_issue import JobError, _call
+    body = {"manager": manager, "drafts": [flag_payload(d) if d.get("card") == "flag" else card_payload(d)
+                                           for d in cards], "built_at": built_at}
+    if renew:
+        body["renew"] = list(renew)
+    if closed:
+        body["closed"] = list(closed)
     try:
-        return _call("POST", url, token, "/injury_drafts",
-                     {"manager": manager, "drafts": [card_payload(d) for d in cards], "built_at": built_at})
+        return _call("POST", url, token, "/injury_drafts", body)
     except JobError as e:
         raise WorkerUnavailable(str(e)) from None
 
@@ -727,12 +789,15 @@ def draft_key(player: str, sig: dict, at: datetime) -> str:
 def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=None, dry_run: bool = False,
         cfg_full: dict = None, records: list = None, report: dict = None, echo=None, clock=time.monotonic) -> dict:
     """The nightly step. Returns {"detail", "candidates", "blocked", "drafted", "cards", "usd", "notes",
-    "drafts": [{player, status, saveable}]}. Never writes in a dry run (no Worker, no API: candidates only).
-    Raises only on a config error or a broken record; the Worker and the API are soft (named in "notes")."""
-    from . import auto_newsletter_api as ana
+    "drafts": [{player, status, saveable}], "flags": {open, new, renewed, closed}}. Never writes in a dry run
+    (no Worker, no API: candidates and the flag cards' plan only). Raises only on a config error or a broken
+    record; the Worker, the API and the flags are soft (named in "notes")."""
+    import copy
+    from . import auto_newsletter_api as ana, flag_cards as fc, open_flags as of
     base = Path(base)
     cfg = config(cfg_full)
-    out = {"candidates": 0, "blocked": 0, "drafted": 0, "cards": 0, "usd": 0.0, "notes": [], "drafts": []}
+    out = {"candidates": 0, "blocked": 0, "drafted": 0, "cards": 0, "usd": 0.0, "notes": [], "drafts": [],
+           "flags": {"open": 0, "new": 0, "renewed": 0, "closed": 0}}
     if cfg["mode"] == "off" and not dry_run:
         out["detail"] = "off (injury_drafts.mode)"
         return out
@@ -750,7 +815,21 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             return out
         if changed:
             out["notes"].append(f"{changed} card state(s) read back")
-    fx = facts(base, now, records=records, report=report, cfg_full=cfg_full)
+    # ID2: the open flags (the hub's list); a passed return date's player is in the pool for his news check
+    block = blob = None
+    issues = []
+    if cfg["flag_cards"] == "on":
+        try:
+            block = of.latest_block(base)
+            blob = json.loads((base / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))
+            issues = of.open_now(block, blob, now.date(), rec.get("acks") or [])
+        except Exception as e:                           # noqa: BLE001 -- the flags never stop the drafts
+            out["notes"].append(f"the flags couldn't be read ({type(e).__name__}: {e}): no flag cards tonight")
+            block = blob = None
+            issues = []
+    flagged = {_fold(i["player"]) for i in issues if of.kind_of(i) == "return-passed"}
+    fx = facts(base, now, records=records, report=report, cfg_full=cfg_full,
+               also=[i["player"] for i in issues if of.kind_of(i) == "return-passed"])
     if not fx["report_ok"]:
         out["notes"].append("no NBA report read: tags only")
     cands, blocked = candidates(fx, rec, cfg, now)
@@ -758,85 +837,131 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     out["candidate_list"] = [{"player": c["player"], "scope": c["scope"], "kind": c["kind"], "trigger": c["trigger"]}
                              for c in cands]
     out["blocked_list"] = [{"player": n, "why": w} for n, w in blocked]
+    review_days = None
+
+    def card_precheck(line):
+        try:
+            return precheck(base, line, now, CARD_FORMS)
+        except Exception as e:                           # noqa: BLE001 -- that choice is left off, the card goes on
+            return f"the check failed ({type(e).__name__}: {str(e)[:200]})"
+
+    def flag_plan(r):
+        nonlocal review_days
+        if review_days is None:
+            from .absence import rest_config
+            review_days = int(rest_config()["review_after_days"])
+        return fc.plan(base, now, r, block, blob, fx=fx, cfg=cfg, precheck=card_precheck, review_days=review_days,
+                       checked_tonight=[_fold(c["player"]) for c in cands])
+
     if dry_run:
+        fl = flag_plan(copy.deepcopy(rec)) if block is not None else None
+        if fl is not None:
+            out["flags"] = {"open": fl["open"], "new": len(fl["new"]), "renewed": len(fl["renew"]),
+                            "closed": len(fl["closed"])}
+            out["flag_list"] = [{"player": c["player"], "kind": c["flag_kind"],
+                                 "choices": [x.get("line") or "keep" for x in c["choices"]],
+                                 "news": (c.get("news") or {}).get("status")} for c in fl["new"]]
         out["detail"] = (f"dry run: {len(cands)} candidate(s), {len(blocked)} held back; "
-                         + "; ".join(f"{c['player']} ({c['kind']}: {c['trigger']})" for c in cands[:cfg["per_night"]]))
+                         + "; ".join(f"{c['player']} ({c['kind']}: {c['trigger']})" for c in cands[:cfg["per_night"]])
+                         + (f"; flag cards: {out['flags']['open']} open, {out['flags']['new']} new" if fl else ""))
         return out
     from .data_loader import COMMISSIONER
     if not COMMISSIONER:
         raise InjuryDraftsConfigError("the league config names no commissioner: the drafts have no reader")
-    api = api_config(cfg, cfg_full)
-    log = ana.UsageLog(base / ana.USAGE_REL)
+    to_push = [d for d in rec["drafts"] if d.get("status") == "card" and not d.get("pushed") and not d.get("folded")
+               and _fold(d["player"]) not in flagged and datetime.fromisoformat(d["valid_until"]) > now]
+    key = None
     try:
         key = ana.read_key(env)                          # read here so every message is redacted with it
     except ana.ApiError as e:
-        out["detail"] = f"no drafts: {e}"
-        return out
-    if client is None:
-        client = ana.Client(key)
-    week = fx["week"] if week is None else week
-    to_push = [d for d in rec["drafts"] if d.get("status") == "card" and not d.get("pushed")
-               and datetime.fromisoformat(d["valid_until"]) > now]
-    for c in cands[:cfg["per_night"]]:
-        if clock() - t0 > cfg["step_budget_s"]:
-            out["notes"].append(f"stopped at the step's budget ({cfg['step_budget_s']} s): the rest wait for tomorrow")
-            break
-        at = now
-        d = {"key": draft_key(c["player"], c["signature"], at), "player": c["player"], "scope": c["scope"],
-             "owner": c.get("owner"), "kind": c["kind"], "trigger": c["trigger"], "why": c["why"],
-             "signature": c["signature"], "tag": c["tag"], "drafted_at": at.isoformat(timespec="seconds"),
-             "valid_until": (at + timedelta(days=cfg["valid_days"])).isoformat(timespec="seconds"),
-             "run_id": run_id, "line": None, "why_not": None, "pushed": False, "usd": 0.0}
-        try:
-            text, searched, usd = ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now, run_id=run_id,
-                                          week=week, cap=cfg["monthly_cap_usd"], key=key)
-        except ana.CapRefused as e:
-            d.update(status="cap", error=str(e))
-            out["notes"].append(f"stopped: {e}")
+        out["notes"].append(f"no news calls: {e}")
+    if key is not None and cands:
+        api = api_config(cfg, cfg_full)
+        log = ana.UsageLog(base / ana.USAGE_REL)
+        if client is None:
+            client = ana.Client(key)
+        week = fx["week"] if week is None else week
+        for c in cands[:cfg["per_night"]]:               # the cap counts model calls only (ID2)
+            if clock() - t0 > cfg["step_budget_s"]:
+                out["notes"].append(f"stopped at the step's budget ({cfg['step_budget_s']} s): the rest wait for "
+                                    "tomorrow")
+                break
+            at = now
+            d = {"key": draft_key(c["player"], c["signature"], at), "player": c["player"], "scope": c["scope"],
+                 "owner": c.get("owner"), "kind": c["kind"], "trigger": c["trigger"], "why": c["why"],
+                 "signature": c["signature"], "tag": c["tag"], "drafted_at": at.isoformat(timespec="seconds"),
+                 "valid_until": (at + timedelta(days=cfg["valid_days"])).isoformat(timespec="seconds"),
+                 "run_id": run_id, "line": None, "why_not": None, "pushed": False, "usd": 0.0}
+            try:
+                text, searched, usd = ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now,
+                                              run_id=run_id, week=week, cap=cfg["monthly_cap_usd"], key=key)
+            except ana.CapRefused as e:
+                d.update(status="cap", error=str(e))
+                out["notes"].append(f"stopped: {e}")
+                rec["drafts"].append(d)
+                break
+            except ana.ApiError as e:
+                d.update(status="failed", error=ana.redact(str(e), key))
+                out["notes"].append(f"{c['player']}: the call failed ({d['error']})")
+                rec["drafts"].append(d)
+                continue
+            d["usd"] = usd
+            out["usd"] = round(out["usd"] + usd, 6)
+            out["drafted"] += 1
+            try:
+                ck = check_answer(parse_json(text), searched, fx["today"])
+            except (ValueError, json.JSONDecodeError) as e:
+                d.update(status="bad-answer", error=f"the answer couldn't be read ({e})")
+                rec["drafts"].append(d)
+                out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})
+                continue
+            d["checked"] = ck
+            status, line, why_not, rt = entry_line(c, ck, fx["today"])
+            d.update(status=status, return_text=rt)
+            if line:
+                refusal = precheck(base, line, now)
+                if refusal:
+                    d["refused_line"] = line             # the record keeps what failed; the card can't save it
+                    why_not, line = f"Not saveable: {refusal}", None
+            d.update(line=line, why_not=why_not)
+            folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
+            if folded:
+                d["folded"] = True
             rec["drafts"].append(d)
-            break
-        except ana.ApiError as e:
-            d.update(status="failed", error=ana.redact(str(e), key))
-            out["notes"].append(f"{c['player']}: the call failed ({d['error']})")
-            rec["drafts"].append(d)
-            continue
-        d["usd"] = usd
-        out["usd"] = round(out["usd"] + usd, 6)
-        out["drafted"] += 1
+            out["drafts"].append({"player": c["player"], "status": "folded" if folded else status,
+                                  "saveable": bool(line)})
+            if status == "card" and not folded:
+                to_push.append(d)
+    fl = {"new": [], "renew": [], "closed": [], "notes": [], "open": 0}
+    if block is not None:
+        fl = flag_plan(rec)
+        out["notes"] += fl["notes"]
+    out["flags"] = {"open": fl["open"], "new": len(fl["new"]), "renewed": len(fl["renew"]), "closed": len(fl["closed"])}
+    sending = to_push + fl["new"]
+    if sending or fl["renew"] or fl["closed"]:
+        until = {c["key"]: c["valid_until"] for c in rec.get("flag_cards") or []}
         try:
-            ck = check_answer(parse_json(text), searched, fx["today"])
-        except (ValueError, json.JSONDecodeError) as e:
-            d.update(status="bad-answer", error=f"the answer couldn't be read ({e})")
-            rec["drafts"].append(d)
-            out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})
-            continue
-        d["checked"] = ck
-        status, line, why_not, rt = entry_line(c, ck, fx["today"])
-        d.update(status=status, return_text=rt)
-        if line:
-            refusal = precheck(base, line, now)
-            if refusal:
-                d["refused_line"] = line                 # the record keeps what failed; the card can't save it
-                why_not, line = f"Not saveable: {refusal}", None
-        d.update(line=line, why_not=why_not)
-        rec["drafts"].append(d)
-        out["drafts"].append({"player": c["player"], "status": status, "saveable": bool(line)})
-        if status == "card":
-            to_push.append(d)
-    if to_push:
-        try:
-            ans = push(url, token, COMMISSIONER, to_push, now.isoformat(timespec="seconds"))
-            for d in to_push:
+            ans = push(url, token, COMMISSIONER, sending, now.isoformat(timespec="seconds"),
+                       renew=[{"key": k, "valid_until": until[k]} for k in fl["renew"]], closed=fl["closed"])
+            for d in sending:
                 d["pushed"] = True
-            out["cards"] = len(to_push)
+            shut = {c["key"]: c["why"] for c in fl["closed"]}
+            for c in rec.get("flag_cards") or []:        # the Worker closed them: the record says so at once
+                if c["key"] in shut:
+                    c.update(worker_state="expired", worker_reason=shut[c["key"]])
+                    c.pop("closing", None)
+            out["cards"] = len(sending)
             if isinstance(ans, dict) and ans.get("superseded"):
                 out["notes"].append(f"{ans['superseded']} older card(s) superseded")
         except WorkerUnavailable as e:
             out["notes"].append(f"the cards weren't sent ({e}): the next run sends them")
     write_record(base, rec, now, cfg["keep_days"])
     saved = sum(1 for x in out["drafts"] if x["saveable"])
+    f = out["flags"]
     out["detail"] = (f"{len(cands)} candidate(s), {len(blocked)} held back; {out['drafted']} drafted "
                      f"(${out['usd']:.2f}), {out['cards']} card(s) sent, {saved} saveable"
                      + (": " + ", ".join(f"{x['player']} ({x['status']})" for x in out["drafts"]) if out["drafts"] else "")
+                     + (f"; flag cards: {f['open']} open, {f['new']} new, {f['renewed']} renewed, {f['closed']} closed"
+                        if cfg["flag_cards"] == "on" else "")
                      + ("; " + "; ".join(out["notes"]) if out["notes"] else ""))
     return out
