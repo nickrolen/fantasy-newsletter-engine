@@ -13,13 +13,18 @@
 // engine's card strings (gm_trade.public's "card": the Worker and the page format nothing of it).
 // GM4: two more kinds, a move through the GM ("move") and how it ended ("mdone"): public/moves.js.
 // GM5: two more, the commissioner's journal line ("journal") and how it ended ("jdone"): public/journal.js.
+// T2: one more, a trade offer he received ("offer": {oid, from, trade}; its live state is the Worker's): public/offers.js.
+// A trade "result" card may carry offer: <id> (his free re-price of that offer: no Send on it). V5 decision 13: a
+// moves "result" card may carry status, the engine's team status line (gm_price.status_line), drawn under its table.
 
 import { moveCardText } from "./moves.js";
 import { journalCardText } from "./journal.js";
 import { statusCardText } from "./status.js";
+import { offerCardText } from "./offers.js";
 
 export const CARD = "\u0001gm-card:v1\n";
-export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone", "journal", "jdone", "status", "sdone"];   // V5
+export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone", "journal", "jdone", "status", "sdone",
+  "offer"];   // V5, T2
 export const POLL_MS = 10000;                 // while a pricing runs
 // the handoff's words; cap: his daily pricings (3)
 export const failedText = (cap = 3) => `The pricing didn't come back. It didn't use one of your ${cap}.`;
@@ -40,10 +45,12 @@ export function cardText(c) {
   if (c.kind === "move" || c.kind === "mdone") return moveCardText(c);          // GM4
   if (c.kind === "journal" || c.kind === "jdone") return journalCardText(c);    // GM5
   if (c.kind === "status" || c.kind === "sdone") return statusCardText(c);      // V5
+  if (c.kind === "offer") return offerCardText(c);                              // T2
   const mv = String(c.moves || "");
   if (c.trade && c.kind === "propose") return `[Proposed a trade pricing: ${mv}]`;                        // G2
   if (c.trade && c.kind === "result") {
-    return `[Engine price of the trade ${mv}${c.sub ? `, ${c.sub}` : ""}]\n${String(c.summary || "").slice(0, 6000)}`;
+    const free = c.offer ? " (the offer he received, re-priced from his side, free)" : "";                  // T2
+    return `[Engine price of the trade ${mv}${free}${c.sub ? `, ${c.sub}` : ""}]\n${String(c.summary || "").slice(0, 6000)}`;
   }
   switch (c.kind) {
     case "propose": return `[Proposed a pricing: ${mv}]`;
@@ -199,8 +206,10 @@ export function resultCard(res, moves, pid = null, job = null) {
       flags.push(`Also in ${who}'s Advice: he may take ${add ? add.split(" ").slice(-1)[0] : "him"} first`);
     }
   }
+  // V5 decision 13 (Nick 12-10): his team status line, the engine's words (gm_price.status_line), only when he set one
+  const status = typeof j.status_line === "string" ? j.status_line.slice(0, 300) : "";
   return { kind: "result", pid, job, moves, head: "Engine price", sub, rows, flags: [...new Set(flags)].slice(0, 4),
-    summary: String(res?.summary || "") };
+    summary: String(res?.summary || ""), ...(status ? { status } : {}) };
 }
 
 // The engine's refusal, its own words without the grammar's list of forms.
@@ -256,9 +265,13 @@ function tradeCardOf(c) {
 
 // The trade's result card, from gm_trade.public's JSON: the engine's own card strings (nothing formatted here),
 // the priced-at clock, and the summary the GM reads.
-export function tradeResultCard(res, moves, pid = null, job = null) {
+export function tradeResultCard(res, moves, pid = null, job = null, offer = null) {
   const t = tradeCardOf(res?.result?.card) || tradeCardOf({});
   const at = clock(res?.priced_at);
   return { kind: "result", trade: t, pid, job, moves, head: t.head, sub: `${t.from}${at ? ` · priced ${at}` : ""}`,
-    summary: String(res?.summary || "") };
+    summary: String(res?.summary || ""), ...(offer ? { offer } : {}) };      // T2: his free re-price of that offer
 }
+
+// T2: an offer's card strings (the Worker's view carries the engine's card: card_partner or his re-price), kept to
+// strings like a result's.
+export const offerTable = (c) => (c && typeof c === "object" ? tradeCardOf(c) : null);

@@ -7,6 +7,7 @@
 //   2. the league snapshot (JSON), with cache_control
 //      V5: GENERAL carries the team status rules (src/status.js STATUS_RULES): every GM has propose_status
 //   3. who this GM works for, and today's date (not cached); GM4: the pending moves (binding receipts);
+//      T2: the trade-offer rules and his offers (while TRADES_LIVE is on for him), and the league's agreed trades;
 //      GM5: for the commissioner only, how he works, his journal's rules and his journal (src/journal.js)
 //
 // GM4: movesRules(live) follows GENERAL in block 1 (the switch MOVES_LIVE is the same for every call of a
@@ -70,13 +71,16 @@ Charts (optional; at most 2 an answer):
 
 // GM5: commissioner is the Worker's COMMISSIONER (null: nobody gets the commissioner's lines); journal is
 // journalText()'s block, given only for him (src/index.js buildRequest).
-export function managerBlock(manager, today, commissioner = null, pricingsLeft = null, pending = "", journal = "") {
+// T2: offers is offersFor()'s block (src/index.js): the trade-offer rules and HIS offers while trades are live for him,
+// and the league's agreed trades (not cached: it is his own and changes with every offer).
+export function managerBlock(manager, today, commissioner = null, pricingsLeft = null, pending = "", journal = "", offers = "") {
   const isComm = !!commissioner && manager === commissioner;
   const comm = isComm ? ` He is also the league's commissioner: where the rules say "ask Nick", the call is his; say so instead. ${COMMISSIONER_HABITS}` : "";
   const left = Number.isInteger(pricingsLeft) ? ` Pricings he has left today: ${pricingsLeft}.` : "";   // GP1 (not cached)
   const moves = pending ? `\n\n${pending}` : "";                                                       // GM4 (not cached)
   const notes = isComm && journal ? `\n\n${JOURNAL_RULES}\n\n${journal}` : "";                         // GM5 (not cached)
-  return `You work for ${manager}. Today is ${today} (the league's clock is Pacific time). Speak to him directly ("you"). His team is teams.${manager} in the snapshot.${comm}${left}${moves}${notes}`;
+  const offs = offers ? `\n\n${offers}` : "";                                                          // T2 (not cached)
+  return `You work for ${manager}. Today is ${today} (the league's clock is Pacific time). Speak to him directly ("you"). His team is teams.${manager} in the snapshot.${comm}${left}${moves}${offs}${notes}`;
 }
 
 // GM5: what Nick's desk GM (docs/gm_agent/INSTRUCTIONS.md s.4, s.6) knew about working with him that the others' GMs don't need.

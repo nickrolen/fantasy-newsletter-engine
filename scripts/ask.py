@@ -27,6 +27,8 @@ gm-price  GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md): the GM chat's prici
         prints the moves, the names or the result -- the engine's own output while pricing is swallowed --
         only the job id, the verdict and the seconds. Exits 1 when the Worker can't be reached or refuses
         the job or the result (the Worker's 5-minute timeout then gives the pricing back).
+        T2: a job of kind "trade_check" is a trade offer's Accept: gm_issue.check_trade_job (the trade's
+        rules on today's files, nothing priced); the log line says "(trade check)".
 
 gm-check  GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md): a move a manager asked his GM
         to make, checked BEFORE his Confirm. Fetches the move and the Worker's pending receipts by the
@@ -155,6 +157,8 @@ def cmd_gm_price(a) -> int:
     with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
         if j.get("kind") == "trade":             # G2: a trade, both teams priced
             res = gm_issue.price_trade_job(Path(a.base_path), j["manager"], j["moves"])
+        elif j.get("kind") == "trade_check":     # T2: a trade offer's Accept (the rules only, nothing priced)
+            res = gm_issue.check_trade_job(Path(a.base_path), j["manager"], j["moves"])
         else:
             res = gm_issue.price_job(Path(a.base_path), j["manager"], j["moves"])
     t2 = time.perf_counter()
@@ -163,7 +167,8 @@ def cmd_gm_price(a) -> int:
     except gm_issue.JobError as e:
         print(f"gm-price job {job}: {res['verdict']}, but the result wasn't taken ({e})")
         return 1
-    print(f"gm-price job {job}{' (trade)' if j.get('kind') == 'trade' else ''}: {res['verdict']} (fetch {t1 - t0:.1f} s, pricing {t2 - t1:.1f} s, "
+    tag = {"trade": " (trade)", "trade_check": " (trade check)"}.get(j.get("kind"), "")
+    print(f"gm-price job {job}{tag}: {res['verdict']} (fetch {t1 - t0:.1f} s, pricing {t2 - t1:.1f} s, "
           f"post {time.perf_counter() - t2:.1f} s)")
     return 0
 

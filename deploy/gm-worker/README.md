@@ -300,3 +300,35 @@ and the line saying what it changes in `check_json`).
   `/move_status` for every manager, moves live or not. A status row is never in a GM's pending list, never a move's
   conflict, `/move_confirm` or `/move_check`.
 - **Tests:** `test/v5.test.js` (7).
+
+## T2: trade offers between managers through their GMs (`claude/HANDOFF_T2_TRADE_OFFERS_THROUGH_THE_GMS_2026-12-10.md`)
+
+Nick, 12-10: "A proposes in his GM; B gets it in his GM, priced from his side, and taps Accept, Decline or Counter."
+Accept is a record only; private until accepted; free for B (only a counter costs its sender a pricing); no approval;
+unlimited counters. Switched by **`TRADES_LIVE`** (`wrangler.toml`: `"false"`; `"true"`; or a comma list, both sides of
+an offer on it). **D1: `migrations/0006_offers.sql`, once, before the first deploy** (a new table `offers`; idempotent).
+
+- **Send** (`POST /offer_send {job}`): his tap on "Send to <B>" under his own trade result card. The Worker takes the
+  trade text and its priced result from **his own price job** (never the page or the model), him from the session and
+  B from the trade's head. While trades are live a trade job keeps its plain text past the ack (24 hours at most, or
+  until sent). One offer per priced trade; one open offer between two managers: sending to B while B's offer to him is
+  open is his **counter** (B's offer closes `countered`, linked both ways); while his own is open, he withdraws first.
+- **The receiver** (`POST /offer_status`: his own offers only) sees it at the top of his chat ("Trade offers · 1 from
+  Marcus") and once as an `offer` card in his chat (`/offer_seen`), priced **from his side**: the engine's
+  `card_partner` (gm_trade.public: the same numbers, his column first). **Decline** (`/offer_decline`), **Counter** (the
+  composer asks his GM; the counter is a new `propose_trade` on his count, then Send), **Accept** (`/offer_accept`),
+  and, when a run newer than the pricing came, **Re-price (free)** (`/offer_reprice`: a price job counted 0 that lands
+  in his chat with the GM's read and becomes the offer's view). The sender can **Withdraw** (`/offer_withdraw`).
+- **Accept** dispatches a re-check (a price job counted 0 whose kind is `trade_check`: `gm_issue.check_trade_job`, the
+  trade's rules on today's files, nothing priced; never shown as a pricing). Passed: **Accepted** ("do it on Yahoo; it
+  takes effect the Monday after (rule 13)"). Refused: the offer stays open with the engine's words. No issue, no post.
+- **Expiry:** the end (Pacific) of the second window day (a fantasy week's first day, the snapshot's `league.weeks`)
+  after the day it was sent, never past the trade deadline (`league.trade_deadline`, a T2 snapshot field). No offer
+  is sent or accepted after the deadline. A missing deadline or calendar refuses; never a default.
+- **Privacy:** every offer query names the signed-in manager as sender or receiver. The GM block (not cached) carries
+  the rules and his own offers while trades are live for him; an **agreed** trade's text and day (never its prices) go
+  to every GM for two weeks (`AGREED_PUBLIC`). A closed offer's prices go a day after it closes; an unaccepted one's
+  text 30 days after.
+- **V5 decision 13:** a moves pricing card draws the engine's team status line (`gm_price.status_line`, only when set);
+  the trade card already had it in its footer.
+- **Tests:** `test/t2.test.js`, `test/t2_page.test.js`.

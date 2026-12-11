@@ -55,6 +55,9 @@ GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
                  stages (regular season, Semifinals, Final, Cup);
   league.slots   each manager's hub colour (hub_v2.data.team_slots), for the
                  chat page's charts;
+  league.trade_deadline   T2: the trade deadline (yahoo_settings.trade_deadline,
+                 move_ledger's reader): the Worker sends and accepts no trade
+                 offer after it (missing: named in "missing", and no offer goes);
   run.id         the run's id, the same one the data pack carries (run_id).
 The size budget is BUDGET_CHARS (about 35K tokens, the design's): over it,
 the free agents past FA_CORE_N move to the pack (a lookup), and the snapshot
@@ -394,18 +397,21 @@ def build(ctx, hub_state=None) -> dict:
              "ratings": lambda: roster_ratings(base, snap["teams"], hub_state),                  # GT1: in the roster rows
              "calendar": lambda: all_weeks(ctx),                                      # GT1: into league
              "slots": lambda: _slots(list(ctx.managers)),                             # GT1: into league
-             "team_status": lambda: team_status_part(base, list(ctx.managers))}        # V5: public, all four
+             "team_status": lambda: team_status_part(base, list(ctx.managers)),        # V5: public, all four
+             "trade_deadline": lambda: _trade_deadline()}                             # T2: into league
     for k, fn in parts.items():
         try:
             snap[k] = fn()
         except Exception as e:                       # noqa: BLE001 -- named, never a silent gap
             snap["missing"][k] = f"{type(e).__name__}: {str(e)[:200]}"
-    for k in ("calendar", "slots"):                  # league facts: they live under league
+    for k in ("calendar", "slots", "trade_deadline"):    # league facts: they live under league
         if k in snap:
             v = snap.pop(k)
             if k == "calendar":
                 snap["league"]["weeks"] = v["weeks"]
                 snap["league"]["stages"] = v["stages"]
+            elif k == "trade_deadline":
+                snap["league"]["trade_deadline"] = v
             else:
                 snap["league"]["slots"] = v
     budget(snap)
@@ -417,6 +423,13 @@ def build(ctx, hub_state=None) -> dict:
     snap["chars"] = size
     snap["core_chars"] = core
     return snap
+
+
+def _trade_deadline() -> str:
+    """T2: the trade deadline (config yahoo_settings.trade_deadline, move_ledger's reader; missing raises and is
+    named in "missing"): the GM Worker sends and accepts no trade offer after it."""
+    from . import move_ledger
+    return move_ledger.trade_deadline().isoformat()
 
 
 def team_status_part(base, managers) -> dict:

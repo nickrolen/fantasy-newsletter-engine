@@ -54,6 +54,15 @@
 //   POST /status_save  {manager, token, move}            V5: his Save on a team status card (every manager, his own
 //                                                        team only): the receipt, the apply dispatched (Cancel is
 //                                                        /move_cancel; his cards ride /move_status whatever MOVES_LIVE says)
+//   POST /offer_status   {manager, token}                T2: TRADES_LIVE for him, and his trade offers (sent and received)
+//   POST /offer_send     {manager, token, job}           T2: his tap on "Send to <B>": the offer, from HIS priced trade job
+//                                                        (the text and the price are the job's; B is the trade's other side)
+//   POST /offer_withdraw {manager, token, offer}         T2: the sender withdraws an open offer
+//   POST /offer_decline  {manager, token, offer}         T2: the receiver declines it
+//   POST /offer_accept   {manager, token, offer}         T2: the receiver accepts: the re-check dispatched (ask.yml, the
+//                                                        job's kind "trade_check"), then Accepted (a record only)
+//   POST /offer_reprice  {manager, token, offer, chat_id} T2: the receiver's free re-price, from his side (counted 0)
+//   POST /offer_seen     {manager, token, offer, chat_id} T2: the receiver's page put the offer's card in a chat (once)
 //
 // Privacy: the browser derives the token and the encryption key from the
 // passphrase (src/client_crypto.js). The Worker keeps SHA-256(token) and the
@@ -91,6 +100,9 @@ import { DraftRefused, checkDraftPush, draftView, draftsText, DRAFT_MAX_DAYS, DR
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage, PROPOSE_TRADE, PROPOSE_TRADE_DEF, TradeShapeRefused, normTrade,
   isTrade, timeoutFor } from "./pricing.js";
+import { OFFER_ID_RE, OPEN, LIST_DAYS as OFFER_LIST_DAYS, GM_DAYS, AGREED_DAYS, PAYLOAD_TTL_S, TEXT_TTL_DAYS, AGREED_PUBLIC,
+  OfferRefused, tradesLive, partiesOf, pairOf, deadlineOf, pastDeadline, expiryOf, offerView, offerStateText, TRADES_RULES,
+  offersText, agreedText } from "./offers.js";
 
 // GP1 (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md): the GM prices moves. The GM proposes (the
 // propose_price tool: the page draws a confirm card; it never starts a pricing itself); his tap POSTs
@@ -128,6 +140,16 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
 // manager's team. A moves row of kind "status" (state "checked", no check job) is his card; Save (/status_save) is
 // GM4's receipt and apply (gm_moves.apply_status: his own team only); Cancel is /move_cancel. Never in any GM's
 // pending list, never a move's conflict, never through /move_confirm or /move_check. Public: the snapshot carries all four.
+
+// T2 (claude/HANDOFF_T2_TRADE_OFFERS_THROUGH_THE_GMS_2026-12-10.md): TRADE OFFERS between managers (src/offers.js; D1
+// table offers). A's tap on "Send to <B>" (POST /offer_send) makes an offer from A's OWN priced trade job: its text and
+// its result (a trade job's plain text is kept past the ack while trades are live, at most RESULT_TTL_S, for this), A from
+// the session, B from the trade's head. B's page reads it (POST /offer_status: his own offers only) priced from his side
+// (the engine's card_partner); Accept, Decline, Counter (a new priced trade, sent back: the offer it answers closes
+// "countered"), and a free Re-price (a price job counted 0). Accept dispatches the re-check (a price job counted 0 whose
+// kind is "trade_check": never shown as a pricing) and is a record only. Private until accepted: only A's and B's routes
+// and blocks read a row; an agreed trade's text (never its prices) goes to every GM's block (AGREED_PUBLIC).
+// TRADES_LIVE (false / true / a list) switches it, like MOVES_LIVE.
 
 // GM4 (claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md; LEAGUE_RULES rule 17): moves through the GM,
 // switched on by MOVES_LIVE = "true" (wrangler.toml; "false" in the commit: the tool isn't offered, the
@@ -701,7 +723,7 @@ async function addUsage(env, m, day, u, usd, lookups = 0) {
 }
 
 export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null, pending = "",
-  journal = "" } = {}) {
+  journal = "", offers = "" } = {}) {
   const live = movesLive(env, m);
   const comm = commissioner(env);
   const isComm = !!comm && m === comm;                                // GM5: his journal and his tool, nobody else's
@@ -716,7 +738,7 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     system: [
       { type: "text", text: `${GENERAL}\n\n${movesRules(live)}` },        // GM4: the switch is the deployment's
       { type: "text", text: snapshotBlock(snapshotText), cache_control: { type: "ephemeral" } },
-      { type: "text", text: managerBlock(m, today, comm, pricingsLeft, live ? pending : "", isComm ? journal : "") },
+      { type: "text", text: managerBlock(m, today, comm, pricingsLeft, live ? pending : "", isComm ? journal : "", offers) },   // T2: offers
     ],
     // the same list every call (GP1): it's in the cached prefix. GM4: propose_move only while moves are live.
     // GM5: propose_journal for the commissioner only (so his cached prefix is his own; the other three share one)
@@ -983,7 +1005,7 @@ export function converse(env, ctx, first, onEnd) {
         moveBreakpoint(messages);
         up = await callAnthropic(env, buildRequest(env, ctx.manager, ctx.snapshotText, messages, ctx.day,
           { toolChoice: st.capped ? { type: "none" } : null, pricingsLeft: ctx.pricingsLeft ?? null, pending: ctx.pending || "",
-            journal: ctx.journal || "" }));
+            journal: ctx.journal || "", offers: ctx.offers || "" }));
         if (!up.ok || !up.body) {
           const kind = await failureKind(up);
           failed = kind === "billing_error" || /credit/i.test(kind) ? "out of credit" : kind;
@@ -1042,15 +1064,16 @@ async function handleChat(request, env, ctx, body, ip) {
   const q = await queueFor(env, m);                            // G3c: likewise
   const dr = await draftsFor(env, m);                          // ID1: likewise
   const journal = [notes, q, dr].filter(Boolean).join("\n\n");
+  const offers = await offersFor(env, m);                      // T2: his offers (live), the league's agreed trades
   const messages = [...turns, { role: "user", content: message }];
-  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal }));
+  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal, offers }));
   if (!up.ok || !up.body) {
     const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
   const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages, allowPropose: !read,
-    pricingsLeft: counter.left, chatId, pending, journal }, up, async (u, lookups) => {
+    pricingsLeft: counter.left, chatId, pending, journal, offers }, up, async (u, lookups) => {
     const usd = cost(env.MODEL, u);
     await addUsage(env, m, day, u, usd, lookups);
     return usd;
@@ -1093,6 +1116,7 @@ async function settle(env, id, state, resultText = null, delivered = false) {
     + "counted = CASE WHEN ? = 'done' THEN counted ELSE 0 END, delivered = CASE WHEN ? THEN ? ELSE delivered END "
     + `WHERE id = ? AND state IN ${LIVE}`).bind(state, now, resultText, state, delivered ? 1 : 0, now, id));
   await env.DB.batch(stmts);
+  await offerSettled(env, id, state, resultText);          // T2: an offer's Accept re-check or free re-price
   return true;
 }
 
@@ -1113,7 +1137,8 @@ function jobView(r) {
   let result = null;
   if (r.result) { try { result = JSON.parse(r.result); } catch { result = null; } }
   return { id: r.id, chat_id: r.chat_id || null, pid: r.pid || null, moves: r.moves || null, state: r.state,
-    created: r.created, finished: r.finished || null, result, kind: isTrade(r.moves) ? "trade" : "moves" };
+    created: r.created, finished: r.finished || null, result, kind: isTrade(r.moves) ? "trade" : "moves",
+    ...(r.offer ? { offer: r.offer } : {}) };                // T2: a free re-price of that offer (no Send on its card)
 }
 
 // The GM's propose_price, checked lightly: his own moves in the grammar's shape, pricings left, none running.
@@ -1186,16 +1211,27 @@ async function handlePrice(env, body, ip) {
 async function handlePriceStatus(env, body, ip) {
   const m = await authenticate(env, body, ip);
   await sweep(env);
-  const r = await env.DB.prepare("SELECT id, chat_id, pid, moves, state, created, finished, result FROM price_jobs "
-    + "WHERE manager = ? AND delivered IS NULL ORDER BY created, id").bind(m).all();
+  // T2: an offer's Accept re-check is never a pricing on his page; a free re-price says which offer it is
+  const r = await env.DB.prepare("SELECT id, chat_id, pid, moves, state, created, finished, result, "
+    + "(SELECT o.id FROM offers o WHERE o.reprice_job = price_jobs.id) AS offer FROM price_jobs "
+    + "WHERE manager = ? AND delivered IS NULL AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.check_job = price_jobs.id) "
+    + "ORDER BY created, id").bind(m).all();
   return { jobs: (r.results || []).map(jobView), pricings: await pricingCounter(env, m) };
 }
 
 async function handlePriceAck(env, body, ip) {
   const m = await authenticate(env, body, ip);
   const id = jobIdOf(body.job);
-  const r = await env.DB.prepare("UPDATE price_jobs SET delivered = ?, moves = NULL, result = NULL, pid = NULL, "
-    + `chat_id = NULL WHERE id = ? AND manager = ? AND state NOT IN ${LIVE} RETURNING id`).bind(nowSec(), id, m).first();
+  // T2: while trades are live, his own priced trade keeps its text and result past the ack (the sweep's 24 hours at
+  // most, or until he sends it: /offer_send copies them into the offer and deletes them here), so "Send to <B>" works
+  const keep = tradesLive(env, m) && !!(await env.DB.prepare("SELECT 1 AS x FROM price_jobs j WHERE id = ? AND manager = ? "
+    + "AND state = 'done' AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.reprice_job = j.id OR o.check_job = j.id)")
+    .bind(id, m).first()) && isTrade((await env.DB.prepare("SELECT moves FROM price_jobs WHERE id = ?").bind(id).first())?.moves);
+  const r = keep
+    ? await env.DB.prepare(`UPDATE price_jobs SET delivered = ? WHERE id = ? AND manager = ? AND state NOT IN ${LIVE} RETURNING id`)
+      .bind(nowSec(), id, m).first()
+    : await env.DB.prepare("UPDATE price_jobs SET delivered = ?, moves = NULL, result = NULL, pid = NULL, "
+      + `chat_id = NULL WHERE id = ? AND manager = ? AND state NOT IN ${LIVE} RETURNING id`).bind(nowSec(), id, m).first();
   return { acked: !!r };
 }
 
@@ -1214,7 +1250,10 @@ async function handlePriceJob(request, env, id) {
   await env.DB.prepare("UPDATE price_jobs SET state = 'running', fetched = COALESCE(fetched, ?) WHERE id = ? AND state IN "
     + LIVE).bind(nowSec(), id).run();
   // G2: the kind, from the job's own text (a trade's head): the runner prices a trade with gm_trade
-  return { id: row.id, manager: row.manager, moves: row.moves, kind: isTrade(row.moves) ? "trade" : "moves" };
+  // T2: an offer's Accept re-check: the trade's rules only (gm_issue.check_trade_job), the accepting manager's
+  const accept = !!(await env.DB.prepare("SELECT 1 AS x FROM offers WHERE check_job = ?").bind(id).first());
+  return { id: row.id, manager: row.manager, moves: row.moves,
+    kind: accept ? "trade_check" : isTrade(row.moves) ? "trade" : "moves" };
 }
 
 // The runner's result: answered -> done; refused -> refused (given back); error -> failed (given back).
@@ -1864,6 +1903,254 @@ async function handleDraftSave(env, body, ip) {
   return { draft: draftView(r, checkOf(r)) };
 }
 
+// ---------------------------------------------------------------- trade offers (T2)
+
+function offerIdOf(v) {
+  if (typeof v !== "string" || !OFFER_ID_RE.test(v)) throw new HttpError(400, "bad offer id");
+  return v;
+}
+
+function needTrades(env, m) {
+  if (!tradesLive(env, m)) throw new HttpError(403, "trade offers through the GM aren't live yet: talk to him in the group chat");
+}
+
+async function snapshotOf(env) {
+  const s = await env.KV.getWithMetadata("snapshot");
+  let snap = null;
+  try { snap = JSON.parse(s?.value || "null"); } catch { snap = null; }
+  return { snap, at: s?.metadata?.built_at || snap?.built_at || null };
+}
+
+function refusedOf(e, status = 409) {
+  if (e instanceof OfferRefused) return new HttpError(status, e.message);
+  return e;
+}
+
+// Open offers past their day expire; a closed offer's prices go a day after it closes, and an unaccepted one's text 30.
+async function offerSweep(env) {
+  const now = nowSec();
+  await env.DB.batch([
+    env.DB.prepare("UPDATE offers SET state = 'expired', finished = ?, reason = NULL WHERE state = 'open' AND expires <= ?")
+      .bind(now, now),
+    env.DB.prepare(`UPDATE offers SET priced = NULL, repriced = NULL WHERE state NOT IN ${OPEN} AND finished < ? `
+      + "AND (priced IS NOT NULL OR repriced IS NOT NULL)").bind(now - PAYLOAD_TTL_S),
+    env.DB.prepare(`UPDATE offers SET trade = NULL WHERE state NOT IN ${OPEN} AND state != 'accepted' AND finished < ? `
+      + "AND trade IS NOT NULL").bind(now - TEXT_TTL_DAYS * 86400),
+  ]);
+}
+
+// His offers (he is the sender or the receiver: no other row is ever read here), newest first.
+async function offerRows(env, m, days) {
+  return (await env.DB.prepare("SELECT o.*, (SELECT j.state FROM price_jobs j WHERE j.id = o.reprice_job) AS rstate FROM offers o "
+    + `WHERE (o.sender = ?1 OR o.receiver = ?1) AND (o.state IN ${OPEN} OR o.finished > ?2) ORDER BY o.created DESC, o.rowid DESC LIMIT 30`)
+    .bind(m, nowSec() - days * 86400).all()).results || [];
+}
+
+async function offerOf(env, m, id) {
+  const r = await env.DB.prepare("SELECT o.*, (SELECT j.state FROM price_jobs j WHERE j.id = o.reprice_job) AS rstate FROM offers o "
+    + "WHERE o.id = ?1 AND (o.sender = ?2 OR o.receiver = ?2)").bind(id, m).first();
+  if (!r) throw new HttpError(404, "no such offer");
+  return r;
+}
+
+// His GM's block: the rules and his own offers while trades are live for him; the league's agreed trades for everyone.
+export async function offersFor(env, m) {
+  await offerSweep(env);
+  const parts = [];
+  if (tradesLive(env, m)) parts.push(TRADES_RULES, offersText(await offerRows(env, m, GM_DAYS), m));
+  if (AGREED_PUBLIC) {
+    const agreed = (await env.DB.prepare("SELECT sender, receiver, trade, accepted_at FROM offers WHERE state = 'accepted' "
+      + "AND trade IS NOT NULL AND finished > ? ORDER BY finished DESC LIMIT 10").bind(nowSec() - AGREED_DAYS * 86400).all()).results || [];
+    const t = agreedText(agreed);
+    if (t) parts.push(t);
+  }
+  return parts.join("\n\n");
+}
+
+async function handleOfferStatus(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  if (!tradesLive(env, m)) return { live: false, offers: [] };
+  await offerSweep(env);
+  await sweep(env);                                     // a re-price or a re-check that timed out settles first
+  const { at } = await snapshotOf(env);
+  return { live: true, offers: (await offerRows(env, m, OFFER_LIST_DAYS)).map((r) => offerView(r, m, at)) };
+}
+
+// His tap on "Send to <B>": the offer is made from HIS OWN priced trade job (its text and its result), never from the
+// page or the model. B is the trade's other side. Sending to B while B's offer to him is open is his counter.
+async function handleOfferSend(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needTrades(env, m);
+  const jid = jobIdOf(body.job);
+  await offerSweep(env);
+  await sweep(env);
+  const j = await env.DB.prepare("SELECT * FROM price_jobs WHERE id = ? AND manager = ?").bind(jid, m).first();
+  if (!j) throw new HttpError(404, "no such pricing");
+  const linked = await env.DB.prepare("SELECT id FROM offers WHERE job = ?1 OR reprice_job = ?1 OR check_job = ?1").bind(jid).first();
+  if (linked) throw new HttpError(409, "this pricing was already sent, or it belongs to an offer");
+  if (j.state !== "done") throw new HttpError(409, "only a priced trade can be sent");
+  if (!j.moves || !j.result) throw new HttpError(409, "this pricing is over a day old: price the trade again to send it");
+  if (!isTrade(j.moves)) throw new HttpError(409, "only a trade can be sent");
+  let res = null;
+  try { res = JSON.parse(j.result); } catch { res = null; }
+  if (res?.verdict !== "answered" || !res?.result?.card) throw new HttpError(409, "only a priced trade can be sent");
+  let a, b;
+  try { [a, b] = partiesOf(managers(env), normTrade(managers(env), m, j.moves)); } catch (e) {
+    if (e instanceof TradeShapeRefused || e instanceof OfferRefused) throw new HttpError(409, e.message);
+    throw e;
+  }
+  const to = a === m ? b : a;
+  if (!tradesLive(env, to)) throw new HttpError(403, `${to}'s GM doesn't take trade offers yet`);
+  const { snap } = await snapshotOf(env);
+  let exp;
+  try {
+    if (pastDeadline(snap)) throw new OfferRefused(`the trade deadline (${deadlineOf(snap)}) has passed: no offers after it`);
+    exp = expiryOf(snap);
+  } catch (e) { throw refusedOf(e); }
+  const pair = pairOf(m, to);
+  const open = await env.DB.prepare(`SELECT * FROM offers WHERE pair = ? AND state IN ${OPEN}`).bind(pair).first();
+  if (open && open.sender === m) throw new HttpError(409, `your offer to ${to} is still open: withdraw it first`);
+  if (open && open.state === "accepting") throw new HttpError(409, `you're accepting ${to}'s offer: wait for its check`);
+  const id = newChatId(), now = nowSec();
+  const stmts = [];
+  if (open) {                                           // his counter: the offer it answers closes, linked both ways
+    stmts.push(env.DB.prepare("UPDATE offers SET state = 'countered', finished = ?, countered_by = ? WHERE id = ? AND state = 'open'")
+      .bind(now, id, open.id));
+  }
+  stmts.push(env.DB.prepare("INSERT INTO offers (id, sender, receiver, pair, trade, job, parent, state, created, until, expires, "
+    + "priced) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)")
+    .bind(id, m, to, pair, j.moves, jid, open ? open.id : null, now, exp.until, exp.expires, j.result));
+  // the job's plain text is in the offer now: it goes from the job
+  stmts.push(env.DB.prepare("UPDATE price_jobs SET moves = NULL, result = NULL, pid = NULL, chat_id = NULL, "
+    + "delivered = COALESCE(delivered, ?) WHERE id = ?").bind(now, jid));
+  try { await env.DB.batch(stmts); } catch (e) {
+    if (/UNIQUE|constraint/i.test(String(e?.message))) throw new HttpError(409, "another offer between you two just opened: look again");
+    throw e;
+  }
+  const { at } = await snapshotOf(env);
+  return { offer: offerView(await offerOf(env, m, id), m, at) };
+}
+
+// Withdraw (the sender) or Decline (the receiver), an open offer only.
+async function handleOfferClose(env, body, ip, state) {
+  const m = await authenticate(env, body, ip);
+  needTrades(env, m);
+  const id = offerIdOf(body.offer);
+  await offerSweep(env);
+  const r = await offerOf(env, m, id);
+  const who = state === "withdrawn" ? r.sender : r.receiver;
+  if (who !== m) throw new HttpError(403, state === "withdrawn" ? "only the manager who sent it can withdraw it" : "only the manager it was sent to can decline it");
+  const got = await env.DB.prepare("UPDATE offers SET state = ?, finished = ? WHERE id = ? AND state = 'open' RETURNING id")
+    .bind(state, nowSec(), id).first();
+  if (!got) throw new HttpError(409, offerStateText(await offerOf(env, m, id)));
+  const { at } = await snapshotOf(env);
+  return { offer: offerView(await offerOf(env, m, id), m, at) };
+}
+
+// A price job counted 0 for an offer (Accept's re-check, or the receiver's free re-price), dispatched with its id only.
+async function offerJob(env, m, offer, chatId, column) {
+  if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "trade offers aren't set up yet: ask Nick");
+  const jid = newChatId(), now = nowSec();
+  try {
+    await env.DB.prepare("INSERT INTO price_jobs (id, manager, chat_id, pid, moves, state, created, day, counted) "
+      + "VALUES (?, ?, ?, NULL, ?, 'pending', ?, ?, 0)").bind(jid, m, chatId, offer.trade, now, leagueDay()).run();
+  } catch (e) {
+    if (/UNIQUE|constraint/i.test(String(e?.message))) throw new HttpError(409, "a pricing of yours is running: try again once it lands");
+    throw e;
+  }
+  const set = column === "check_job" ? "state = 'accepting', check_job = ?, reason = NULL" : "reprice_job = ?";
+  const got = await env.DB.prepare(`UPDATE offers SET ${set} WHERE id = ? AND receiver = ? AND state = 'open' RETURNING id`)
+    .bind(jid, offer.id, m).first();
+  if (!got) {
+    await env.DB.prepare("DELETE FROM price_jobs WHERE id = ?").bind(jid).run();
+    throw new HttpError(409, offerStateText(await offerOf(env, m, offer.id)));
+  }
+  const d = dispatchRequest(env, jid);
+  let r = null;
+  try { r = await fetch(d.url, d.init); } catch { r = null; }
+  if (!r || (r.status !== 204 && r.status !== 200)) {
+    await settle(env, jid, "failed", null, true);       // the offer goes back to open (offerSettled)
+    if (rateLimited(r)) throw new HttpError(503, "GitHub is busy right now: try again in a few minutes");
+    throw new HttpError(502, `it couldn't start (${r ? `GitHub answered ${r.status}` : "GitHub didn't answer"})`);
+  }
+  return jid;
+}
+
+// Accept (the receiver): the trade's rules re-checked on today's files (about a minute), then Accepted: a record only.
+async function handleOfferAccept(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needTrades(env, m);
+  const id = offerIdOf(body.offer);
+  await offerSweep(env);
+  await sweep(env);
+  const r = await offerOf(env, m, id);
+  if (r.receiver !== m) throw new HttpError(403, "only the manager it was sent to can accept it");
+  if (r.state !== "open") throw new HttpError(409, offerStateText(r));
+  const { snap, at } = await snapshotOf(env);
+  try {
+    if (pastDeadline(snap)) throw new OfferRefused(`the trade deadline (${deadlineOf(snap)}) has passed: it can't be accepted`);
+  } catch (e) { throw refusedOf(e); }
+  await offerJob(env, m, r, null, "check_job");
+  return { offer: offerView(await offerOf(env, m, id), m, at) };
+}
+
+// Re-price (the receiver, free): only when a newer run came since the pricing his card shows.
+async function handleOfferReprice(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needTrades(env, m);
+  const id = offerIdOf(body.offer);
+  const chatId = chatIdOf(body.chat_id);
+  await offerSweep(env);
+  await sweep(env);
+  const r = await offerOf(env, m, id);
+  if (r.receiver !== m) throw new HttpError(403, "only the manager it was sent to can re-price it");
+  if (r.state !== "open") throw new HttpError(409, offerStateText(r));
+  const { at } = await snapshotOf(env);
+  const v = offerView(r, m, at);
+  if (v.repricing) throw new HttpError(409, "it's being re-priced: its numbers land here soon");
+  if (!v.moved) throw new HttpError(409, "no newer run since it was priced: the numbers stand");
+  const jid = await offerJob(env, m, r, chatId, "reprice_job");
+  const row = await env.DB.prepare("SELECT *, ? AS offer FROM price_jobs WHERE id = ?").bind(id, jid).first();
+  return { job: jobView(row), offer: offerView(await offerOf(env, m, id), m, at) };
+}
+
+// The receiver's page put the offer's card in one of his chats (so it isn't put there twice).
+async function handleOfferSeen(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needTrades(env, m);
+  const id = offerIdOf(body.offer);
+  const chatId = chatIdOf(body.chat_id, true);
+  const r = await env.DB.prepare("UPDATE offers SET chat_seen = ? WHERE id = ? AND receiver = ? AND chat_seen IS NULL RETURNING id")
+    .bind(chatId, id, m).first();
+  return { seen: !!r };
+}
+
+// A price job of an offer's settled (settle()): Accept's re-check makes it Accepted, or open again with the engine's
+// reason; a re-price's result becomes the receiver's view. The re-check is never shown as a pricing: its text goes now.
+async function offerSettled(env, jid, state, resultText) {
+  const o = await env.DB.prepare("SELECT id, state, check_job, reprice_job FROM offers WHERE check_job = ?1 OR reprice_job = ?1")
+    .bind(jid).first();
+  if (!o) return;
+  const now = nowSec();
+  if (o.check_job === jid) {
+    let res = null;
+    try { res = JSON.parse(resultText || "null"); } catch { res = null; }
+    const stmts = [env.DB.prepare("UPDATE price_jobs SET delivered = COALESCE(delivered, ?), moves = NULL, result = NULL WHERE id = ?")
+      .bind(now, jid)];
+    if (state === "done" && res?.verdict === "answered") {
+      stmts.push(env.DB.prepare("UPDATE offers SET state = 'accepted', accepted_at = ?, finished = ?, reason = NULL "
+        + "WHERE id = ? AND state = 'accepting'").bind(new Date(now * 1000).toISOString(), now, o.id));
+    } else {
+      const why = state === "refused" ? `Not accepted: ${String(res?.summary || "the engine refused it").slice(0, 560)}`
+        : "The check didn't come back: try Accept again.";
+      stmts.push(env.DB.prepare("UPDATE offers SET state = 'open', reason = ? WHERE id = ? AND state = 'accepting'").bind(why, o.id));
+    }
+    await env.DB.batch(stmts);
+  } else if (state === "done" && resultText) {
+    await env.DB.prepare(`UPDATE offers SET repriced = ? WHERE id = ? AND state IN ${OPEN}`).bind(resultText, o.id).run();
+  }
+}
+
 // ---------------------------------------------------------------- the router
 
 export default {
@@ -1943,6 +2230,13 @@ export default {
         case "/journal_save": return json(200, await handleJournalSave(env, body, ip));
         case "/draft_save": return json(200, await handleDraftSave(env, body, ip));          // ID1
         case "/status_save": return json(200, await handleStatusSave(env, body, ip));        // V5
+        case "/offer_status": return json(200, await handleOfferStatus(env, body, ip));      // T2
+        case "/offer_send": return json(200, await handleOfferSend(env, body, ip));
+        case "/offer_withdraw": return json(200, await handleOfferClose(env, body, ip, "withdrawn"));
+        case "/offer_decline": return json(200, await handleOfferClose(env, body, ip, "declined"));
+        case "/offer_accept": return json(200, await handleOfferAccept(env, body, ip));
+        case "/offer_reprice": return json(200, await handleOfferReprice(env, body, ip));
+        case "/offer_seen": return json(200, await handleOfferSeen(env, body, ip));
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

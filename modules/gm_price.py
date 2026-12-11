@@ -1168,8 +1168,23 @@ def price_live(base_path=".", text: str = "", now: datetime = None, ctx=None, wi
 
 
 def public(res: dict) -> dict:
-    """The result without the internal keys (for JSON output)."""
-    return {k: v for k, v in res.items() if not k.startswith("_")}
+    """The result without the internal keys (for JSON output). T2 / V5 decision 13 (Nick 12-10): plus
+    "status_line", the team status line the GM page's pricing card draws (only when his status was set)."""
+    out = {k: v for k, v in res.items() if not k.startswith("_")}
+    line = status_line(res.get("team_status"), you=True)
+    if line:
+        out["status_line"] = line
+    return out
+
+
+def status_line(tsd, you: bool = False):
+    """V5: the one sentence saying his team status was set (Win-now or Rebuild) and what it changes -- the GM's
+    summary (his) and the page's card (you=True: "your"). None when Balanced or not set."""
+    tsd = tsd or {}
+    if not tsd.get("priced_for"):
+        return None
+    return (f"Team status: {tsd['label']} (it changes Advice's picks and which of {'your' if you else 'his'} keepers "
+            "Advice protects; not these numbers).")
 
 
 # =============================================================================
@@ -1278,10 +1293,9 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
              f"Pacific on the tags and stakes of run {src.get('tags_run', '?')}.")
     for n in res.get("notes") or []:
         L.append(n)
-    tsd = res.get("team_status") or {}
-    if tsd.get("priced_for"):                               # V5: his status, when he set Win-now or Rebuild
-        L.append(f"Team status: {tsd['label']} (it changes Advice's picks and which of his keepers Advice "
-                 "protects; not these numbers).")
+    line = status_line(res.get("team_status"))              # V5: his status, when he set Win-now or Rebuild
+    if line:
+        L.append(line)
     for s in res["steps"]:
         L.append("")
         if s["kind"] == "hold":

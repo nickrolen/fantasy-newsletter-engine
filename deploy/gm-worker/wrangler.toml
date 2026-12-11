@@ -29,6 +29,10 @@ GITHUB_REF = "main"
 # A comma list of managers turns it on for them only (a test: `npx wrangler deploy --var MOVES_LIVE:Nick`).
 MOVES_LIVE = "false"
 GITHUB_MOVE_WORKFLOW = "entry.yml"
+# T2: trade offers between managers through their GMs (Send / Accept / Decline / Counter; private until accepted). "false"
+# until Nick turns it on; "true" for everyone; a comma list for a test (both sides of an offer must be on it):
+# `npx wrangler deploy --var TRADES_LIVE:Nick,Hayden`. Run migrations/0006_offers.sql once before the first deploy.
+TRADES_LIVE = "false"
 # GM5: the commissioner. Only his GM reads his journal (POST /journal, from the runs) and offers propose_journal;
 # his Save is applied by entry.yml as a GM4 receipt is. Unset: nobody gets the journal (never a default name).
 COMMISSIONER = "Nick"

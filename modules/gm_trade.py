@@ -9,7 +9,9 @@ Nick's answers claude/G2_TRADE_PRICING_DECISIONS_2026-12-08.md).
     price(data, trade, ...) -> dict            the two season passes (no trade / the trade), common random numbers
     pick_slots(sp, pick, ...) / slot_history(lines, rnd, slot)   the picks' (a) and (b)
     price_live(base, text, manager, now=None)  the files -> check -> price -> the result
-    public(res) -> dict                        the card's strings (the Worker formats nothing)
+    public(res) -> dict                        the card's strings (the Worker formats nothing); T2: also from the
+                                               other side (card_partner), for the offer his trade partner sees
+    check_live(base, text, manager) -> dict    T2: an offer's Accept re-check (check() on today's files; no pricing)
     summary_text(res) -> str                   the plain text (the GM's read, a log, a desk check)
 
 THE QUESTION: what does this trade do to BOTH teams, from the Monday it takes effect (rule 13: a trade
@@ -883,10 +885,35 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     return res
 
 
+def check_live(base_path=".", text: str = "", manager: str = None, now: datetime = None, ctx=None) -> dict:
+    """T2 (12-10): the trade offer's Accept re-check -- check() alone, on today's files (the ledger's coming
+    rosters at the window, the tracker's pick ownership, the deadline), seen by `manager` (the one accepting).
+    Nothing is priced and nothing is written. Returns {"ok": True, "request", "window": {"week", "day"},
+    "as_of", "sources"}; RAISES TradeRefused with the rule's words (a player no longer on his team, a pick no
+    longer owned, the deadline passed, ...). Engine-chosen drops and fills aren't chosen here: they are a
+    pricing's, and Accept is a record only (Nick, 12-10)."""
+    from . import gm_context
+    if ctx is None:
+        ctx = gm_context.load(base_path, now)
+    req = parse(text, ctx.managers)
+    if manager is not None:
+        req = seen_by(req, manager)
+    ww, wday = window_of(ctx)
+    trade = check(req, trade_world(ctx, ww, wday))
+    return {"ok": True, "request": trade.request, "window": {"week": int(ww), "day": wday.isoformat()},
+            "as_of": ctx.now.isoformat(timespec="seconds"),
+            "sources": {"tags_run": ctx.meta.get("tags_run"), "horizon": ctx.hz.label()}}
+
+
 def public(res: dict) -> dict:
-    """The result without the internal keys, plus "card": every string the result card shows."""
+    """The result without the internal keys, plus "card": every string the result card shows. T2 (12-10): plus
+    "card_partner" and "summary_partner", the same card and text from the OTHER side (his column first): what
+    the trade partner's GM page shows when this pricing is sent to him as an offer (the same numbers, reordered
+    here; the Worker and the page format nothing)."""
     out = {k: v for k, v in res.items() if not k.startswith("_")}
     out["card"] = card(out)
+    out["card_partner"] = card(out, first=out["b"])
+    out["summary_partner"] = summary_text(out, c=out["card_partner"])
     return out
 
 
@@ -937,14 +964,14 @@ def _gets_line(m: str, g: dict, picks: list) -> str:
     return f"{m} gets " + (" + ".join(items) if items else "nothing")
 
 
-def move_lines(res: dict) -> list:
+def move_lines(res: dict, first: str = None) -> list:
     """G2b: each side's drops and adds as the card says them -- a named one plainly (a protected keeper's
     noted), the engine's with why ("the drop that costs him least (Balanced)", "his best free agent
     (Balanced)") and its runner-up when that is within the noise ("≈ X: 0.4% behind, within the noise"), and
     an open spot left for the next window ("waits for Mon 12-21 (no week-8 add left)")."""
     out = []
     ch = res.get("chosen") or {}
-    for m in (res["a"], res["b"]):
+    for m in _order(res, first):
         e = ch.get(m) or {}
         for kind, verb in (("drops", "drops"), ("adds", "adds")):
             every = list((res.get(kind) or {}).get(m) or [])
@@ -971,14 +998,25 @@ def move_lines(res: dict) -> list:
     return out
 
 
-def card(res: dict) -> dict:
+def _order(res: dict, first: str = None) -> list:
+    """The two sides, `first`'s first (T2: the trade partner's view of an offer); the pricing's own order
+    (its job's manager first) when first is None. Another name raises."""
+    a, b = res["a"], res["b"]
+    if first is None or first == a:
+        return [a, b]
+    if first == b:
+        return [b, a]
+    raise ValueError(f"{first!r} is on neither side of this trade ({a}, {b})")
+
+
+def card(res: dict, first: str = None) -> dict:
     """The result card's strings (the mock, 12-08): the head, the window, the two sides, the two-column table
     (title odds, expected money both pots, win % for the two weeks, each traded player's keep chance), the
-    picks' "where it lands" bars with each slot's history, and the footer lines. Numbers formatted here only."""
-    a, b = res["a"], res["b"]
-    cols = [a, b]
+    picks' "where it lands" bars with each slot's history, and the footer lines. Numbers formatted here only.
+    first (T2): the side whose column, side line and move lines come first (default: the pricing's manager)."""
+    cols = _order(res, first)
     sides = [_gets_line(m, res["gets"][m], res["picks"]) for m in cols]
-    drops = move_lines(res)
+    drops = move_lines(res, first)
     rows = []
 
     def cell(x, fmt, chg):
@@ -1053,9 +1091,10 @@ def card(res: dict) -> dict:
             "cols": cols, "rows": rows, "picks": picks, "foot": foot}
 
 
-def summary_text(res: dict) -> str:
-    """The plain text: what the GM reads (and a desk check prints). The card's strings, in lines."""
-    c = res.get("card") or card(res)
+def summary_text(res: dict, c: dict = None) -> str:
+    """The plain text: what the GM reads (and a desk check prints). The card's strings, in lines. c (T2): the
+    card to write out (default: the pricing's own; card_partner for the trade partner's GM)."""
+    c = c or res.get("card") or card(res)
     out = [f"Trade priced, {c['from']}: {res['request']}"]
     out += [f"- {s}" for s in c["sides"] + c["drops"]]
     out.append(f"{'':28s} {c['cols'][0]:>24s} | {c['cols'][1]}")

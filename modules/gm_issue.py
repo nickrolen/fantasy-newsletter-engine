@@ -37,6 +37,13 @@ grammar (`Nick trade Benton: gives ...; gets ...`) in its "moves". price_trade_j
 (gm_trade.price_live, seen by the JOB's manager: a trade not involving him is refused) and returns the same shape.
 
     price_trade_job(base, manager, text) -> dict  {"verdict", "summary", "result", "run"}
+
+T2 (12-10, claude/HANDOFF_T2_TRADE_OFFERS_THROUGH_THE_GMS_2026-12-10.md): a job of kind "trade_check" is a trade
+offer's Accept: the Worker sends the offer's trade text and the ACCEPTING manager (the session's). check_trade_job
+runs gm_trade.check_live (every rule on today's files; nothing priced, nothing written): "answered" means the trade
+still passes (the offer becomes Accepted), "refused" carries the rule's words (the offer stays open).
+
+    check_trade_job(base, manager, text) -> dict  {"verdict", "summary", "result", "run"}
 """
 
 from __future__ import annotations
@@ -249,6 +256,44 @@ def price_trade_job(base_path, manager: str, text: str, now: datetime = None, ct
                 "result": None, "run": None}
 
 
+def check_trade_job(base_path, manager: str, text: str, now: datetime = None, ctx=None) -> dict:
+    """One trade offer's Accept re-check (T2): {"verdict", "summary", "result", "run"}, as price_trade_job.
+    gm_trade.check_live on the restored state, seen by the JOB's manager (the one accepting). "answered": the trade
+    passes every rule now; "refused": the rule's words. Never raises."""
+    from . import gm_context, gm_trade
+    from .data_loader import MANAGERS
+    if manager not in list(MANAGERS):
+        return {"verdict": "refused", "summary": f"{manager!r} is not a manager.", "result": None, "run": None}
+    try:
+        t = (text or "").strip() if isinstance(text, str) else ""
+        req = gm_trade.seen_by(gm_trade.parse(t, list(MANAGERS)), manager)
+    except gm_trade.TradeRefused as e:
+        return {"verdict": "refused", "summary": str(e), "result": None, "run": None}
+    try:
+        if ctx is None:
+            ctx = gm_context.load(base_path, now)
+        r = gm_trade.check_live(base_path, gm_trade.format_request(req), manager=manager, ctx=ctx)
+        run = run_label((r.get("sources") or {}).get("tags_run"))
+        day = date_label(r["window"]["day"])
+        return {"verdict": "answered",
+                "summary": f"The trade still passes every rule{' on ' + run if run else ''}; it takes effect {day}.",
+                "result": {"kind": "trade_check", "ok": True, "window": r["window"]}, "run": run}
+    except gm_trade.TradeRefused as e:
+        return {"verdict": "refused", "summary": str(e), "result": None, "run": None}
+    except gm_context.GMError as e:
+        return {"verdict": "error", "summary": f"Not answered: {e}"[:2000], "result": None, "run": None}
+    except Exception as e:                       # noqa: BLE001 -- answered, never silent
+        return {"verdict": "error", "summary": f"the engine failed ({type(e).__name__}: {e})"[:2000],
+                "result": None, "run": None}
+
+
+def date_label(iso: str) -> str:
+    """'Mon 12-14' from an ISO day (the cards' form)."""
+    from datetime import date as _date
+    d = _date.fromisoformat(str(iso)[:10])
+    return f"{d:%a} {d:%m-%d}"
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *a, **k):
         return None                                   # never follow a redirect with the token
@@ -280,12 +325,12 @@ def _call(method: str, url: str, token: str, path: str, body: dict = None, timeo
         raise JobError(f"could not reach the Worker ({type(e).__name__})") from None
 
 
-JOB_KINDS = ("moves", "trade")
+JOB_KINDS = ("moves", "trade", "trade_check")          # T2: an offer's Accept re-check
 
 
 def fetch_job(url: str, token: str, job: str) -> dict:
     """{"id", "manager", "moves", "kind"} for a running job (the Worker marks it running). kind (G2): "moves"
-    (GP1's, and any job without one) or "trade"."""
+    (GP1's, and any job without one) or "trade"; T2: "trade_check" (an offer's Accept)."""
     if not JOB_RE.match(str(job or "")):
         raise JobError("not a job id")
     j = _call("GET", url, token, f"/price_job/{job}")

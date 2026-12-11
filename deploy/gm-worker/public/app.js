@@ -29,6 +29,12 @@
 // top of his chat ("Drafted injury entries · 2 waiting") opens into one card per draft (drafts.js): the entry line,
 // when he's back, the reason and the sources as links, with Save (/draft_save: a receipt; the next run writes it) and
 // Cancel (/move_cancel). They live on the Worker, not in a chat; polled with his moves.
+// T2 (12-10): trade offers between managers (offers.js), while TRADES_LIVE is on for him (/offer_status says). His own
+// trade result card gets "Send to <B>" (/offer_send: the Worker takes the trade and its price from his job), then the
+// offer's state and Withdraw. A line at the top ("Trade offers · 1 from Marcus") opens into his offers' cards: a
+// received one priced from HIS side, Accept / Decline / Counter (the composer asks his GM for help) and, after a newer
+// run, "Re-price (free)" (a pricing that lands in his chat and uses none of his). A received offer is also put in his
+// open chat once, as an "offer" card. Polled on opening, on coming back, and every minute while one is open.
 
 import { deriveKeys, newSalt, seal, open, aadFor, MIN_PASSPHRASE } from "./client_crypto.js";
 import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle, openTitle } from "./chats.js";
@@ -36,11 +42,13 @@ import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
-  failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES } from "./pricing.js";
+  failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES, offerTable } from "./pricing.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
 import { draftCardView, draftsSummary, draftsBusy, draftsWaiting } from "./drafts.js";
+import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offerCardView, sendView, offerCard, offersBusy, offersOpen }
+  from "./offers.js";                                                          // T2
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -65,6 +73,12 @@ const moveEls = new Map();    // GM4: mid -> [card, box] on screen
 const mstoring = new Set();   // GM4: outcomes being stored
 let mpollT = null;
 let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first
+let offers = [];              // T2: his trade offers, sent and received (the Worker's views), newest first
+let offersLive = false;       // T2: TRADES_LIVE is on for him (/offer_status)
+let opollT = null;
+const sendEls = new Map();    // T2: job -> [his trade result card, its footer]
+const offerChatEls = new Map();   // T2: offer id -> [the "offer" card in this chat, its box]
+const posting = new Set();    // T2: received offers being put in his chat
 const now = () => Date.now();
 
 class ApiError extends Error {
@@ -306,6 +320,8 @@ function renderAll(lost = 0) {
   if (lost) m.append(el("div", "cap", `${lost} older message${lost > 1 ? "s" : ""} couldn't be opened.`));
   proposeEls.clear();
   moveEls.clear();
+  sendEls.clear();              // T2
+  offerChatEls.clear();
   if (!turns.length) m.append(helloEl());
   for (const t of turns) {
     const c = t.role === "assistant" ? parseCard(t.text) : null;     // GP1: a pricing card
@@ -365,6 +381,7 @@ async function loadChat(id, onOpen = false, noPoll = false) {
   renderAll(lost);
   if (!noPoll) poll();          // GP1: running pricings, and any that came back while he was away
   mpoll();                      // GM4: his moves' checks and Confirm cards
+  opoll();                      // T2: his trade offers
 }
 
 // A new, empty chat: the hello and the starter questions. The Worker keeps it from its first answer on.
@@ -379,6 +396,7 @@ async function startNew(focus = true) {
   if (focus) $("ta").focus({ preventScroll: true });
   poll();
   mpoll();
+  opoll();
 }
 
 async function signOut(message = "") {
@@ -386,6 +404,7 @@ async function signOut(message = "") {
   me = null; turns = []; chat = { id: null, title: "", stored: false };
   clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
   clearTimeout(mpollT); mpollT = null; mviews.clear();
+  clearTimeout(opollT); opollT = null; offers = []; offersLive = false; drawOffers();   // T2
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
     const c = await loadConfig();
     if (c) { cfg = c; buildWho(); }
@@ -641,6 +660,7 @@ function refreshPropose() { for (const [, [c, f]] of proposeEls) footFor(c, f); 
 
 function cardEl(c) {
   if (c.kind === "move" || c.kind === "journal" || c.kind === "status") return moveEl(c);                  // GM4, GM5, V5
+  if (c.kind === "offer") return offerChatEl(c);                                                          // T2
   if (c.kind === "mdone" || c.kind === "jdone" || c.kind === "sdone") return document.createDocumentFragment();   // shown on its card
   const wrap = el("div", "gmcard");
   const box = el("div", "pcard");
@@ -668,6 +688,7 @@ function cardEl(c) {
       tbl.append(tr);
     }
     box.append(tbl);
+    if (c.status) box.append(el("p", "psm", c.status));     // V5 decision 13: his team status line (the engine's)
     for (const f of c.flags || []) box.append(el("span", "flag", f));
   } else if (c.kind === "refused") {
     box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", c.reason || ""),
@@ -693,7 +714,22 @@ function moveLineEls(s) {
 function tradeResultEl(c) {
   const t = c.trade || {};
   const f = document.createDocumentFragment();
-  f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""));
+  f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""), tradeTableEl(t));
+  f.append(el("p", "psm", c.offer ? "Re-priced from your side · it didn't use one of your pricings"
+    : `1 of ${Number(pricing.cap) || 3} today`));
+  if (c.job && !c.offer) {                                   // T2: Send to <B>, then how the offer stands
+    const foot = el("div", "ofoot");
+    sendEls.set(c.job, [c, foot]);
+    drawSend(c, foot);
+    f.append(foot);
+  }
+  return f;
+}
+
+// The engine's trade card below its head: the sides, the moves, the two-column table, the picks, the footer (G2; T2:
+// also an offer's card, from the receiver's side). Every string is the engine's; drawn with textContent only.
+function tradeTableEl(t) {
+  const f = document.createDocumentFragment();
   for (const s of t.sides || []) f.append(el("p", "mv", s));
   for (const s of t.drops || []) f.append(...moveLineEls(s));
   const tbl = el("table", "ttab");
@@ -727,7 +763,6 @@ function tradeResultEl(c) {
     f.append(box);
   }
   for (const x of t.foot || []) f.append(el("p", "psm", x));
-  f.append(el("p", "psm", `1 of ${Number(pricing.cap) || 3} today`));
   return f;
 }
 
@@ -811,7 +846,8 @@ async function deliver(j) {
     removePending(j.id);
     const moves = String(j.moves || "");
     const trade = j.kind === "trade" || isTradeText(moves);        // G2
-    const card = j.state === "done" ? (trade ? tradeResultCard(j.result, moves, j.pid, j.id) : resultCard(j.result, moves, j.pid, j.id))
+    const card = j.state === "done" ? (trade ? tradeResultCard(j.result, moves, j.pid, j.id, j.offer || null)
+      : resultCard(j.result, moves, j.pid, j.id))
       : j.state === "refused" ? { kind: "refused", pid: j.pid, job: j.id, moves, reason: refusalReason(j.result?.summary) }
         : { kind: "failed", pid: j.pid, job: j.id, moves };
     const target = chat;
@@ -1174,6 +1210,219 @@ async function mpoll(once = false) {
   else if (list.some((v) => v.state === "checked") || draftsWaiting(drafts)) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
 }
 
+// ------------------------------------------------------------ trade offers (T2)
+
+// The footer of his own trade result card: "Send to Dana" (or "... as your counter"), then the offer's state.
+function drawSend(c, foot, err = "") {
+  foot.textContent = "";
+  const v = me ? sendView(c, offers, offersLive, me.manager) : null;
+  if (!v) { foot.hidden = true; return; }
+  foot.hidden = false;
+  if (v.label) {
+    const b = el("button", "btn", v.label);
+    b.type = "button";
+    b.addEventListener("click", () => sendOffer(c, foot));
+    foot.append(b);
+  }
+  if (v.line) foot.append(el("p", "psm", v.line));
+  if (v.reason) foot.append(el("p", "preason", v.reason));
+  if (v.buttons.includes("withdraw")) {
+    const b = el("button", "btn sec", "Withdraw");
+    b.type = "button";
+    b.addEventListener("click", () => offerAct("/offer_withdraw", v.offer, foot));
+    const row = el("div", "pbtns");
+    row.append(b);
+    foot.append(row);
+  }
+  if (err) foot.append(el("p", "perr", err));
+}
+function redrawSends() { for (const [, [c, foot]] of sendEls) drawSend(c, foot); }
+
+async function sendOffer(c, foot) {
+  if (!me) return;
+  const who = me;
+  for (const b of foot.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/offer_send", { manager: who.manager, token: who.token, job: c.job });
+    if (me !== who) return;
+    if (r.offer) offers = [r.offer, ...offers.filter((v) => v.id !== r.offer.id)];
+    await opoll(true);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    drawSend(c, foot, e.message);
+  }
+}
+
+// The line at the top of his chat, opening into his offers' cards (received first).
+function drawOffers(err = {}) {
+  const box = $("offers");
+  if (!box) return;
+  const head = offersLive ? offersSummary(offers) : null;
+  if (!head) { box.hidden = true; box.textContent = ""; return; }
+  const wasOpen = box.querySelector("details")?.open ?? false;
+  box.textContent = "";
+  const d = el("details", "dbox");
+  d.open = wasOpen;
+  d.append(el("summary", "dsum", head));
+  const list = el("div", "dlist");
+  const order = [...offers].sort((a, b) => Number(a.mine) - Number(b.mine));
+  for (const v of order) {
+    const card = el("div", "pcard mcard ocard");
+    drawOfferBox(card, v, err[v.id] || "");
+    list.append(card);
+  }
+  d.append(list);
+  box.append(d);
+  box.hidden = false;
+}
+
+// One offer's card (the panel's, or the one in his chat). v: the Worker's view (null: not on the Worker any more).
+function drawOfferBox(box, v, err = "", fallback = null) {
+  box.textContent = "";
+  if (!v) {
+    box.className = "pcard mcard ocard moff";
+    const t = el("div");
+    t.append(el("p", "ph", `Trade offer from ${fallback?.from || ""}`));
+    for (const line of tradeSides(fallback?.trade || "")) t.append(el("p", "mv", line));
+    t.append(el("p", "psm", "It's under Trade offers at the top while it's open."));
+    box.append(t);
+    return;
+  }
+  const view = offerCardView(v);
+  box.className = `pcard mcard ocard${view.spin ? " pend" : ""}${view.tone ? ` m${view.tone}` : ""}`;
+  if (view.spin) { const sp = el("span", "spin"); sp.setAttribute("aria-hidden", "true"); box.append(sp); }
+  const t = el("div");
+  t.append(el("p", "ph", view.head));
+  if (view.sub) t.append(el("p", "pwhen", view.sub));
+  const tab = offerTable(view.table);
+  if (tab) t.append(tradeTableEl(tab));
+  else for (const line of tradeSides(v.trade || "")) t.append(el("p", "mv", line));
+  if (view.reason) t.append(el("p", "preason", view.reason));
+  if (view.note) t.append(el("p", "psm", view.note));
+  if (view.buttons.length) {
+    const row = el("div", "pbtns");
+    for (const b of view.buttons) {
+      const [label, cls, fn] = { decline: ["Decline", "btn sec", () => offerAct("/offer_decline", v, box)],
+        counter: ["Counter", "btn sec", () => counterOffer(v)], accept: ["Accept", "btn", () => offerAct("/offer_accept", v, box)],
+        reprice: ["Re-price (free)", "btn sec", () => repriceOffer(v, box)],
+        withdraw: ["Withdraw", "btn sec", () => offerAct("/offer_withdraw", v, box)] }[b];
+      const x = el("button", cls, label);
+      x.type = "button";
+      x.addEventListener("click", fn);
+      row.append(x);
+    }
+    t.append(row);
+  }
+  if (err) t.append(el("p", "perr", err));
+  box.append(t);
+}
+
+// A received offer's card in his chat (stored once): drawn from the Worker's view while there is one.
+function offerChatEl(c) {
+  const wrap = el("div", "gmcard");
+  const box = el("div", "pcard mcard ocard");
+  wrap.append(box);
+  offerChatEls.set(c.oid, [c, box]);
+  drawOfferBox(box, offers.find((v) => v.id === c.oid) || null, "", c);
+  return wrap;
+}
+function redrawOfferChats() { for (const [id, [c, box]] of offerChatEls) drawOfferBox(box, offers.find((v) => v.id === id) || null, "", c); }
+
+async function offerAct(path, v, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api(path, { manager: who.manager, token: who.token, offer: v.id });
+    if (me !== who) return;
+    if (r.offer) offers = offers.map((x) => (x.id === r.offer.id ? r.offer : x));
+    await opoll(true);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await opoll(true);
+    drawOffers({ [v.id]: e.message });
+  }
+}
+
+// Counter: his GM helps him word it; the counter is a new trade he prices (1 of his) and sends back.
+function counterOffer(v) {
+  const d = $("offers")?.querySelector("details");
+  if (d) d.open = false;
+  $("ta").value = `Help me counter ${v.from}'s offer.`;
+  setSend();
+  $("ta").focus({ preventScroll: true });
+}
+
+// Re-price (free): a pricing from his side that lands in this chat like any other, using none of his.
+async function repriceOffer(v, box) {
+  if (!me) return;
+  const who = me;
+  for (const b of box.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await api("/offer_reprice", { manager: who.manager, token: who.token, offer: v.id, chat_id: chat.id });
+    if (me !== who) return;
+    if (r.job && isChatId(r.job.id)) { jobs.push(r.job); showPending(r.job); }
+    poll();                       // GP1's poll: it keeps polling while the re-price runs, then delivers it
+    await opoll(true);
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await opoll(true);
+    drawOffers({ [v.id]: e.message });
+  }
+}
+
+// A received offer goes into his open chat once (the card, encrypted like every turn), so his GM's history has it.
+async function postOffers() {
+  if (!me || busy || !chat.id) return;
+  const who = me, target = chat;
+  for (const v of offers) {
+    if (v.mine || v.posted || v.state !== "open" || posting.has(v.id)) continue;
+    if (turns.some((t) => t.role === "assistant" && parseCard(t.text)?.oid === v.id)) continue;
+    posting.add(v.id);
+    const card = offerCard(v);
+    try {
+      $("msgs").querySelector(".hello")?.remove();
+      $("msgs").append(cardEl(card));
+      scrollEnd(true);
+      turns.push({ role: "assistant", text: cardTurn(card) });
+      const body = { manager: who.manager, token: who.token, chat_id: target.id, turns: await sealTurns(who, [["assistant", cardTurn(card)]]) };
+      const title = target.stored ? "" : titleOf(`Trade offer from ${v.from}`);
+      if (title) body.title = await sealTitle(who.key, who.manager, target.id, title);
+      await api("/store", body);
+      if (!target.stored) { target.stored = true; target.title = title; if (chat === target) setTitle(); }
+      await api("/offer_seen", { manager: who.manager, token: who.token, offer: v.id, chat_id: target.id });
+      v.posted = true;
+    } catch (e) {
+      if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    } finally {
+      posting.delete(v.id);
+    }
+  }
+}
+
+// His offers: on opening, on coming back, after a tap; every 10 s while something runs, every minute while one is open.
+async function opoll(once = false) {
+  if (!once) { clearTimeout(opollT); opollT = null; }
+  if (!me) return;
+  const who = me;
+  let r;
+  try { r = await api("/offer_status", { manager: who.manager, token: who.token }); } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    if (!once && offersOpen(offers)) opollT = setTimeout(opoll, OPOLL_IDLE_MS);
+    return;
+  }
+  if (me !== who) return;
+  offersLive = r.live === true;
+  offers = Array.isArray(r.offers) ? r.offers.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
+  drawOffers();
+  redrawSends();
+  redrawOfferChats();
+  await postOffers();
+  if (once) { if (!opollT && (offersBusy(offers) || offersOpen(offers))) opollT = setTimeout(opoll, offersBusy(offers) ? OPOLL_MS : OPOLL_IDLE_MS); return; }
+  if (offersBusy(offers)) opollT = setTimeout(opoll, OPOLL_MS);
+  else if (offersOpen(offers)) opollT = setTimeout(opoll, OPOLL_IDLE_MS);
+}
+
 // ------------------------------------------------------------ the menu and the sheet
 
 function closeMenu() {
@@ -1279,6 +1528,7 @@ function onVisible() {
   if (document.visibilityState !== "visible" || !me || busy || !$("v-chat") || $("v-chat").hidden) return;
   poll();                       // GP1: a pricing may have come back while he was away
   mpoll();                      // GM4: a move's check may have come back
+  opoll();                      // T2: an offer may have come, or been answered
   if (chat.stored && needsFresh(lastAt, now())) startNew(false);
 }
 

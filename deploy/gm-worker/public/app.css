@@ -185,6 +185,10 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .drafts{flex:none;background:var(--dark2);padding:0 12px 6px}
 .drafts .dsum{min-height:44px;display:flex;align-items:center;font-size:13px;font-weight:800;color:#F59E0B;cursor:pointer}
 .drafts .dlist{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;padding-bottom:4px}
+/* T2: trade offers (the line at the top, its cards; Send under his trade result card) */
+.offers .dsum{color:#38BDF8}
+.ocard .ttab{margin-top:6px}
+.ofoot{margin-top:10px;padding-top:8px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .dcard .dwho{font-size:13px;color:var(--ink2);margin:2px 0 0!important}
 .dcard .dline{font-size:15px!important;word-break:break-word}
 .dcard .dq{font-style:italic}
