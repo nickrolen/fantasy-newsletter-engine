@@ -19,7 +19,7 @@ from modules import advice_goals as ag, advice_v2 as av
 ST = av.Settings()
 RULES = ag.NoiseRules.from_config(GF.CFG)
 GRID = (1, 2, 3)
-PK = ag.PackageRules(True, ("balanced", "next", "next2", "claim:1"), 10, 4, 4, 3)
+PK = ag.PackageRules(True, ("balanced", "next", "next2", "week:1"), 10, 4, 4, 3)
 
 
 def _goals(fx):
@@ -57,7 +57,7 @@ def test_which_chips_get_packages():
     bal = ag.Goal("balanced", "Balanced", "", (1, 2), ag.NEAR, "balanced")
     assert PK.wants(bal, 1) and PK.wants(gs["next"], 1) and PK.wants(gs["next2"], 1)
     assert not PK.wants(gs["next3"], 1)                                   # Nick: the near weeks only
-    assert PK.wants(gs["week:2"], 1) and gs["week:2"].claim               # Wk N+1, the first claim week
+    assert PK.wants(gs["week:2"], 1) and gs["week:2"].in_grid             # Wk N+1 (MN1: a move made now)
     assert not PK.wants(gs["week:3"], 1)                                  # Wk N+2: single moves
     off = ag.PackageRules(False, PK.goals, 10, 4, 4, 3)
     assert not any(off.wants(g, 1) for g in list(gs.values()) + [bal])
@@ -218,21 +218,22 @@ def test_price_all_gives_the_wanted_chips_packages_up_to_the_adds_left():
 
 
 @pytest.mark.slow
-def test_a_claim_weeks_packages_use_the_week_befores_adds():
-    inp = GF.inputs(GF.fixture(), 1)
+def test_wk_n_plus_1s_packages_spend_this_weeks_adds():
+    # MN1 (Nick, 12-10): every chip's packages are moves made now, on this week's adds
+    inp = GF.inputs(GF.fixture(), 2)
     adv = {m: type("A", (), {"plan": av.plan_for(inp, m, ST, av.RECOMMENDED, max_steps=1)})() for m in inp.managers}
-    goals = [g for g in ag.goals_for(1, GF.fixture().week_dates(), GF.CFG) if g.claim]
-    md = lambda k: (lambda p: {"add": p.move.add, "drop": p.move.drop, "kind": p.move.kind})  # noqa: E731
+    goals = [g for g in ag.goals_for(1, GF.fixture().week_dates(), GF.CFG) if g.in_grid]
+    assert [g.key for g in goals] == ["week:2", "week:3"]
+    md = lambda p: {"add": p.move.add, "drop": p.move.drop, "kind": p.move.kind}  # noqa: E731
     ties = {(m, w): 0.5 for m in GF.OPP for w in (1, 2, 3)}
-    res = ag.price_all(inp, adv, goals, ST, GF.OPP, ties, RULES, md(0), max_steps=1,
-                       claim_adds={2: {m: 2 for m in inp.managers}, 3: {m: 3 for m in inp.managers}},
-                       claim_move_dict=md, grid=GRID, options_n=3, packages=PK, union=False)
+    res = ag.price_all(inp, adv, goals, ST, GF.OPP, ties, RULES, md, max_steps=1, grid=GRID, options_n=3,
+                       packages=PK, union=False)
     e2, e3 = res["Nick"]["week:2"], res["Nick"]["week:3"]
     assert "packages" not in e3                                            # Wk N+2: single moves
     pk = e2["packages"]
-    assert pk["k_max"] == 2 and set(pk["by_k"]) <= {"2"}                   # week 1's adds (2), not the run's (1)
+    assert pk["k_max"] == int(inp.managers["Nick"].adds_left) == 2 and set(pk["by_k"]) <= {"2"}
     for d in pk["by_k"].get("2") or []:
-        assert d["dwp_grid"]["1"] == 0.0                                   # nothing before the claim joins
+        assert set(d["dwp_grid"]) == {"1", "2", "3"} and set(d["dstarts_weeks"]) == {"2"}
 
 
 def test_the_pool_mixes_the_ways_of_making_room():
@@ -276,12 +277,11 @@ def test_the_selector_and_the_package_rows():
     assert r1["id"] in tv["moves"] and tv["moves"][r1["id"]]["roster"] == "now"
     head = tv["moves"][r1["id"]]["head"]
     assert head.count("+ ") == 2                                             # one grid, both moves
-    cl = [k for k in tv["panes"] if k.startswith("week:")][0]
+    cl = [k for k in tv["panes"] if k.startswith("week:")][0]           # MN1: Wk N+1, this week's adds
     cp = tv["panes"][cl]["packs"]
-    assert all(b["on"] for b in cp["buttons"]) and set(cp["lists"]) == {"2", "3"}
-    assert cp["lists"]["3"][0]["why"].startswith("chat claims · join ")
-    assert cp["lists"]["3"][0]["weak"].startswith("The 3rd add is worth only")
-    assert all(tv["moves"][r["id"]]["roster"].startswith("claim:") for rs in cp["lists"].values() for r in rs)
+    assert [b["on"] for b in cp["buttons"]] == [True, True, False] and set(cp["lists"]) == {"2"}
+    assert cp["lists"]["2"][0]["why"].startswith("both week-7 adds")
+    assert all(tv["moves"][r["id"]]["roster"] == "now" for rs in cp["lists"].values() for r in rs)
     assert tv["panes"]["next3"]["packs"] is None and tv["panes"]["ros"]["packs"] is None
     jordan = _view()["teams"]["Jordan"]
     assert all(p["packs"] is None for p in jordan["panes"].values())          # no adds: no selector
@@ -307,8 +307,8 @@ def test_then_is_gone_and_the_page_renders_the_selector():
         assert all("then" not in r for r in pane["rows"])
     h = page_advice.team_html(tv, lambda t: "")
     assert "ar-then" not in h and "Then:" not in h and "ar-then" not in page_advice.CSS + page_advice.JS
-    assert h.count('data-ar-k="3" aria-pressed="false" disabled') == 2      # Balanced and Wk N (Marcus has 2)
-    assert 'data-ar-kl="2" hidden' in h and 'data-ar-kl="3" hidden' in h
+    assert h.count('data-ar-k="3" aria-pressed="false" disabled') == 3      # Balanced, Wk N, Wk N+1 (Marcus has 2)
+    assert 'data-ar-kl="2" hidden' in h and 'data-ar-kl="3"' not in h      # MN1: 2 adds left, every chip
     assert "ar-kb" in page_advice.TAP_CLASSES and "ar-then" not in page_advice.TAP_CLASSES
     # every package row's grid is a move entry, with its cards line naming every player
     for pane in tv["panes"].values():

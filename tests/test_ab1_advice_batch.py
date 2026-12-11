@@ -330,16 +330,16 @@ def _weeks_named(text: str) -> set:
     return out
 
 
-def _goal(key, weeks, target="wins", near=True, claim=False):
+def _goal(key, weeks, target="wins", near=True, in_grid=False):
     from modules import advice_goals as ag
-    return ag.Goal(key, "x", "x", tuple(weeks), ag.NEAR if near else ag.NIGHTLY, target, claim=claim)
+    return ag.Goal(key, "x", "x", tuple(weeks), ag.NEAR if near else ag.NIGHTLY, target, in_grid=in_grid)
 
 
 @pytest.mark.parametrize("goal,hz_weeks", [
     (_goal("next", (10,)), [10, 11]),
     (_goal("next2", (10, 11)), [10, 11]),
     (_goal("next3", (10, 11, 12)), [10, 11]),
-    (_goal("week:11", (11,), near=False, claim=True), [11, 12]),
+    (_goal("week:11", (11,), near=False, in_grid=True), [10, 11]),             # MN1: Wk N+1, made now
     (_goal("week:13", (13,), near=False), [10, 11]),
     (_goal("ros", (10, 15), target="rs_title", near=False), [10, 11]),
 ])
@@ -496,7 +496,7 @@ def _pv():
 def test_the_semifinals_goal_made_now_recounted_by_hand():
     fx, inp = _bracket_inputs((4, 5))
     g = ag.in_reach(_semis(4), 4)
-    assert g is not None and g.claim is False and g.target == "semifinal"
+    assert g is not None and g.target == "semifinal"
     gps = ag.price_goal(inp, "Nick", g, FAST, {w: None for w in W6}, {w: 0.5 for w in W6})
     top = max(gps, key=lambda x: x.target)
     assert (top.priced.move.add, top.priced.move.drop) == ("Semi Guy", "Spare")
@@ -510,34 +510,35 @@ def test_the_semifinals_goal_made_now_recounted_by_hand():
 
 
 @pytest.mark.slow
-def test_the_semifinals_goal_as_a_claim_plan_recounted_on_the_claim_roster():
-    """From week 2 (Monday move), week 4 is the first week + 2: a chat claim
-    posted during week 3, priced on claim_inputs (AG3a's pricer)."""
+def test_the_semifinals_goal_two_weeks_out_is_a_move_made_now_recounted_by_hand():
+    """MN1 (Nick, 12-10: "the same rule everywhere"): from week 2 (Monday
+    move), the Semifinals' week 4 is the first week + 2 -- in reach (a grid
+    week), and its options are the moves made NOW, ranked by the semifinal's
+    number: no claim. Recounted on the plan's own week-4 roster with the move
+    applied by hand."""
     fx, inp = _bracket_inputs((2, 3))
     g = ag.in_reach(_semis(2), 2)
-    assert g is not None and g.claim is True
+    assert g is not None and g.target == "semifinal"
     adv = av.advise_all(inp, FAST, av.RECOMMENDED, max_steps=1)
     opp = {m: {w: (OPP6[m].get(w) if w <= 3 else None) for w in W6} for m in OPP6}
     ties = {(m, w): 0.5 for m in OPP6 for w in W6}
     md = lambda p: {"add": p.move.add, "drop": p.move.drop, "kind": p.move.kind}
     rules = ag.NoiseRules(2.0, 0.01, 0.01, 0.005)
-    e = ag.price_all(inp, adv, [g], FAST, opp, ties, rules, md, max_steps=1, claim_adds={4: {m: 3 for m in OPP6}},
-                     claim_move_dict=lambda k: md, union=False)["Nick"]["semis"]
-    assert e["vs_balanced"] == "claim" and e["claim"]["week"] == 4 and e["claim"]["budget_week"] == 3
-    assert e["bar"] == pytest.approx(max(2.0 * e["se"], 0.005 + 0.01 * 2))      # probability floor, h = 2
-    step = e["plan"][0]
-    ci = ag.claim_inputs(inp, "Nick", adv["Nick"].plan, 4, 3, opp, ties)
-    base = list(ci.managers["Nick"].active)                       # the roster week 4's window opens on
-    moved = [n for n in base if n != step["drop"]] + [step["add"]]
-    a, _ = _draws(ci, "Nick", moved, list(ci.managers["Nick"].il), 4)
-    b, _ = _draws(ci, "Nick", base, list(ci.managers["Nick"].il), 4)
-    assert step["target"] == pytest.approx(_pv() * float(np.mean(a - b)), abs=1e-6)
+    e = ag.price_all(inp, adv, [g], FAST, opp, ties, rules, md, max_steps=1, options_n=3,
+                     union=False)["Nick"]["semis"]
+    assert "claim" not in e and e["options"] and e["vs_balanced"] in ("different", "same", "noise")
+    d = e["options"][0]
+    base, il = av.plan_roster(av._plan(inp), "Nick", 4)          # the plan's week-4 roster as it stands
+    moved = [n for n in base if n != d["drop"]] + [d["add"]]
+    a, _ = _draws(inp, "Nick", moved, list(il), 4)
+    b, _ = _draws(inp, "Nick", list(base), list(il), 4)
+    assert d["target"] == pytest.approx(_pv() * float(np.mean(a - b)), abs=1e-6)
 
 
 def test_a_postseason_goal_is_absent_out_of_reach_and_needs_its_stakes():
     assert ag.in_reach(_semis(1), 1) is None                      # week 4 is first + 3
-    assert ag.in_reach(_semis(3), 3).claim is True
-    assert ag.in_reach(_semis(4), 4).claim is False
+    assert ag.in_reach(_semis(3), 3) is not None and ag.in_reach(_semis(2), 2) is not None   # grid weeks
+    assert ag.in_reach(_semis(4), 4) is not None
     fx, inp = _bracket_inputs((4, 5))
     inp.bracket_stakes = {}
     with pytest.raises(ag.GoalNotPriced, match="carries no semifinal"):
@@ -554,8 +555,8 @@ def test_the_postseason_switch_is_required_and_ships_off():
     with pytest.raises(ag.GoalError, match="true or false"):
         ag.postseason_public({"advice": {"goals": {"postseason_public": "yes"}}})
     g = ag.in_reach(_semis(2), 2)
-    assert ag.public(g, {"advice": {"goals": {"postseason_public": True, "claim_weeks_public": False}}}) is True
-    assert ag.public(g, {"advice": {"goals": {"postseason_public": False, "claim_weeks_public": True}}}) is False
+    assert ag.public(g, {"advice": {"goals": {"postseason_public": True}}}) is True
+    assert ag.public(g, {"advice": {"goals": {"postseason_public": False}}}) is False
 
 
 def test_the_hub_labels_a_postseason_goal_by_its_race():
@@ -563,7 +564,7 @@ def test_the_hub_labels_a_postseason_goal_by_its_race():
     v, lab = ap._value({"key": "semis", "target": "semifinal", "weeks": [16, 17, 18]}, {"target": 0.031}, False)
     assert (v, lab) == ("+3.1%", "semifinal win %")
     b = ap.Builder.__new__(ap.Builder)
-    assert b._sub({"target": "cup", "weeks": [22, 23], "claim": True}) == \
-        "Chat claims for week 22, ranked by your Cup chance"
+    assert b._sub({"target": "cup", "weeks": [22, 23]}) == "Ranked by your Cup chance"       # MN1: moves now
     assert al.bracket_intro(ag.Goal("semis", "Semifinals", "", (16, 17, 18), ag.NIGHTLY, "semifinal"),
-                            {16: [S.day(1, 0)]}, 16).startswith("A plan for the Semifinals (weeks 16–18)")
+                            {16: [S.day(1, 0)]}, 14).startswith(
+        "Playing for the Semifinals (weeks 16–18): the move you can make now that most raises")

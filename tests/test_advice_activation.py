@@ -197,7 +197,8 @@ def test_needed_before_any_add_only_when_steps_follow():
     assert not none["plan"] and none["activation"]["step"] == 0
     assert none["activation"]["texts"]["v2"]["why"] != al.FIRST_TEXT
     assert "lineup start" in none["activation"]["texts"]["v2"]["why"]
-    assert none["v2_empty"] == al.EMPTY_V2["adds"]
+    # MN1: the out-of-adds line names the next window from the calendar (the activation still shows)
+    assert none["v2_empty"].startswith("No adds left this week \u00b7 your next adds come with Mon ")
 
 
 # =============================================================================

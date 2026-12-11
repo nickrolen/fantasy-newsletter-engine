@@ -153,9 +153,11 @@ TIPS = {
                       "can differ."),
     # Advice goals (Part D): the picker
     "advice_goals": ("Play for",
+                     "Every goal ranks the moves you can make now, with this week's adds; out of adds, none. "
                      "Balanced is the default: your chance to win the next two matchups, with a veto on any move "
                      "that costs title odds. Each other goal looks for the move that does most for that goal "
-                     "alone, and shows what it costs against Balanced's advice. A different move shows only when "
+                     "alone, and shows what it costs against Balanced's advice. The grid starts at the first week "
+                     "a move can change. A different move shows only when "
                      "it beats Balanced's on the goal by more than the noise. The near goals are re-priced after "
                      "every Monday move; the far ones each night at 12:01 AM. \u2248 #1: as good as the top move, "
                      "within the noise."),                                      # HC1 s.7 (Nick 12-01)
@@ -163,8 +165,8 @@ TIPS = {
     "advice_packages": ("Adds to use",
                         "How many of your adds to spend. With 1, each option is one move. With 2 or 3, each option "
                         "is a package: its moves priced together, so two pickups who fill the same open day count "
-                        "once, and its grid shows them all from the day they join. The buttons stop at the adds "
-                        "left in that goal's week (a chat claim uses the week before's). An IL line says which IL "
+                        "once, and its grid shows them all from the day they join. The buttons stop at your adds "
+                        "left this week. An IL line says which IL "
                         "change the package needs. A last add worth less than 1% (the bar a last add must clear) "
                         "is flagged. Packages are built from the best single moves for each player you could drop; "
                         "your GM prices any other set."),

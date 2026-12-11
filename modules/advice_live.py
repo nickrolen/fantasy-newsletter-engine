@@ -1531,17 +1531,18 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
                          "reason": reason_text(d, horizon), "followup": followup_text(d, horizon),
                          "v2": v2_texts(d, horizon, opps, show_title=show)}
             e["backup"] = d
+        no_adds = no_adds_text(hz.budget_week, _world_first_day(inputs))      # MN1: from the calendar
         if held:
             e["empty"] = ("No adds left this week (week {}'s budget)".format(hz.budget_week)
                           if st.adds_left <= 0 else "Keeping him in IL blocks every move this window")
-            e["v2_empty"] = EMPTY_V2["adds"] if st.adds_left <= 0 else ""
+            e["v2_empty"] = no_adds if st.adds_left <= 0 else ""
         elif a.top is None:
             e["empty"] = ("No adds left this week (week {}'s budget)".format(hz.budget_week)
                           if st.adds_left <= 0 else
                           "No move clears the last add's bar" if a.rec.note.startswith("nothing clears")
                           else "No move beats standing pat")
-            e["v2_empty"] = EMPTY_V2["adds" if st.adds_left <= 0 else
-                                     "bar" if a.rec.note.startswith("nothing clears") else "pat"]
+            e["v2_empty"] = no_adds if st.adds_left <= 0 else EMPTY_V2[
+                "bar" if a.rec.note.startswith("nothing clears") else "pat"]
         mans[m] = e
     return {"schema": SCHEMA, "run_id": run_id, "mode": mode, "cause": cause,
             "cause_text": cause_text(mode, cause), "as_of": now.isoformat(timespec="seconds"),
@@ -1549,6 +1550,19 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
             "league_day": now.date().isoformat(), "horizon": horizon, "weighting": weighting,
             "settings": dict(settings.__dict__), "inputs": meta, "seconds": seconds,
             "show_title_odds": show, "managers": mans, "error": None}
+
+
+def _world_first_day(inputs):
+    """week_first_day for no_adds_text from the run's world (None off the schedule)."""
+    world = getattr(inputs, "world", None)
+    weeks = getattr(world, "_weeks", None) or {}
+
+    def f(w):
+        if int(w) not in weeks:
+            return None
+        ds = list(world.dates(int(w)))
+        return ds[0] if ds else None
+    return f
 
 
 def status_dict(rule) -> dict:
@@ -1745,40 +1759,25 @@ GOALS_PENDING = "Priced in the next nightly run (12:01 AM)."
 GOALS_CAVEAT = "This far out, it rests mostly on schedule, health and OVR."
 
 
-# AG3a: a single later week as a chat-claim plan (advice_goals' "A CLAIM WEEK'S PRICING").
-CLAIM_NOISE = "No claim for week {k} beats making none by more than the noise."
-CLAIM_NO_ADDS = "No week-{b} add left for a week-{k} claim."
-CLAIM_NO_ADDS_WHY = {"balanced": " Balanced\u2019s plan uses them.", "used": ""}
+# MN1 (Nick, 12-10: "if a guy is out of moves, he doesnt get moves advised to him at all"):
+# no adds left in the move's budget week -> no add/drop advice on any chip; this line instead,
+# its next window from the calendar (never guessed). IL decisions still show (they use no add).
+def no_adds_text(budget_week: int, week_first_day) -> str:
+    """'No adds left this week · your next adds come with Mon 12-14’s window'.
+    week_first_day(w) -> week w's first day, or None when the schedule has no
+    week w (then: no window is left this season)."""
+    nxt = week_first_day(int(budget_week) + 1)
+    if nxt is None:
+        return "No adds left this week · no window is left this season"
+    return f"No adds left this week · your next adds come with {_md(nxt)}’s window"
 
 
-def claim_head(week: int, joins: date) -> str:
-    """The claim card's first line: when and how.
-    'Claim in the chat during week 7 (uses a week-7 add) \u00b7 joins Mon 12-14'."""
-    b = int(week) - 1
-    return f"Claim in the chat during week {b} (uses a week-{b} add) \u00b7 joins {_md(joins)}"
-
-
-def claim_adds_text(left: int, week: int) -> str:
-    """'Uses 1 of your 3 week-7 adds' (week K-1's adds left before this step)."""
-    left, b = int(left), int(week) - 1
-    if left <= 0:
-        raise AdviceInputError(f"a week-{week} claim with no week-{b} add left before it")
-    return f"Uses your last week-{b} add" if left == 1 else f"Uses 1 of your {left} week-{b} adds"
-
-
-def claim_risk_text(names: list) -> str:
-    """The availability line (no probability is invented): another team's
-    advice names the same player, so he may be gone before the claim."""
-    who = _and([f"{n}\u2019s" for n in names])
-    return f"{who} advice names him too: another team may claim him first."
-
-
-def claim_intro(goal, joins: date, days_before: int) -> str:
-    k = int(goal.weeks[0])
-    long = f" ({days_before} days)" if days_before > 7 else ""
-    return (f"A plan for week {k} alone: the claim to post in the chat during week {k - 1}{long}. It joins your "
-            f"roster {_md(joins)}, so it costs nothing before then, and it uses one of week {k - 1}\u2019s adds. "
-            "Priced on your roster after Balanced\u2019s advice.")
+def first_day_of(wk) -> "callable":
+    """week_first_day for no_adds_text from {week: [days]} (or a World's dates)."""
+    def f(w):
+        ds = (wk.get(int(w)) if isinstance(wk, dict) else None)
+        return ds[0] if ds else None
+    return f
 
 
 BRACKET_RACE_TEXT = {"semifinal": "your chance to win your semifinal series",
@@ -1792,40 +1791,12 @@ def _is_bracket(goal) -> bool:
 
 
 def bracket_intro(goal, wk: dict, first: int) -> str:
-    """AB1: the line above a postseason goal's cards. 'A plan for the
-    Semifinals (weeks 16-18): the move in week 16's window that most raises
-    your chance to win your semifinal series.' A claim: posted during week K-1,
-    joining week K's Monday, one of week K-1's adds."""
-    K = int(min(goal.weeks))
+    """AB1: the line above a postseason goal's cards. MN1: always the moves
+    made now. 'Playing for the Semifinals (weeks 16-18): the move you can make
+    now that most raises your chance to win your semifinal series.'"""
     span = _weeks_text(goal.weeks)
     race = BRACKET_RACE_TEXT[goal.target]
-    if K == int(first):
-        return f"A plan for the {goal.chip} ({span}): the move in this window that most raises {race}."
-    return (f"A plan for the {goal.chip} ({span}): the claim to post in the chat during week {K - 1}. It joins "
-            f"your roster {_md(wk[K][0])}, so it costs nothing before then, and it uses one of week {K - 1}\u2019s "
-            f"adds. Ranked by {race}.")
-
-
-def claim_adds_left(base_path, now: datetime, data, hz, advice: dict, weeks) -> dict:
-    """{K: {manager: his adds left in week K-1 as things stand}} for each
-    claim week K: the ledger's one counter for week K-1 (move_ledger.adds_used:
-    Yahoo's adds and the pending claims of that week), less the adds
-    Balanced's own plan makes when it spends the same week's budget. May be
-    negative (a team over its budget): the caller treats it as none left."""
-    from . import move_ledger as ml
-    from .data_loader import MANAGERS
-    base = Path(base_path)
-    world = ml.World.from_base(base, now=now, data=data)
-    rows, states = ml.read_rows(base), ml.read_states(base)
-    budget = ml.roster_shape()[2]
-    out = {}
-    for k in weeks:
-        left = adds_left(world, rows, states, int(k) - 1, budget, list(MANAGERS))
-        if int(hz.budget_week) == int(k) - 1:
-            for m in left:
-                left[m] -= len(advice[m].plan.adds)
-        out[int(k)] = left
-    return out
+    return f"Playing for the {goal.chip} ({span}): the move you can make now that most raises {race}."
 
 
 def goals_on(cfg: dict = None) -> bool:
@@ -1918,15 +1889,20 @@ def _goal_span(weeks) -> str:
 
 
 def _goal_starts(goal, d: dict, hz_d: dict) -> Optional[list]:
-    """[(week, the step's expected starts change)] for every goal week, read off
-    the step's own horizon (hz_d: a claim's (K, K+1), else the move's); None
-    when a goal week lies outside it (its starts were not simulated)."""
+    """[(week, the step's expected starts change)] for every goal week: the
+    step's own horizon weeks (hz_d), else (MN1) the goal week's own simulated
+    starts (dstarts_weeks: advice_goals.option_dict, the same draws as its
+    win chance); None when a goal week has neither."""
     hw = list(hz_d["weeks"])
+    gw = d.get("dstarts_weeks") or {}
     out = []
     for w in goal.weeks:
-        if int(w) not in hw:
+        if int(w) in hw:
+            out.append((int(w), float(d["dstarts"][hw.index(int(w))])))
+        elif gw.get(str(int(w))) is not None:
+            out.append((int(w), float(gw[str(int(w))])))
+        else:
             return None
-        out.append((int(w), float(d["dstarts"][hw.index(int(w))])))
     return out
 
 
@@ -1957,7 +1933,7 @@ def goal_why(goal, d: dict, hz_d: dict) -> str:
     else:
         s = f"{pts:+.0f} points in {span}."
     s = s.replace("-", "\u2212")
-    if not goal.near and not goal.claim and goal.target == "wins":
+    if not goal.near and goal.target == "wins":
         s += " Against the scheduled opponent; he stays on your roster until then."
     return s
 
@@ -1998,25 +1974,12 @@ def _bracket_targets() -> tuple:
     return tuple(BRACKET_TARGETS.values())
 
 
-def goal_texts(e: dict, goal) -> dict:
-    """Every string a goal's card shows (Part D: engine strings only)."""
+def goal_texts(e: dict, goal, no_adds: Optional[str] = None) -> dict:
+    """Every string a goal's card shows (Part D: engine strings only). no_adds:
+    the out-of-adds line (no_adds_text; MN1), else EMPTY_V2's."""
     vs = e.get("vs_balanced")
-    if getattr(goal, "claim", False):                     # AG3a: a chat-claim week
-        k = int(goal.weeks[0])
-        c = e.get("claim") or {}
-        # "Balanced's plan uses them" only when Balanced spends the same week's adds (a Monday
-        # move in week K-1) and they would otherwise be there
-        why = ("balanced" if c.get("balanced_same_week") and c.get("balanced_adds")
-               and c.get("adds_left", 0) + len(c["balanced_adds"]) > 0 else "used")
-        line = {"noise": CLAIM_NOISE.format(k=k), "hidden": GOALS_HIDDEN,
-                "no_adds": CLAIM_NO_ADDS.format(b=k - 1, k=k) + CLAIM_NO_ADDS_WHY[why]}.get(vs)
-        head = None
-        if vs == "claim" and e.get("plan"):
-            head = {"label": goal.chip if _is_bracket(goal) else f"Wk {k}",
-                    "value": _pct(e["plan"][0]["target"] or 0.0)}
-        return {"line": line, "head": head, "costs": [], "caveat": GOALS_CAVEAT if vs == "claim" else None}
     line = {"same": GOALS_SAME, "noise": GOALS_NOISE, "hold": GOALS_HOLD, "hidden": GOALS_HIDDEN,
-            "no_adds": EMPTY_V2["adds"]}.get(vs)
+            "no_adds": no_adds or EMPTY_V2["adds"]}.get(vs)
     head = None
     if vs == "different" and e.get("plan"):
         w = e["plan"][0].get("weeks") or {}
@@ -2059,44 +2022,40 @@ def grid_goals(goal) -> bool:
 def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None) -> dict:
     """advice_latest.json's "goals" (Part C.1): the picker's goals, and per manager
     each goal's plan, vs_balanced, target gain / SE / bar, cost and texts.
-    REFRESH (C.2): the near goals in every run that prices advice; the far goals
-    only in the nightly run -- any other run carries the last nightly's far goals
-    forward unchanged (with their as_of) when the move's first week is the same,
-    else marks them pending. One goal failing for one manager is recorded on
-    that entry; anything failing here raises to run_step, which records it
-    (ADVICE GOALS FAILED) and publishes Balanced as ever (C.7)."""
+    MN1 (Nick, 12-10): every goal ranks the moves made NOW (this horizon, this
+    week's adds); the grid's weeks start at the horizon's first week (the
+    first week a move made now can change). REFRESH (C.2): the near goals in
+    every run that prices advice; the far goals (Wk N+1 and later, Rest of
+    season, the rounds) only in the nightly run -- any other run carries the
+    last nightly's far goals forward unchanged (with their as_of) when the
+    move's first week is the same and the manager's adds left are what they
+    were priced on, else marks them pending. One goal failing for one manager
+    is recorded on that entry; anything failing here raises to run_step, which
+    records it (ADVICE GOALS FAILED) and publishes Balanced as ever (C.7)."""
     from . import advice_goals as ag
     from .data_loader import MANAGERS, load_all_data
     cfg = inputs.drop_config
     first = int(hz.weeks[0])
     wk = {int(w): list(inputs.world.dates(w)) for w in inputs.world._weeks}
-    # AB1: the Semifinals, Finals and Cup goals when in reach (a plan for their first week: this
-    # window's move, or a chat claim for week first + 1 or + 2); absent otherwise
+    # AB1: the Semifinals, Finals and Cup goals while their first week is one of the grid's weeks
     goals = [x for x in (ag.in_reach(g, first) for g in ag.goals_for(first, wk)) if x is not None]
     rules = ag.NoiseRules.from_config()
     public_far = ag.far_public()
     nightly_run = mode == "nightly"
     as_of = now.isoformat(timespec="seconds")
     priced = [g for g in goals if g.key != "balanced" and (g.near or nightly_run)]
-    claims = [g for g in priced if g.claim]              # AG3a: the chat-claim weeks (nightly, like every far goal)
     data = data or load_all_data(Path(base_path), current_week=None)
-    grid = ag.grid_weeks(ag.week_of_day(now.date(), wk), wk)          # AR1 s.3: the grid's three weeks
+    grid = ag.grid_weeks(first, wk)                       # MN1: from the first week a move made now changes
     weeks = sorted({int(w) for g in priced for w in g.weeks} | {int(w) for w in inputs.weeks()}
                    | set(range(first, max([first] + [int(w) for g in priced for w in g.weeks]) + 1))
-                   | {int(g.weeks[0]) + 1 for g in claims if int(g.weeks[0]) + 1 in wk}   # a claim's second week
                    | set(grid))
     opp, ties = opponents_for(data, weeks, list(MANAGERS))
     show = show_title_odds()
     md = lambda p: _move_dict(p, 0.0, inputs, hz, cfg)
-    from types import SimpleNamespace as _NS
-    claim_md = lambda k: (lambda p: _move_dict(p, 0.0, inputs, _NS(weeks=(int(k), int(k) + 1)), cfg))
-    claim_left = (claim_adds_left(base_path, now, data, hz, advice, [g.weeks[0] for g in claims])
-                  if claims else {})
     n_opt = options_n()
     pk_rules = ag.PackageRules.from_config()              # AR4: "adds to use"
     res = ag.price_all(inputs, advice, priced, settings, opp, ties, rules, md, max_steps=plan_steps_max(),
-                       claim_adds=claim_left, claim_move_dict=claim_md, grid=grid, options_n=n_opt,
-                       grid_goals=grid_goals, packages=pk_rules)
+                       grid=grid, options_n=n_opt, grid_goals=grid_goals, packages=pk_rules)
     # AR1: Balanced's options and its steps' grid weeks (the same pricing as the goals')
     bal = {}
     for m in sorted(inputs.managers):
@@ -2119,6 +2078,7 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     as_of_text = f"As of {_clock(now)}."
     horizon = {"kind": hz.kind, "label": hz.label(), "weeks": list(hz.weeks), "effective": hz.effective.isoformat(),
                "budget_week": hz.budget_week, "closes": hz.closes.isoformat(timespec="minutes")}
+    no_adds = no_adds_text(hz.budget_week, first_day_of(wk))
     mans = {}
     for m in sorted(inputs.managers):
         mans[m] = {}
@@ -2128,64 +2088,31 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             if g in priced:
                 e = dict(res[m][g.key])
                 e["as_of"], e["refresh"] = as_of, ("move" if g.near else "nightly")
-                if not g.claim:
-                    e["adds_left_priced"] = int(inputs.managers[m].adds_left)
-            elif prev and (prev.get("managers") or {}).get(m, {}).get(g.key) and (
-                    not g.claim or "claim" in prev["managers"][m][g.key]
-                    or any(k in prev["managers"][m][g.key] for k in ("error", "pending", "not_priced"))):
-                # (AG3a: a claim week's entry priced before AG3a was a move made now: not carried)
+                e["adds_left_priced"] = int(inputs.managers[m].adds_left)
+            elif prev and (prev.get("managers") or {}).get(m, {}).get(g.key) and \
+                    "claim" not in prev["managers"][m][g.key]:
+                # (MN1: an entry priced as an AG3a chat claim is not a move made now: not carried)
                 e = dict(prev["managers"][m][g.key])        # carried forward: the last nightly's
-                if not g.claim and _carried_stale(e, int(inputs.managers[m].adds_left)):
+                if _carried_stale(e, int(inputs.managers[m].adds_left)):
                     e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             else:
                 e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             if "error" not in e and "pending" not in e and "not_priced" not in e:
                 opps_h = {str(w): opp[m].get(w) for w in hz.weeks if w is not None}
-                hz_d = horizon
-                if g.claim and g in priced:
-                    # AG3a: the claim's own horizon (a chat move joining week K's Monday, on week
-                    # K-1's adds), for its strings and the card's head
-                    k = int(g.weeks[0])
-                    joins = wk[k][0]
-                    kw = [k, k + 1 if (k + 1) in wk else None]
-                    hz_d = {"kind": "chat", "label": f"Chat move (effective {_md(joins)})", "weeks": kw,
-                            "effective": joins.isoformat(), "budget_week": k - 1, "closes": horizon["closes"]}
-                    opps_h = {str(w): opp[m].get(w) for w in kw if w is not None}
-                    e["claim"].update({"joins": joins.isoformat(), "head": claim_head(k, joins),
-                                       "horizon": hz_d, "days_before": len(wk[k - 1]),
-                                       "balanced_same_week": int(hz.budget_week) == k - 1})
                 for d in e.get("plan") or []:
                     if "text" not in d:                  # (a carried-forward entry has its texts)
                         # AB1 s.3: the reason and the sentence speak of the goal's own weeks
-                        v2 = v2_texts(d, hz_d, opps_h, show_title=show)
-                        v2["why"] = goal_why(g, d, hz_d)
+                        v2 = v2_texts(d, horizon, opps_h, show_title=show)
+                        v2["why"] = goal_why(g, d, horizon)
                         if g.target == "wins":
                             v2["weeks"] = goal_weeks_v2(g, d)
-                        d["text"] = {"move": move_text(d), "reason": goal_reason(g, d, hz_d), "v2": v2}
-                e["texts"] = goal_texts(e, g)
+                        d["text"] = {"move": move_text(d), "reason": goal_reason(g, d, horizon), "v2": v2}
+                e["texts"] = goal_texts(e, g, no_adds=no_adds)
                 if not g.near:
                     e["texts"]["as_of"] = ("As of " + _clock(datetime.fromisoformat(e["as_of"])) + "."
                                            if e.get("as_of") else None)
                     e["opponent"] = opp[m].get(int(g.weeks[0])) if g.target == "wins" else None
             mans[m][g.key] = e
-    # AG3a: availability. A claim's add that another team's advice names -- in Balanced's plan
-    # ("also_wanted_by", as every step carries) or in any goal the hub shows that team -- may be
-    # claimed first. Names only: no probability is invented.
-    shown = {g.key for g in goals if ag.public(g)}
-    named = {}
-    for m in mans:
-        s_ = set(advice[m].plan.adds)
-        for key, e in mans[m].items():
-            if key in shown and e.get("vs_balanced") in ("different", "claim"):     # a plan the hub shows him
-                s_.update(d.get("add") for d in e.get("plan") or [] if d.get("add"))
-        named[m] = s_
-    for m in mans:
-        for g in claims:
-            e = mans[m].get(g.key) or {}
-            for d in e.get("plan") or []:
-                d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
-                others = sorted(o for o in named if o != m and d["add"] in named[o])
-                d["claim_risk"] = {"by": others, "text": claim_risk_text(others)} if others else None
     # AR1: every option's "also wanted by" (another team's Balanced plan adds him), as a step's;
     # AR4: each package move's the same (another team's Balanced plan adds him: its greedy steps)
     for m in mans:
@@ -2200,17 +2127,15 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                             d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
     picker = [{"key": g.key, "chip": g.chip, "sub": g.sub, "weeks": list(g.weeks), "near": g.near,
                "refresh": g.refresh, "target": g.target, "long_weeks": list(g.long_weeks),
-               "public": ag.public(g), "claim": g.claim,
+               "public": ag.public(g), "in_grid": g.in_grid,
                "packages": pk_rules.wants(g, first),       # AR4: the chip's "adds to use" selector
                "intro": (bracket_intro(g, wk, first) + f" {as_of_text}" if ag.is_bracket(g) else
-                         claim_intro(g, wk[int(g.weeks[0])][0], len(wk[int(g.weeks[0]) - 1])) + f" {as_of_text}"
-                         if g.claim else goal_intro(g, None if g.near else as_of_text))}
+                         goal_intro(g, None if g.near else as_of_text))}
               for g in goals]
     return {"as_of": as_of, "mode": mode, "first_week": first, "error": None, "far_public": public_far,
-            "ros_public": ag.ros_public(), "claim_weeks_public": ag.claim_weeks_public(),
-            "postseason_public": ag.postseason_public(),
+            "ros_public": ag.ros_public(), "postseason_public": ag.postseason_public(),
             "goals": picker, "managers": mans, "carried": bool(prev),
-            "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal,
+            "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal, "no_adds": no_adds,
             "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget())}
 
 

@@ -360,7 +360,8 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
     return {"weeks": weeks, "notes": merged_notes(changed, positions), "delta": delta, "lo": lo}
 
 
-def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None) -> str:
+def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None,
+             starts: Optional[float] = None, counted: bool = True) -> str:
     """AR1 s.2, an option's one line of why, from the move's own days over the
     goal's weeks (move_days rows): within the noise of standing pat (the
     goal's own number is under advice_v2.FLAT_WIN) first; else the seat it
@@ -370,7 +371,13 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None) ->
     starts, +12 proj points"); else "". pts: the engine's points change over
     the same weeks (the move's dpts_grid or the goal's target_pts), used for the
     points clause when given, so the line agrees with the tiles (Nick, 11-30);
-    else the fill's projected points, as before."""
+    else the fill's projected points, as before.
+    MN1 (Nick's week-10 question, 12-10): starts, the engine's expected lineup
+    starts change over the same weeks (None: not known), and counted, whether
+    xs covers them (False: a week the grid doesn't show). "Same starts" is
+    said only when the days counted it AND the engine agrees (its change
+    rounds to 0.0); where the engine's starts differ, its expected starts are
+    said instead; uncounted and unknown, the points alone."""
     if noise:
         return "no clear gain over standing pat"                  # HC1 K12
     fills: Dict[str, int] = {}
@@ -391,6 +398,11 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None) ->
         return f"{_signed(net)} " + ("start" if abs(net) == 1 else "starts")
     if pts is None:
         pts = sum(float(x.get("pts") or 0.0) for x in xs)
-    if round(pts) != 0:
-        return f"same starts, {_signed(int(round(pts)))} proj points"
-    return ""
+    ppts = f"{_signed(int(round(pts)))} proj points" if round(pts) != 0 else ""
+    if starts is not None and round(float(starts), 1) != 0:
+        s = round(float(starts), 1)
+        est = f"{s:+.1f}".replace("-", MINUS) + " expected " + ("start" if abs(s) == 1.0 else "starts")
+        return est + (f", {ppts}" if ppts else "")
+    if not ppts:
+        return ""
+    return f"same starts, {ppts}" if (counted or starts is not None) else ppts

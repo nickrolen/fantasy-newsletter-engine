@@ -26,13 +26,11 @@ THE GOALS (each one's definition in code is its `target`):
     semis      the Semifinals (weeks 16-18): P(he wins his semifinal series);
     finals     the Finals (19-21): P(Playoff Champion); cup the Cup (22-23):
     cup        P(Cup winner). AB1 (claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md
-               s.4): each is A PLAN FOR WEEK K, K its first week (Nick's 11-26
-               redesign, ADVICE_GOALS_FAR_DECISION_2026-11-26.md): the move made
-               in week K's own window (K the move's first week) or the chat claim
-               posted during week K-1 (K the first week + 1 or + 2: claim_inputs,
-               AG3a's pricer, never a second one), so it costs nothing in the
-               weeks before. OUT OF REACH (K further ahead) it is absent, not
-               blank (in_reach). Its target: sum over the goal's weeks of the
+               s.4); MN1 (Nick, 12-10: "the same rule everywhere"): each ranks
+               the MOVES MADE NOW (this horizon, this week's adds) by the round's
+               own number. Shown while the round's first week K is one of the
+               grid's weeks (the move's first week through + 2: in_reach);
+               further ahead it is absent, not blank. Its target: sum over the goal's weeks of the
                points change in week w x that week's price of a point for the
                race -- the stakes file's causal leverage of the race (title_odds_
                run.stakes: "semifinal", the bracket's "playoffs", "cup") x the
@@ -43,15 +41,15 @@ THE GOALS (each one's definition in code is its `target`):
                advice.goals.postseason_public.
     week:K     "Wk K": the win-chance change in week K against its scheduled
                opponent (target "wins" over (K,)); K from the move's first
-               week + 1 through the last regular-season week.
-    week:K, K = the move's first week + 1 or + 2 (AG3a, Nick 11-28): A CHAT-
-               CLAIM PLAN, not a move made now (Goal.claim). A move for week K
-               alone is a group-chat claim posted during week K-1: it joins
-               the roster on week K's Monday (LEAGUE_RULES: a midweek claim
-               takes effect the following Monday), so it costs nothing in the
-               weeks before, and it uses one of week K-1's adds. Priced by the
-               chat move's own pricer pointed at week K (claim_inputs, below):
-               never a second pricer. Later single weeks stay "made now".
+               week + 1 through the last regular-season week. A MOVE MADE NOW
+               (MN1, Nick 12-10: "We could just ONLY suggest moves for whatever
+               the current week and move budget is"): this horizon's move on
+               this week's adds, ranked by week K's win chance; it sits on the
+               roster in the weeks before K (compare's cost). Wk N+1 and Wk
+               N+2 (the grid's other weeks: Goal.in_grid) are public like the
+               near goals; later weeks stay behind far_public. Advice never
+               suggests a future claim (AG3a's claim weeks are retired; the
+               GM still prices one: claim_inputs, gm_price).
 The weeks are counted from the MOVE'S FIRST WEEK (advice_v2.horizon_for),
 never the calendar, and the range goals' weeks and hiding come from
 hub_v2.ranges.ranges() -- the same ranges Market uses, never a second
@@ -116,7 +114,8 @@ summed); h is the weeks from the move's first week to the goal's first week
 Balanced moves, "noise" (the standing-pat line) when it doesn't. The numbers
 are config advice.goals (required; proposed in the mock doc, for Nick).
 
-A CLAIM WEEK'S PRICING (AG3a). claim_inputs builds the chat move's inputs for
+A CLAIM WEEK'S PRICING (AG3a; since MN1 the GM's only: gm_price's "claim week
+N". Advice no longer prices claims). claim_inputs builds the chat move's inputs for
 week K as advice_v2 builds them for next Monday:
   baseline  the season pass's roster plan with BALANCED'S PLAN applied as
             Balanced plans it (its steps as known moves at its own window,
@@ -134,17 +133,10 @@ week K as advice_v2 builds them for next Monday:
             Balanced's own adds when Balanced spends the same week's): given
             by the caller (advice_live reads the ledger). None left: no plan,
             and the card says so ("no_adds").
-  price     plan_goal on those inputs with the goal's own target (week K's
-            win chance): the same candidates, screen, finalists, plan rebuild,
+  price     the GM's pricer on those inputs: the same candidates' machinery,
             seed and common random numbers. A claim is a known move at week
             K's window, so every week before K is the baseline's, draw for
-            draw (tests/test_ag3a_claim_weeks.py).
-  noise     the plan's gain in week K over the baseline must clear the same
-            bar (NoiseRules.bar, h = K - the move's first week): "claim" when
-            it does, "noise" when not.
-A claim plan may drop a player Balanced adds (a one-week pickup, then the
-next): the baseline holds him in week K, so the claim's gain already nets him
-out.
+            draw.
 
 THE COST (Part C.4): the goal's plan minus Balanced's plan, in the card's
 units, every week from the move's first week through the goal's last (the
@@ -165,9 +157,9 @@ from . import advice_v2 as av
 
 NEAR, NIGHTLY = "move", "nightly"
 BRACKET_TARGETS = {"semis": "semifinal", "finals": "playoff_title", "cup": "cup"}
-# AG3a (Nick, 11-28: "I should be able to select for JUST week 8, or JUST week 9"): the
-# single weeks right after the move's first week that are chat-claim plans. Later weeks
-# stay "made now" (and hidden: advice.goals.far_public).
+# The GM's "claim week N" (gm_price): a claim for the move's first week + 1 or + 2. Advice
+# itself no longer prices claims (MN1, Nick 12-10: "Advising a move to be made in 2 weeks is
+# dumb anyway"); every Advice goal ranks the moves made now.
 CLAIM_WEEKS = 2
 
 
@@ -192,16 +184,11 @@ class Goal:
     refresh: str          # NEAR (after every Monday move) | NIGHTLY
     target: str           # balanced | wins | rs_title | semifinal | playoff_title | cup
     long_weeks: tuple = ()  # weeks of more than 7 days among `weeks` (week 7: 14 days)
-    claim: bool = False     # AG3a: week:K as a chat claim posted during week K-1 (joins K's Monday)
+    in_grid: bool = False   # MN1: week:K with K one of the grid's later weeks (Wk N+1, Wk N+2): public
 
     @property
     def near(self) -> bool:
         return self.refresh == NEAR
-
-    @property
-    def claim_week(self) -> Optional[int]:
-        """The week a claim goal's move joins (its one week); None otherwise."""
-        return int(self.weeks[0]) if self.claim else None
 
 
 def _chip_weeks(a: int, b: int) -> str:
@@ -213,7 +200,8 @@ def goals_for(first_week: int, wk_dates: Mapping[int, Sequence], league_config: 
     """Every goal a move made now can play for, in the picker's order:
     Balanced, the seven ranges that are not passed (hub_v2.ranges.ranges, the
     same as Market's), then one week goal per week from first_week + 1
-    through the last regular-season week. first_week: the move's first week
+    through the last regular-season week -- every one a lens on the moves made
+    now (MN1). first_week: the move's first week
     (advice_v2.Horizon.weeks[0]); wk_dates: {week: [its days]} (config/
     SCHEDULE.json); join_day: the first day counted (default: that week's
     first day)."""
@@ -238,7 +226,7 @@ def goals_for(first_week: int, wk_dates: Mapping[int, Sequence], league_config: 
         if k not in wk:
             raise GoalError(f"week {k} (a regular-season week) is not in the schedule")
         out.append(Goal(f"week:{k}", f"Wk {k}", rg._sub([k], wk, False), (k,), NIGHTLY, "wins", long_of((k,)),
-                        claim=(k - first) <= CLAIM_WEEKS))
+                        in_grid=(k - first) < GRID_WEEKS))
     return out
 
 
@@ -332,33 +320,16 @@ def ros_public(cfg: dict = None) -> bool:
     return v
 
 
-def claim_weeks_public(cfg: dict = None) -> bool:
-    """config advice.goals.claim_weeks_public (required, true or false): whether
-    the chat-claim weeks' chips (the two single weeks after the move's first
-    week; AG3a, Nick 11-28) are shown. Apart from far_public, which still
-    hides the later single weeks."""
-    if cfg is None:
-        from .data_loader import _LEAGUE_CONFIG as cfg
-    g = ((cfg or {}).get("advice") or {}).get("goals")
-    if not isinstance(g, dict) or "claim_weeks_public" not in g:
-        raise GoalError("config advice.goals.claim_weeks_public is missing (true or false)")
-    v = g["claim_weeks_public"]
-    if not isinstance(v, bool):
-        raise GoalError(f"config advice.goals.claim_weeks_public must be true or false, not {v!r}")
-    return v
-
-
 def public(goal: "Goal", cfg: dict = None) -> bool:
-    """Whether the hub shows the goal's chip: Balanced and the near goals
-    always; Rest of season with ros_public; a chat-claim week with
-    claim_weeks_public (AG3a); every other far goal (the later single weeks;
-    Semifinals, Finals and Cup once priced) with far_public."""
-    if goal.near:
+    """Whether the hub shows the goal's chip: Balanced, the near goals and the
+    single weeks among the grid's weeks (Wk N+1, Wk N+2: Goal.in_grid; MN1,
+    Nick 12-10: "Wk N / Wk N+1 / Wk N+2") always; Rest of season with
+    ros_public; Semifinals, Finals and Cup with postseason_public; every other
+    far goal (the later single weeks) with far_public."""
+    if goal.near or goal.in_grid:
         return True
-    if is_bracket(goal):                                  # AB1: before the claim weeks' switch
+    if is_bracket(goal):
         return postseason_public(cfg)
-    if goal.claim:
-        return claim_weeks_public(cfg)
     return ros_public(cfg) if goal.key == "ros" else far_public(cfg)
 
 
@@ -454,17 +425,16 @@ def is_bracket(goal: "Goal") -> bool:
 
 
 def in_reach(goal: "Goal", first_week: int) -> Optional["Goal"]:
-    """A postseason goal as priced this run, or None when out of reach (absent,
-    not blank): its first week K is the move's first week (a move made in this
-    window) or the first week + 1 or + 2 (a chat claim posted during week K-1:
-    Goal.claim, claim_inputs). Any other goal: itself."""
-    from dataclasses import replace as _replace
+    """A postseason goal when this run prices it, or None (absent, not blank):
+    its first week K is one of the grid's weeks (the move's first week through
+    + 2: grid_weeks). Priced as the moves made now (MN1), ranked by the round's
+    number. Any other goal: itself."""
     if not is_bracket(goal):
         return goal
     k = int(min(goal.weeks)) - int(first_week)
-    if k < 0 or k > CLAIM_WEEKS:
+    if k < 0 or k >= GRID_WEEKS:
         return None
-    return _replace(goal, claim=k > 0)
+    return goal
 
 
 def bracket_values(inputs: av.MondayInputs, manager: str, goal: "Goal") -> dict:
@@ -522,6 +492,7 @@ class GoalPriced:
     base: dict = field(default_factory=dict)    # {week: WeekDraws} standing pat at this step (S2)
     grid: dict = field(default_factory=dict)    # AR1 s.1b: {grid week: win-chance change, None: no matchup}
     grid_pts: dict = field(default_factory=dict)  # {grid week: the points change, same draws} (Nick, 11-30)
+    grid_starts: dict = field(default_factory=dict)  # MN1: {grid week: the expected starts change, same draws}
     union: bool = False         # AR2: priced only because another goal or Balanced lists it (price_all)
     first: Optional[float] = None   # AR2: Rest of season's first-pass target, when re-priced at more sims
     # AB1: a postseason goal's target per draw against standing pat (its paired SE)
@@ -604,9 +575,6 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
     (title_finalists; title: config advice.title_screen when None)."""
     if is_bracket(goal):
         bracket_values(inputs, manager, goal)             # raises GoalNotPriced before any pricing
-        if int(min(goal.weeks)) != int(inputs.horizon[0]):
-            raise GoalError(f"the {goal.key} goal is a plan for week {min(goal.weeks)}: price it on that "
-                            f"week's inputs (claim_inputs), not week {inputs.horizon[0]}'s")
     if goal.target == "rs_title":
         own = title_finalists(inputs, manager, settings, title or TitleScreen.from_config())
     else:
@@ -733,16 +701,19 @@ def recommend_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: 
 GRID_WEEKS = 3
 
 
-def grid_weeks(current_week: int, schedule_weeks) -> tuple:
-    """THE GRID'S WEEKS (AR1 s.3; Nick 11-29: "the grid always covers the next
-    3 weeks"): the current fantasy week, however long (week 7 is 14 days), and
-    the next two, those the schedule has. The same for every goal: a goal is a
-    lens on the moves, never on the weeks shown. schedule_weeks: the weeks
-    config/SCHEDULE.json has (any iterable of ints)."""
+def grid_weeks(first_week: int, schedule_weeks) -> tuple:
+    """THE GRID'S WEEKS (AR1 s.3; MN1, Nick 12-10: "on monday last week (the
+    first day of week 7), while the window was open, it should have shown week
+    7, 8, and 9, but then when the window closed ... week 8, 9 and 10"): the
+    first week a move made now can change -- the horizon's first week
+    (advice_v2.horizon_for: the open Monday window's own week, else the next
+    Monday's) -- and the next two, those the schedule has. A 14-day week counts
+    once. The same for every goal: a goal is a lens on the moves, never on the
+    weeks shown. schedule_weeks: the weeks config/SCHEDULE.json has."""
     have = {int(w) for w in schedule_weeks}
-    w0 = int(current_week)
+    w0 = int(first_week)
     if w0 not in have:
-        raise GoalError(f"the current week {w0} is not in the schedule")
+        raise GoalError(f"the move's first week {w0} is not in the schedule")
     return tuple(w for w in range(w0, w0 + GRID_WEEKS) if w in have)
 
 
@@ -774,25 +745,40 @@ def grid_changes(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Seq
 def grid_both(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequence[int],
               settings: av.Settings, opponents: Mapping[int, Optional[str]],
               ties: Mapping[int, float]) -> tuple:
+    """(win-chance changes, points changes) per grid week: grid_all's first two."""
+    return grid_all(inputs, manager, p, weeks, settings, opponents, ties)[:2]
+
+
+def grid_all(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequence[int],
+             settings: av.Settings, opponents: Mapping[int, Optional[str]],
+             ties: Mapping[int, float]) -> tuple:
     """(grid_changes' win-chance changes, {week: the move's points change in
     that week}) from the same two plan_weeks calls: the same draws, so the
     hub's Proj points agree with its Win % (Nick, 11-30: the hub's tile summed
     Yahoo's projections and said -25 beside +1.0/+0.3/+2.7%). The points are
     WeekDraws.pts, the mean of the starters' simulated points, as the goals'
-    target_pts and price's per-week points."""
+    target_pts and price's per-week points. Third, MN1: {week: the expected
+    lineup starts change} (WeekDraws.starts, the same draws), so a why line can
+    never say "same starts" when the engine's starts differ."""
     if not weeks:
-        return {}, {}
+        return {}, {}, {}
     w1, w2 = inputs.horizon
     step = av.activation_step(inputs, manager)
     P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
     mine = plan_weeks(inputs, manager, P, weeks, settings, opponents, ties)
     base = plan_weeks(inputs, manager, av._plan(inputs), weeks, settings, opponents, ties)
-    out, pts = {}, {}
+    out, pts, starts = {}, {}, {}
     for w in weeks:
         x, y = mine[int(w)], base[int(w)]
         out[int(w)] = None if x.wins is None or y.wins is None else float((x.wins - y.wins).mean())
         pts[int(w)] = float(x.pts - y.pts)
-    return out, pts
+        starts[int(w)] = _dstarts(x, y)
+    return out, pts, starts
+
+
+def _dstarts(x: "WeekDraws", y: "WeekDraws") -> Optional[float]:
+    """The expected lineup starts change in one week (None: not simulated)."""
+    return None if x.starts is None or y.starts is None else float(x.starts - y.starts)
 
 
 def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Sequence[int], settings,
@@ -800,8 +786,8 @@ def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Seque
     from dataclasses import replace as _replace
     if not grid:
         return gp
-    g, gpts = grid_both(inputs, manager, gp.priced, grid, settings, opponents, ties)
-    return _replace(gp, grid=g, grid_pts=gpts)
+    g, gpts, gst = grid_all(inputs, manager, gp.priced, grid, settings, opponents, ties)
+    return _replace(gp, grid=g, grid_pts=gpts, grid_starts=gst)
 
 
 def noise(gp: GoalPriced) -> bool:
@@ -1013,7 +999,8 @@ def compare(inputs: av.MondayInputs, manager: str, gplan: GoalPlan, balanced: av
 
 
 # =============================================================================
-# AG3a: a single later week as a chat-claim plan
+# AG3a's chat-claim inputs: the GM's "claim week N" (gm_price). MN1: Advice no
+# longer prices claims (plan_claim and compare_claim retired with its claim weeks)
 # =============================================================================
 
 def balanced_known(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Plan]) -> dict:
@@ -1126,54 +1113,6 @@ def claim_inputs(inputs: av.MondayInputs, manager: str, balanced: Optional[av.Pl
     return out
 
 
-def plan_claim(ci: av.MondayInputs, manager: str, goal: Goal, settings: av.Settings,
-               opponents: Mapping[int, Optional[str]], ties: Mapping[int, float],
-               max_steps: Optional[int] = None, grid: Sequence[int] = (), options_n: int = 0) -> GoalPlan:
-    """The claim week's plan on its own inputs (claim_inputs): plan_goal, the
-    one planner -- up to his week K-1 adds left (and max_steps), each step
-    priced after the one before, the last add's bar as ever."""
-    if not goal.claim:
-        raise GoalError(f"{goal.key} is not a claim week")
-    if int(ci.horizon[0]) != int(goal.weeks[0]):
-        raise GoalError(f"the claim inputs are week {ci.horizon[0]}'s, the goal week {goal.weeks[0]}'s")
-    return plan_goal(ci, manager, goal, settings, opponents, ties, max_steps=max_steps, balanced=None,
-                     grid=grid, options_n=options_n)
-
-
-def compare_claim(ci: av.MondayInputs, manager: str, gplan: GoalPlan, settings: av.Settings,
-                  opponents: Mapping[int, Optional[str]], ties: Mapping[int, float], rules: NoiseRules,
-                  first_week: int) -> dict:
-    """The claim plan against making no claim (the baseline: Balanced applied):
-    vs_balanced "claim" (the plan clears the noise bar) | "noise" | "no_adds"
-    | "hidden", the week's gain with its paired SE and the bar, and the whole
-    plan's title-odds change. No cost: nothing changes before week K."""
-    goal = gplan.goal
-    K = int(goal.weeks[0])
-    if gplan.stop in ("hidden", "no_adds"):
-        return {"vs_balanced": gplan.stop, "note": gplan.note}
-    moves = [s.priced for s in gplan.steps]
-    if not moves:
-        return {"vs_balanced": "noise", "gain": 0.0, "se": 0.0, "bar": None, "cost": None, "title_odds": None}
-    Pb = av._plan(ci)
-    Pg = av._plan(ci, plan_known(ci, manager, moves))
-    if is_bracket(goal):                                  # AB1: a plan for week K, on the race's number
-        gw = plan_weeks(ci, manager, Pg, goal.weeks, settings, opponents, ties)
-        bw = plan_weeks(ci, manager, Pb, goal.weeks, settings, opponents, ties)
-        g, _pts, per = bracket_target(bracket_values(ci, manager, goal), gw, bw)
-        se = _se(per) or 0.0
-    else:
-        gw = plan_weeks(ci, manager, Pg, (K,), settings, opponents, ties)
-        bw = plan_weeks(ci, manager, Pb, (K,), settings, opponents, ties)
-        g, se, _pts = gain(gw, bw, (K,))
-    bar = rules.bar(goal, int(first_week), se)
-    cfg = ci.drop_config
-    title = None
-    if cfg is not None and cfg.rs_weight:
-        title = av._measure(ci, manager, settings, av._price_base(ci, manager, settings), Pg)["dT_rs"] / cfg.rs_weight
-    return {"vs_balanced": "claim" if g > bar else "noise", "gain": g, "se": se, "bar": bar, "cost": None,
-            "title_odds": title}
-
-
 # =============================================================================
 # AR1: Balanced's options and its steps' grid weeks
 # =============================================================================
@@ -1200,10 +1139,11 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
 
     def one(p, inp, rank=None):
         d = move_dict(p)
-        g, gpts = grid_both(inp, manager, p, grid, settings, opponents, ties)
+        g, gpts, gst = grid_all(inp, manager, p, grid, settings, opponents, ties)
         d.update({"noise": bool(p.flat()),
                   "dwp_grid": {str(w): _r(v) for w, v in sorted(g.items())},
-                  "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gpts.items())}})
+                  "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gpts.items())},
+                  "dstarts_grid": {str(w): _r(v, 3) for w, v in sorted(gst.items())}})
         if rank is not None:
             d["rank"] = rank
         return d
@@ -1213,7 +1153,8 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
     out["options"] = [one(p, stage0, i) for i, p in enumerate(qual, 1)]
     for k, s_ in enumerate(pl.steps):
         src = out["options"][0] if k == 0 and out["options"] else one(s_.priced, pl.stages[k])
-        out["steps"].append({"step": k + 1, "dwp_grid": src["dwp_grid"], "dpts_grid": src["dpts_grid"]})
+        out["steps"].append({"step": k + 1, "dwp_grid": src["dwp_grid"], "dpts_grid": src["dpts_grid"],
+                             "dstarts_grid": src["dstarts_grid"]})
     if not qual and rec.ranked:
         out["closest"] = one(rec.ranked[0][1], stage0)
     return out
@@ -1266,7 +1207,8 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
 # by less than the last add's bar (advice_v2.Settings.last_add_bar, in the goal's
 # units: _last_add_bar) is flagged with that gain ("worth keeping it?").
 
-PACKAGE_GOAL_KEYS = ("balanced", "next", "next2", "next3", "claim:1", "claim:2")
+# MN1: "week:1" / "week:2" are Wk N+1 / Wk N+2 (moves made now; AG3a's "claim:1" / "claim:2" retired)
+PACKAGE_GOAL_KEYS = ("balanced", "next", "next2", "next3", "week:1", "week:2")
 
 
 @dataclass(frozen=True)
@@ -1302,16 +1244,14 @@ class PackageRules:
         return PackageRules(g["on"], tuple(goals), vals["pool"], vals["extend"], vals["priced"], vals["complements"])
 
     def wants(self, goal: "Goal", first_week: int) -> bool:
-        """Whether the goal's chip gets packages (the near goals' own keys; a
-        claim week as claim:N, N its weeks after the move's first)."""
+        """Whether the goal's chip gets packages (the near goals' own keys; Wk
+        N+1 / Wk N+2 as week:1 / week:2, their weeks after the move's first)."""
         if not self.on:
             return False
         if goal.key == "balanced":
             return "balanced" in self.goals
-        if goal.claim:
-            if goal.target != "wins":                     # (a postseason claim: its own number, single moves)
-                return False
-            return f"claim:{int(goal.weeks[0]) - int(first_week)}" in self.goals
+        if goal.in_grid:
+            return f"week:{int(goal.weeks[0]) - int(first_week)}" in self.goals
         return goal.near and goal.key in self.goals
 
 
@@ -1330,6 +1270,7 @@ class Package:
     grid_pts: dict = field(default_factory=dict)
     priced: Optional[av.Priced] = field(default=None, compare=False, repr=False)  # Balanced: measured as one
     stash: tuple = ()               # per move (back_week, standin_week): advice_v2.stash_weeks on the package's plan
+    grid_starts: dict = field(default_factory=dict)  # MN1: {grid week: the expected starts change}
 
     @property
     def ids(self) -> tuple:
@@ -1467,7 +1408,7 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
         key = (target if abs(target) >= av.FLAT_WIN else 0.0, pts)
     else:
         raise GoalError(f"the {goal.key} goal has no packages (single moves only)")
-    g, gpts = {}, {}
+    g, gpts, gst = {}, {}, {}
     if grid:
         mine = plan_weeks(inputs, manager, P, grid, settings, opponents, ties)
         bw = base_weeks(grid)
@@ -1475,8 +1416,9 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
             x, y = mine[int(w)], bw[int(w)]
             g[int(w)] = None if x.wins is None or y.wins is None else float((x.wins - y.wins).mean())
             gpts[int(w)] = float(x.pts - y.pts)
+            gst[int(w)] = _dstarts(x, y)
     return Package(tuple(moves), tuple(followups), float(target), float(pts), key, float(screen), wk, base,
-                   g, gpts, pp, stash)
+                   g, gpts, pp, stash, grid_starts=gst)
 
 
 def _out_key(mo: av.Move) -> tuple:
@@ -1671,6 +1613,9 @@ def package_dict(pk: Package, rank: int, *, near: bool, weak: Optional[float], b
          else bool(pk.priced.flat()), "near_top": bool(near),
          "dwp_grid": {str(w): _r(v) for w, v in sorted(pk.grid.items())},
          "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(pk.grid_pts.items())},
+         "dstarts_grid": {str(w): _r(v, 3) for w, v in sorted(pk.grid_starts.items())},
+         "dstarts_weeks": {str(w): _r(_dstarts(x, pk.base[w]), 3) for w, x in sorted(pk.weeks.items())
+                           if w in pk.base},
          "screen": _r(pk.screen, 3),
          "weak": None if weak is None else {"gain": _r(weak), "bar": _r(bar)}}
     if pk.priced is not None:
@@ -1728,7 +1673,11 @@ def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None, near: boo
     d.update({"target": _r(gp.target), "target_pts": _r(gp.pts, 3), "noise": noise(gp),
               "near_top": bool(near),
               "dwp_grid": {str(w): _r(v) for w, v in sorted(gp.grid.items())},
-              "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_pts.items())}})
+              "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_pts.items())},
+              # MN1: the expected starts change, the grid's weeks and the goal's own (same draws)
+              "dstarts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_starts.items())},
+              "dstarts_weeks": {str(w): _r(_dstarts(x, gp.base[w]), 3) for w, x in sorted(gp.weeks.items())
+                                if w in gp.base}})
     if rank is not None:
         d["rank"] = rank
     return d
@@ -1778,7 +1727,6 @@ def balanced_moves(adv: Optional["av.Advice"], inputs: av.MondayInputs, manager:
 def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goals: Sequence[Goal],
               settings: av.Settings, opponents: Mapping[str, Mapping[int, Optional[str]]],
               ties: Mapping, rules: NoiseRules, move_dict, max_steps: Optional[int] = None,
-              claim_adds: Optional[Mapping[int, Mapping[str, int]]] = None, claim_move_dict=None,
               grid: Sequence[int] = (), options_n: int = 0, grid_goals=None,
               title: Optional["TitleScreen"] = None, union: bool = True,
               packages: Optional["PackageRules"] = None) -> dict:
@@ -1787,30 +1735,27 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
     recorded there and the rest go on (the goals are soft: Balanced never
     depends on them). A goal not priced yet (GoalNotPriced) is recorded as
     {"not_priced": reason}. ties: {(manager, week): tie value}.
-    AG3a, a claim week (Goal.claim): claim_adds {K: {manager: his adds left in
-    week K-1 as things stand}} and claim_move_dict(K) -> the move's dict for a
-    week-K claim are REQUIRED for it (missing: that goal's error, named); its
-    entry carries "claim": {"week", "budget_week", "adds_left"}.
+    MN1 (Nick, 12-10): every goal is a lens on the SAME moves, made now on
+    this horizon with this week's adds -- one inputs, one simulation cache
+    (advice_v2._scores memoises every (manager, roster, IL, week)), so a move
+    two chips list is simulated once and reads the same under both. No claim
+    weeks (AG3a's retired).
     AR1: options_n (config advice.options_n) options per goal; grid (the grid's
     weeks) priced for every step and option of the goals grid_goals(goal) says
     (None: every goal). A goal without its grid weeks shows dashes there.
     AR2, THE UNION (union=True): per manager, Rest of season is priced LAST,
-    with every move Balanced's options and every other goal made now lists as
-    options in this run added to its finalists; then each near goal is priced
-    again with that union and Rest of season's options when they hold a move it
-    did not price. A claim week's moves are chat claims on another roster
-    (claim_inputs): not moves made now, so not in the union. title: config
-    advice.title_screen (read when None and Rest of season is priced). Every
-    entry's options carry near_top (rules.z).
+    with every move Balanced's options and every other goal lists as options
+    in this run added to its finalists; then each near goal is priced again
+    with that union and Rest of season's options when they hold a move it did
+    not price. title: config advice.title_screen (read when None and Rest of
+    season is priced). Every entry's options carry near_top (rules.z).
     AR4, packages (config advice.packages, PackageRules; None or off: none):
     each chip PackageRules.wants gets "packages" (packages_entry: k = 2 up to
-    the adds left in its budget week -- a move made now: the run's; a claim
-    week: claim_adds), after the union pass; Balanced's are out[manager]
+    the run's adds left), after the union pass; Balanced's are out[manager]
     ["balanced"]["packages"] (price_all makes no other Balanced entry). One
     chip's packages failing is recorded there ({"error"}) and the rest go on."""
     import time as _time
     out = {}
-    first = int(inputs.horizon[0])
     if title is None and any(g.target == "rs_title" for g in goals):
         title = TitleScreen.from_config()
     for m in sorted(inputs.managers):
@@ -1819,31 +1764,11 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
         tv = {w: float(ties.get((m, w), 0.5)) for w in o}
         out[m] = {}
         plans = {}
-        cis = {}                                          # AR4: each claim week's inputs (its packages)
 
         def one(g, extra=()):
             t0 = _time.perf_counter()
             gp = None
             try:
-                if g.claim:
-                    K = int(g.weeks[0])
-                    if claim_adds is None or K not in claim_adds or m not in claim_adds[K]:
-                        raise GoalError(f"{m}: no count of his week-{K - 1} adds left was given for a week-{K} claim")
-                    if claim_move_dict is None:
-                        raise GoalError("a claim week needs claim_move_dict (the move's dict at its own week)")
-                    left = int(claim_adds[K][m])
-                    ci = claim_inputs(inputs, m, bal, K, max(0, left), opponents, ties)
-                    cis[g.key] = ci
-                    gg = grid if (grid_goals is None or grid_goals(g)) else ()
-                    gp = plan_claim(ci, m, g, settings, o, tv, max_steps=max_steps, grid=gg,
-                                    options_n=options_n)
-                    c = compare_claim(ci, m, gp, settings, o, tv, rules, first)
-                    e = entry(g, gp, c, claim_move_dict(K), z=rules.z)
-                    e["claim"] = {"week": K, "budget_week": K - 1, "adds_left": left,
-                                  "balanced_adds": [] if bal is None else list(bal.adds),
-                                  "title_odds": _r(c.get("title_odds"))}
-                    e["seconds"] = round(_time.perf_counter() - t0, 2)
-                    return e, gp
                 gg = grid if (grid_goals is None or grid_goals(g)) else ()
                 gp = plan_goal(inputs, m, g, settings, o, tv, max_steps=max_steps, balanced=bal, grid=gg,
                                options_n=options_n, extra=extra, title=title)
@@ -1862,14 +1787,14 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
             out[m][g.key], plans[g.key] = one(g)
         if not union:
             if packages is not None and packages.on:
-                _packages_pass(inputs, m, goals, balanced[m], plans, cis, out[m], packages, settings, o, tv, rules,
-                               move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n)
+                _packages_pass(inputs, m, goals, balanced[m], plans, out[m], packages, settings, o, tv, rules,
+                               move_dict, grid, grid_goals, options_n)
             continue
-        # AR2 s.2: the union -- Balanced's options and every goal made now's (not a claim's)
+        # AR2 s.2: the union -- Balanced's options and every other goal's
         seen, U = set(), []
         made_now = [balanced_moves(balanced[m], inputs, m, options_n)] + [
             [x.priced.move for x in plans[g.key].options] for g in todo
-            if g not in ros and not g.claim and plans.get(g.key) is not None]
+            if g not in ros and plans.get(g.key) is not None]
         for mv_list in made_now:
             for mo in mv_list:
                 if move_id(mo) not in seen:
@@ -1892,28 +1817,29 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
             out[m][g.key]["seconds"] = round(s0 + (out[m][g.key].get("seconds") or 0.0), 2)
             out[m][g.key]["union_pass"] = True
         if packages is not None and packages.on:
-            _packages_pass(inputs, m, goals, balanced[m], plans, cis, out[m], packages, settings, o, tv, rules,
-                           move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n)
+            _packages_pass(inputs, m, goals, balanced[m], plans, out[m], packages, settings, o, tv, rules,
+                           move_dict, grid, grid_goals, options_n)
     return out
 
 
-def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, plans: dict, cis: dict,
+def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, plans: dict,
                    out_m: dict, rules_p: PackageRules, settings: av.Settings, o, tv, rules: NoiseRules,
-                   move_dict, claim_move_dict, claim_adds, grid, grid_goals, options_n: int) -> None:
+                   move_dict, grid, grid_goals, options_n: int) -> None:
     """AR4: every wanted chip's packages for manager m (price_all's last pass),
-    sharing one memo per inputs (a package listed under Balanced, Wk N and
-    Wks N-N+1 is planned and simulated once)."""
+    sharing one memo (a package listed under Balanced, Wk N and Wks N-N+1 is
+    planned and simulated once). Every chip's packages spend the run's adds
+    left (MN1: moves made now only)."""
     first = int(inputs.horizon[0])
     memo = {}
     gg_of = lambda g: grid if (grid_goals is None or grid_goals(g)) else ()       # noqa: E731
     title = lambda pp: move_dict(pp).get("title_odds")                           # noqa: E731
     bal_goal = Goal("balanced", "Balanced", "", tuple(w for w in inputs.horizon if w is not None), NEAR,
                     "balanced")
+    left = int(inputs.managers[m].adds_left)
     if rules_p.wants(bal_goal, first):
         pl = None if adv is None else adv.plan
         e = {"k_max": 0, "by_k": {}}
         try:
-            left = int(inputs.managers[m].adds_left)
             if pl is not None and not pl.held and left > 0:
                 rec = pl.steps[0].rec if pl.steps else adv.rec
                 qual = rec.qualifying()
@@ -1932,18 +1858,12 @@ def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, 
         e = {"k_max": 0, "by_k": {}}
         try:
             if gp is not None and gp.stop not in ("hidden", "hold", "no_adds") and "error" not in ent:
-                if g.claim:
-                    K = int(g.weeks[0])
-                    inp, left = cis.get(g.key), max(0, int(claim_adds[K][m]))
-                    title_g = lambda pp, K=K: claim_move_dict(K)(pp).get("title_odds")   # noqa: E731
-                else:
-                    inp, left, title_g = inputs, int(inputs.managers[m].adds_left), title
-                if inp is not None and left > 0:
-                    e = packages_entry(inp, m, g, settings, o, tv, rules_p, k_max=left,
+                if left > 0:
+                    e = packages_entry(inputs, m, g, settings, o, tv, rules_p, k_max=left,
                                        seeds=[x.priced.move for x in gp.ranked],
                                        anchors=[[s_.priced.move for s_ in gp.steps]] if len(gp.steps) >= 2 else [],
                                        k1_best=float(gp.options[0].target) if gp.options else None,
-                                       grid=gg_of(g), n=options_n, z=rules.z, memo=memo, title_odds=title_g)
+                                       grid=gg_of(g), n=options_n, z=rules.z, memo=memo, title_odds=title)
                 else:
                     e = {"k_max": left, "by_k": {}}
         except Exception as ex:                          # noqa: BLE001 -- soft

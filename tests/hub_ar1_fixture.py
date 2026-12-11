@@ -8,14 +8,14 @@ odds) are made up; their shape is advice_goals.entry's and balanced_entry's.
 Made-up names only.
 
     Marcus  Balanced: 3 options, a step 2; Wk N: option 1 fills the empty C
-            seat; a claim week; Rest of season: 2 options
+            seat; Wk N+1 (a move made now, MN1); Rest of season: 2 options
     Tyler   Rest of season: no move beats standing pat (the closest move)
     Dana    standing pat on Balanced (the closest move)
     Jordan  no adds left
     AR4 (packages=True, the default): "adds to use" packages on Marcus's
-            Balanced (2 adds: k = 2; 3 disabled), Wk N (k = 2) and the claim
-            week (3 week-K adds: k = 2 and 3, a weak last add); one package
-            with an IL placement (an il_add move)
+            Balanced (2 adds: k = 2; 3 disabled), Wk N (k = 2) and Wk N+1
+            (k = 2, this week's adds as every chip); one package with an IL
+            placement (an il_add move)
 
     world(today)        the made-up league on `today`
     advice(w)           advice_latest.json for it (a window Monday or a chat week)
@@ -60,7 +60,7 @@ def advice(w: dict, packages: bool = True) -> dict:
     hz = {"kind": "monday" if monday else "chat", "label": "Monday window" if monday else
           f"Chat move (effective Mon {eff.month:02d}-{eff.day:02d})", "weeks": [first, first + 1],
           "effective": eff.isoformat(), "budget_week": week, "closes": f"{wk[week][0].isoformat()}T19:25-08:00"}
-    grid = [week, week + 1, week + 2]
+    grid = [first, first + 1, first + 2]                  # MN1: from the first week a move made now changes
     act = {m: [n for n in w["av"].rosters[m] if n not in (w["av"].il.get(m) or {})] for m in W.MGRS}
     # Marcus's C hole: the days positions bind, and a C who plays them
     days = [d for k in grid for d in wk[k] if d >= eff]
@@ -102,15 +102,15 @@ def advice(w: dict, packages: bool = True) -> dict:
                 "near_top": near, "dwp_grid": {str(x): v for x, v in zip(grid, g)}, "title_odds": title,
                 "weak": None if weak is None else {"gain": weak, "bar": 0.01}}
     picker = [{"key": "balanced", "chip": "Balanced", "weeks": [first, first + 1], "target": "balanced",
-               "near": True, "claim": False, "public": True},
+               "near": True, "in_grid": False, "public": True},
               {"key": "next", "chip": f"Wk {first}", "weeks": [first], "target": "wins", "near": True,
-               "claim": False, "public": True},
+               "in_grid": False, "public": True},
               {"key": f"week:{first + 1}", "chip": f"Wk {first + 1}", "weeks": [first + 1], "target": "wins",
-               "near": False, "claim": True, "public": True},
+               "near": False, "in_grid": True, "public": True},
               {"key": "next3", "chip": f"Wks {first}–{first + 2}", "weeks": [first, first + 1, first + 2],
-               "target": "wins", "near": True, "claim": False, "public": True},
+               "target": "wins", "near": True, "in_grid": False, "public": True},
               {"key": "ros", "chip": "Rest of season", "weeks": list(range(first, 16)), "target": "rs_title",
-               "near": False, "claim": False, "public": True}]
+               "near": False, "in_grid": False, "public": True}]
     bal["Marcus"] = {"options": [b1, b2, b3], "steps": [{"step": 1, "dwp_grid": b1["dwp_grid"]},
                                                        {"step": 2, "dwp_grid": s2["dwp_grid"]}], "closest": None}
     if packages:
@@ -128,20 +128,15 @@ def advice(w: dict, packages: bool = True) -> dict:
             pk(2, 1, pm((c_add, M[-1]), (fa[4], M[-2])), target=0.026, g=(0.026, 0.049, 0.017), title=0.033),
             pk(2, 2, pm((c_add, M[-1]), (fa[1], M[-2])), target=0.024, g=(0.024, 0.037, 0.012), title=0.028,
                near=True)]}}
-    K = first + 1
-    claim = {"week": K, "budget_week": K - 1, "adds_left": 3, "balanced_adds": [b1["add"], s2["add"]],
-             "joins": wk[K][0].isoformat()}
-    cl1 = mv(fa[6], M[-3], target=0.041, g=(0.0, 0.041, 0.012), title=0.008, rank=1)
-    cl1["claim_risk"] = {"by": ["Dana"], "text": al.claim_risk_text(["Dana"])}
-    mans["Marcus"][f"week:{K}"] = {"key": f"week:{K}", "vs_balanced": "claim", "options": [cl1], "plan": [cl1],
-                                   "claim": claim, "closest": None, "texts": {"as_of": "As of 12:04 AM."}}
+    K = first + 1                                        # MN1: Wk N+1, a move made now on this week's adds
+    cl1 = mv(fa[6], M[-3], target=0.041, g=(0.006, 0.041, 0.012), title=0.008, rank=1)
+    mans["Marcus"][f"week:{K}"] = {"key": f"week:{K}", "vs_balanced": "different", "options": [cl1],
+                                   "plan": [cl1], "closest": None, "texts": {"as_of": "As of 12:04 AM."}}
     if packages:
-        mans["Marcus"][f"week:{K}"]["packages"] = {"k_max": 3, "by_k": {
-            "2": [pk(2, 1, pm((fa[6], M[-3]), (fa[2], M[-1])), target=0.071, g=(0.0, 0.071, 0.02), title=0.012),
-                  pk(2, 2, pm((fa[6], M[-3]), (fa[9], M[-1])), target=0.064, g=(0.0, 0.064, 0.018), title=0.011,
-                     near=True)],
-            "3": [pk(3, 1, pm((fa[6], M[-3]), (fa[2], M[-1]), (fa[10], M[-2])), target=0.074,
-                     g=(0.0, 0.074, 0.021), title=0.013, weak=0.003)]}}
+        mans["Marcus"][f"week:{K}"]["packages"] = {"k_max": 2, "by_k": {
+            "2": [pk(2, 1, pm((fa[6], M[-3]), (fa[2], M[-1])), target=0.071, g=(0.01, 0.071, 0.02), title=0.012),
+                  pk(2, 2, pm((fa[6], M[-3]), (fa[9], M[-1])), target=0.064, g=(0.008, 0.064, 0.018), title=0.011,
+                     near=True)]}}
     mans["Marcus"]["next3"] = {"key": "next3", "vs_balanced": "different",
                                "options": [dict(b2, target=0.035, rank=1), dict(b1, target=0.067, rank=2)],
                                "plan": [dict(b2, target=0.035, step=1)], "closest": None, "texts": {}}

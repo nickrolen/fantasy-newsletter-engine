@@ -131,19 +131,23 @@ def test_balanced_options_follow_its_ranking_and_steps_carry_the_grid():
 
 
 @pytest.mark.slow
-def test_a_claim_weeks_options_carry_the_claim_and_cost_nothing_before():
+def test_a_later_weeks_options_are_moves_made_now():
+    """MN1 (Nick, 12-10): Wk N+2 ranks the moves made now (this horizon, this
+    week's adds) by week N+2's win chance -- no claim, the run's own inputs."""
     inp = GF.inputs(GF.fixture(), 1)
     adv = {m: type("A", (), {"plan": av.plan_for(inp, m, ST, av.RECOMMENDED, max_steps=1)})() for m in inp.managers}
-    goals = [g for g in ag.goals_for(1, GF.fixture().week_dates(), GF.CFG) if g.claim and g.weeks == (3,)]
-    md = lambda k: (lambda p: {"add": p.move.add, "drop": p.move.drop, "kind": p.move.kind})  # noqa: E731
-    res = ag.price_all(inp, adv, goals, ST, GF.OPP, {(m, w): 0.5 for m in GF.OPP for w in (1, 2, 3)}, RULES, md(0),
-                       max_steps=1, claim_adds={3: {m: 3 for m in inp.managers}}, claim_move_dict=md,
-                       grid=GRID, options_n=3)
+    goals = [g for g in ag.goals_for(1, GF.fixture().week_dates(), GF.CFG) if g.weeks == (3,)]
+    assert len(goals) == 1 and goals[0].in_grid and not goals[0].near
+    md = lambda p: {"add": p.move.add, "drop": p.move.drop, "kind": p.move.kind}  # noqa: E731
+    res = ag.price_all(inp, adv, goals, ST, GF.OPP, {(m, w): 0.5 for m in GF.OPP for w in (1, 2, 3)}, RULES, md,
+                       max_steps=1, grid=GRID, options_n=3)
     e = res["Nick"]["week:3"]
-    assert e["claim"]["week"] == 3 and e["options"] and e["options"][0]["add"] == e["plan"][0]["add"]
+    assert "claim" not in e and e["options"] and e["options"][0]["add"] == e["plan"][0]["add"]
     for d in e["options"]:
-        assert d["dwp_grid"]["1"] == 0.0 and d["dwp_grid"]["2"] == 0.0          # before the claim joins
-        assert d["dwp_grid"]["3"] is not None
+        assert set(d["dwp_grid"]) == {"1", "2", "3"} and set(d["dstarts_grid"]) == {"1", "2", "3"}
+        assert set(d["dstarts_weeks"]) == {"3"}
+        assert d["dstarts_weeks"]["3"] == pytest.approx(d["dstarts_grid"]["3"], abs=1e-3)   # the same draws
+        assert d["dwp_grid"]["3"] == pytest.approx(d["target"], abs=2e-6)       # its own number, its week
 
 
 def test_a_stale_carried_goal_goes_pending_with_its_options():
@@ -162,10 +166,12 @@ def test_options_n_is_required_and_bounded():
             al.options_n({"advice": {"options_n": bad}})
 
 
-def test_the_grid_weeks_are_this_week_and_the_next_two():
+def test_the_grid_weeks_start_at_the_moves_first_week():
+    # MN1: the move's first week (an open window: this week; else the next) and the next two
     wk = {w: [date(2026, 11, 30) + timedelta(days=7 * (w - 7) + (7 if w > 7 else 0) + i) for i in range(7)]
           for w in range(7, 11)}
     assert ag.grid_weeks(7, wk) == (7, 8, 9)
+    assert ag.grid_weeks(8, wk) == (8, 9, 10)
     assert ag.grid_weeks(9, wk) == (9, 10)
     assert ag.week_of_day(date(2026, 12, 2), {7: [date(2026, 11, 30) + timedelta(days=i) for i in range(14)]}) == 7
 
@@ -320,15 +326,13 @@ def test_one_grid_for_every_chip_and_the_identities(payload):
         assert len(p["rows"]) <= 3
 
 
-def test_claim_moves_compare_only_with_claims(payload):
+def test_every_move_is_made_now(payload):
+    # MN1: no claim weeks -- every chip's moves are on the roster as it is now (one compare group)
     tv = payload["v2"]["market"]["advice"]["teams"]["Marcus"]
-    claim_ids = {r["id"] for k, p in tv["panes"].items() if k.startswith("week:") for r in p["rows"]} | {
-        r["id"] for k, p in tv["panes"].items() if k.startswith("week:")
-        for rs in ((p.get("packs") or {}).get("lists") or {}).values() for r in rs}         # AR4: packages too
-    assert claim_ids
-    for mid in claim_ids:
-        assert tv["moves"][mid]["roster"].startswith("claim:")
-    assert all(mv["roster"] == "now" for mid, mv in tv["moves"].items() if mid not in claim_ids)
+    later = {r["id"] for k, p in tv["panes"].items() if k.startswith("week:") for r in p["rows"]}
+    assert later
+    assert all(mv["roster"] == "now" for mv in tv["moves"].values())
+    assert not any("first: + " in (mv.get("head") or "") for mv in tv["moves"].values())
     # the pin across chips: the same move under two chips is one entry (one id)
     bal = [r["id"] for r in tv["panes"]["balanced"]["rows"]]
     ros = [r["id"] for r in tv["panes"]["ros"]["rows"]]
@@ -340,7 +344,9 @@ def test_the_stop_lines_and_no_adds(payload):
     assert "The closest move" in teams["Tyler"]["panes"]["ros"]["stop"]
     assert "within the noise" in teams["Tyler"]["panes"]["ros"]["stop"]
     assert teams["Dana"]["panes"]["balanced"]["stop"].startswith("Your roster as it is")
-    assert all(p["stop"] == al.EMPTY_V2["adds"] for k, p in teams["Jordan"]["panes"].items() if k != "balanced")
+    # MN1: out of adds, no chip advises a move; the next window from the calendar
+    assert all(p["stop"] == "No adds left this week · your next adds come with Mon 12-14’s window"
+               and not p["rows"] and not p.get("packs") for p in teams["Jordan"]["panes"].values())
     for tv in teams.values():                                               # never an empty card
         for p in tv["panes"].values():
             assert p["rows"] or p["stop"]
@@ -392,8 +398,8 @@ def test_a_hold_says_so_in_balanceds_place_and_an_activation_comes_first():
         adv["managers"]["Marcus"]["activation"] = {"back": [], "drops": [], "text": "Activate Some Returner from IL."}
     p = _view(act)["teams"]["Marcus"]["panes"]
     assert p["balanced"]["pre"] == "First: Activate Some Returner from IL." and p["next"]["pre"]
-    # a claim is on Balanced's roster; Nick 12-10 ("Name it, split the totals"): the pane names those steps
-    assert p["week:9"]["pre"].startswith("Each claim assumes Balanced\u2019s moves first: + ")
+    # MN1: every chip is a move made now, after the same activation (no claim on Balanced's plan)
+    assert p["week:9"]["pre"] == p["balanced"]["pre"]
 
 
 def test_the_window_line_and_the_adds_line():
@@ -402,11 +408,11 @@ def test_the_window_line_and_the_adds_line():
     assert tv["head"]["window"].startswith("Window open") and tv["head"]["adds"] == "2 adds left · week 7"
     tv = _view()["teams"]["Marcus"]
     assert tv["head"]["window"] == "Next window Mon 12-14"
-    cl = tv["panes"]["week:9"]
-    assert cl["adds"] == "3 week-8 adds left" and "chat claim" in cl["rows"][0]["why"]
+    cl = tv["panes"]["week:9"]                               # MN1: this week's adds, as every chip
+    assert cl["adds"] == "" and cl["rows"][0]["why"].startswith("1 add · week 7")
 
 
-def test_after_the_window_closes_the_monday_moves_give_way_to_one_line_and_claims_stay():
+def test_after_the_window_closes_every_chip_gives_way_to_one_line_and_the_grid_moves_on():
     # Nick, 11-30: "Why is advice still suggesting week 7 moves to me after the week 7 window closed?"
     import hub_ar1_fixture as AR
     from modules.hub_v2 import advice_page as ap
@@ -415,52 +421,22 @@ def test_after_the_window_closes_the_monday_moves_give_way_to_one_line_and_claim
     assert before["head"]["window"].startswith("Window open") and before["panes"]["balanced"]["rows"]
     tv = _view(today=AR.MONDAY, now=datetime(2026, 11, 30, 19, 30, tzinfo=tz))["teams"]["Marcus"]
     assert tv["head"]["window"] == "Window closed · next window Mon 12-14"
-    for k, p in tv["panes"].items():
-        if k.startswith("week:"):
-            assert p["rows"] and p["stop"] != ap.CLOSED_TEXT                # chat claims still stand
-        else:
-            assert not p["rows"] and p["stop"] == ap.CLOSED_TEXT
-    assert not any(m["roster"] == "now" for m in tv["moves"].values())
+    for k, p in tv["panes"].items():                     # MN1: no claim chip stays open
+        assert not p["rows"] and p["stop"] == ap.CLOSED_TEXT
+    assert not tv["moves"]
+    # MN1 (Nick, 12-10): open, weeks 7-9; closed, the next three
+    assert [int(w["w"]) for w in before["grid"]] == [7, 8, 9]
+    assert [int(w["w"]) for w in tv["grid"]] == [8, 9, 10]
     # a chat-horizon build (after the nightly) is never "closed"
     assert _view(now=datetime(2026, 12, 2, 9, 0, tzinfo=tz))["teams"]["Marcus"]["head"]["window"] \
         == "Next window Mon 12-14"
 
 
-def test_chip_order_claim_line_and_availability():
+def test_chip_order_and_a_later_weeks_row():
     tv = _view()["teams"]["Marcus"]
     assert [c["chip"] for c in tv["chips"]] == ["Balanced", "Wk 8", "Wk 9", "Wks 8–10", "Rest of season"]
     r = tv["panes"]["week:9"]["rows"][0]
-    assert r["why"].startswith("chat claim · joins Mon 12-21 · a week-8 add")
-    assert "Dana’s advice names him too" in r["risk"]
+    assert r["why"].startswith("1 add · week 7") and r["risk"] == ""        # MN1: a move made now
     mv = tv["moves"][r["id"]]
-    assert mv["roster"] == "claim:9" and any("week-8 add" in c for c in mv["cost"])
-    # the claim itself changes nothing before it joins (its own starts, the compare row); the grid's
-    # week line there may move: BN1 decisions 1-2 (12-04), the plan's earlier steps show from their own
-    # day and the line is against "no move" (tests/test_bn1_move_grid.py recounts it)
-    own = dict(zip([int(w["w"]) for w in mv["grid"] or []],
-                   next(x for x in mv["cmp"]["rows"] if x["k"] == "starts")["text"].split(" / ")))
-    for w, t in own.items():
-        if w < 9:
-            assert t == "+0", (w, t)
-
-
-def test_a_claims_grid_names_balanceds_steps_and_its_split_adds_up():
-    """Nick 12-10 ("Name it, split the totals"): a claim is priced after Balanced's
-    steps; its grid's head names them, and a week whose change against the roster as
-    it is differs from the claim's own says both, and the two parts add up."""
-    import re
-    tv = _view()["teams"]["Marcus"]
-    claims = [mv for mv in tv["moves"].values() if mv.get("grid") and "first: + " in (mv.get("head") or "")]
-    assert claims, "no claim move priced after Balanced's steps in the AR1 world"
-    split = 0
-    for mv in claims:
-        assert mv["head"].startswith("Balanced’s move") and "then + " in mv["head"]
-        for w in mv["grid"]:
-            g = re.fullmatch(r"([+−−]?\d+) starts(?: \(Balanced’s moves? ([+−−]?\d+), this move ([+−−]?\d+)\))?",
-                             w["change"])
-            assert g, w["change"]
-            if g.group(2) is not None:
-                n = lambda t: int(t.replace("−", "-").replace("−", "-"))
-                assert n(g.group(1)) == n(g.group(2)) + n(g.group(3)) and n(g.group(2)) != 0
-                split += 1
-    assert split, "no week in the AR1 world shows the split"
+    assert mv["roster"] == "now" and not any("week-8 add" in c for c in mv["cost"])
+    assert [int(w["w"]) for w in mv["grid"]] == [8, 9, 10]                   # the grid covers Wk 9 and before

@@ -17,8 +17,9 @@ goal's list and opens its first move; opening a move shows that move's grid
 (drawn by the engine) and its tiles; Pin keeps a move (A); opening another
 (B) shows A's grid with B's tag on the days whose engine strings differ, and
 the side-by-side table (each row's better value bold, by the engine's numbers
-and the stat's direction) -- or, across a claim week and the rest, the line
-"Priced from a different roster". The route carries the team and the goal:
+and the stat's direction) -- or, for two moves priced from different rosters,
+the line "Priced from a different roster" (MN1: every move is made now, on the
+roster as it is, so today none). The route carries the team and the goal:
 #/market/advice/<team>[/<goal>].
 
 V4 (12-08): the team's Advice scorecard closes its page (scorecard_html,
@@ -237,7 +238,7 @@ document.addEventListener('hub:viewer',function(){if(location.hash.indexOf('#/ma
 setTimeout(arRoute,0);
 """
 
-DIFF_LINE = "Priced from a different roster: a claim week’s moves compare only with each other."
+DIFF_LINE = "Priced from a different roster: these two don’t compare."
 GRID_SUB = "Starts each day. Tap a day for who plays."                  # HC1 K10
 
 
