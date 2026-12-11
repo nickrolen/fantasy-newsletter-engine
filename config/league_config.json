@@ -619,9 +619,9 @@
         "team_status": {
             "_comment": "V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md; Nick 12-08, DESIGN_DECISIONS_2026-12-08 \"V5\": each manager sets his own status in his GM chat; \"It changes Advice's weighting (win-now weights this season more; rebuild weights next season -- keepers, picks -- more) and is shown\"). What each status does to Advice (modules/team_status.advice_rules; every key required, never defaulted). Balanced, or a manager who never set one, has no rule: his Advice is exactly today's. Only existing knobs move: weighting names one of advice_v2.WEIGHTINGS (the engine's own table, measured by V1), protection is plan (today's: the top injured_drop.protected_keepers, his keeper_candidates when he has little left to play for), top (the top protected_keepers always) or candidates (his keeper_candidates always). The roster plan, the lines and the title odds never read it. Changing it is an engine change: commit, push, set-engine.",
             "win_now": {
-                "weighting": "wins + 0.5 title",
+                "weighting": "wins + 0.5 title penalty",
                 "protection": "top",
-                "_why": "Win-now weighs this season more: the full title term (ADVICE_V2_DESIGN decision 1's \"wins + 0.5 title\", V1's weighting with the title term counted both ways: the rest of this season's weeks and his title odds can buy a move, not only veto one) and the top-4 protection only (no little-left escalation to his 6 keeper candidates). V1 (the 2025-26 replay) found that with the full term more title weight made both the two-week and the rest-of-season outcomes worse (advice_v2.Weighting): decision for Nick (V5 result s.8)."
+                "_why": "Win-now = the next 2 weeks with fewer keepers protected (Nick 12-10, DESIGN_DECISIONS_2026-12-10 \"V5\" 1): Balanced's weighting (RECOMMENDED: the next two weeks' win chance with the title veto; V1 found chasing later weeks' title odds did worse, even at winning) and the top-4 protection only (no little-left escalation to his 6 keeper candidates)"
             },
             "rebuild": {
                 "weighting": "wins + 0.5 title penalty",
