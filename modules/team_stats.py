@@ -1431,7 +1431,7 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
 
 
 def who_it_cost(days: list, rows_by_day: dict) -> dict:
-    """{player: {"missed", "starts_lost", "points", "il_games", "dead"}} over
+    """{player: {"missed", "starts_lost", "points", "il_games", "dead", "over", "empty"}} over
     one manager's days (counts' keep_days: [(date, Counts, detail)]) and that
     manager's rows by date: the "who it cost" list (Team > Stats' Health and
     the matchup box score, BX1). missed: his missed games (valued or not);
@@ -1440,10 +1440,12 @@ def who_it_cost(days: list, rows_by_day: dict) -> dict:
     lost -- his share of a day's points lost is not separable when two miss
     the same day, so each player's own marginal (the day's best lineup with
     only him back, minus the day's best without any missed player) is what
-    the list shows. The players' points can therefore add to more (or less)
+    the list shows. over: the players who played and would have sat in that
+    marginal lineup (who he'd have started over; Nick 12-11), in order met;
+    empty: his starts where nobody would have sat (his seat went empty). The players' points can therefore add to more (or less)
     than the team's points lost when two miss one day."""
     def blank():
-        return {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0, "dead": 0}
+        return {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0, "dead": 0, "over": [], "empty": 0}
     cost: dict = {}
     for d, _c, det in days:
         for n, v, src, seated in det["lost"]:
@@ -1461,13 +1463,20 @@ def who_it_cost(days: list, rows_by_day: dict) -> dict:
         if not det["lost"]:
             continue
         played = [(("P", r.player), r.positions, r.fp) for r in rows if not r.il and r.appeared]
-        base, _s = best_lineup(played)
+        base, s0 = best_lineup(played)
         for n, v, src, seated in det["lost"]:
             if not seated:
                 continue
             r0 = next(r for r in rows if r.player == n)
-            tot, _s2 = best_lineup(played + [(("M", n), r0.positions, v)])
+            tot, s2 = best_lineup(played + [(("M", n), r0.positions, v)])
             cost[n]["points"] += tot - base
+            # Nick 12-11: who he'd have started over (the starters his own marginal lineup sits);
+            # nobody sat means his seat went empty that day
+            if not (s0 - s2):
+                cost[n]["empty"] += 1
+            for k in sorted(s0 - s2, key=lambda k: k[1]):
+                if k[1] not in cost[n]["over"]:
+                    cost[n]["over"].append(k[1])
     return cost
 
 

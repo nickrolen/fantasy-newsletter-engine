@@ -245,6 +245,29 @@ def _reasons(p: dict) -> str:
     return ", then ".join(p["reasons"])
 
 
+def started_text(c: dict, missed: int) -> str:
+    """Nick 12-11: a missed game he'd have started is a what-if, not an empty seat:
+    "would have started over Domantas Sabonis"; when nobody would have sat, his
+    seat really went empty: "his seat went empty"; both, joined. More missed games
+    than starts say how many ("would have started 2 of them over A, B")."""
+    k = int(c["starts_lost"])
+    if not k:
+        return ""
+    over, empty = list(c.get("over") or []), int(c.get("empty") or 0)
+    bumped = k - empty
+    mixed = bool(bumped and empty) or k < missed
+
+    def times(x: int) -> str:
+        return {1: "once", 2: "twice"}.get(x, f"{x} times")
+    bits = []
+    if bumped:
+        bits.append("would have started over " + ", ".join(over)
+                    + (f" {times(bumped)}" if mixed or bumped > 1 else ""))
+    if empty:
+        bits.append("his seat went empty" + (f" {times(empty)}" if mixed or empty > 1 else ""))
+    return ", ".join(bits)
+
+
 def _dnp_text(p: dict, final_or_view: bool = True) -> str:
     c = p["cost"]
     bits = []
@@ -252,8 +275,7 @@ def _dnp_text(p: dict, final_or_view: bool = True) -> str:
     if n:
         bits.append(f"missed {n} game{'s' if n != 1 else ''}" + (f" ({_reasons(p)})" if p["reasons"] else ""))
     if c["starts_lost"]:
-        bits.append(f"{c['starts_lost']} start{'s' if c['starts_lost'] != 1 else ''} lost, "
-                    f"{MINUS}{abs(c['points']):,.1f}")
+        bits.append(f"{started_text(c, n)}, {MINUS}{abs(c['points']):,.1f}")
     il = len(p["il_dates"])
     if il:
         bits.append(f"{il} IL game{'s' if il != 1 else ''}")
@@ -279,7 +301,7 @@ def abs_part(vw: dict, team_of: dict, card_of: Callable) -> dict:
             if n:
                 bits.append(f"missed {n} game{'s' if n != 1 else ''}" + (f" ({_reasons(p)})" if p["reasons"] else ""))
                 if c["starts_lost"]:
-                    bits.append(f"{c['starts_lost']} start{'s' if c['starts_lost'] != 1 else ''} lost")
+                    bits.append(started_text(c, n))
                 if c["dead"]:
                     bits.append(f"{c['dead']} dead start{'s' if c['dead'] != 1 else ''}")
             if il:

@@ -367,7 +367,7 @@ def view(I: Inputs, week: int, a: str, b: str, days: list, *, label: str = "") -
             p = players[n]
             p["cost"] = dict(e, points=round(e["points"], 2))
         for p in players.values():
-            p.setdefault("cost", {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0, "dead": 0})
+            p.setdefault("cost", {"missed": 0, "starts_lost": 0, "points": 0.0, "il_games": 0, "dead": 0, "over": [], "empty": 0})
             p["reasons"] = []
             for d in p["missed_dates"]:
                 rs = I.reasons(p["name"], d)
