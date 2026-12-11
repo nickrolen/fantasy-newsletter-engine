@@ -72,21 +72,30 @@ FREE_MINUTES = 2000
 SETUP_SECONDS = (45, 90)
 GUARD_MIN = (1, 1)
 POLL_GUARD_MIN = (1, 2)                  # a guard job that also polled Yahoo (Monday)
+# H53 F2, recalibrated 12-11 (the reviewer) on December 1-11's BILLED jobs (the API's job times,
+# each rounded up as GitHub bills) and output/nightly_runs.jsonl's steps: the nightly run job
+# billed 7 min median (1-12, n 47), an afternoon run 4, an entry run 3 (1-5), every guard 1.
 RUN_SECONDS = {                          # the python run, without advice (output/nightly_runs.jsonl)
-    "nightly": (95, 190),                # 11-12/13: 100-115 s with advice ~10 s
+    "nightly": (150, 280),               # 12-01..12-11: total 321 s median (203-549) less advice 173 (112-270)
     "pretip": (45, 90),                  # 11-09: 33-52 s
     "poll": (50, 100),
-    "afternoon": (50, 100),              # 11-11/12: 57-62 s with advice ~9 s
+    "afternoon": (105, 115),             # 12-01..12-11: total 163 s median (99-179) less advice 58
     "afternoon_unchanged": (30, 60),     # the line came back unchanged: no title odds, no hub
-    "refresh": (55, 110),                # 11-11: 58-62 s
+    "refresh": (80, 125),                # 12-01..12-11: total 128 s median (36-196) less advice 49
     "closing": (55, 110),                # H52: the closing step 32-41 s (11-10, 11-17) + actuals + hub
 }
 CLOSING_RUNS_PER_MONDAY = (1, 2)         # H52: priced at the first firing; worst, refused and retried once
-ADVICE_SECONDS = (11, 22)                # the advice step (11-12/13: 8.6-11 s)
+ADVICE_SECONDS = {                       # the advice step by mode (H53 F2: 11-12's 8.6-11 s is long gone;
+    "nightly": (175, 270),               # 12-01..12-11 median 173 s, max 270 -- goals, packages, far weeks)
+    "afternoon": (60, 70),               # median 58, max 66
+    "refresh": (50, 75),                 # median 49, max 73
+    "pretip": (50, 75),                  # as a refresh (no December sample)
+    "poll": (50, 75),
+}
 PRICES = {"nightly", "pretip", "poll", "afternoon", "refresh"}
 SHARE_PRICED_AFTERNOON = (0.7, 1.0)      # afternoons whose line changed (tags move most days)
 POLL_REFRESHES_PER_MONDAY = (5, 8)       # 11-02: 3, 11-09: 7 distinct half-hours with moves
-ENTRIES_PER_WEEK = (7, 14)               # 11-11..11-13: 3 entry / override runs in 3 days
+ENTRIES_PER_WEEK = (16, 30)              # 12-01..12-11: 25 entry runs in 11 days (phone + GM); worst once every GM saves
 PLAN_SINCE = date(2026, 11, 11)          # task 6f: cron-job.org's plan; before it, GitHub's own crons
 
 
@@ -94,7 +103,7 @@ def run_job_minutes(mode: str, case: int) -> int:
     """One run job, billed: ceil((setup + run [+ advice]) / 60), at least 1."""
     secs = SETUP_SECONDS[case] + RUN_SECONDS[mode][case]
     if mode in PRICES:
-        secs += ADVICE_SECONDS[case]
+        secs += ADVICE_SECONDS[mode][case]
     return max(1, math.ceil(secs / 60))
 
 

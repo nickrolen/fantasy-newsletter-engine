@@ -663,8 +663,9 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
     # the calibration: the plan's day beside the report's (the 11-12 plan: 4 nightly guards + a
     # 3-minute run; 3 afternoon guards + a 2-minute run)
     cal = {c["workflow"]: c for c in am.calibrate(u, ROOT)}
-    assert (cal["nightly.yml"]["actual"], cal["nightly.yml"]["model"]) == (7, 7.0)
-    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 5.0)
+    # H53 F2 (12-11): the constants are December's; this November fixture day (advice ~10 s then) now models above it
+    assert (cal["nightly.yml"]["actual"], cal["nightly.yml"]["model"]) == (7, 11.0)
+    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 6.4)
     bad = _csv(tmp_path, [("2026-11-12", "actions", 1, "minutes", "someone-elses-repo", "x.yml")])
     with pytest.raises(ValueError, match="someone-elses-repo"):
         am.read_usage(bad, ROOT)
@@ -672,7 +673,7 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
 
 def test_each_job_is_billed_rounded_up_and_the_advice_step_counts():
     assert am.run_job_minutes("nightly", 0) == math.ceil((am.SETUP_SECONDS[0] + am.RUN_SECONDS["nightly"][0]
-                                                          + am.ADVICE_SECONDS[0]) / 60) == 3
+                                                          + am.ADVICE_SECONDS["nightly"][0]) / 60) == 7   # H53 F2: December's 7
     assert am.run_job_minutes("afternoon_unchanged", 0) == math.ceil(
         (am.SETUP_SECONDS[0] + am.RUN_SECONDS["afternoon_unchanged"][0]) / 60)      # prices nothing: no advice
     assert am.GUARD_MIN == (1, 1)
@@ -686,7 +687,7 @@ def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes():
                                          "entry.yml + overrides-push.yml"}
         assert abs(r["total"] - sum(r["by_workflow"].values())) <= 2           # rounding only
     typ = e["estimates"][0]
-    assert 500 <= typ["total"] <= 900 and e["estimates"][1]["total"] < am.FREE_MINUTES
+    assert 900 <= typ["total"] <= 1300 and e["estimates"][1]["total"] < am.FREE_MINUTES     # H53 F2: December's jobs
 
 
 def test_the_usage_csv_command_prints_counted_and_free(tmp_path, capsys):
@@ -694,4 +695,4 @@ def test_the_usage_csv_command_prints_counted_and_free(tmp_path, capsys):
                         ("2026-11-12", "actions", 42, "minutes", "fantasy-newsletter-engine", ".github/workflows/ci.yml")])
     assert am.main(["--usage-csv", str(p)]) == 0
     out = capsys.readouterr().out
-    assert "COUNTED 7" in out and "free 42" in out and "actual    7  model    7.0" in out
+    assert "COUNTED 7" in out and "free 42" in out and "actual    7  model   11.0" in out
