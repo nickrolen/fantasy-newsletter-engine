@@ -426,12 +426,22 @@ def attach(mp: dict, previews: Dict[str, dict], today: str) -> dict:
     ("fut"), today's carries the dot ("now"); its view is the preview."""
     for c in mp["chips"]:
         k = c["key"]
-        if k in previews and not c["on"]:
+        if k in previews and not c["on"] and not c.get("off"):
             c["fut"] = True
             c["now"] = k == today
             c["aria"] = day_label(date.fromisoformat(k)) + DOT + "projected"
             mp["views"][k] = previews[k]
     return mp
+
+
+def _no_games(I: Inputs, d: date) -> bool:
+    """No NBA game on d, by the same count the Advice grid grays a day with
+    (ranges.Source.nba: the schedule's team dates, stand-ins included). A
+    count that can't be read is False (the chip as before)."""
+    try:
+        return I.src.nba(d) == 0
+    except Exception:                           # noqa: BLE001 -- soft
+        return False
 
 
 def future_parts(I: Inputs, mid: str, a: str, b: str, days: List[date], label: str) -> dict:
@@ -441,6 +451,10 @@ def future_parts(I: Inputs, mid: str, a: str, b: str, days: List[date], label: s
     views = {"week": week_view(I, mid, a, b, days, label)}
     for d in days:
         iso = d.isoformat()
+        if _no_games(I, d):                     # Nick 12-12: no NBA game, no night to open
+            chips.append({"key": iso, "label": f"{d:%a}", "sub": str(d.day), "on": False, "off": True,
+                          "aria": day_label(d) + DOT + "no NBA games"})
+            continue
         chips.append({"key": iso, "label": f"{d:%a}", "sub": str(d.day), "on": False, "fut": True,
                       "now": d == I.today, "aria": day_label(d) + DOT + "projected"})
         views[iso] = night(I, mid, a, b, d, priced=False)
@@ -460,7 +474,7 @@ def add_to_box(box: dict, I: Inputs, week: int, upcoming: List[tuple]) -> int:
     for mid, mp in list(views.items()):
         if not mid.startswith(f"w{week}-") or mp.get("future"):
             continue
-        banked = {c["key"] for c in mp["chips"] if c["key"] != "week" and c["on"]}
+        banked = {c["key"] for c in mp["chips"] if c["key"] != "week" and (c["on"] or c.get("off"))}
         prev = {d.isoformat(): night(I, mid, mp["a"], mp["b"], d, priced=True)
                 for d in wk[week] if d >= I.today and d.isoformat() not in banked}
         attach(mp, prev, I.today.isoformat())

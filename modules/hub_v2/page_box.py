@@ -488,8 +488,10 @@ def frame_html(mp: dict, teams: dict, ref_of, rule: str, ids) -> str:
             o.append('<button type="button" class="v2-fchip v2-bx-day" data-bx-day="week" aria-pressed="true">'
                      f'{clean(c["label"])}</button>')
             continue
-        ref = ref_of(c["key"]) if (c["on"] or c.get("fut")) else None
+        ref = ref_of(c["key"]) if (c["on"] or c.get("fut")) and not c.get("off") else None
         attr = f" {_ref_attr(ref)}" if ref is not None else ' aria-disabled="true"'
+        if c.get("off"):
+            attr += ' data-off title="No NBA games"'
         if c.get("fut") and ref is not None:
             attr += " data-fut" + (" data-now" if c.get("now") else "")
         o.append(f'<button type="button" class="v2-fchip v2-bx-day" data-bx-day="{clean(c["key"])}"{attr} '

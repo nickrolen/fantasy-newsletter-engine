@@ -490,6 +490,20 @@ def week_dates(I: Inputs, week: int) -> tuple:
     return allds, [d for d in allds if d <= I.last]
 
 
+def no_game_days(I: Inputs, days: list) -> list:
+    """The days of `days` with no NBA game in the schedule (Nick 12-12: the
+    Box score's day chips showed a no-game Wednesday as a tappable all-zeros
+    night). A schedule that can't be read gives [] (the chips as before)."""
+    get = getattr(getattr(I.S, "data", None), "get_nba_games_for_date", None)
+    if get is None:
+        return []
+    from datetime import date as _d
+    try:
+        return [d for d in days if not get(_d.fromisoformat(d))]
+    except Exception:                           # noqa: BLE001 -- soft: the chips as before
+        return []
+
+
 def week_views(I: Inputs, week: int) -> list:
     """[{"a", "b", "all_days", "banked", "final", "week": view or None, "days":
     {iso: view}}] for each matchup of `week` in the schedule's order."""
@@ -497,10 +511,11 @@ def week_views(I: Inputs, week: int) -> list:
     if W is None:
         raise BoxScoreError(f"week {week} is not in the schedule")
     allds, banked = week_dates(I, week)
+    off = no_game_days(I, allds)
     out = []
     for a, b in W.pairs:
         x = {"a": a, "b": b, "all_days": allds, "banked": banked, "final": banked == allds,
-             "week": None, "days": {}}
+             "no_games": off, "week": None, "days": {}}
         if banked:
             x["week"] = view(I, week, a, b, banked)
             for d in banked:

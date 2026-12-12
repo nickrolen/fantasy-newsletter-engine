@@ -453,12 +453,19 @@ def matchup_parts(x: dict, mid: str, *, team_of: dict, card_of: Callable, values
     """{"id", "a", "b", "head", "chips": [{"key", "label", "sub", "on"}], "views":
     {view key: view part}} for one matchup (box_score.week_views' entry)."""
     chips = [{"key": "week", "label": "Week", "sub": "", "on": True}]
+    off = set(x.get("no_games") or [])          # Nick 12-12: a day with no NBA game is never a night to open
     for d in x["all_days"]:
+        if d in off:
+            chips.append({"key": d, "label": _dow(d), "sub": str(date.fromisoformat(d).day), "on": False,
+                          "off": True, "aria": day_label(d) + DOT + "no NBA games"})
+            continue
         chips.append({"key": d, "label": _dow(d), "sub": str(date.fromisoformat(d).day), "on": d in x["banked"],
                       "aria": day_label(d) + ("" if d in x["banked"] else DOT + "not banked yet")})
     views = {"week": view_part(x, x["week"], "week", f"{mid}:week", team_of=team_of, card_of=card_of,
                                values=values, today=today)}
     for d in x["banked"]:
+        if d in off:
+            continue
         views[d] = view_part(x, x["days"][d], d, f"{mid}:{d}", team_of=team_of, card_of=card_of, values=values,
                              today=today)
     return {"id": mid, "a": x["a"], "b": x["b"], "final": x["final"], "chips": chips, "views": views}
