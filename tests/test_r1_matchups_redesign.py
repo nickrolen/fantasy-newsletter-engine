@@ -395,6 +395,33 @@ def test_the_timeline_is_newest_first_with_its_chips(syn):
     assert '<b class="lh-team-text lh-t-orange">Dana</b>' in tl_html
 
 
+def test_the_win_chip_is_the_viewers_side_in_his_game(syn):
+    """Nick 12-14 (as mocked): a blurb's win chance chip is the viewer's own
+    side's in his game ("Dana 48% \u25bc 1"); the favorite's for anyone else and
+    with nobody picked. Both are printed; the viewer CSS picks one."""
+    tl = v2data.timeline([_para("2026-12-01", "Tuesday's.")],
+                         [_para("2026-11-30", "Monday's.", 250.0, 230.0)], "2026-12-02")
+    v = v2data.timeline_view(tl, "Dana", "Jordan", None)
+    wc = v[0]["chips"][1]
+    assert wc["t"] == "Dana 60% \u25b2 5" and wc["m"] == ""
+    assert wc["sides"]["Dana"] == {"t": "Dana 60% \u25b2 5", "dir": "up"}
+    assert wc["sides"]["Jordan"]["t"].startswith("Jordan 40%") and wc["sides"]["Jordan"]["dir"] == "down"
+    h = page._chips([wc], {"Dana": {"cls": "x"}, "Jordan": {"cls": "y"}})
+    assert 'class="v2-bchip v2-wc-fav v2-bchip--up" data-wc-of="|Dana|Jordan|">Dana 60% \u25b2 5<' in h
+    assert 'data-m="Jordan">Jordan 40%' in h and 'v2-wc-v v2-bchip--down' in h
+    css = page.viewer_css(["Dana", "Jordan", "Marcus"])
+    assert ".v2-wc-v{display:none}" in css
+    assert '#hub[data-viewer="Jordan"] .v2-wc-v[data-m="Jordan"]{display:inline-flex}' in css
+    assert '#hub[data-viewer="Jordan"] .v2-wc-fav[data-wc-of*="|Jordan|"]{display:none}' in css
+    # Marcus (not in this game) keeps the favorite's: no rule hides it for him
+    assert '.v2-wc-fav[data-wc-of*="|Marcus|"]' in css and "|Dana|Jordan|".find("|Marcus|") < 0
+    p, vm, hh = syn
+    pg = _screen(hh, "matchups/w9-1")
+    tl_html = pg[pg.index('data-section="timeline"'):]
+    if "v2-wc-fav" in tl_html:                     # the synthetic week has a win chance on its nights
+        assert tl_html.count("v2-wc-v") == 2 * tl_html.count("v2-wc-fav")
+
+
 def test_a_moves_print_follows_rule_a1():
     assert v2data.pct_move(3.04) == ("▲ 3", "up") and v2data.pct_move(-0.44) == ("▼ 0.4", "down")
     assert v2data.pct_move(0.02) == ("", "flat")

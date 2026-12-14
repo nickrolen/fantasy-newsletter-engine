@@ -255,6 +255,15 @@ def _lead_chip(f: dict, a: str, b: str) -> Optional[dict]:
     return {"t": f"{w} +{abs(ra - rb):,}", "m": w, "dir": ""}
 
 
+def _win_chip(m: str, w: float, p) -> dict:
+    """R1: one side's win chance chip, {"t", "dir"}: "Dana 48% \u25bc 1"."""
+    t, dr = f"{m} {pct0(w)}", ""
+    if p is not None:
+        mv, dr = pct_move(w - p)
+        t += f" {mv}" if mv else ""
+    return {"t": t, "dir": dr if dr in ("up", "down") else ""}
+
+
 def timeline_view(items: list, a: str, b: str, left: Optional[tuple]) -> list:
     """R1: the timeline (timeline()) as the page prints it, newest first:
     {"kind", "eyebrow" (the night's date, rule A.10), "chips": [{"t", "m"
@@ -280,12 +289,12 @@ def timeline_view(items: list, a: str, b: str, left: Optional[tuple]) -> list:
             if lc:
                 chips.append(lc)
             if f and f.get("wa") is not None:
-                fav, wf, pf = (a, f["wa"], f.get("pa")) if f["wa"] >= f["wb"] else (b, f["wb"], f.get("pb"))
-                t, dr = f"{fav} {pct0(wf)}", ""
-                if pf is not None:
-                    mv, dr = pct_move(wf - pf)
-                    t += f" {mv}" if mv else ""
-                chips.append({"t": t, "m": "", "dir": dr if dr in ("up", "down") else ""})
+                # Nick 12-14 (as mocked): the viewer's own side's chance in his
+                # game ("Dana 48% \u25bc 1"); the favorite's for everyone else.
+                # Both are printed; viewer_css shows the right one client side.
+                sides = {m: _win_chip(m, w, p) for m, w, p in ((a, f["wa"], f.get("pa")), (b, f["wb"], f.get("pb")))}
+                fav = a if f["wa"] >= f["wb"] else b
+                chips.append(dict(sides[fav], m="", sides=sides))
             if first_night and left is not None:
                 chips.append({"t": f"Starts left {left[0]} \u00b7 {left[1]}", "m": "", "dir": ""})
             first_night = False

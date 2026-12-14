@@ -779,6 +779,15 @@ def _chips(chips: list, teams: dict) -> str:
     plain."""
     o = []
     for c in chips:
+        if c.get("sides"):                         # the win chance: the favorite's, or the viewer's side's
+            ms = list(c["sides"])
+            d = f' v2-bchip--{c["dir"]}' if c["dir"] else ""
+            o.append(f'<span class="v2-bchip v2-wc-fav{d}" data-wc-of="|{clean("|".join(ms))}|">{clean(c["t"])}</span>')
+            for m in ms:
+                sv = c["sides"][m]
+                d = f' v2-bchip--{sv["dir"]}' if sv["dir"] else ""
+                o.append(f'<span class="v2-bchip v2-wc-v{d}" data-m="{clean(m)}">{clean(sv["t"])}</span>')
+            continue
         if c.get("m"):
             o.append(f'<span class="v2-bchip v2-bchip--team {teams[c["m"]]["cls"]}">{clean(c["t"])}</span>')
         elif c.get("dir") in ("up", "down"):
@@ -912,7 +921,11 @@ def viewer_css(managers: list) -> str:
     cell) and the viewer-only columns and chips, shown once a team is picked."""
     return ("".join(f'#hub[data-viewer="{m}"] .v2-vu-v[data-m="{m}"]{{display:inline}}' for m in managers)
             + "#hub[data-viewer] th.v2-vu,#hub[data-viewer] td.v2-vu{display:table-cell}"
-            + "#hub[data-viewer] .v2-vu-chip{display:inline-flex}")
+            + "#hub[data-viewer] .v2-vu-chip{display:inline-flex}"
+            # R1 (Nick 12-14): a blurb's win chance is the viewer's own side's in his game
+            + ".v2-wc-v{display:none}"
+            + "".join(f'#hub[data-viewer="{m}"] .v2-wc-v[data-m="{m}"]{{display:inline-flex}}'
+                      f'#hub[data-viewer="{m}"] .v2-wc-fav[data-wc-of*="|{m}|"]{{display:none}}' for m in managers))
 
 
 def _team_card(tp: dict, odds_label: str) -> str:
