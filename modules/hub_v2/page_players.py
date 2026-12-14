@@ -957,7 +957,7 @@ CARD_CSS = """
 .pc-log td.pc-l-st,.pc-log th.pc-l-st{text-align:center}
 .pc-wks{display:flex;flex-direction:column}
 .pc-wkr{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);text-align:left}
-button.pc-wkr{all:unset;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);cursor:pointer}
+button.pc-wkr{all:unset;box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);cursor:pointer}
 button.pc-wkr[aria-expanded="true"]{background:var(--surface-subtle)}
 button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(var(--space-2) * -1)}
 .pc-wkhd{border-top:0;min-height:0;font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}

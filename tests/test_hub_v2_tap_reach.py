@@ -35,6 +35,10 @@ def _tap_classes(html: str) -> set:
 
 def test_every_unset_rule_on_a_tap_element_restores_its_position():
     tap = _tap_classes(T2.render()) | {"v2-forget"}       # the footer's button: publish mode only
+    # 12-14: and every tap class the renderers write into parts and cards (the player card's week
+    # rows, button.pc-wkr, lost theirs and the tap sweep found its area 1,000 points away)
+    for f in sorted((T2.ROOT / "modules" / "hub_v2").glob("*.py")):
+        tap |= _tap_classes(f.read_text(encoding="utf-8"))
     assert {"v2-pl", "lh-name"} <= tap, sorted(tap)
     bad = []
     for m in RULE.finditer(T2.ALL_CSS):

@@ -64,6 +64,7 @@ import functools
 import http.server
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -115,6 +116,12 @@ function tapArea(el){var r=el.getBoundingClientRect(),a=[{left:r.left,right:r.ri
   if(el.classList&&el.classList.contains('v2-tap')){var cy=r.top+r.height/2,w=Math.max(r.width,44);
     a.push({left:r.left,right:r.left+w,top:cy-22,bottom:cy+22});}
   return a;}
+// 12-14: a line of text can draw a few points past its box (a 22 px name on a 22 px line: the
+// font's ascent and descent overflow it), and the browser hits the element there: that is
+// what is drawn, so a hit inside the element's own text boxes is fine
+function inText(el,x,y){var ns=el.childNodes;for(var i=0;i<ns.length;i++){if(ns[i].nodeType!==3){continue;}
+  var g=document.createRange();g.selectNodeContents(ns[i]);var rs=g.getClientRects();
+  for(var j=0;j<rs.length;j++){if(inR(rs[j],x,y,1.5)){return true;}}}return false;}
 function inArea(el,x,y){var a=tapArea(el);for(var i=0;i<a.length;i++){if(inR(a[i],x,y,1.5)){return true;}}return false;}
 function screen(){var s=document.querySelectorAll('.v2-screen');for(var i=0;i<s.length;i++){if(!s[i].hidden){return s[i];}}return null;}
 function grid(res){
@@ -129,7 +136,7 @@ function grid(res){
     var I=inter(el);
     if(I){res.tap_points++;var k=I.getAttribute('data-sw');if(!k){k=String(res.ntag++);I.setAttribute('data-sw',k);}}
     var r=el.getBoundingClientRect();
-    if(inR(r,x,y,1.5)){continue;}
+    if(inR(r,x,y,1.5)||inText(el,x,y)){continue;}
     if(I&&inArea(I,x,y)){
       // I's own 44-point area: does it cover another tap target drawn here?
       var st=document.elementsFromPoint(x,y);
@@ -237,6 +244,9 @@ async function clicks(h0){
   for(var i=0;i<ts.length;i++){var el=ts[i];
     if(!el.isConnected||el.closest('[hidden]')||el.closest('#forget')||el.closest('#forget-ask')){continue;}
     if(el.getAttribute('data-swc')){continue;}el.setAttribute('data-swc','1');
+    // 12-14: a link to another site (the GM chat page, a GitHub issue) is not followed: it would
+    // leave the hub and end the sweep (its address is the publish check's job, not the sweep's)
+    var hr=el.getAttribute('href')||'';if(/^[a-z]+:/i.test(hr)&&el.origin!==location.origin){continue;}
     el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,view:window}));n++;await new Promise(function(r){setTimeout(r,0);});
     var fa=document.getElementById('forget-ask');if(fa&&!fa.hidden){bad.push('the Forget question from '+desc(el));fa.hidden=true;}
     var iv=document.getElementById('issue-view');if(iv&&!iv.hidden){document.getElementById('issue-close').click();}
@@ -397,10 +407,13 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None, all_popovers
                 HUB.reload=function(){__calls.push('reload');}; }""")
             page.add_script_tag(content=JS_LIB)
             n_loads0 = len(loads)
-            routes = page.evaluate("""() => {
+            routes = page.evaluate("""async () => {
               const r=[...document.querySelectorAll('.v2-screen[data-route]')].map(s=>s.getAttribute('data-route'))
                 .filter(x=>!['player','compare','compare-pick'].includes(x));
-              const keys=[...new Set([...document.querySelectorAll('[data-card]')].map(a=>a.getAttribute('data-card')))];
+              let keys=[...new Set([...document.querySelectorAll('[data-card]')].map(a=>a.getAttribute('data-card')))];
+              // 12-14: since R1 the names that open cards ride in lazy parts (this week's matchups), so
+              // with none in the first load the cards come from the card index (HUB.cards()), in its order
+              if(!keys.length && window.HUB && HUB.cards){ try{ keys=Object.keys((await HUB.cards()).cards||{}); }catch(e){} }
               const out=r.slice(); if(keys.length){out.push('players/'+keys[0]); out.push('players/'+keys[keys.length-1]);
                 out.push('players/compare/'+keys[0]); if(keys.length>1) out.push('players/compare/'+keys[0]+'/'+keys[1]);}
               const segs=[...document.querySelectorAll('.lh-seg[data-seg="league"] button')].map(b=>b.getAttribute('data-pane'));
@@ -481,8 +494,8 @@ def run(url: str, passphrase: str, sizes=SIZES, chrome: str = None, all_popovers
                     seen_pairs, verified = set(), []
                     h_before = page.evaluate("() => location.hash")
                     for sv in res["stealv"]:
-                        if sv["pair"] in seen_pairs:
-                            continue
+                        if sv["pair"] in seen_pairs or re.match(r"[a-z]+:", sv["href"] or "", re.I):
+                            continue                         # 12-14: a link to another site is not followed
                         seen_pairs.add(sv["pair"])
                         page.evaluate("y => window.scrollTo(0, y)", sv["sy"])
                         page.wait_for_timeout(30)
