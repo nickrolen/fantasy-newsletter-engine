@@ -322,7 +322,7 @@ def test_every_history_row_is_the_files_diff(tmp_path):
     assert [r["action"] for r in tb.read_history(base)] == ["untouchable", "block", "untouchable", "mode",
                                                             "remove", "mode", "clear"]
     assert _file(base)["teams"]["Garrett"] == {"mode": "neutral", "mode_set": "2026-11-11",
-                                               "untouchable": [], "block": []}
+                                               "untouchable": [], "block": [], "looking_for": None}   # R2a
 
 
 @pytest.mark.slow
@@ -334,7 +334,8 @@ def test_only_write_change_writes_the_file_and_its_history():
                        r"tb\.history_path|trade_block\.)")
     assert {n for n, s in srcs.items() if write.search(s)} == set()
     for n, s in srcs.items():
-        if n != "modules/trade_block.py":
+        # 19c: the season reset names the history to move it aside (STATE_CLASSES), never to write it
+        if n not in ("modules/trade_block.py", "scripts/start_new_season.py"):
             assert "trade_block_history" not in s, n
     body = srcs["modules/trade_block.py"]
     assert body.count("atomic_write_json(") == 1 and body.count("append_rows(") == 1
@@ -576,7 +577,9 @@ def test_the_view_follows_power_rankings_with_chips_dates_and_the_empty_text(tmp
     assert [(lst["label"], [r["name"] for r in lst["rows"]], [r["since"] for r in lst["rows"]])
             for lst in g["lists"]] == [("Untouchable", ["Zion Williamson"], ["since 11-09"]),
                                        ("On the block", ["Tyler Herro"], ["since 11-11"])]
-    assert g["lists"][0]["rows"][0] == {"name": "Zion Williamson", "pos": "PG", "nba": "AAA", "since": "since 11-09"}
+    assert g["lists"][0]["rows"][0] == {"name": "Zion Williamson", "pos": "PG", "nba": "AAA", "since": "since 11-09",
+                                        "since_day": "since Nov 9"}                     # R2a: rule A.10's date too
+    assert g["looking"] == "" and g["looking_since"] == ""                         # R2a: no "looking for" line
     h = v["cards"][0]
     assert h["mode"] == {"text": "Buying", "kind": "buy"} and h["lists"] == [] and h["empty"] == "Nothing listed."
     n = v["cards"][2]
@@ -684,7 +687,9 @@ def test_the_publish_directory_carries_no_block_name_in_plaintext(tmp_path):
 def test_the_drafting_prompts_carry_the_block_with_its_dates(tmp_path):
     from test_prepare_prompts import MANAGERS as PM, build, league, part
     b = league(tmp_path)
-    block = {"schema": 1, "season": "2026-27", "teams": {m: tb.empty_team() for m in PM}}
+    # a schema-1 file (before R2a: no looking_for), read as schema 2 with every line null
+    block = {"schema": 1, "season": "2026-27",
+             "teams": {m: {k: v for k, v in tb.empty_team().items() if k != "looking_for"} for m in PM}}
     block["teams"]["Bob"] = {"mode": "selling", "mode_set": "2026-11-03",
                              "untouchable": [{"player": "Bob Player1", "set": "2026-11-02"}],
                              "block": [{"player": "Bob Player3", "set": "2026-11-04"},

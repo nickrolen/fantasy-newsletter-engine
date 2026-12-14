@@ -68,6 +68,24 @@ def trades(m: str) -> dict:
     return {"count": 15, "partners": p, "recent": [], "source": "synthetic"}
 
 
+DEADLINE = date(2027, 3, 4)
+# R2a: the made-up pick tracker (changed hands only): Dana holds Jordan's 2027 1st
+PICKS = {"drafts": {"2027": {"changed_hands": [{"round": 1, "pick": "Jordan's 2027 1st", "from": "Jordan",
+                                                "owner": "Dana"}]},
+                    "2028": {"changed_hands": []}}}
+
+
+def tc_inputs(p: dict) -> dict:
+    """R2a: the Trade Center's inputs (trade_center.gather's shape) from the synthetic payload."""
+    v2 = p["v2"]
+    sched = (v2.get("sched") or {}).get("teams") or {}
+    return {"block": p["trade_block"], "deadline": DEADLINE,
+            "status": {m: p["team_status"]["teams"][m]["label"] for m in MGRS},
+            "fit": {m: (sched.get(m) or {}).get("fit") for m in MGRS},
+            "picks": PICKS, "premium": 2,
+            "adds_left": {m: str(v2["teams"][m]["adds_left"]) for m in MGRS}}
+
+
 def inputs(p: dict, **over) -> dict:
     from modules.hub_v2 import front_office as fo
     v2 = p["v2"]
@@ -90,13 +108,66 @@ def inputs(p: dict, **over) -> dict:
            "keeper_rule": {"season": "2027-28", "base": int(v2["teams"]["Marcus"]["roster"]["keep_line"]),
                            "bonus": 1, "winner": None},
            "tstats": ts, "tstats_error": ts_err,
-           "trades": {m: trades(m) for m in MGRS}}
+           "trades": {m: trades(m) for m in MGRS},
+           # R2a: League > Money's nets (the Where you stand tile) and the Trade Center
+           "money": {"Marcus": "+$151", "Tyler": "+$40", "Dana": "−$90", "Jordan": "−$101"},
+           "tc": tc_inputs(p)}
     inp.update(over)
     return inp
 
 
-def add_front(p: dict, **over) -> dict:
+def _priced(a: str, b: str, a_gets: list, b_gets: list, picks: list = (), drops: dict = None, adds: dict = None,
+            n: int = 0) -> dict:
+    """R2a: a made-up priced trade through G2's own card() (gm_trade.public), as V3's test builds one."""
+    from modules import gm_trade as gt
+    req = f"{a} trade {b}: gives {', '.join(b_gets)}; gets {', '.join(a_gets)}"
+    res = {"kind": "trade", "request": req, "a": a, "b": b, "window": {"week": 8, "day": "2026-12-14"},
+           "gets": {a: {"players": list(a_gets), "picks": []}, b: {"players": list(b_gets), "picks": []}},
+           "drops": drops or {}, "adds": adds or {}, "chosen": {}, "weeks": [8, 9], "sims": 20000, "seed": 1,
+           "noise": {}, "players": [{"player": x, "from": b, "to": a, "keep": 0.71 - 0.1 * n} for x in a_gets]
+           + [{"player": x, "from": a, "to": b, "keep": 0.12 + 0.05 * n} for x in b_gets],
+           "picks": list(picks), "sources": {"tags_run": None}, "team_status": {}, "seconds": {}}
+    cell = lambda x, y, w=False: {"before": x, "after": y, "change": y - x, "se": 0.001, "bar": 0.005, "within": w}
+    res["teams"] = {a: {"title": cell(0.40, 0.432 - 0.01 * n), "money": cell(151.0, 158.0),
+                        "weeks": [dict(cell(0.55, 0.61), week=8, opponent=ROT[1][a]),
+                                  dict(cell(0.48, 0.47, True), week=9, opponent=ROT[2][a])]},
+                    b: {"title": cell(0.02, 0.021, True), "money": cell(-90.0, -89.0, True),
+                        "weeks": [dict(cell(0.40, 0.41, True), week=8, opponent=ROT[1][b]),
+                                  dict(cell(0.52, 0.545), week=9, opponent=ROT[2][b])]}}
+    return gt.public(res)
+
+
+def ideas_cur() -> dict:
+    """R2a: trade_ideas.current's shape for the made-up league: Marcus has two ideas (with Dana, a 2-for-1 with
+    the engine's drop and add; with Jordan, a 1-for-1), Dana and Jordan one each, Tyler none."""
+    t1 = _priced("Marcus", "Dana", ["Dana Guard"], ["Marcus Bench", "Marcus Hurt"],
+                 drops={"Dana": ["Dana Wing"]}, adds={"Marcus": ["Free Guy"]})
+    t2 = _priced("Marcus", "Jordan", ["Jordan Bench"], ["Marcus Big"], n=1)
+    rec = lambda tid, pub, a, b, wa, wb, fit: {
+        "id": tid, "a": a, "b": b, "request": pub["request"], "cards": {a: pub["card"], b: pub["card_partner"]},
+        "why": {a: wa, b: wb}, "lines": {a: {"status": "balanced"}, b: {"status": "rebuild" if b == "Dana" else "balanced"}},
+        "schedule_fit": fit}
+    i1 = rec("t1", t1, "Marcus", "Dana", "Helps Marcus: title odds, win % wk 8", "Helps Dana: win % wk 9", True)
+    i2 = rec("t2", t2, "Marcus", "Jordan", "Helps Marcus: win % wk 8", "Helps Jordan: win % wk 9", False)
+    return {"teams": {"Marcus": {"ideas": [i1, i2], "note": None}, "Dana": {"ideas": [i1], "note": None},
+                      "Jordan": {"ideas": [i2], "note": None},
+                      "Tyler": {"ideas": [], "note": "No trade helps both sides today."}}, "error": None}
+
+
+def add_ideas(p: dict) -> dict:
+    """R2a: V3's ideas on the synthetic Market > Advice (advice_page puts trade_ideas.team_view there)."""
+    from modules import trade_ideas as ti
+    adv = (p["v2"].get("market") or {}).get("advice") or {}
+    cur = ideas_cur()
+    for m, t in (adv.get("teams") or {}).items():
+        t["ideas"] = ti.team_view(cur, m)
+    return p
+
+
+def add_front(p: dict, ideas: bool = True, **over) -> dict:
     from modules.hub_v2 import front_office as fo
+    if ideas:
+        add_ideas(p)
     out = fo.compose(inputs(p, **over))
     out["error"], out["seconds"] = None, 0.1
     p["v2"]["front"] = out

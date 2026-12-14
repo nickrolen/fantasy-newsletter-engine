@@ -434,19 +434,24 @@ def _mock_card():
 
 
 def test_the_hub_card_and_its_page():
+    """R2a: the idea card is redone (the swap first, one "Helps" line a side, the numbers behind a tap, the GM
+    link) and lives in the Trade Center; its strings are still V3's (G2's card, the why lines)."""
     from modules.hub_v2 import ideas_card as ic, page_advice as pa
     pub = _mock_card()
-    iv = {"ideas": [{"id": "t1", "card": pub["card"], "why": ["Helps Marcus: win % wk 8, title odds, money",
-                                                               "Helps Dana: win % wk 9"],
-                     "steer": "Priced for Rebuild", "fit": "Schedule fit", "request": pub["request"]}],
-          "note": "Only 1 idea helps both sides today.", "error": False}
-    h = ic.html(iv, "Marcus")
-    for s in ("Trade ideas", "Only 1 idea helps both sides today.", "Priced for Rebuild", "Schedule fit",
-              "Helps Dana: win % wk 9", "from Mon 12-14", "Marcus gets Abe Kerr", "Title odds", "Keep chance: Leo Vance",
-              "vs Tyler", "20,000 sims"):
-        assert s.replace("'", "&#x27;") in h or s in h, s
-    assert "data-ti" in h and ic.CSS.strip() and ic.CSS in pa.CSS
-    assert "couldn&#x27;t be made" in ic.html({"ideas": [], "note": None, "error": True}, "Marcus")
+    cur = {"teams": {"Marcus": {"ideas": [{"id": "t1", "a": "Marcus", "b": "Dana", "request": pub["request"],
+                                           "cards": {"Marcus": pub["card"], "Dana": pub["card_partner"]},
+                                           "why": {"Marcus": "Helps Marcus: win % wk 8, title odds, money",
+                                                   "Dana": "Helps Dana: win % wk 9"},
+                                           "lines": {"Marcus": {"status": "balanced"}, "Dana": {"status": "rebuild"}},
+                                           "schedule_fit": True}], "note": "Only 1 idea helps both sides today."}},
+           "error": None}
+    iv = ti.team_view(cur, "Marcus")
+    x = iv["ideas"][0]
+    h = ic.idea_html(x, "Marcus", {}, "https://gm.example.dev/")
+    for s_ in ("Schedule fit", "Helps Dana: win % wk 9", "from Mon 12-14", "Marcus gets Abe Kerr", "Title odds",
+               "Keep chance: Leo Vance", "vs Tyler", "20,000 sims", "Price it in your GM"):
+        assert s_.replace("'", "&#x27;") in h or s_ in h, s_
+    assert "data-ti-idea" in h and ic.CSS.strip() and ic.CSS not in pa.CSS          # R2a: the CSS left Advice
     # the publish check's text audits and the fonts
     from modules.hub_v2 import publish_check as pc, fonts
     pieces = {"ideas": h}

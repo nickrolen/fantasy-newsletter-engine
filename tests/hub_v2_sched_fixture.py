@@ -10,13 +10,17 @@ from types import SimpleNamespace
 import hub_5d2_world as W
 
 DAY = date(2026, 12, 2)
+# R2b (R1 result s.5): the synthetic payload calls Wed Dec 2 week 9 (config's calendar: week 7), so its
+# Team > Schedule runs on the made-up league's calendar shifted by 2 (hub_5d2_world.week_dates): weeks
+# 9-11 then line up with the week picker's; every week keeps its dates and length
+SHIFT = 2
 PAIRS = {7: [("Marcus", "Tyler"), ("Dana", "Jordan")], 8: [("Marcus", "Dana"), ("Tyler", "Jordan")],
          9: [("Marcus", "Jordan"), ("Tyler", "Dana")]}
 
 
-def sched_ctx(p: dict = None, today: date = DAY) -> dict:
+def sched_ctx(p: dict = None, today: date = DAY, week_shift: int = 0) -> dict:
     from modules.hub_v2 import ranges
-    w = W.world(today=today)
+    w = W.world(today=today, week_shift=week_shift)
     wk = w["wk_dates"]
     week = w["week"]
     weeks = [{"week": n, "matchups": [{"manager_a": a, "manager_b": b} for a, b in PAIRS.get(n, PAIRS[7])]}
@@ -44,5 +48,5 @@ def sched_ctx(p: dict = None, today: date = DAY) -> dict:
 
 def add_sched(p: dict) -> dict:
     from modules.hub_v2 import schedule
-    p["v2"]["sched"], p["v2"]["next_week"] = schedule.build(sched_ctx(p))
+    p["v2"]["sched"], p["v2"]["next_week"] = schedule.build(sched_ctx(p, week_shift=SHIFT))
     return p

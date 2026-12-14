@@ -3,6 +3,7 @@
 shipped: its pre-registered back-test lost to the simple average), and the
 two small fixes. Synthetic league only (Marcus, Tyler, Dana, Jordan)."""
 
+import html as _html
 import json
 import re
 from datetime import timedelta
@@ -106,7 +107,8 @@ def test_front_office_chips_carry_the_tone_arrow_and_label(syn):
     assert f'>{wk["empty_n"]} empty<' in h and f'<li class="v2-fo-seats">{wk["empty"]}</li>' in h   # FO2's tile: "3 empty", "G×2 · C×1"
     for k, t in wk["tones"].items():
         assert f'v2-tone--{t["tone"]}" aria-label="{t["aria"]}"' in h, k
-    assert h.count('data-tone-legend="1"') == 1                         # once on this screen
+    # R2a (rule A.6): the colours' legend is in Next 3 weeks' tip, not standing text
+    assert h.count('data-tone-legend="1"') == 0 and tones.LEGEND in _html.unescape(h)
 
 
 def _screen(h: str, route: str) -> str:
@@ -132,7 +134,10 @@ def test_team_schedule_rows_and_tiles_are_toned(syn):
     t0 = vm["teams"][0]
     tp = next(x for x in vm["team_pages"] if x["m"] == t0["manager"])
     pane = ps.schedule_pane(tp["sched2"], t0, lambda n, c: n)
-    assert pane.count('data-tone-legend="1"') == 1 and "v2-tone--" in pane
+    # R2b (rule A.6): the legend lives in the week card's InfoTip (startable), not as standing text
+    assert pane.count('data-tone-legend="1"') == 0 and "v2-tone--" in pane
+    from modules.hub_v2.infotips import tip
+    assert "better or worse than the league that week" in tip("startable")[1]
 
 
 def test_matchups_next_week_cards_are_toned_once_legended(syn):

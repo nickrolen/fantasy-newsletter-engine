@@ -332,7 +332,9 @@ def block_comment(ch: dict) -> str:
             "block": f"on the block {', '.join(ch['players'])}",
             "remove": f"removed {', '.join(ch['players'])}",
             "mode": MODE_LABEL.get(ch.get("mode") or "", "").lower(),
-            "clear": "cleared (both lists empty, neutral)"}[ch["action"]]
+            "clear": "cleared (both lists empty, neutral, no \"looking for\" line)",
+            # R2a: his "looking for" line, or its clear
+            "looking": (f"looking for {ch['text']}" if ch.get("text") else "looking for: cleared")}[ch["action"]]
     return (f"**Applied:** trade block, {m}: {what} (`config/TRADE_BLOCK.json`).\n\n"
             f"Before:\n{_json_block(ch['before'])}\n\nAfter:\n{_json_block(ch['after'])}\n\n"
             + "".join(f"- {n}\n" for n in ch["notes"])

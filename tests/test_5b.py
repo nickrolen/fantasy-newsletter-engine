@@ -251,7 +251,9 @@ def test_team_pages_and_last_weeks_matchups_are_lazy_screens(tmp_path):
     assert {f"teams/{m}" for m in MGRS} <= set(shells)
     for r, raw in shells.items():
         h = pc.open_part(out, json.loads(_html.unescape(raw)))["html"]
-        assert 'class="v2-topbar"' in h and len(h) > 500
+        # R2a: a team page is My team's tab root (no back bar); every other lazy page keeps its bar
+        assert (('class="v2-topbar"' not in h and "v2-hdr-team" in h) if r.startswith("teams/")
+                else 'class="v2-topbar"' in h) and len(h) > 500
         sec = re.search(rf'data-route="{re.escape(r)}"[^>]*>(.*?)</section>', pg, re.S).group(1)
         assert "Opening&hellip;" in sec and 'data-section="roster"' not in sec       # only the shell inline
     assert "function lazyScreen(" in pg and "if(lazyScreen(target))" in pg

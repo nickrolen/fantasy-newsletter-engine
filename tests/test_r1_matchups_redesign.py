@@ -449,7 +449,8 @@ def test_home_has_no_teams_card_and_the_teams_tab_keeps_them(syn):
     p, vm, h = syn
     home = _screen(h, "home")
     assert 'data-section="teams"' not in home and "v2-tcard" not in home
-    assert _screen(h, "teams").count('class="lh-card v2-tcard') == len(p["v2"]["team_order"])
+    # R2a: the Teams tab is My team; with nobody picked it lists every team ("Whose team is this?")
+    assert _screen(h, "teams").count('class="v2-mt-pick v2-tap') == len(p["v2"]["team_order"])
 
 
 def test_this_weeks_matchup_pages_are_lazy_when_published():

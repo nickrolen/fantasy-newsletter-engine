@@ -1154,8 +1154,15 @@ def trade_block_view(block: dict, power_rows: list, roster_blocks: dict, deadlin
     the two lists (only those with a player) with each player's position, NBA
     team and "since MM-DD" (the roster's own pos and NBA strings), "Nothing
     listed." for a team with no player listed, and the foot. `block` is
-    trade_block.current (a player no longer on the roster is not in it)."""
+    trade_block.current (a player no longer on the roster is not in it).
+    R2a: each row's "since_day" ("since Dec 3", rule A.10) and each card's
+    "looking" (the "looking for" line as typed, "" when none; the page
+    cleans it) and "looking_since" ("since Dec 14")."""
     from .trade_block import LISTS, LIST_LABEL, MODE_LABEL, md
+
+    def mon_day(day) -> str:
+        d = date.fromisoformat(str(day))
+        return f"since {d:%b} {d.day}"
     cards = []
     for r in power_rows:
         m = r["manager"]
@@ -1171,13 +1178,15 @@ def trade_block_view(block: dict, power_rows: list, roster_blocks: dict, deadlin
                 if p is None:
                     raise HubInputError(f"{e['player']} is on {m}'s trade block but not in his roster block")
                 rows.append({"name": p["name"], "pos": p["pos"], "nba": p["nba"],
-                             "since": f"since {md(e['set'])}"})
+                             "since": f"since {md(e['set'])}", "since_day": mon_day(e["set"])})
             if rows:
                 lists.append({"label": LIST_LABEL[lst], "key": lst, "rows": rows})
         cards.append({"manager": m, "team": r["team"],
                       "mode": {"text": MODE_LABEL[t["mode"]], "kind": MODE_CHIP_KIND[t["mode"]]},
                       "mode_since": f"since {md(t['mode_set'])}" if t["mode_set"] else "",
-                      "lists": lists, "empty": "" if lists else TRADE_BLOCK_EMPTY})
+                      "lists": lists, "empty": "" if lists else TRADE_BLOCK_EMPTY,
+                      "looking": (t.get("looking_for") or {}).get("text") or "",
+                      "looking_since": mon_day(t["looking_for"]["set"]) if t.get("looking_for") else ""})
     dl = f"{deadline.month:02d}-{deadline.day:02d}"
     foot = (f"Text Nick to change your block. Clears at the trade deadline ({dl})." if today <= deadline
             else f"The trade deadline ({dl}) has passed: the block was cleared and stays closed until "

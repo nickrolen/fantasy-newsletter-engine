@@ -2,8 +2,9 @@
 trade_block.py -- the trade block (task 49, the simple form;
 claude/HANDOFF_TRADE_BLOCK_2026-11-11.md s.1).
 
-For each team: the players marked UNTOUCHABLE, the players ON THE BLOCK, and
-the team's MODE (buying, selling or neutral), each with the day it was set.
+For each team: the players marked UNTOUCHABLE, the players ON THE BLOCK, the
+team's MODE (buying, selling or neutral) and (R2a, 12-14) what he is LOOKING
+FOR (one short line, as typed), each with the day it was set.
 The managers text Nick and Nick enters it from his phone as an issue
 (modules/phone_entries' "Block:" forms, applied by scripts/apply_entry.py,
 with the same author check, catch-up and comments as every phone entry).
@@ -12,16 +13,24 @@ There is no self-service form and no write path on the hub (shelved 11-11).
     config/TRADE_BLOCK.json             league state (config/STATE_MANIFEST.json)
     output/trade_block_history.jsonl    league state, append-only
 
-THE FILE
-    {"schema": 1, "season": "2026-27",
+THE FILE (schema 2, R2a; a schema-1 file reads as every looking_for null)
+    {"schema": 2, "season": "2026-27",
      "teams": {"Garrett": {"mode": "selling", "mode_set": "2026-11-11",
                            "untouchable": [{"player": "Victor Wembanyama", "set": "2026-11-11"}],
-                           "block": [{"player": "Kyrie Irving", "set": "2026-11-11"}]}, ...}}
+                           "block": [{"player": "Kyrie Irving", "set": "2026-11-11"}],
+                           "looking_for": {"text": "a center who plays Mondays", "set": "2026-12-14"}},
+               ...}}
   - every manager of the config is a key, and only they;
   - mode is buying, selling or neutral; mode_set is the day it was set (the
     issue's day on the league clock), or null for a neutral never set;
   - a player is on at most one of a team's lists, once; "set" is the day he
-    was put there.
+    was put there;
+  - looking_for is null or {"text", "set"}: the text as typed (trimmed, at
+    most LOOK_MAX characters; the page cleans it when it prints it) and the
+    day it was set. Only an entry sets or clears it ("looking for ...",
+    "looking for clear", "clear"); the nightly's roster upkeep never touches
+    it (it names no player). A schema-1 file (before R2a) is read as schema 2
+    with every looking_for null; the next write stores schema 2.
   NO FILE means nothing has been entered this season (the empty block), but
   only while the history is empty too: a history with rows and no file
   RAISES (the file was lost, which is not the same as empty). A season other
@@ -30,9 +39,10 @@ THE FILE
 ONE WRITER: write_change() writes the file, then appends its history row. No
 other code writes either file (tests/test_trade_block.py pins it).
 
-THE HISTORY ROW
-    {"schema": 1, "at": <league clock, with offset>, "action": "untouchable" |
-     "block" | "remove" | "mode" | "clear" | "roster" | "deadline",
+THE HISTORY ROW (schema 2 from R2a; schema-1 rows, written before it, stay
+as they are: their teams carry no looking_for)
+    {"schema": 2, "at": <league clock, with offset>, "action": "untouchable" |
+     "block" | "remove" | "mode" | "looking" | "clear" | "roster" | "deadline",
      "before": {manager: his team as it was}, "after": {manager: as it is},
      (the teams that changed, and only they), "moved": [player moved from one
      list to the other], "by": "issue #12" | "nightly", "issue": N or null}
@@ -52,6 +62,9 @@ THE RULES OF AN ENTRY (apply)
     already on the same list refuses (nothing would change);
   - remove: each player must be on one of the team's lists;
   - a mode he already has, or a clear of a team with nothing set, refuses;
+  - looking for (R2a): the text at most LOOK_MAX characters (longer refuses),
+    not the text he already has; "looking for clear" refuses when nothing is
+    set. "clear" empties it too;
   - all or nothing: one refused player refuses the whole entry, and nothing
     is written.
 
@@ -82,14 +95,17 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-SCHEMA = 1
+SCHEMA = 2                       # R2a: looking_for (the file and new history rows)
+READ_SCHEMAS = (1, 2)            # a schema-1 file or row (before R2a) still reads
+LOOK_MAX = 80                    # R2a: the "looking for" line's most characters (Nick's handoff)
 PATH = Path("config") / "TRADE_BLOCK.json"
 HISTORY = Path("output") / "trade_block_history.jsonl"
 MODES = ("buying", "selling", "neutral")
 LISTS = ("untouchable", "block")
 LIST_LABEL = {"untouchable": "Untouchable", "block": "On the block"}
+LOOK_LABEL = "Looking for"
 MODE_LABEL = {"buying": "Buying", "selling": "Selling", "neutral": "Neutral"}
-ACTIONS = ("untouchable", "block", "remove", "mode", "clear", "roster", "deadline")
+ACTIONS = ("untouchable", "block", "remove", "mode", "looking", "clear", "roster", "deadline")
 ROW_KEYS = ("schema", "at", "action", "before", "after", "moved", "by", "issue")
 
 
@@ -121,7 +137,32 @@ def _config():
 
 
 def empty_team() -> dict:
-    return {"mode": "neutral", "mode_set": None, "untouchable": [], "block": []}
+    return {"mode": "neutral", "mode_set": None, "untouchable": [], "block": [], "looking_for": None}
+
+
+def _team_keys(schema: int) -> set:
+    return {"mode", "mode_set", *LISTS} | ({"looking_for"} if schema >= 2 else set())
+
+
+def upgrade(blob: dict) -> dict:
+    """A validated schema-1 file as schema 2 (every looking_for null); a schema-2 file as it is."""
+    if blob.get("schema") == SCHEMA:
+        return blob
+    out = copy.deepcopy(blob)
+    out["schema"] = SCHEMA
+    for t in out["teams"].values():
+        t["looking_for"] = None
+    return out
+
+
+def look_text(text) -> str:
+    """The "looking for" text as stored: trimmed, as typed. Over LOOK_MAX characters, or empty, refuses."""
+    t = str(text or "").strip()
+    if not t:
+        raise BlockRefused("say what he is looking for (or \"looking for clear\")")
+    if len(t) > LOOK_MAX:
+        raise BlockRefused(f"the \"looking for\" line is at most {LOOK_MAX} characters; this one has {len(t)}")
+    return t
 
 
 def empty(managers=None, season: str = None) -> dict:
@@ -140,8 +181,9 @@ def _day(text, where: str) -> str:
 def validate(blob: dict, managers=None, season: str = None, where: str = "config/TRADE_BLOCK.json") -> None:
     cm, cs = _config()
     managers, season = list(managers or cm), season or cs
-    if not isinstance(blob, dict) or blob.get("schema") != SCHEMA:
-        raise TradeBlockError(f"{where} is not a schema-{SCHEMA} trade block")
+    if not isinstance(blob, dict) or blob.get("schema") not in READ_SCHEMAS:
+        raise TradeBlockError(f"{where} is not a schema-{'/'.join(map(str, READ_SCHEMAS))} trade block")
+    schema = int(blob["schema"])
     if blob.get("season") != season:
         raise TradeBlockError(f"{where} is season {blob.get('season')!r}, the config's is {season!r}: "
                               "the season reset has not reset it")
@@ -151,9 +193,14 @@ def validate(blob: dict, managers=None, season: str = None, where: str = "config
                               f"{sorted(managers)}")
     for m, t in teams.items():
         w = f"{where} {m}"
-        if not isinstance(t, dict) or set(t) != {"mode", "mode_set", *LISTS}:
-            raise TradeBlockError(f"{w}: keys {sorted(t or {})}, expected mode, mode_set, "
-                                  f"{', '.join(LISTS)}")
+        if not isinstance(t, dict) or set(t) != _team_keys(schema):
+            raise TradeBlockError(f"{w}: keys {sorted(t or {})}, expected {', '.join(sorted(_team_keys(schema)))}")
+        lf = t.get("looking_for")
+        if lf is not None:
+            if not isinstance(lf, dict) or set(lf) != {"text", "set"} or not isinstance(lf["text"], str) \
+                    or lf["text"] != lf["text"].strip() or not lf["text"] or len(lf["text"]) > LOOK_MAX:
+                raise TradeBlockError(f"{w} looking_for: {lf!r} is not {{text (1-{LOOK_MAX} characters), set}}")
+            _day(lf["set"], f"{w} looking_for")
         if t["mode"] not in MODES:
             raise TradeBlockError(f"{w}: mode {t['mode']!r} is not one of {MODES}")
         if t["mode_set"] is None:
@@ -192,7 +239,7 @@ def load(base, managers=None, season: str = None) -> dict:
     except json.JSONDecodeError as e:
         raise TradeBlockError(f"{PATH.as_posix()} is not valid JSON: {e}") from None
     validate(blob, managers, season)
-    return blob
+    return upgrade(blob)
 
 
 def is_empty(blob: dict) -> bool:
@@ -205,8 +252,9 @@ def is_empty(blob: dict) -> bool:
 
 def check_row(row: dict, where: str) -> None:
     miss = [k for k in ROW_KEYS if k not in row]
-    if miss or row.get("schema") != SCHEMA:
-        raise TradeBlockError(f"{where}: not a schema-{SCHEMA} trade-block history row (missing {miss})")
+    if miss or row.get("schema") not in READ_SCHEMAS:
+        raise TradeBlockError(f"{where}: not a schema-{'/'.join(map(str, READ_SCHEMAS))} trade-block history "
+                              f"row (missing {miss})")
     if row["action"] not in ACTIONS:
         raise TradeBlockError(f"{where}: unknown action {row['action']!r}")
     try:
@@ -345,8 +393,9 @@ def md(day: str) -> str:
 def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by: str = None,
           dry_run: bool = False) -> dict:
     """Apply a parsed "Block:" entry (phone_entries.parse_title, kind "block").
-    Returns {"manager", "action", "players" (resolved), "before" (his team),
-    "after", "moved", "notes", "cause", "row"}. Refusals raise BlockRefused
+    Returns {"manager", "action", "players" (resolved), "text" (looking: the
+    line, None for clear), "before" (his team), "after", "moved", "notes",
+    "cause", "row"}. Refusals raise BlockRefused
     and write nothing. dry_run (GM4: a hub GM's check, modules/gm_moves): every
     check, nothing written ("row" None) -- the same function the apply runs."""
     from . import move_ledger as ml
@@ -398,20 +447,35 @@ def apply(base, parsed: dict, *, issue, created_at: datetime, now: datetime, by:
             since = f" (since {md(team['mode_set'])})" if team["mode_set"] else ""
             raise BlockRefused(f"{m} is already {mode}{since}: nothing to change")
         team["mode"], team["mode_set"] = mode, day
+    elif action == "looking":                     # R2a: what he is looking for (None: clear it)
+        cur = team["looking_for"]
+        if parsed.get("text") is None:
+            if cur is None:
+                raise BlockRefused(f"{m} has no \"looking for\" line: nothing to clear")
+            team["looking_for"] = None
+            notes.append(f"Looking for cleared (it was: {cur['text']}).")
+        else:
+            text = look_text(parsed["text"])
+            if cur is not None and cur["text"] == text:
+                raise BlockRefused(f"{m} is already looking for {text} (since {md(cur['set'])}): nothing to change")
+            team["looking_for"] = {"text": text, "set": day}
+            notes.append(f"Looking for: {text}.")
     elif action == "clear":
-        if not team["untouchable"] and not team["block"] and team["mode"] == "neutral":
+        if not team["untouchable"] and not team["block"] and team["mode"] == "neutral" \
+                and team["looking_for"] is None:
             raise BlockRefused(f"{m} has nothing listed and is neutral: nothing to clear")
-        new["teams"][m] = {"mode": "neutral", "mode_set": day, "untouchable": [], "block": []}
+        new["teams"][m] = {"mode": "neutral", "mode_set": day, "untouchable": [], "block": [], "looking_for": None}
     else:
         raise TradeBlockError(f"unknown trade-block action {action!r}")
     row = None if dry_run else write_change(base, blob, new, action=action, by=by or f"issue #{issue}",
                                             now=now, issue=issue, moved=moved)
-    return {"manager": m, "action": action, "players": names, "mode": parsed.get("mode"),
+    text = (new["teams"][m]["looking_for"] or {}).get("text") if action == "looking" else None
+    return {"manager": m, "action": action, "players": names, "mode": parsed.get("mode"), "text": text,
             "before": blob["teams"][m], "after": new["teams"][m], "moved": moved, "notes": notes,
-            "cause": cause_of(m, action, names, parsed.get("mode")), "row": row}
+            "cause": cause_of(m, action, names, parsed.get("mode"), text), "row": row}
 
 
-def cause_of(manager: str, action: str, players, mode: str = None) -> str:
+def cause_of(manager: str, action: str, players, mode: str = None, text: str = None) -> str:
     """The refresh's --cause, from the entry itself: "trade block: Garrett selling"."""
     who = ", ".join(players or [])
     if action == "mode":
@@ -424,6 +488,8 @@ def cause_of(manager: str, action: str, players, mode: str = None) -> str:
         return f"trade block: {manager} removed {who}"
     if action == "clear":
         return f"trade block: {manager} cleared"
+    if action == "looking":                       # R2a
+        return f"trade block: {manager} looking for {text}" if text else f"trade block: {manager} looking for clear"
     raise ValueError(f"unknown action {action!r}")
 
 
@@ -485,7 +551,8 @@ def upkeep_text(out: dict) -> str:
 def current(base, rosters: dict, managers=None, season: str = None) -> dict:
     """The trade block as the hub, the drafting prompts and advice V3 read it:
     {"season", "teams": {manager: {"mode", "mode_set", "untouchable": [{player,
-    set}], "block": [...]}}}, as stored, less any listed player no longer on
+    set}], "block": [...], "looking_for": {text, set} or None}}}, as stored
+    (schema 1 read as looking_for None), less any listed player no longer on
     that manager's roster in `rosters` (the 12:01 AM run takes him off)."""
     from .data_loader import PlayerIndex
     blob = load(base, managers, season)
@@ -494,7 +561,8 @@ def current(base, rosters: dict, managers=None, season: str = None) -> dict:
         if m not in rosters:
             raise TradeBlockError(f"no roster for {m}")
         idx = PlayerIndex({n: n for n in rosters[m]})
-        tt = {"mode": t["mode"], "mode_set": t["mode_set"]}
+        tt = {"mode": t["mode"], "mode_set": t["mode_set"],
+              "looking_for": dict(t["looking_for"]) if t["looking_for"] else None}
         for lst in LISTS:
             tt[lst] = [dict(e, player=idx.canonical(e["player"])) for e in t[lst]
                        if idx.canonical(e["player"]) is not None]
@@ -514,6 +582,8 @@ def prompt_lines(block: dict, managers, team_names: dict) -> list:
             if t[lst]:
                 bits.append(f"{LIST_LABEL[lst]}: " + ", ".join(f"{e['player']} (since {md(e['set'])})"
                                                                  for e in t[lst]))
+        lf = t.get("looking_for")                 # R2a: only when he set one (a schema-1 block has none)
         lines.append(f"- **{m}** ({team_names[m]}): {mode}; "
-                     + ("; ".join(bits) if bits else "nothing listed") + ".")
+                     + ("; ".join(bits) if bits else "nothing listed")
+                     + (f"; {LOOK_LABEL.lower()}: {lf['text']} (since {md(lf['set'])})" if lf else "") + ".")
     return lines

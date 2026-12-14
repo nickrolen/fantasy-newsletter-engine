@@ -6,20 +6,31 @@ decisions, claude/FRONT_OFFICE_REDESIGN_2026-12-03.md): the same numbers, laid
 out again. Every number is gathered from the one place that defines it
 (nothing is recounted here; the page prints strings).
 
-THE CARDS, top to bottom (FO2; data-fo-card hooks in brackets)
-  [races]         the hero: pills (rank, games back or ahead, the season
-                  series: status_parts), League Champion big with its change
-                  this week and its trend, Playoff Champion and Cup under it
-  [ranks]         how you rank (of 4): Team > Stats' rows, each on a ladder
-  [chart]         where your title odds are decided (FO1's chart)
-  [next]          Next move, a light card: Market > Advice's own strings
-                  (next_move); taps to Market > Advice for the team
-  [moves_advice]  the Moves chips, Advice one line a goal, and "Price another
-                  move with your GM" (only for this team's own "I'm..."
-                  viewer: viewer_css, HF1's #hub[data-viewer] way)
-  [weeks]         next 3 weeks, three tiles
-  [keepers]       keepers outlook
-  [trades] [others]  the footer rows
+THE CARDS, top to bottom (R2a, 12-14: the batch-2 mock Nick approved 12-13;
+claude/HANDOFF_R2A_MY_TEAM_TRADE_CENTER_2026-12-14.md s.2.2; data-fo-card
+hooks in brackets). Every card: its eyebrow with the ⓘ right after it, at most
+one meta on the right, its links in its footer (design rules A.3, A.5, A.6).
+  [stand]    Where you stand (FO2's races): chips (rank, games back or ahead,
+             the season series: status_parts), League Champion big (whole %,
+             rule A.1) with its change this week and its trend, then the
+             Playoffs, Cup and Money tiles. Footer: League ›
+  [moves]    Suggested moves (Nick 12-13: it suggests, it doesn't summarise):
+             FO2's Next move and Moves & Advice merged: the Moves chips and
+             pending claims, Balanced's move big ("Best move · Balanced"), the
+             other goals' first moves under it, and "Price another move with
+             your GM" (only for this team's own "I'm..." viewer: viewer_css).
+             Advice's own strings, no new pricing. Footer: Advice ›
+  [trade]    the Trade Center (hub_v2/trade_center: the block, scouting on the
+             other three teams, the ideas, the trade history). Footer: History ›
+  [chart]    where your title odds are decided (FO1's chart). Footer: Advice ›
+  [ranks]    how you rank: Team > Stats' rows, one rank badge each (rule A.8).
+             Footer: Stats ›
+  [weeks]    next 3 weeks, three tiles (the colours' legend in the ⓘ, rule
+             A.6). Footer: Schedule ›
+  [keepers]  keepers outlook. Footer: Keepers ›
+WHERE THINGS WENT (R2a; nothing removed): FO2's footer rows: the trades line is
+the Trade Center's footnote; the other teams are the team header's monograms
+(page.py). FO2's rank ladder: the rank badge says the same.
 
     gather(base, payload, ctx) -> inp      the hub build's own inputs (below)
     compose(inp) -> {"order", "teams": {manager: model}}   PURE: strings only
@@ -43,6 +54,9 @@ WHERE EACH CARD'S NUMBERS COME FROM (one definition each)
               from the SAME run's rows, the win chance n_win / (n_win + n_loss
               + n_tie). A week whose leverage is null is left out, never drawn
               as 0. Opponents: advice_live.opponents_for (the run's own).
+  money       R2a: League > Money's own card (money_view: the expected net,
+              both pots, this season), its string as printed there; no
+              change line (no money history is kept)
   races       gm_scout._odds: League Champion (title), Playoff Champion
               (playoff) and Cup Champion (cup), each with its change this week
               and its last six weeks (by_week, the rows as written); the Cup
@@ -117,7 +131,7 @@ BIG_SHARE = 1 / 3                # the weeks drawn in the team colour: the top t
 TREND_PAD = 1.0                  # FO2: the League Champion trend's range, this many points past its rows
 TILE_LONG = 5                    # FO2: a tile's starts longer than this ("128–131") in the smaller size
 
-TAP_CLASSES = ("v2-fo-sw",)
+TAP_CLASSES = ("v2-oteam", "v2-mt-pick")      # R2a: the team header's other teams, My team's list
 
 
 class FrontOfficeError(RuntimeError):
@@ -222,6 +236,11 @@ def gather(base, payload: dict, ctx: dict) -> dict:
                           "winner": cup_winner(_prior_season(nxt))}
     inp["tstats"], inp["tstats_error"] = tstats_from(v2.get("tstats") or {}, order)
     inp["trades"] = {m: gs._trades(base, m) for m in order}
+    # R2a: League > Money's net per team (the Where you stand tile), and the Trade Center's own inputs
+    mv = ((v2.get("league") or {}).get("money")) or {}
+    inp["money"] = ({c["m"]: c["net"] for c in mv.get("cards") or []} if not mv.get("error") else {})
+    from . import trade_center
+    inp["tc"] = trade_center.gather(base, payload, inp)
     return inp
 
 
@@ -291,10 +310,13 @@ def compose(inp: dict) -> dict:
 
 def team(inp: dict, m: str) -> dict:
     """One team's model, in FO2's card order (the module docstring)."""
+    from . import trade_center
+    tr = trades(inp, m)
     return {"m": m, "team": inp["team_of"][m], "pills": pills(inp, m), "races": races(inp, m),
-            "trend": trend(inp, m), "ranks": ranks(inp, m), "chart": chart(inp, m), "next": next_move(inp, m),
-            "moves": moves(inp, m), "advice": advice(inp, m), "weeks": next_weeks(inp, m),
-            "keepers": keepers(inp, m), "trades": trades(inp, m), "others": [o for o in inp["managers"] if o != m]}
+            "trend": trend(inp, m), "money": money(inp, m), "ranks": ranks(inp, m), "chart": chart(inp, m),
+            "next": next_move(inp, m), "moves": moves(inp, m), "advice": advice(inp, m),
+            "weeks": next_weeks(inp, m), "keepers": keepers(inp, m), "trades": tr,
+            "tc": trade_center.compose(inp, m, tr), "others": [o for o in inp["managers"] if o != m]}
 
 
 def status_parts(inp: dict, m: str) -> dict:
@@ -424,20 +446,43 @@ def _times(r: float) -> str:
     return "twice" if n == 2 else f"{NUM_WORD.get(n, str(n))} times"
 
 
+RACE_TILE = {"title": "League Champion", "playoff": "Playoffs", "cup": "Cup"}   # R2a: the labels (the mock's
+# tiles; the big number keeps its full name: "title" alone is never printed, LEAGUE_RULES)
+
+
+def _move(d) -> tuple:
+    """R2a (rule A.1): a change in odds points as R1's data.pct_move prints it ("▼ 6", "▲ 0.4");
+    (DASH, "none") with no earlier run, ("", "flat") when it rounds to nothing."""
+    if d is None:
+        return DASH, "none"
+    from .data import pct_move
+    t, dr = pct_move(d)
+    return t, dr
+
+
 def races(inp: dict, m: str) -> list:
     from .view import spark
+    from .data import pct0
     o = inp["odds"][m]
     out = []
     seed = (inp.get("seeds") or {}).get(m)
     for key, label in (("title", "League Champion"), ("playoff", "Playoff Champion"), ("cup", "Cup Champion")):
-        d, dr = _delta((o.get("change") or {}).get(key))
+        d, dr = _move((o.get("change") or {}).get(key))
         vals = [float(h[key]) for h in o.get("by_week") or [] if h.get(key) is not None]
         sp = spark(vals, max(vals) or 1.0) if len(vals) > 1 else None
-        out.append({"key": key, "label": label, "value": _pct(o.get(key)), "delta": d, "dir": dr,
-                    "change": "" if dr == "none" else f"{d} this week",       # FO2: the hero's change line
+        out.append({"key": key, "label": label, "tile": RACE_TILE[key],
+                    "value": DASH if o.get(key) is None else pct0(o[key]), "delta": d, "dir": dr,
+                    "change": "" if dr in ("none", "flat") else f"{d} this week",       # FO2: the hero's change line
                     "spark": sp, "aria": f"{label} odds by week: " + ", ".join(f"{v:.1f}%" for v in vals),
                     "sub": (f"{seed} now" if (key == "cup" and seed) else "")})
     return out
+
+
+def money(inp: dict, m: str) -> dict:
+    """R2a: the Money tile: League > Money's expected net (both pots, this season) as printed there, or a dash
+    when the Money view couldn't update (it says why on its own page)."""
+    v = (inp.get("money") or {}).get(m)
+    return {"value": v or DASH, "sub": "both pots" if v else ""}
 
 
 def trend(inp: dict, m: str) -> Optional[dict]:
@@ -646,6 +691,9 @@ CSS = """
 .v2-fo .lh-card{display:flex;flex-direction:column;gap:var(--space-10)}
 .v2-fo-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-8)}
 .v2-fo-head>.v2-fo-sws{flex:none;flex-wrap:nowrap}
+.v2-fo-ti{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.v2-fo-links{display:flex;gap:var(--space-14);flex:none;white-space:nowrap}
+.v2-fo .lh-tiles3 .lh-kpi__value{white-space:nowrap}
 .v2-fo-lab{font-size:var(--type-meta-size);font-weight:700;color:var(--ink-3)}
 .v2-fo-pills{display:flex;flex-wrap:wrap;gap:var(--space-6)}
 .v2-fo-pill{background:var(--surface-sunken);border-radius:var(--radius-pill);padding:var(--space-4) var(--space-10);font-size:var(--type-body-size);font-weight:700;color:var(--ink-2);line-height:var(--type-meta-lh)}
@@ -678,7 +726,8 @@ CSS = """
 .v2-fo-labs span{display:flex;flex-direction:column;font-size:var(--type-small-size);line-height:1.25;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .v2-fo-labs b{color:var(--ink);font-family:var(--font-display);font-size:var(--type-heading-size)}
 .v2-fo-labs i{font-style:normal;font-weight:700;color:var(--ink-2)}
-.v2-fo .v2-fo-next{flex-direction:row;align-items:center;gap:var(--space-8);background:var(--surface-subtle);text-decoration:none;color:var(--ink);padding:var(--space-12) var(--space-14)}
+.v2-fo-next{display:flex;flex-direction:row;align-items:center;gap:var(--space-8);min-height:var(--tap-min);border-radius:var(--radius-12);background:var(--surface-subtle);text-decoration:none;color:var(--ink);padding:var(--space-10) var(--space-12)}
+.v2-fo-bm{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .v2-fo-ntag{flex:none;font-size:var(--type-small-size);font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
 .v2-fo-nt{flex:1;display:flex;flex-direction:column;gap:var(--space-2);min-width:0;font-size:var(--type-row-size);line-height:var(--type-row-lh)}
 .v2-fo-nt b{font-weight:800}
@@ -737,19 +786,44 @@ CSS = """
 """
 
 
-# the first load's share (page.render's style): the team page's six segments
-# fit a 390-point phone (the buttons' side padding trimmed), and scroll if not
-PAGE_CSS = ('.lh-seg[data-seg="team"]{overflow-x:auto;scrollbar-width:none}'
-            '.lh-seg[data-seg="team"] button{padding:0 var(--space-2)}')
+# the first load's share (page.render's style). R2a: the team page's six tabs
+# (Front office first) are a scrolling row of pills with a right-edge fade
+# (rule A.12: a segmented bar holds five at most), and the team header's other
+# teams (monograms, each opening that team on the same tab)
+PAGE_CSS = ('.lh-seg[data-seg="team"]{display:flex;overflow-x:auto;scrollbar-width:none;gap:var(--space-6);'
+            'background:transparent;padding:0;border-radius:0;'
+            '-webkit-mask-image:linear-gradient(90deg,var(--ink) 85%,transparent);mask-image:linear-gradient(90deg,var(--ink) 85%,transparent)}'
+            '.lh-seg[data-seg="team"]::-webkit-scrollbar{display:none}'
+            '.lh-seg[data-seg="team"] button{flex:none;padding:0 var(--space-12);border-radius:var(--radius-pill);'
+            'background:var(--surface-sunken)}'
+            '.lh-seg[data-seg="team"] button[aria-selected="true"]{background:var(--dark);color:var(--ink-on-dark);box-shadow:none}'
+            '.lh-seg[data-seg="team"] button:last-child{margin-right:var(--space-24)}'
+            '.v2-others{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);'
+            'margin-top:var(--space-8);padding-top:var(--space-8);border-top:var(--hairline) solid var(--line-soft)}'
+            '.v2-others>span:last-child{display:flex;gap:var(--space-6)}'
+            '.v2-oteam{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tap-min);'
+            'min-height:var(--tap-min);text-decoration:none}'
+            '.v2-mt-pick{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-10);align-items:center;'
+            'width:100%;min-height:var(--row-min);padding:var(--space-8) 0;border:0;border-top:var(--hairline) solid '
+            'var(--line-soft);background:transparent;text-align:left;cursor:pointer;color:var(--ink)}'
+            '.v2-mt-pick:first-of-type{border-top:0}'
+            '.v2-sechead-l{justify-content:flex-start;gap:var(--space-2)}')
 
 
 def _link(href: str, label: str) -> str:
     return f'<a class="lh-link v2-tap" href="{clean(href)}">{clean(label)} &rsaquo;</a>'
 
 
-def _head(title: str, link: str = "", info: str = "") -> str:
-    return (f'<div class="v2-fo-head"><h2 class="lh-eyebrow">{clean(title)}</h2>'
-            + (f'<span class="v2-fo-sws">{info}{link}</span>' if (link or info) else "") + "</div>")
+def _head(title: str, meta: str = "", info: str = "") -> str:
+    """R2a (rule A.3): the eyebrow, the ⓘ right after it, at most one meta on the right."""
+    return (f'<div class="v2-fo-head"><span class="v2-fo-ti"><h2 class="lh-eyebrow">{clean(title)}</h2>{info}</span>'
+            + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
+
+
+def _foot(*links, note: str = "") -> str:
+    """R2a (rule A.5): a card's way out, in its footer, bottom right (two links at most)."""
+    return (f'<div class="lh-divider v2-mfoot"><span class="v2-note">{clean(note)}</span>'
+            f'<span class="v2-fo-links">{"".join(links)}</span></div>')
 
 
 def _info(pid: str, title: str, body: str) -> str:
@@ -757,6 +831,12 @@ def _info(pid: str, title: str, body: str) -> str:
     return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
             f'aria-label="What {clean(title)} means">{INFO}</button><span class="lh-info__pop" id="{pid}" '
             f'role="note" hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
+
+
+def _tip(slot: str, n: int, key: str) -> str:
+    from .infotips import tip
+    t, b = tip(key)
+    return _info(f"fotip-{slot}-{n}", t, b)
 
 
 def _pl(p: dict) -> str:
@@ -787,55 +867,102 @@ def _trend_svg(tr: dict) -> str:
             f'<polyline points="{sp["points"]}"/><circle cx="{sp["cx"]}" cy="{sp["cy"]}" r="1.6"/></svg>')
 
 
-def _races(model: dict) -> str:
+def _stand(model: dict, slot: str, cls: str) -> str:
+    """Where you stand (FO2's races, restyled): the chips, the title odds big with the trend, three tiles."""
     rs = {r["key"]: r for r in model["races"]}
-    o = ['<section class="lh-card" data-fo-card="races">' + _head("The races", _link("#/league/standings", "League"))]
+    o = [f'<section class="lh-card {clean(cls)}" data-fo-card="stand">' + _head("Where you stand", info=_tip(slot, 1, "fo_stand"))]
     if model["pills"]:
         o.append('<div class="v2-fo-pills">' + "".join(
             f'<span class="v2-fo-pill{" v2-fo-pill--rank" if p["k"] == "rank" else ""}">{clean(p["t"])}</span>'
             for p in model["pills"]) + "</div>")
     lc = rs["title"]
     tr = model.get("trend")
-    o.append(f'<div class="v2-fo-lc"><div class="v2-fo-lcn"><span class="v2-fo-lab">{clean(lc["label"])}</span>'
-             f'<b class="v2-fo-big">{clean(lc["value"])}</b>'
+    o.append(f'<div class="v2-fo-lc"><div class="v2-fo-lcn"><span class="lh-label">{clean(lc["tile"])}</span>'
+             f'<b class="v2-fo-big" aria-label="{clean(lc["label"])} {clean(lc["value"])}">{clean(lc["value"])}</b>'
              + (f'<span class="v2-fo-delta lh-delta--{clean(lc["dir"])}">{clean(lc["change"])}</span>'
                 if lc["change"] else "") + "</div>"
              + (f'<div class="v2-fo-trend">{_trend_svg(tr)}<span class="v2-fo-tlabs" aria-hidden="true">'
                 f'<span>{clean(tr["from"])}</span><span>{clean(tr["to"])}</span></span></div>' if tr else "<div></div>")
-             + '</div><div class="v2-fo-two">')
+             + '</div><span class="lh-tiles3">')
     for k in ("playoff", "cup"):
         r = rs[k]
-        o.append(f'<div><span class="v2-fo-lab">{clean(r["label"])}</span><b class="v2-fo-mid">{clean(r["value"])}</b>'
-                 + (f'<small class="lh-delta--{clean(r["dir"])}">{clean(r["change"])}</small>' if r["change"] else "")
-                 + (f'<span class="lh-sub">{clean(r["sub"])}</span>' if r["sub"] else "") + "</div>")
-    o.append("</div></section>")
+        sub = DOT.join(x for x in ((f'<span class="lh-delta lh-delta--{clean(r["dir"])}">{clean(r["delta"])}</span>'
+                                     if r["change"] else ""), clean(r["sub"])) if x)
+        o.append(f'<span class="lh-kpi lh-kpi--nested" data-fo-tile="{k}"><span class="lh-label">{clean(r["tile"])}</span>'
+                 f'<span class="lh-kpi__value">{clean(r["value"])}</span>'
+                 + (f'<span class="lh-sub">{sub}</span>' if sub else "") + "</span>")
+    mn = model.get("money") or {"value": DASH, "sub": ""}
+    o.append('<span class="lh-kpi lh-kpi--nested" data-fo-tile="money"><span class="lh-label">Money</span>'
+             f'<span class="lh-kpi__value">{clean(mn["value"])}</span>'
+             + (f'<span class="lh-sub">{clean(mn["sub"])}</span>' if mn["sub"] else "") + "</span></span>")
+    o.append(_foot(_link("#/league/standings", "League")) + "</section>")
     return "".join(o)
 
 
-def _ranks(model: dict, mq: str) -> str:
+def _moves(model: dict, slot: str, gm_url: str = None) -> str:
+    """Suggested moves: FO2's Next move and Moves & Advice in one card (Advice's own strings)."""
+    nx, mv, ad, m = model["next"], model["moves"], model["advice"], model["m"]
+    o = ['<section class="lh-card" data-fo-card="moves">'
+         + _head("Suggested moves", "the engine’s advice", _tip(slot, 2, "fo_moves"))
+         + '<div class="v2-fo-chips">'
+         + "".join(f'<span class="v2-fo-chip{" v2-fo-chip--t" if i == 0 else ""}">{clean(c)}</span>'
+                   for i, c in enumerate(mv["chips"]))
+         + (f'<span class="v2-fo-chip">{clean(mv["none"])}</span>' if mv["none"] else "") + "</div>"
+         + "".join(f'<p class="lh-sub">{clean(x)}</p>' for x in mv["pending"])]
+    # Balanced's move, big (FO2's Next move)
+    if nx["move"]:
+        body = (f'<b class="v2-fo-bm">{clean(nx["move"])}</b><span class="v2-fo-nv">{clean(nx["value"])} '
+                f'<small>{clean(nx["label"])}</small></span>')
+    else:
+        body = f'<span class="v2-fo-ns">{clean(nx["stop"])}</span>'
+    o.append(f'<a class="v2-fo-next v2-tap" data-fo-part="next" href="{clean(nx["href"])}">'
+             '<span class="v2-fo-nt"><span class="lh-label">Best move &middot; Balanced</span>' + body
+             + (f'<span class="lh-sub">{clean(nx["meta"])}</span>' if nx["meta"] else "")
+             + '</span><span class="v2-fo-go" aria-hidden="true">&rsaquo;</span></a>')
+    rows = [r for r in ad["rows"] if r["goal"] != "Balanced"]
+    if rows:
+        o.append('<div class="v2-fo-advs">')
+        for r in rows:
+            goal = f'<span class="v2-fo-goal">{clean(r["goal"])}</span>'
+            if r["stop"]:
+                o.append(f'<a class="v2-fo-adv v2-tap" href="{clean(r["href"])}">{goal}'
+                         f'<span class="v2-fo-mv lh-sub">{clean(r["stop"])}</span><span></span></a>')
+                continue
+            lines = "".join(f'<span class="v2-fo-{"il" if x.get("kind") == "il" else "down"}">{clean(x["sign"])} '
+                            f'{clean(x["name"])}</span>' for x in r["lines"])
+            o.append(f'<a class="v2-fo-adv v2-tap" href="{clean(r["href"])}">{goal}'
+                     f'<span class="v2-fo-mv"><span class="v2-fo-up">+ {clean(r["add"]["name"])}</span>{lines}</span>'
+                     f'<span class="v2-fo-val">{clean(r["value"])}<small>{clean(r["label"])}</small></span></a>')
+        o.append("</div>")
+    if ad["note"] and not nx["stop"]:
+        o.append(f'<p class="v2-p">{clean(ad["note"])}</p>')
+    if gm_url:          # FO2 (Nick, 12-03): his own team only (viewer_css shows it)
+        o.append(f'<a class="v2-fo-ask v2-tap" data-m="{clean(m)}" href="{clean(gm_url)}">'
+                 'Price another move with your GM<span aria-hidden="true">&rsaquo;</span></a>')
+    o.append(_foot(_link(ad["href"], "Advice")) + "</section>")
+    return "".join(o)
+
+
+def _ranks(model: dict, slot: str, mq: str) -> str:
     rk = model["ranks"]
     n = int(rk.get("n") or 4)
     o = ['<section class="lh-card" data-fo-card="ranks">'
-         + _head(f"How you rank (of {n})", _link(f"#/teams/{mq}/stats", "Stats")) + '<div class="v2-fo-ranks">']
+         + _head("How you rank", f"of {n}", _tip(slot, 5, "fo_ranks")) + '<div class="v2-fo-ranks">']
     for r in rk["rows"]:
         tone = f" v2-ts-rk--{clean(r['tone'])}" if r["tone"] else ""
-        steps = "".join('<i class="v2-fo-me"></i>' if k == r["pos"] else "<i></i>" for k in range(1, n + 1))
-        o.append(f'<div class="v2-fo-rk"><span class="v2-fo-lab">{clean(r["label"])}</span>'
+        o.append(f'<div class="v2-fo-rk"><span class="lh-label">{clean(r["label"])}</span>'
                  f'<span class="v2-fo-rkrow"><b>{clean(r["value"])}</b>'
-                 + (f'<span class="v2-ts-rk{tone}">{clean(r["rank"])}</span>' if r["rank"] else "") + "</span>"
-                 + (f'<span class="v2-fo-ladder" role="img" aria-label="{clean(r["label"])}: {clean(r["rank"])} '
-                    f'of {n}">{steps}</span>' if r["pos"] else "") + "</div>")
-    o.append("</div>" + (f'<p class="v2-p">{clean(rk["note"])}</p>' if rk["note"] else "") + "</section>")
+                 + (f'<span class="v2-ts-rk{tone}" aria-label="{clean(r["label"])}: {clean(r["rank"])} of {n}">'
+                    f'{clean(r["rank"])}</span>' if r["rank"] else "") + "</span></div>")
+    o.append("</div>" + (f'<p class="v2-p">{clean(rk["note"])}</p>' if rk["note"] else "")
+             + _foot(_link(f"#/teams/{mq}/stats", "Stats")) + "</section>")
     return "".join(o)
 
 
 def _chart(model: dict, slot: str, mq: str) -> str:
-    from .infotips import tip
     ch = model["chart"]
-    t, b = tip("fo_leverage")
     o = ['<section class="lh-card" data-fo-card="chart">'
-         + _head("Where your title odds are decided", _link(f"#/market/advice/{mq}", "Advice"),
-                 _info(f"fotip-{slot}-1", t, b))]
+         + _head("Where your title odds are decided", info=_tip(slot, 4, "fo_leverage"))]
     if ch["weeks"]:
         o.append(f'<p class="v2-fo-find">{clean(ch["finding"])}</p><div class="v2-fo-lev" role="list">')
         for x in ch["weeks"]:
@@ -848,58 +975,18 @@ def _chart(model: dict, slot: str, mq: str) -> str:
         o.append("</div>")
     else:
         o.append(f'<p class="v2-p">{clean(ch["empty"])}</p>')
-    o.append("</section>")
+    o.append(_foot(_link(f"#/market/advice/{mq}", "Advice")) + "</section>")
     return "".join(o)
 
 
-def _next(model: dict) -> str:
-    nx = model["next"]
-    body = (f'<b>{clean(nx["move"])}</b><span class="v2-fo-nv">{clean(nx["value"])} <small>{clean(nx["label"])}</small>'
-            "</span>" if nx["move"] else f'<span class="v2-fo-ns">{clean(nx["stop"])}</span>')
-    return (f'<a class="lh-card v2-fo-next" data-fo-card="next" href="{clean(nx["href"])}">'
-            '<span class="v2-fo-nt"><span class="v2-fo-ntag">Next move</span>' + body
-            + (f'<span class="lh-sub">{clean(nx["meta"])}</span>' if nx["meta"] else "")
-            + '</span><span class="v2-fo-go" aria-hidden="true">&rsaquo;</span></a>')
-
-
-def _moves_advice(model: dict, gm_url: str = None) -> str:
-    mv, ad, m = model["moves"], model["advice"], model["m"]
-    o = ['<section class="lh-card" data-fo-card="moves_advice">' + _head("Moves & Advice", _link(ad["href"], "Advice"))
-         + '<div class="v2-fo-chips">'
-         + "".join(f'<span class="v2-fo-chip{" v2-fo-chip--t" if i == 0 else ""}">{clean(c)}</span>'
-                   for i, c in enumerate(mv["chips"]))
-         + (f'<span class="v2-fo-chip">{clean(mv["none"])}</span>' if mv["none"] else "") + "</div>"
-         + "".join(f'<p class="lh-sub">{clean(x)}</p>' for x in mv["pending"])]
-    if ad["rows"]:
-        o.append('<div class="v2-fo-advs">')
-        for r in ad["rows"]:
-            goal = f'<span class="v2-fo-goal{" v2-fo-goal--top" if r["goal"] == "Balanced" else ""}">{clean(r["goal"])}</span>'
-            if r["stop"]:
-                o.append(f'<a class="v2-fo-adv v2-tap" href="{clean(r["href"])}">{goal}'
-                         f'<span class="v2-fo-mv lh-sub">{clean(r["stop"])}</span><span></span></a>')
-                continue
-            lines = "".join(f'<span class="v2-fo-{"il" if x.get("kind") == "il" else "down"}">{clean(x["sign"])} '
-                            f'{clean(x["name"])}</span>' for x in r["lines"])
-            o.append(f'<a class="v2-fo-adv v2-tap" href="{clean(r["href"])}">{goal}'
-                     f'<span class="v2-fo-mv"><span class="v2-fo-up">+ {clean(r["add"]["name"])}</span>{lines}</span>'
-                     f'<span class="v2-fo-val">{clean(r["value"])}<small>{clean(r["label"])}</small></span></a>')
-        o.append("</div>")
-    if ad["note"]:
-        o.append(f'<p class="v2-p">{clean(ad["note"])}</p>')
-    if gm_url:          # FO2 (Nick, 12-03): his own team only (viewer_css shows it)
-        o.append(f'<a class="v2-fo-ask v2-tap" data-m="{clean(m)}" href="{clean(gm_url)}">'
-                 'Price another move with your GM<span aria-hidden="true">&rsaquo;</span></a>')
-    o.append("</section>")
-    return "".join(o)
-
-
-def _weeks(model: dict, mq: str) -> str:
+def _weeks(model: dict, slot: str, mq: str) -> str:
     from . import tones
-    o = ['<section class="lh-card" data-fo-card="weeks">' + _head("Next 3 weeks", _link(f"#/teams/{mq}", "Schedule"))]
+    o = ['<section class="lh-card" data-fo-card="weeks">' + _head("Next 3 weeks", "starts", _tip(slot, 6, "fo_weeks"))]
     if not model["weeks"]:
-        o.append('<p class="v2-p">No weeks left this season.</p></section>')
+        o.append('<p class="v2-p">No weeks left this season.</p>'
+                 + _foot(_link(f"#/teams/{mq}/schedule", "Schedule")) + "</section>")
         return "".join(o)
-    o.append(tones.legend_html() + '<div class="v2-fo-tiles">')        # S7: the colours' legend, once on this screen
+    o.append('<div class="v2-fo-tiles">')                 # S7's legend: in the ⓘ (rule A.6)
     for w in model["weeks"]:
         tn = w.get("tones") or {}
 
@@ -910,7 +997,7 @@ def _weeks(model: dict, mq: str) -> str:
             ca = f' class="{cl}"' if cl else ""
             return f'<li{ca}{aria}>{clean(text)}{tones.arrow_html(t)}{extra}</li>'
         st = tn.get("starts")
-        o.append(f'<div class="v2-fo-tile"><span class="v2-fo-tl">{clean(w["label"])}</span>'
+        o.append(f'<div class="v2-fo-tile"><span class="lh-label">{clean(w["label"])}</span>'
                  f'<span class="lh-sub">vs {clean(w["opp"])}</span>'
                  f'<b class="v2-fo-tn{" v2-fo-tn--sm" if w.get("long") else ""}{tones.cls(st)}"'
                  + (f' aria-label="{clean(st["aria"])}"' if st else "")
@@ -920,14 +1007,14 @@ def _weeks(model: dict, mq: str) -> str:
                  + li("empty", f'{w["empty_n"]} empty')
                  + (f'<li class="v2-fo-seats">{clean(w["empty"])}</li>' if w["empty"] != "none" else "")
                  + "</ul></div>")
-    o.append("</div></section>")
+    o.append("</div>" + _foot(_link(f"#/teams/{mq}/schedule", "Schedule")) + "</section>")
     return "".join(o)
 
 
-def _keepers(model: dict, mq: str) -> str:
+def _keepers(model: dict, slot: str, mq: str) -> str:
     kp = model["keepers"]
     o = ['<section class="lh-card" data-fo-card="keepers">'
-         + _head("Keepers outlook", _link(f"#/teams/{mq}", "Keepers")) + '<div class="v2-fo-keeps">']
+         + _head("Keepers outlook", "next season", _tip(slot, 7, "fo_keepers")) + '<div class="v2-fo-keeps">']
     for i, r in enumerate(kp["rows"]):
         if i == kp["cut"]:
             o.append(f'<div class="v2-fo-cut"><span>{clean(kp["label"])}</span></div>')
@@ -936,41 +1023,39 @@ def _keepers(model: dict, mq: str) -> str:
                  f'<span style="width:{clean(r["w"])}"></span></span><span class="lh-num">{clean(r["keep"])}</span></div>')
     if len(kp["rows"]) <= kp["cut"]:
         o.append(f'<div class="v2-fo-cut"><span>{clean(kp["label"])}</span></div>')
-    o.append("</div></section>")
+    o.append("</div>" + _foot(_link(f"#/teams/{mq}/keepers", "Keepers")) + "</section>")
     return "".join(o)
 
 
-def _foot(model: dict) -> str:
-    tr = model["trades"]
-    line = (tr["line"] + (f"{DOT}last {tr['last']}" if tr["last"] else "")) if tr["rows"] else tr["note"]
-    return ('<div class="v2-fo-foot">'
-            f'<div class="v2-fo-frow" data-fo-card="trades"><span class="v2-fo-ft"><b>Trades</b>{DOT}{clean(line)}</span>'
-            f'{_link("#/league/history/trades", "History")}</div>'
-            '<div class="v2-fo-frow" data-fo-card="others"><b>Other teams</b><span class="v2-fo-sws">'
-            + "".join(f'<a class="v2-fo-sw" href="#/teams/{clean(quote(x, safe=""))}/front">{clean(x)}</a>'
-                      for x in model["others"]) + "</span></div></div>")
-
-
-def part_html(model: dict, team: dict, gm_url: str = None) -> str:
-    """One team's Front office, in FO2's card order (the module docstring).
-    team: the view's team dict (cls, team, manager, slot). gm_url: the GM
-    chat page (vm["gm_url"]): its link in Moves & Advice, shown only to this
-    team's own "I'm..." viewer; None leaves it out."""
+def part_html(model: dict, team: dict, gm_url: str = None, teams: list = None) -> str:
+    """One team's Front office, in R2a's card order (the module docstring).
+    team: the view's team dict (cls, team, manager, slot); teams: every
+    team's (the Trade Center's colours and marks). gm_url: the GM chat page
+    (vm["gm_url"]): Suggested moves' link (this team's own viewer only) and
+    each trade idea's "Price it in your GM" (a viewer on either side);
+    None leaves both out."""
+    from . import ideas_card, trade_center
     m = model["m"]
     slot = clean(team.get("slot") or m)
     mq = quote(m, safe="")
-    return "".join([f"<style>{CSS}{viewer_css(m) if gm_url else ''}</style>",
+    cls_of = {t["manager"]: t for t in (teams or [team])}
+    css = CSS + trade_center.CSS + ideas_card.CSS
+    if gm_url:
+        css += viewer_css(m) + ideas_card.viewer_css(list(cls_of))
+    return "".join([f"<style>{css}</style>",
                     f'<div class="v2-fo {team.get("cls", "")}" data-section="front">',
-                    _races(model), _ranks(model, mq), _chart(model, slot, mq), _next(model),
-                    _moves_advice(model, gm_url), _weeks(model, mq), _keepers(model, mq), _foot(model), "</div>"])
+                    _stand(model, slot, team.get("cls", "")), _moves(model, slot, gm_url),
+                    trade_center.html(model["tc"], cls_of, gm_url, slot, _tip(slot, 3, "fo_trade")),
+                    _chart(model, slot, mq), _ranks(model, slot, mq), _weeks(model, slot, mq),
+                    _keepers(model, slot, mq), "</div>"])
 
 
 def parts_html(vm: dict) -> dict:
     """{manager: his part's HTML} from vm["front"] (the view's copy)."""
     fo = vm.get("front") or {}
     teams = {t["manager"]: t for t in vm["teams"]}
-    return {m: part_html(model, teams[m], vm.get("gm_url")) for m, model in (fo.get("teams") or {}).items()
-            if m in teams}
+    return {m: part_html(model, teams[m], vm.get("gm_url"), list(vm["teams"]))
+            for m, model in (fo.get("teams") or {}).items() if m in teams}
 
 
 def templates(vm: dict) -> str:
@@ -978,37 +1063,43 @@ def templates(vm: dict) -> str:
     return "".join(f'<template id="v2-fo-{clean(m)}">{h}</template>' for m, h in parts_html(vm).items())
 
 
-def pane(tp: dict, mode: str) -> str:
+def pane(tp: dict, mode: str, first: bool = False) -> str:
     """The team page's Front office pane: the part's ref (published:
     data-part) or template id (preview: data-fo), opened on the segment's
-    first show; or why there is none on this run."""
+    first show; or why there is none on this run. first (R2a): the team
+    page opens on it (shown, not hidden)."""
+    hid = "" if first else " hidden"
     fo = tp.get("front") or {}
     if fo.get("error") or not fo.get("on"):
         msg = (f"The front office couldn’t update on this run: {fo['error']}" if fo.get("error")
                else "The front office isn’t in this build.")
-        return (f'<div class="v2-pane" data-pane-of="front" hidden><section class="lh-card"><p class="v2-p">{clean(msg)}'
+        return (f'<div class="v2-pane" data-pane-of="front"{hid}><section class="lh-card"><p class="v2-p">{clean(msg)}'
                 "</p></section></div>")
     if mode == "publish":
         ref = tp.get("front_ref")
         if ref is None:
-            return ('<div class="v2-pane" data-pane-of="front" hidden><section class="lh-card"><p class="v2-p">'
+            return (f'<div class="v2-pane" data-pane-of="front"{hid}><section class="lh-card"><p class="v2-p">'
                     "The front office’s file wasn’t built with this page.</p></section></div>")
         attr = f"data-part='{clean(json.dumps(ref, separators=(',', ':')))}'"
     else:
         attr = f'data-fo="v2-fo-{clean(tp["m"])}"'
-    return (f'<div class="v2-pane" data-pane-of="front" hidden><div class="v2-fo-root" {attr}>'
+    return (f'<div class="v2-pane" data-pane-of="front"{hid}><div class="v2-fo-root" {attr}>'
             '<p class="v2-fo-load">Opening the front office&hellip;</p></div></div>')
 
 
 # the page's script: the part opens on the segment's first show (published:
-# HUB.part; the preview: its template), and #/teams/<m>/front opens it
+# HUB.part; the preview: its template), and #/teams/<m>/front opens it;
+# R2a: #/teams/<m>/front/trade (Advice's line) scrolls to the Trade Center once it's open
 JS = r"""
-// FO1: Teams > <team> > Front office, one part per team, opened on the
+// FO1: Teams > Front office, one part per team, opened on the
 // segment's first show; #/teams/<m>/front routes to it. Nothing computed.
+function foGo(r){if(!/\/front\/trade(\?|$)/.test(location.hash)){return;}
+  var c=r.querySelector('.v2-fo-tc');if(c&&c.scrollIntoView){c.scrollIntoView();}}
 function foShow(scr){
-  var r=scr.querySelector('.v2-fo-root');if(!r||r.getAttribute('data-loaded')||r._f||r.closest('[hidden]')){return;}
+  var r=scr.querySelector('.v2-fo-root');if(!r||r.closest('[hidden]')){return;}
+  if(r.getAttribute('data-loaded')){foGo(r);return;}if(r._f){return;}
   var raw=r.getAttribute('data-part'),ref=raw?JSON.parse(raw):r.getAttribute('data-fo');
-  r._f=tsOpen(ref).then(function(p){r.innerHTML=p.html;r.setAttribute('data-loaded','1');},
+  r._f=tsOpen(ref).then(function(p){r.innerHTML=p.html;r.setAttribute('data-loaded','1');foGo(r);},
     function(err){r._f=null;if(err&&err.message==='gone'){movedBox();}
       var p=document.createElement('p');p.className='v2-fo-load';
       p.textContent=(err&&err.message==='old browser')?'This browser is too old to open this page.':
@@ -1022,9 +1113,6 @@ document.addEventListener('click',function(e){
   var m=scr.getAttribute('data-route').replace(/^teams\//,'');
   if(t.getAttribute('data-pane')==='front'){setTimeout(function(){foShow(scr);},0);
     try{history.replaceState(null,'','#/teams/'+encodeURIComponent(m)+'/front');}catch(x){}}
-  else if(/\/front(\?|$)/.test(location.hash)){try{history.replaceState(null,'','#/teams/'+encodeURIComponent(m));}catch(x){}}
+  else if(/\/front(\/|\?|$)/.test(location.hash)){try{history.replaceState(null,'','#/teams/'+encodeURIComponent(m));}catch(x){}}
 });
-function foMine(){var a=document.getElementById('fo-mine');if(!a){return;}
-  var v=(window.HUBVIEW&&window.HUBVIEW.get())||'';a.hidden=!v;if(v){a.setAttribute('href','#/teams/'+encodeURIComponent(v)+'/front');}}
-document.addEventListener('hub:viewer',foMine);foMine();
 """

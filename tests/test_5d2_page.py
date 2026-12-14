@@ -29,7 +29,8 @@ def test_three_weeks_open_on_the_week_a_pickup_can_change(built):
     ws = sched["weeks"]
     assert [w["w"] for w in ws] == [7, 8, 9]
     assert ws[0]["label"].endswith("rest") and "days left" in ws[0]["sub"]          # "Wk 5 rest" fixed
-    assert ws[0]["chip"] == "Wk 7 rest"
+    assert ws[0]["chip"] == "Wk 7 \u00b7 rest"                                        # R2b: rule A.10's chip
+    assert ws[1]["sub"] == "Dec 14\u201320" and ws[0]["sub"].startswith("Dec 2\u201313 \u00b7 ")       # A.10
     assert sched["open"] == 1                                                       # after the close: next week
     ctx2 = dict(ctx, fcols={"mode": "this", "join": ctx["wk_dates"][7][0]})
     assert S.build(ctx2)[0]["open"] == 0                                             # before it: this week
@@ -116,7 +117,8 @@ def test_pickups_only_for_the_join_week_count_games_on_empty_slot_days(built):
     src = ctx["ranges"]
     for m in W.MGRS:
         pk = sched["teams"][m]["pickups"]
-        assert pk["w"] == 8 and "joins Mon 12-14" in pk["lead"]
+        assert pk["w"] == 8 and "joins Mon Dec 14" in pk["lead"] and pk["join"] == "Claims join Mon Dec 14"
+        assert pk["chip_light"] == [src.day(m, d).kind == "light" for d in src.empty_days(m, ctx["wk_dates"][8])]
         days = ctx["wk_dates"][8]
         assert pk["total"] == R.rng(*src.team(m, days).empty)
         assert len(pk["chips"]) == int(pk["ndays"]) == len(src.empty_days(m, days))
@@ -128,13 +130,18 @@ def test_pickups_only_for_the_join_week_count_games_on_empty_slot_days(built):
 
 
 def test_the_playoff_and_cup_weeks(built):
+    """R2b (Nick 12-13): week by week under each stage; the stage's own number stays (Stage total)."""
     ctx, sched, _nw = built
     po = sched["teams"]["Marcus"]["playoffs"]
-    assert [c["key"] for c in po["cols"]] == ["semis", "finals", "cup"]
+    assert [s["key"] for s in po["stages"]] == ["semis", "finals", "cup"]
     rl = {r.key: r for r in ctx["range_list"]}
     src = ctx["ranges"]
+    wk = ctx["wk_dates"]
+    cols = [(r.key, w) for r in rl.values() if r.key in ("semis", "finals", "cup") for w in r.weeks]
+    assert [(c["key"], c["w"]) for c in po["cols"]] == cols
     for r in po["rows"]:
-        assert r["cells"] == [str(src.player_games(r["name"], rl[k].days)) for k in ("semis", "finals", "cup")]
+        assert r["cells"] == [str(src.player_games(r["name"], wk[w])) for _k, w in cols]
+    assert po["stage_team"] == [R.rng(*src.team("Marcus", rl[k].days).starts) for k in ("semis", "finals", "cup")]
 
 
 def test_the_words_light_and_overflow_and_no_short_day(built):
@@ -153,7 +160,7 @@ def test_the_pane_renders_with_a_definition_on_every_header(built):
     for th in re.findall(r"<th[^>]*>(.*?)</th>", h, re.S):
         assert "data-colh=" in th
     assert re.search(r'data-swk="8" aria-pressed="true"', h) and re.search(r'data-swk="7" aria-pressed="false"', h)
-    assert "Where pickups would help" in h and "starts for you" not in h
+    assert "Fill the gaps" in h and "starts for you" not in h and "Where pickups would help" not in h
     for k in ("week", "starts", "avg", "rank", "opp"):
         infotips.column("sched", k)
 
@@ -186,7 +193,7 @@ def test_a_playoff_week_says_its_opponent_is_not_set():
         al.bracket_opponents = orig
     assert nw["week"] == 16 and nw["cards"] == [] and nw["unknown"]["text"] == "Opponent set after week 15."
     assert nw["unknown"]["poss"]["cols"] == ["#1", "#2", "#3", "#4"]
-    assert any(r["opp"]["text"] == "Opponent set after week 15" for r in sched["teams"]["Marcus"]["ov"])
+    assert any(r["opp"]["text"] == "Opponent set after Week 15" for r in sched["teams"]["Marcus"]["ov"])
 
 
 def test_after_the_last_week_next_week_is_hidden():

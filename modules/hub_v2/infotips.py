@@ -112,12 +112,22 @@ TIPS = {
     # HC1 T7 and T13: Team > Schedule's Startable games and Players by day
     "startable": ("Startable games",
                   "Games the team can actually start: the daily 10, without players in IL slots or out. Later "
-                  "weeks count pending moves."),
+                  "weeks count pending moves. The badge: your place among the four teams that week; the league "
+                  "average is the four teams'. Empty slots: starting slots no one fills. Light day: 4 or fewer of "
+                  "your players have a game; overflow day: more than 10, so someone sits. Total games: games your "
+                  "players will play. Idle: games by players who sit. Proj. points: your starters' projected "
+                  "points. A green or red tile: better or worse than the league that week (its arrow: above or "
+                  "below the average). The bars: each day's starts, the number on top (amber on a light day); a "
+                  "light block, a start if the Q plays; a red outline, an empty slot; grey over the line, \"+N\" "
+                  "players with a game who sit. ~ an estimated day; \u2020 out tonight on the NBA's injury report. "
+                  "Tap a day for who plays."),        # R2b (rule A.6): the legends of the tiles and the bars
     "players_by_day": ("Players by day",
+                       "A filled dot: he starts. Half filled: he starts if the Q plays. A ring: idle, he has a "
+                       "game and sits. OUT: out; REST: rests; IL: in an IL slot. G: his games; S: his starts. "
                        "A bar between two days: a back-to-back. A boxed cell or ~: a game the NBA hasn't "
                        "scheduled yet. REST: the commissioner's call, a back-to-back's second night. \u2020 out "
                        "tonight on the NBA's injury report. Light day: 4 or fewer players with a game; overflow "
-                       "day: more than 10."),
+                       "day: more than 10. Gold head: a light day; dark: an overflow day."),   # R2b: the symbols
     # HC1 K2: Market > Available's range notes, moved (12-01's Proj FPPG clause included)
     "best_available": ("Best available",
                        "Games he will play in each week of the range, or over the whole range for Rest of season "
@@ -413,6 +423,39 @@ TIPS["trade_ideas"] = ("Trade ideas",
                        "odds, money or next season (keepers and picks). Each is priced like a GM trade, from the "
                        "Monday it would take effect. Ranked for this team, by his team status. Updated nightly; "
                        "an idea whose players moved is dropped. Everyone sees every team's ideas.")
+# R2a (12-14): My team > Front office's cards (hub_v2/front_office, hub_v2/trade_center); the tones' legend
+# moved into Next 3 weeks' tip (rule A.6), and the trade ideas' method into the Trade Center's
+from .tones import LEGEND as _TONE_LEGEND
+TIPS["fo_stand"] = ("Where you stand",
+                    "League Champion: the chance this team finishes first in the regular season (weeks "
+                    "1\u201315). Playoffs: the chance it wins the playoffs (Playoff Champion). Cup: the chance it "
+                    "wins the Cup (Cup Champion). Each change is since this week began. Money: League \u203a Money's expected "
+                    "net, both pots (the regular season and the playoffs), this season.")
+TIPS["fo_moves"] = ("Suggested moves",
+                    "The engine's advice for this team, as Market \u203a Advice prices it: the best move for "
+                    "each goal, Balanced first. The chips: adds left this week, the next window, pending claims. "
+                    "Nothing here is a move until it's made.")
+TIPS["fo_trade"] = ("Trade Center",
+                    "The block: each team's stance, the players it lists (untouchable or on the block) and what "
+                    "it's looking for; a team changes its own by a text to the commissioner or through its GM. "
+                    "Scouting: each other team's status, standing, title odds, the stats it ranks 1st in, where "
+                    "it's short (starts lost over the next 3 weeks), the top-round picks it holds and its adds "
+                    "left this week. Ideas: " + TIPS["trade_ideas"][1])
+TIPS["fo_ranks"] = ("How you rank",
+                    "Team \u203a Stats' rows this season: the number and its rank among the four teams. 1st is "
+                    "green and 4th red when a higher (or lower) number is better; a stat with no better "
+                    "direction ranks most to least.")
+TIPS["fo_weeks"] = ("Next 3 weeks",
+                    "Each week's startable games (a range: the low end counts only sure players), the days with "
+                    "few starts (light), the days with more players than slots (overflow, +N) and the starting "
+                    "slots no one fills. Colours: " + _TONE_LEGEND + ".")
+TIPS["fo_keepers"] = ("Keepers outlook",
+                      "Each player's chance to be one of this team's keepers next season (the keeper watch), "
+                      "best first, with the cut at next season's keeper count.")
+TIPS["my_team"] = ("Whose team is this?",
+                   "My team opens on the team you pick here (the same choice as I\u2019m\u2026 at the top). It's "
+                   "a convenience, not a login: it's remembered in this browser only, and every team can still "
+                   "be opened from the monograms on a team page.")
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
                        "odds. Under it: your chance to win that week, from the same run.")
@@ -758,11 +801,13 @@ COLUMNS = {
                    "projected players first."),
     },
     "splay": {
-        "player": ("Player", "Who is on your roster as it will stand next week; IL slots last."),
-        "semis": ("Semifinals", "Games he will play in weeks 16\u201318, the best-of-3 semifinals (his injury entry "
+        "player": ("Player", "Who is on your roster as it will stand next week; IL slots last. Team startable: "
+                             "the team's startable games each week; Stage total: over the whole stage."),
+        # R2b (Nick 12-13): one column per week under its stage; the weeks are the config's, on the headers
+        "semis": ("Semifinals", "Games he will play in each week of the best-of-3 semifinals (his injury entry "
                                 "and tags applied)."),
-        "finals": ("Finals", "Games he will play in weeks 19\u201321, the final and the third-place series."),
-        "cup": ("Cup", "Games he will play in weeks 22\u201323, the Cup."),
+        "finals": ("Finals", "Games he will play in each week of the final and the third-place series."),
+        "cup": ("Cup", "Games he will play in each week of the Cup."),
     },
     # BX1: the matchup box score's player table and its Absences table
     "box": {

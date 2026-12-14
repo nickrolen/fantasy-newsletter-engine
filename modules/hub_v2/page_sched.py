@@ -5,12 +5,17 @@ rules carry over: every printed value is an engine string through clean();
 no arithmetic; no hex and no px in the CSS; every header opens its
 definition (infotips.COLUMNS "sched", "sgrid", "splay").
 
-    schedule_pane(sp, team)   the team page's Schedule pane: the three-week
-                              table, the week chips (opening on the week a
-                              pickup can still change), each week's tiles,
-                              day-by-day strip (tap a day), "Where pickups
-                              would help" (that week only), the players by
-                              day, and the playoff and Cup weeks
+    schedule_pane(sp, team)   the team page's Schedule pane (R2b, the mock
+                              Nick approved 12-13, screens C and D): the week
+                              chips, each with its startable games, opening on
+                              the week a pickup can still change, and a
+                              Playoffs chip; one week card (the big number,
+                              the rank badge, the league average, the opponent
+                              and the difference, six label-only tiles, the
+                              Preview's day bars: tap a day); Fill the gaps
+                              (that week only); Who plays when (folded); the
+                              Playoffs chip's table, week by week under its
+                              stage
     next_week(nw, teams)      Matchups > Next week (between This week and
                               Last week)
     next_page(card, nw, ...)  a next-week matchup's preview: both teams' day
@@ -20,23 +25,11 @@ definition (infotips.COLUMNS "sched", "sgrid", "splay").
 from __future__ import annotations
 
 from .text import clean, colh, colh_btn
-from .page_grid import grid_html
+from .page_stats import _rk                     # R2b (rule A.8): the one rank badge
 from . import tones
 
 CSS = """
-.v2-sov{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.v2-sov th{font-size:var(--type-meta-size);color:var(--ink-3);font-weight:700;text-align:right;padding:var(--space-4) var(--space-2);border-bottom:var(--hairline) solid var(--line)}
-.v2-sov th:first-child,.v2-sov td:first-child{text-align:left}
-.v2-sov td{padding:var(--space-8) var(--space-2);border-bottom:var(--hairline) solid var(--line-soft);text-align:right;font-weight:700;vertical-align:top}
-.v2-sov td .lh-sub{display:block;font-weight:500}
-.v2-sov .v2-savg{white-space:nowrap}
-.v2-sbig{font-size:var(--type-display-row-size);font-weight:800}
 .v2-sup{color:var(--up)} .v2-sdown{color:var(--down)}
-.v2-stiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-8)}
-.v2-stile{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-8) var(--space-10);min-width:0}
-.v2-stile b{display:block;font-size:var(--type-display-row-size);font-weight:800;color:var(--ink);overflow-wrap:anywhere}
-.v2-stile span{font-size:var(--type-meta-size);color:var(--ink-3);font-weight:600}
-.v2-stile em{display:block;font-style:normal;font-size:var(--type-meta-size);color:var(--ink-2)}
 .v2-strip{display:grid;gap:var(--space-2);align-items:end;grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:stretch;cursor:pointer;min-height:var(--tap-min);min-width:0}
 .v2-sday[aria-pressed="true"] .v2-slab{background:var(--dark);color:var(--ink-on-dark);border-radius:var(--radius-3)}
@@ -81,40 +74,63 @@ button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:colum
 .v2-sd-i{box-shadow:inset 0 0 0 var(--space-2) var(--axis-strong)}
 .v2-sx{color:var(--down);font-weight:800;font-size:var(--type-small-size)}
 .v2-sb2b{position:absolute;left:0;top:50%;width:var(--space-14);margin-left:calc(-1 * var(--space-6));border-top:var(--space-2) solid var(--axis-strong)}
-.v2-spk{display:flex;justify-content:space-between;gap:var(--space-8);padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
-.v2-spk .lh-sub{display:block}
-.v2-snum{text-align:right;white-space:nowrap}
-.v2-snum b{font-size:var(--type-display-row-size);font-weight:800}
 .v2-swpane[hidden]{display:none}
-.v2-nwcard{display:flex;flex-direction:column;gap:var(--space-8)}
 .v2-nwside{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-8);align-items:center}
-.v2-nwnums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6)}
-.v2-nwlook{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-8) var(--space-10)}
-.v2-nwtag{font-size:var(--type-label-size);font-weight:800;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink-3)}
 .v2-nwboth{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-16)}
 @media (min-width:{{bp-mid}}){.v2-nwboth{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .v2-nxnote{font-size:var(--type-meta-size);color:var(--ink-2);margin:0;line-height:var(--type-meta-lh)}
 .v2-nxcard,.v2-nxcard *{text-decoration:none}
-.v2-nx-colh{display:flex;justify-content:flex-end;font-size:var(--type-label-size);font-weight:800;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink-3)}
-.v2-nx-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:var(--space-10)}
-.v2-nx-num{display:flex;flex-direction:column;align-items:flex-end}
-.v2-nx-num .lh-sub{text-align:right}
 .v2-lcard .lh-mrow__name{white-space:normal;overflow:visible;text-overflow:clip}
-.v2-nx-chips{display:flex;flex-wrap:wrap;gap:var(--space-4);padding-left:calc(var(--mono-36) + var(--space-6))}
-.v2-nx-chip{font-size:var(--type-label-size);font-weight:700;color:var(--ink-2);background:var(--surface-subtle);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);white-space:nowrap}
-.v2-nx-more{color:var(--ink-3);background:transparent;box-shadow:inset 0 0 0 var(--hairline) var(--line)}
-.v2-sov .v2-tone,.v2-stile .v2-tone,.v2-nx-num .v2-tone{padding:0 var(--space-2);border-radius:var(--radius-6);white-space:nowrap}
-.v2-stile b .v2-tone{font-size:inherit;font-weight:inherit}
+.v2-sw,.v2-sw-pane{display:flex;flex-direction:column;gap:var(--space-14);min-width:0}
+.v2-sw .lh-sechead{justify-content:flex-start}
+.v2-sw .lh-sechead>.lh-meta{margin-left:auto;text-align:right}
+.v2-wchips{display:flex;gap:var(--space-8);overflow-x:auto;scrollbar-width:none;padding-right:var(--space-24);-webkit-mask-image:linear-gradient(90deg,black 85%,transparent);mask-image:linear-gradient(90deg,black 85%,transparent)}
+button.v2-wchip{all:unset;box-sizing:border-box;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:var(--tap-min);padding:var(--space-6) var(--space-14);border-radius:var(--radius-12);background:var(--surface);border:var(--hairline) solid var(--line);cursor:pointer}
+.v2-wchip span{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3);white-space:nowrap}
+.v2-wchip b{font-family:var(--font-display);font-size:var(--type-display-sm-size);line-height:var(--type-display-sm-lh);font-weight:700;color:var(--ink);white-space:nowrap}
+.v2-wchip[aria-pressed="true"]{background:var(--dark);border-color:var(--dark)}
+.v2-wchip[aria-pressed="true"] span,.v2-wchip[aria-pressed="true"] b{color:var(--ink-on-dark)}
+.v2-wbig{display:flex;justify-content:space-between;align-items:center;gap:var(--space-12)}
+.v2-wbig>span:first-child{display:flex;flex-direction:column}
+.v2-wnum{font-size:var(--type-display-hero-size);line-height:var(--type-display-hero-lh);font-weight:700;color:var(--team)}
+.v2-wcmp{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-4);font-size:var(--type-body-size);color:var(--ink-2);text-align:right;min-width:0}
+.v2-wcmp .v2-ts-rk{margin-left:0}
+.v2-wcmp b{color:var(--ink)}
+.v2-wcmp b.v2-sup{color:var(--up)} .v2-wcmp b.v2-sdown{color:var(--down)}
+.v2-sw .lh-kpi__value .v2-tone{padding:0 var(--space-4);border-radius:var(--radius-6);white-space:nowrap}
+.v2-sw .v2-tone.v2-tone--mid{background:none;color:inherit}
+.v2-sw .lh-tiles3+.lh-tiles3{margin-top:calc(-1 * var(--space-2))}
+.v2-sday[data-today] .v2-slab{color:var(--ink);font-weight:800}
+.v2-gfa{display:flex;justify-content:space-between;align-items:center;gap:var(--space-8);padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
+.v2-gfa .lh-sub{display:block}
+.v2-gfa-n{display:flex;flex-direction:column;align-items:flex-end;text-align:right;white-space:nowrap}
+.v2-gfa-n b{font-family:var(--font-display);font-size:var(--type-display-row-size);line-height:var(--type-display-row-lh);font-weight:700}
+summary.v2-wpw-s{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);min-height:var(--tap-min);font-size:var(--type-meta-size);font-weight:700;color:var(--accent);cursor:pointer;list-style:none}
+summary.v2-wpw-s::-webkit-details-marker{display:none}
+.v2-wpw-chev{transition:transform .15s}
+.v2-wpw[open] .v2-wpw-chev{transform:rotate(90deg)}
+.v2-po th .v2-colh{flex-direction:column;align-items:flex-end;justify-content:center}
+.v2-po th.v2-po-grp .v2-colh{align-items:center}
+.v2-po th small{display:block;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink-2)}
+.v2-po th.v2-po-grp{text-align:center;border-bottom:var(--hairline) solid var(--line)}
+.v2-po thead tr+tr th:first-child{text-align:right;padding-left:var(--space-6)}
+.v2-po .v2-sticky{position:sticky;left:0;background:var(--surface);z-index:1;min-width:calc(var(--tap-min) * 3);max-width:calc(var(--tap-min) * 3)}
+.v2-po th.v2-sticky{background:var(--surface-subtle)}
+.v2-po tr.lh-inactive .v2-sticky{background:var(--row-inactive)}
+.v2-po-nm{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-6);row-gap:var(--space-2)}
+.v2-po tr.v2-po-tot td{font-weight:800}
+.v2-po td.v2-po-stg{text-align:center;font-weight:800;background:var(--surface-subtle)}
 """
 
-TAP_CLASSES = ("v2-sday",)
+TAP_CLASSES = ("v2-sday", "v2-wchip", "v2-wpw-s")
 
 JS = r"""
 // PF1: #/teams/<m>/schedule/<day> (Team > Roster's line): the week holding that
-// day, and its grid cell's tap open (the grid's own detail), scrolled into view
+// day, and its day bar's tap open (R2b: the bars replaced the grid here; the tap
+// shows the grid's own detail), scrolled into view
 window.sdRoute=function(scr,iso){
   if(!iso){return;}var box=scr.querySelector('[data-sched]');if(!box){return;}
-  var c=box.querySelector('[data-swpane] .gd-c[data-gday="'+iso+'"]');if(!c){return;}
+  var c=box.querySelector('[data-swpane] .v2-sday[data-sday="'+iso+'"]');if(!c){return;}
   var pn=c.closest('[data-swpane]'),wk=pn.getAttribute('data-swpane');
   var bs=box.querySelectorAll('[data-swk]');for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-pressed',String(bs[i].getAttribute('data-swk')===wk));}
   var ps=box.querySelectorAll('[data-swpane]');for(var j=0;j<ps.length;j++){ps[j].hidden=ps[j]!==pn;}
@@ -151,48 +167,38 @@ def _toned(t, text: str, base: str = "") -> str:
     return f'<span class="{cls}"{aria}>{clean(text)}{tones.arrow_html(t)}</span>'
 
 
-def _tile_v(x: dict) -> str:
-    """A week tile's value: toned when the tile carries tones (S7), its
-    pieces ("parts") each toned and joined by " / "."""
-    ts_ = x.get("tones")
-    if not ts_:
-        return clean(x["v"])
-    parts = x.get("parts") or [x["v"]]
-    return " / ".join(_toned(t, v) for t, v in zip(ts_, parts))
-
-
-def _nx_days(s: dict) -> str:
-    """Next week's card line under the starts: light and overflow, each
-    toned (S7: both counts shown); before S7's tones, the old line."""
-    t = s.get("tones")
-    if not t:
-        return clean(s.get("days") or "") or "&nbsp;"
-    return (_toned(t["light"], f'{s["light"]} light') + " &middot; "
-            + _toned(t["over"], f'{s["over"]} overflow'))
-
-
-def _strip(days: list, key: str, tcls: str = "") -> str:
-    o = [f'<div class="{tcls}" data-strip="{clean(key)}"><div class="v2-strip" style="--n:{len(days)}">']
+def _strip(days: list, key: str, tcls: str = "", dd: dict = None) -> str:
+    """The day bars (the Preview's, R1; Team > Schedule's since R2b): the number over
+    each bar counts the day's starts (schedule.strip_day's "lab", amber on a light
+    day, a grey "+N" over the idle on an overflow day). Rows of 7 (a 14-day week
+    draws two). dd {iso: {"head", "lines"}}: the tap's detail when the page has a
+    fuller one (Team > Schedule: the grid's, with who plays and the empty seats)."""
+    dd = dd or {}
+    o = [f'<div class="{tcls}" data-strip="{clean(key)}">']
+    for k in range(0, len(days), 7):
+        o.append('<div class="v2-strip" style="--n:7">')
+        for x in days[k:k + 7]:
+            cells = ("".join('<span class="v2-sc v2-sc-s"></span>' for _ in range(x["s"]))
+                     + "".join('<span class="v2-sc v2-sc-q"></span>' for _ in range(x["q"]))
+                     + "".join('<span class="v2-sc v2-sc-e"></span>' for _ in range(x["e"])))
+            if x["off"]:
+                cells = '<span class="v2-soff">no NBA games</span>'
+            over = "".join('<span class="v2-sc v2-sc-i"></span>' for _ in range(min(x["i"], 3)))
+            lab_cls = {"i": " v2-sn-i", "l": " v2-sn-l"}.get(x["lab_k"], "")       # R1: amber on a light day
+            mark = ("~" if x["est"] else "") + ("†" if x["nba"] else "")
+            o.append(f'<button type="button" class="v2-sday" data-sday="{clean(x["iso"])}" aria-pressed="false"'
+                     + (' data-today="1"' if x.get("today") else "")
+                     + f' aria-label="{clean(x["aria"])}"><span class="v2-sn{lab_cls}">{clean(x["lab"])}</span>'
+                     f'<span class="v2-sover">{over}</span><span class="v2-sline"></span>'
+                     f'<span class="v2-sstack">{cells}</span>'
+                     f'<span class="v2-slab">{clean(x["dow"])}<small>{clean(x["d"])}</small></span>'
+                     f'<span class="v2-smark">{clean(mark)}</span></button>')
+        o.append("</div>")
     for x in days:
-        cells = ("".join('<span class="v2-sc v2-sc-s"></span>' for _ in range(x["s"]))
-                 + "".join('<span class="v2-sc v2-sc-q"></span>' for _ in range(x["q"]))
-                 + "".join('<span class="v2-sc v2-sc-e"></span>' for _ in range(x["e"])))
-        if x["off"]:
-            cells = '<span class="v2-soff">no NBA games</span>'
-        over = "".join('<span class="v2-sc v2-sc-i"></span>' for _ in range(min(x["i"], 3)))
-        lab_cls = {"i": " v2-sn-i", "l": " v2-sn-l"}.get(x["lab_k"], "")       # R1: amber on a light day
-        mark = ("~" if x["est"] else "") + ("\u2020" if x["nba"] else "")
-        o.append(f'<button type="button" class="v2-sday" data-sday="{clean(x["iso"])}" aria-pressed="false" '
-                 f'aria-label="{clean(x["aria"])}"><span class="v2-sn{lab_cls}">{clean(x["lab"])}</span>'
-                 f'<span class="v2-sover">{over}</span><span class="v2-sline"></span>'
-                 f'<span class="v2-sstack">{cells}</span>'
-                 f'<span class="v2-slab">{clean(x["dow"])}<small>{clean(x["d"])}</small></span>'
-                 f'<span class="v2-smark">{clean(mark)}</span></button>')
-    o.append("</div>")
-    for x in days:
-        o.append(f'<div class="v2-sdd" data-sdd="{clean(x["iso"])}" hidden><h4>{clean(x["dd"]["head"])}</h4>'
+        d_ = dd.get(x["iso"]) or x["dd"]
+        o.append(f'<div class="v2-sdd" data-sdd="{clean(x["iso"])}" hidden><h4>{clean(d_["head"])}</h4>'
                  + "".join(f'<p><b>{clean(a)}{" (" + clean(n) + ")" if n else ""}:</b> {clean(t)}</p>'
-                           for a, n, t in x["dd"]["lines"]) + "</div>")
+                           for a, n, t in d_["lines"]) + "</div>")
     o.append("</div>")
     return "".join(o)
 
@@ -211,7 +217,7 @@ def _grid(p: dict, pl_link) -> str:
     for h in p["heads"]:
         cls = " ".join(c for c in (("v2-sh-light" if h["kind"] == "light" else "v2-sh-over" if h["kind"] == "over"
                                     else ""), "v2-sh-today" if h["today"] else "") if c)
-        mk = ("~" if h["est"] else "") + ("\u2020" if h["nba"] else "")
+        mk = ("~" if h["est"] else "") + ("†" if h["nba"] else "")
         o.append(f'<th class="{cls}">' + colh_btn("sgrid", "day", f'{clean(h["dow"])}<small>{clean(h["d"])}'
                                                                 f'{clean(mk)}</small>') + "</th>")
     o.append(f'<th>{colh_btn("sgrid", "g", "G")}</th><th>{colh_btn("sgrid", "s", "S")}</th></tr></thead><tbody>')
@@ -236,98 +242,144 @@ def _grid(p: dict, pl_link) -> str:
         o.append(f'<tr{" class=" + chr(34) + "v2-sdim" + chr(34) if r["dim"] else ""}>'
                  f'<td class="v2-sticky">{pl_link(r["name"], r["card"])}<span class="lh-sub">{clean(r["sub"])}</span></td>'
                  + "".join(cells) + f'<td class="v2-stot">{clean(r["g"])}</td><td class="v2-stot">{clean(r["s"])}</td></tr>')
+    # R2b (rule A.6): the symbols' legend moved into Who plays when's InfoTip (players_by_day)
     o.append("</tbody></table></div>")
-    # HC1 T13: the symbols, short; the rest is the players_by_day InfoTip's
-    o.append('<div class="lh-table-note"><span class="v2-sdot v2-sd-s"></span> starts &middot; '
-             '<span class="v2-sdot v2-sd-q"></span> starts if the Q plays &middot; <span class="v2-sdot v2-sd-i"></span> '
-             'idle: has a game and sits &middot; OUT out &middot; REST rests &middot; IL in an IL slot &middot; '
-             '~ estimated game. Gold: light day; dark: overflow day.</div>')
     return "".join(o)
 
 
-def _pickups(pk: dict, pl_link) -> str:
-    o = ['<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Where pickups would help</h2>'
+def _kpi(label: str, value_html: str) -> str:
+    return (f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">{label}</span>'
+            f'<span class="lh-kpi__value">{value_html}</span></span>')
+
+
+def _tile_one(x: dict, i: int = 0) -> str:
+    """One tile's value, toned when it carries tones (S7): a tile with "parts"
+    (Light / overflow) gives part i its own tone."""
+    parts = x.get("parts") or [x["v"]]
+    ts_ = x.get("tones")
+    if not ts_:
+        return clean(parts[i])
+    return _toned(ts_[i], parts[i])
+
+
+def _week_card(w: dict, p: dict, r: dict, t: dict, _i) -> str:
+    """R2b (screen C): one week. The big number is the week's startable games
+    (team colour) with the rank badge, the league average, and the opponent's
+    startable games and the difference (schedule.build's "edge", from the two
+    shown numbers); six tiles, labels only (their meanings are the InfoTip's);
+    the Preview's day bars, the tap showing the grid's detail for that day."""
+    op = p["opp"]
+    tl = {x["k"]: x for x in p["tiles"]}
+    meta = clean(p["sub"]) + (f' &middot; vs {clean(op["text"])}' if op["m"] else "")
+    cmp_ = [_rk(r["rk"], r["rk_tone"]), f'<span>League avg {clean(r["avg"])}</span>']
+    if op["m"]:
+        ed = {"up": ' class="v2-sup"', "down": ' class="v2-sdown"'}.get(r["edge_dir"], "")
+        cmp_.append(f'<span><b>{clean(op["text"])}</b> {clean(r["ostarts"])}'
+                    + (f' &middot; <b{ed}>{clean(r["edge"])}</b>' if r["edge"] else "") + "</span>")
+    else:
+        cmp_.append(f'<span>{clean(op["text"])}</span>')
+    dd = {c["iso"]: c["dd"] for g in p.get("grid") or [] for c in g["cells"]}
+    return ('<section class="lh-card v2-gap8"><div class="lh-sechead">'
+            f'<h2 class="lh-eyebrow">{clean(p["label"])}</h2>{_i("startable")}<span class="lh-meta">{meta}</span></div>'
+            f'<div class="v2-wbig"><span><b class="lh-dsp v2-wnum">{clean(tl["starts"]["v"])}</b>'
+            f'<span class="lh-sub">startable games</span></span><span class="v2-wcmp">{"".join(cmp_)}</span></div>'
+            '<span class="lh-tiles3">' + _kpi("Empty slots", _tile_one(tl["empty"]))
+            + _kpi("Light days", _tile_one(tl["days"], 0)) + _kpi("Overflow", _tile_one(tl["days"], 1)) + "</span>"
+            '<span class="lh-tiles3">' + _kpi("Total games", _tile_one(tl["games"]))
+            + _kpi("Idle", _tile_one(tl["idle"])) + _kpi("Proj. points", _tile_one(tl["pts"])) + "</span>"
+            '<h3 class="lh-label">Day by day</h3>'
+            + _strip(p["strip"], f'{t["slot"]}-{w["w"]}', dd=dd)
+            + '<span class="lh-sub">Tap a day for its lineup.</span></section>')     # HC1 T8
+
+
+def _gaps(pk: dict, pl_link) -> str:
+    """R2b: Fill the gaps (was "Where pickups would help"), shorter: the gap days
+    as chips (amber on a light day), the adds left and when a claim joins as
+    chips, the free agents who play those days, Market in the footer."""
+    days = "".join(f'<span class="v2-bchip{" v2-bchip--light" if lt else ""}">{clean(c)}</span>'
+                   for c, lt in zip(pk["chips"], pk.get("chip_light") or [False] * len(pk["chips"])))
+    more = [pk["adds"], pk["join"]] + ([pk["window"]] if pk.get("now") and pk["window"] else [])
+    o = ['<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Fill the gaps</h2>'
          f'<span class="lh-meta">{clean(pk["head"])}</span></div>',
-         f'<p class="v2-p">{clean(pk["lead"])}</p>',
-         f'<p class="v2-p">Empty slots: <b>{clean(pk["total"])}</b>, on {clean(pk["ndays"])} days:</p>',
-         '<div class="v2-fchips">' + "".join(f'<span class="lh-chip lh-chip--fa">{clean(c)}</span>' for c in pk["chips"])
-         + "</div>",
-         f'<p class="v2-p">{clean(pk["adds"])}. {clean(pk["window"])}</p>',
-         '<h3 class="lh-eyebrow">Free agents with games on those days</h3>']
+         (f'<div class="v2-bchips">{days}</div>' if days else ""),
+         '<div class="v2-bchips">' + "".join(f'<span class="v2-bchip">{clean(x)}</span>' for x in more) + "</div>"]
     for f in pk["fas"]:
-        o.append(f'<div class="v2-spk"><span class="v2-minw">{pl_link(f["name"], f["card"])}'
-                 f'<span class="lh-sub">{clean(f["meta"])}</span><span class="lh-sub">{clean(f["g"])} games that week</span>'
-                 f'</span><span class="v2-snum"><b>{clean(f["n"])}</b><span class="lh-sub">on your empty-slot days</span>'
-                 "</span></div>")
+        o.append(f'<div class="v2-gfa"><span class="v2-minw">{pl_link(f["name"], f["card"])}'
+                 f'<span class="lh-sub">{clean(f["meta"])} &middot; {clean(f["g"])} '
+                 f'{"game" if f["g"] == "1" else "games"}</span></span>'
+                 f'<span class="v2-gfa-n"><b>{clean(f["n"])}</b><span class="lh-sub">on your gap days</span></span></div>')
     if pk["none"]:
         o.append(f'<p class="v2-p">{clean(pk["none"])}</p>')
-    o.append(f'<a class="v2-btn lh-link" href="{clean(pk["href"])}">Market: free agents who play those days &rsaquo;</a>'
-             '<span class="lh-sub">Games on your empty-slot days. For what a pickup is worth, see '
-             'Market &rsaquo; Advice.</span></section>')                     # HC1 T12
+    o.append('<div class="lh-divider v2-mfoot"><span class="v2-note">What a pickup is worth: Advice</span>'
+             f'<a class="lh-link" href="{clean(pk["href"])}">Market &rsaquo;</a></div></section>')   # HC1 T12; rule A.5
     return "".join(o)
+
+
+def _who(p: dict, pl_link, _i) -> str:
+    """R2b: Who plays when, the players-by-day grid, folded until opened."""
+    return ('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Who plays when</h2>'
+            + _i("players_by_day") + f'<span class="lh-meta">{clean(p["nplayers"])} &middot; {clean(p["label"])}</span>'
+            '</div><details class="v2-wpw"><summary class="v2-wpw-s"><span>Open the player-by-day grid</span>'
+            '<span class="v2-wpw-chev" aria-hidden="true">&rsaquo;</span></summary>'
+            + _grid(p, pl_link) + "</details></section>")
 
 
 def _playoffs(po: dict, pl_link) -> str:
+    """R2b (screen D, Nick 12-13): week by week, each week a column under its
+    stage (the config's weeks, schedule.build), a long week flagged with its
+    days; the names pinned while the table scrolls; an IL slot as its own chip
+    (rule A.12); the team's startable per week and per stage."""
     o = ['<section class="lh-card lh-card--flush v2-gap8"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">'
-         'The playoff and Cup weeks</h2><span class="lh-meta">games he will play</span></div>'
-         '<div class="v2-scroll"><table class="lh-table"><thead><tr>'
-         f'<th class="v2-sticky">{colh_btn("splay", "player", "Player")}</th>'
-         + "".join(f'<th>{colh_btn("splay", c["key"], clean(c["label"]) + "<small> " + clean(c["sub"]) + "</small>")}</th>'
-                   for c in po["cols"]) + "</tr></thead><tbody>"]
+         'Playoff and Cup weeks</h2><span class="lh-meta">games he will play</span></div>'
+         '<div class="v2-scroll"><table class="lh-table v2-po"><thead><tr>'
+         f'<th class="v2-sticky" rowspan="2">{colh_btn("splay", "player", "Player")}</th>']
+    for st in po["stages"]:
+        o.append(f'<th class="v2-po-grp" colspan="{int(st["n"])}">{colh_btn("splay", st["key"], clean(st["label"]))}</th>')
+    o.append("</tr><tr>")
+    for c in po["cols"]:
+        o.append("<th>" + colh_btn("splay", c["key"], clean(c["label"])
+                                   + (f"<small>{clean(c['flag'])}</small>" if c["flag"] else "")) + "</th>")
+    o.append("</tr></thead><tbody>")
     for r in po["rows"]:
         o.append(f'<tr{" class=" + chr(34) + "lh-inactive" + chr(34) if r["il"] else ""}><td class="v2-sticky">'
-                 f'{pl_link(r["name"], r["card"])}{"<span class=" + chr(34) + "lh-sub" + chr(34) + ">IL slot</span>" if r["il"] else ""}</td>'
+                 f'<span class="v2-po-nm">{pl_link(r["name"], r["card"])}'
+                 + ('<span class="lh-status lh-status--il">IL</span>' if r["il"] else "") + "</span></td>"
                  + "".join(f"<td>{clean(c)}</td>" for c in r["cells"]) + "</tr>")
-    o.append('<tr><td class="v2-sticky"><b>Team startable</b></td>' + "".join(f"<td><b>{clean(c)}</b></td>" for c in po["team"])
+    o.append('<tr class="v2-po-tot"><td class="v2-sticky"><b>Team startable</b></td>'
+             + "".join(f"<td>{clean(c)}</td>" for c in po["team"]) + "</tr>"
+             '<tr class="v2-po-tot"><td class="v2-sticky"><b>Stage total</b></td>'
+             + "".join(f'<td class="v2-po-stg" colspan="{int(st["n"])}">{clean(v)}</td>'
+                       for st, v in zip(po["stages"], po["stage_team"]))
              + f'</tr></tbody></table></div><div class="lh-table-note">{clean(po["note"])}</div></section>')
     return "".join(o)
 
 
 def schedule_pane(sp: dict, t: dict, pl_link, info=None) -> str:
-    """The Schedule pane of a team page (vm team page "sched2"). info(key,
-    meta): the page's InfoTip (HC1: Startable games, Players by day); None
-    draws the meta alone."""
+    """The Schedule pane of a team page (vm team page "sched2"; R2b, the mock
+    Nick approved 12-13). info(key): the page's InfoTip (startable,
+    players_by_day); None draws none."""
     tm = sp["team"]
+    po = tm["playoffs"]
 
-    def _i(key: str, meta: str) -> str:
-        return info(key, meta) if info else f'<span class="lh-meta">{clean(meta)}</span>'
-    o = [f'<div class="{t["cls"]}" data-sched="1"><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         '<h2 class="lh-eyebrow">Startable games</h2>' + _i("startable", "games that fit your daily 10") + '</div>'
-         f'<div class="v2-scroll"><table class="v2-sov"><thead><tr><th>{colh_btn("sched", "week", "Week")}</th>'
-         f'<th>{colh_btn("sched", "starts", "You")}</th><th>{colh_btn("sched", "avg", "League avg")}</th>'
-         f'<th>{colh_btn("sched", "rank", "Rank")}</th><th>{colh_btn("sched", "opp", "Opponent")}</th></tr></thead><tbody>']
-    for r in tm["ov"]:
-        op = r["opp"]
-        oc = (f'{clean(op["text"])}<span class="lh-sub">{clean(r["ostarts"])}'
-              f'{" &middot; " if r["edge"] else ""}<span class="{ {"up": "v2-sup", "down": "v2-sdown"}.get(r["edge_dir"], "")}">'
-              f'{clean(r["edge"])}</span></span>' if op["m"] else f'<span class="lh-sub">{clean(op["text"])}</span>')
-        o.append(f'<tr><td><b>{clean(r["label"])}</b><span class="lh-sub">{clean(r["sub"])}</span></td>'
-                 f'<td>{_toned(r.get("tone"), r["starts"], "v2-sbig lh-team-text")}'
-                 f'<span class="lh-sub">of {clean(r["games"])} games</span></td>'
-                 f'<td class="v2-savg">{clean(r["avg"])}</td><td>{clean(r["rank"])}</td><td>{oc}</td></tr>')
-    o.append('</tbody></table></div>' + tones.legend_html() + '</section>')   # HC1 T7; S7: the legend, once
-    o.append('<div class="v2-fchips" role="tablist" aria-label="Week">')
-    for i, w in enumerate(sp["weeks"]):
-        o.append(f'<button type="button" class="v2-fchip" data-swk="{w["w"]}" '
-                 f'aria-pressed="{"true" if i == sp["open"] else "false"}">{clean(w["chip"])}</button>')
+    def _i(key: str) -> str:
+        return info(key) if info else ""
+    o = [f'<div class="{t["cls"]} v2-sw" data-sched="1"><div class="v2-wchips" role="tablist" aria-label="Week">']
+    for i, (w, r) in enumerate(zip(sp["weeks"], tm["ov"])):
+        o.append(f'<button type="button" class="v2-wchip" data-swk="{w["w"]}" '
+                 f'aria-pressed="{"true" if i == sp["open"] else "false"}"><span>{clean(w["chip"])}</span>'
+                 f'<b>{clean(r["starts"])}</b></button>')
+    if po is not None:
+        o.append('<button type="button" class="v2-wchip" data-swk="po" aria-pressed="false"><span>Playoffs</span>'
+                 f'<b>{clean(po["chip"])}</b></button>')
     o.append("</div>")
-    for i, (w, p) in enumerate(zip(sp["weeks"], tm["panes"])):
-        op = p["opp"]
-        o.append(f'<div class="v2-swpane" data-swpane="{w["w"]}"{"" if i == sp["open"] else " hidden"}>'
-                 '<section class="lh-card v2-gap8"><div class="lh-sechead">'
-                 f'<h2 class="lh-eyebrow">{clean(p["label"])}</h2><span class="lh-meta">{clean(p["sub"])} &middot; '
-                 f'{"vs " + clean(op["text"]) if op["m"] else clean(op["text"])}</span></div><div class="v2-stiles">'
-                 + "".join(f'<div class="v2-stile"><span>{clean(x["label"])}</span><b>{_tile_v(x)}</b>'
-                           f'<em>{clean(x["ctx"])}</em></div>' for x in p["tiles"])
-                 + '</div><h3 class="lh-eyebrow">Day by day</h3>'
-                 + grid_html(p["grid"], f'{t["slot"]}-{w["w"]}')
-                 + '<span class="lh-sub">Tap a day for its lineup.</span></section>')     # HC1 T8
+    for i, (w, p, r) in enumerate(zip(sp["weeks"], tm["panes"], tm["ov"])):
+        o.append(f'<div class="v2-swpane v2-sw-pane" data-swpane="{w["w"]}"{"" if i == sp["open"] else " hidden"}>'
+                 + _week_card(w, p, r, t, _i))
         if tm["pickups"] is not None and tm["pickups"]["w"] == w["w"]:
-            o.append(_pickups(tm["pickups"], pl_link))
-        o.append('<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Players by day</h2>'
-                 + _i("players_by_day", p["label"]) + f'</div>{_grid(p, pl_link)}</section></div>')    # HC1 T13
-    if tm["playoffs"] is not None:
-        o.append(_playoffs(tm["playoffs"], pl_link))
+            o.append(_gaps(tm["pickups"], pl_link))
+        o.append(_who(p, pl_link, _i) + "</div>")
+    if po is not None:
+        o.append(f'<div class="v2-swpane" data-swpane="po" hidden>{_playoffs(po, pl_link)}</div>')
     o.append("</div>")
     return "".join(o)
 

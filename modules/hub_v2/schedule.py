@@ -23,7 +23,9 @@ week's tiles, and Matchups > Next week's cards. The games grid stays as it is.
               after it)
       "note": the overview's note
       "teams": {manager: {"ov": [row per week], "panes": [pane per week],
-                          "pickups": {...} or None, "playoffs": {...} or None,
+                          "pickups": {...} or None,
+                          "playoffs": {"stages", "cols" (one per week), "rows", "team",
+                                       "stage_team", "chip", "note"} or None (R2b),
                           "fit": Team > Roster's positional-fit line (PF1, hub_v2/fit) or None}}
     }   (teams moves to the side file: data.SIDE_KEYS)
     v2["next_week"] = {...} or None (after the season's last week)
@@ -48,6 +50,7 @@ DOT = "\u00b7"
 DAGGER = "\u2020"
 MINUS = "\u2212"
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 class ScheduleError(RuntimeError):
@@ -59,7 +62,8 @@ def md(d: date) -> str:
 
 
 def dmd(d: date) -> str:
-    return f"{DOW[d.weekday()]} {md(d)}"
+    """A day in text (rule A.10, R2b): "Mon Dec 14"."""
+    return f"{DOW[d.weekday()]} {MON[d.month - 1]} {d.day}"
 
 
 def date_range(d0: date, d1: date) -> str:
@@ -93,11 +97,11 @@ def shown_weeks(week: int, wk_dates: Dict[int, list], today: date) -> List[dict]
         long = len(full) > 7
         if rest:
             label = f"Week {w} {DOT} rest"
-            sub = f"{dmd(days[0])} to {dmd(days[-1])} {DOT} {_plural(len(days), 'day')} left"
-            chip = f"Wk {w} rest"
+            sub = f"{date_range(days[0], days[-1])} {DOT} {_plural(len(days), 'day')} left"
+            chip = f"Wk {w} {DOT} rest"
         else:
             label = f"Week {w}" + (f" {DOT} {len(full)} days" if long else "")
-            sub = f"{dmd(full[0])} to {dmd(full[-1])}"
+            sub = date_range(full[0], full[-1])
             chip = f"Wk {w}" + (f" {DOT} {len(full)} days" if long else "")
         out.append({"w": w, "label": label, "sub": sub, "chip": chip, "long": long, "_days": days,
                     "days": [{"iso": d.isoformat(), "dow": DOW[d.weekday()][0], "d": str(d.day),
@@ -310,6 +314,8 @@ def build(ctx: dict) -> tuple:
 
     teams = {m: {"ov": [], "panes": [], "pickups": None, "playoffs": None} for m in managers}
     tc = tones.config()                                     # S7: the week colours' bands
+    from .players import ordinal
+    from .team_stats_parts import _tone as rank_tone          # R2b (rule A.8): the one rank badge's colour
     for x in weeks:
         days = x["_days"]
         tr = {m: src.team(m, days) for m in managers}
@@ -327,17 +333,19 @@ def build(ctx: dict) -> tuple:
             o = opp[x["w"]].get(m)
             if o is None:
                 after = stage_after(x["w"])
-                otxt = {"m": None, "text": f"Opponent set after week {after}" if after else "No matchup"}
+                otxt = {"m": None, "text": f"Opponent set after Week {after}" if after else "No matchup"}
                 edge, edge_dir, ostarts = "", "", ""
             else:
                 ostarts = rng(*tr[o].starts)
                 e = t.starts[1] - tr[o].starts[1]
                 edge = (f"+{e}" if e > 0 else f"{MINUS}{abs(e)}" if e < 0 else "even") + (" for you" if e else "")
                 edge_dir = "up" if e > 0 else "down" if e < 0 else ""
-                otxt = {"m": o, "text": team_of.get(o, o)}
+                otxt = {"m": o, "text": o}                  # R2b (rule A.2): the manager's first name
+            rk = ordinal(order.index(m) + 1)                # R2b (rule A.8): the rank badge, "1st"
             row = {"label": x["label"], "sub": x["sub"], "starts": tx["starts"], "games": tx["games"],
                    "avg": avg, "rank": f"#{order.index(m) + 1} of {len(managers)}", "opp": otxt,
-                   "ostarts": ostarts, "edge": edge, "edge_dir": edge_dir, "tone": wt["starts"][m]}
+                   "ostarts": ostarts, "edge": edge, "edge_dir": edge_dir, "tone": wt["starts"][m],
+                   "rk": rk, "rk_tone": rank_tone(rk, len(managers)), "chip": x["chip"]}
             teams[m]["ov"].append(row)
             heads, rows = grid_rows(src, m, days, blocks, card_of, info, today, standins)
             teams[m]["panes"].append({
@@ -360,7 +368,8 @@ def build(ctx: dict) -> tuple:
                 # keeps this pane's own lines (strip_day's)
                 "grid": gd.week_view(src, m, gd.days_of([x]), today,
                                      dd_of=lambda d, m=m: strip_day(src, m, d, today, standins)["dd"]),
-                "heads": heads, "rows": rows})
+                "heads": heads, "rows": rows,
+                "nplayers": _plural(len(rows), "player")})          # R2b: Who plays when's meta
     # PF1: Team > Roster's line (hub_v2/fit): starts lost to positions over the grid's own days
     # (every shown week's), the same positional_days the grid's "C empty" marks read; None when
     # nothing is lost. The fix's Market link opens Next 3 weeks when Market has that range.
@@ -389,7 +398,11 @@ def build(ctx: dict) -> tuple:
             left = ctx["adds_left"][m]
             when = ctx["window_text"]
             teams[m]["pickups"] = {
-                "w": J, "head": f"Week {J} only",
+                "w": J, "head": f"Week {J}",
+                # R2b (Fill the gaps): the lead's date as a chip; a light gap day's chip is amber
+                "join": "Pickups play from today" if J == week else f"Claims join {dmd(wk[J][0])}",
+                "now": J == week,                    # the window is open: its closing time shows too
+                "chip_light": [src.day(m, d).kind == "light" for d in ed],
                 "lead": (f"A pickup now plays from today: these are week {J}'s empty slots." if J == week else
                          f"A pickup claimed now joins {dmd(wk[J][0])}: these are week {J}'s empty slots."),   # HC1 T9
                 "total": rng(*tot), "ndays": str(len(ed)), "chips": chips,
@@ -401,23 +414,49 @@ def build(ctx: dict) -> tuple:
                         for g_e, _p, n, r in fits[:4]],
                 "none": "" if fits else "None of Market's free agents has a game on those days.",
                 "href": f"#/market?r=next&fit={m}"}
-    # the playoff and Cup weeks (Nick, 11-21): each player's games, the team's startable
+    # the playoff and Cup weeks (Nick, 11-21; R2b, Nick 12-13: "should separate by actual weeks, not
+    # just semis and finals"): one column per week, grouped under its stage. The stages and their
+    # weeks are the ranges' (ranges.ranges: config postseason_format, the days from the join day);
+    # a week's days are its range's days in that week; a week of more than 7 days says so (its
+    # length read from the week's dates). Each stage's team total is the range's own number.
     rl = [r for r in ctx["range_list"] if r.key in ("semis", "finals", "cup")]
     if rl:
+        from .ranges import stage_weeks_cfg
+        sw = stage_weeks_cfg()
+        stages, cols = [], []
+        for r in rl:
+            n0 = len(cols)
+            for w_ in r.weeks:
+                full = wk.get(w_) or []
+                fs = set(full)
+                ds = [d for d in r.days if d in fs]
+                if not ds:
+                    continue
+                flag = [f"{len(full)} days"] if len(full) > 7 else []
+                if ds[0] != full[0]:
+                    flag.append("rest")
+                cols.append({"key": r.key, "w": w_, "label": f"Wk {w_}", "flag": f" {DOT} ".join(flag),
+                             "_days": ds})
+            stages.append({"key": r.key, "label": r.label, "sub": r.sub, "n": len(cols) - n0, "_days": r.days})
+        stages = [x for x in stages if x["n"]]
         for m in managers:
             names = list(src.next_av.rosters.get(m, []))
             il = src.next_av.il.get(m) or {}
+            by = {q["name"]: q for q in (blocks.get(m) or {}).get("players", [])}
             rows = []
             for n in sorted(names, key=lambda n: (n in il, -float(info[n].get("proj_fppg", 0.0)), n)):
-                p = {q["name"]: q for q in (blocks.get(m) or {}).get("players", [])}.get(n)
+                p = by.get(n)
                 rows.append({"name": n, "card": (p or {}).get("card") or card_of(n), "il": n in il,
-                             "cells": [str(src.player_games(n, r.days)) for r in rl]})
-            tm = [src.team(m, r.days) for r in rl]
+                             "cells": [str(src.player_games(n, c["_days"])) for c in cols]})
             teams[m]["playoffs"] = {
-                "cols": [{"key": r.key, "label": r.label, "sub": r.sub} for r in rl],
-                "rows": rows, "team": [rng(*t.starts) for t in tm],
-                "note": ("Rosters as they stand now; a lot can change. Weeks 16\u201321 count only for the two "
-                         "teams in each series.")}                                   # HC1 T14
+                "stages": [{k: v for k, v in x.items() if not k.startswith("_")} for x in stages],
+                "cols": [{k: v for k, v in c.items() if not k.startswith("_")} for c in cols],
+                "rows": rows, "team": [rng(*src.team(m, c["_days"]).starts) for c in cols],
+                "stage_team": [rng(*src.team(m, x["_days"]).starts) for x in stages],
+                "chip": f"Wk {cols[0]['w']}" + (f"{NDASH}{cols[-1]['w']}" if len(cols) > 1 else ""),
+                "note": ("Rosters as they stand now; a lot can change. Weeks "
+                         f"{sw['semis'][0]}{NDASH}{sw['finals'][1]} count only for the two teams in each "
+                         "series.")}                                   # HC1 T14; R2b: the config's weeks
     sched = {"weeks": [{k: v for k, v in x.items() if not k.startswith("_")} for x in weeks],
              "open": open_i,
              "note": "",                              # HC1 T7: the startable InfoTip says it

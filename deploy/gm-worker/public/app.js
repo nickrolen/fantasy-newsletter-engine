@@ -44,6 +44,7 @@ import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES, offerTable } from "./pricing.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
+import { askFromHash } from "./ask.js";                                         // R2a: the hub's #ask= link
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
 import { draftCardView, draftsSummary, draftsBusy, draftsWaiting } from "./drafts.js";
@@ -380,6 +381,7 @@ async function loadChat(id, onOpen = false, noPoll = false) {
   show("chat");
   setTitle();
   renderAll(lost);
+  takeAsk();                    // R2a: the hub's trade, into the box (never sent)
   if (!noPoll) poll();          // GP1: running pricings, and any that came back while he was away
   mpoll();                      // GM4: his moves' checks and Confirm cards
   opoll();                      // T2: his trade offers
@@ -395,6 +397,7 @@ async function startNew(focus = true) {
   setTitle();
   renderAll();
   if (focus) $("ta").focus({ preventScroll: true });
+  takeAsk();                    // R2a
   poll();
   mpoll();
   opoll();
@@ -418,6 +421,20 @@ async function signOut(message = "") {
 
 // ------------------------------------------------------------ ask
 
+
+// R2a: the hub's "Price it in your GM ›" (#ask=<text>): the text goes into the box ONCE, the first time his chat
+// opens, and the address loses the fragment. Never sent: Send stays his tap (a pricing is one of his day's 3).
+let askTaken = false;
+function takeAsk() {
+  if (askTaken) return;
+  const t = askFromHash(globalThis.location?.hash);
+  if (t === null) return;
+  askTaken = true;
+  $("ta").value = t;
+  setSend();
+  try { globalThis.history?.replaceState(null, "", `${globalThis.location.pathname || ""}${globalThis.location.search || ""}`); }
+  catch { /* the fragment stays; the box is filled once all the same */ }
+}
 
 function setSend() {
   const ta = $("ta");

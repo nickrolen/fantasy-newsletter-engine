@@ -38,13 +38,19 @@ NIGHT = [8, 5, 11, 6, 10, 8, 7]
 NO_GAMES = {date(2026, 11, 26), date(2026, 12, 24)} | {date(2027, 2, 12) + timedelta(days=i) for i in range(6)}
 
 
-def week_dates() -> dict:
+def week_dates(shift: int = 0) -> dict:
+    """{week: [its days]} from config's calendar. shift (R2b): the week numbers
+    moved by `shift`, the dates and every week's length kept: the synthetic hub
+    payload (tests/test_hub_v2.py) calls Wed Dec 2 week 9, while config's
+    calendar calls it week 7, so its Team > Schedule (hub_v2_sched_fixture) runs
+    with SHIFT = 2 to match the week picker's weeks (R1 result s.5). The
+    14-day week stays 14 days, under its shifted number."""
     s = json.loads((ROOT / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
     out = {}
     for w in s["weeks"]:
         a = date.fromisoformat(str(w["start_date"])[:10])
         b = date.fromisoformat(str(w["end_date"])[:10])
-        out[int(w["week"])] = [a + timedelta(days=i) for i in range((b - a).days + 1)]
+        out[int(w["week"]) + int(shift)] = [a + timedelta(days=i) for i in range((b - a).days + 1)]
     return out
 
 
@@ -64,12 +70,13 @@ def nba_schedule(wk: dict, seed: int = 7) -> dict:
     return played
 
 
-def world(today: date = date(2026, 11, 24), seed: int = 11) -> dict:
-    """The league on `today` (default Tue 11-24, week 6, after Monday's close)."""
+def world(today: date = date(2026, 11, 24), seed: int = 11, week_shift: int = 0) -> dict:
+    """The league on `today` (default Tue 11-24, week 6, after Monday's close).
+    week_shift: week_dates' shift (default 0: config's numbers)."""
     from modules.hub_state import Availability
     from modules.hub_v2 import ranges
     rnd = random.Random(seed)
-    wk = week_dates()
+    wk = week_dates(week_shift)
     weeks = {w: (ds[0], ds[-1]) for w, ds in wk.items()}
     week = next(w for w, (a, b) in weeks.items() if a <= today <= b)
     team_dates = nba_schedule(wk)

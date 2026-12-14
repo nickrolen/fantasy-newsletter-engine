@@ -9,7 +9,8 @@
 // scenario: {"old": true (no DecompressionStream), "hash": "#v-roster-X" (the
 // URL's hash at load), "part": true (open the first data-part pane's file),
 // "forget": true (5c: "Forget this phone" asks first, in the page: HUB.forget
-// and window.confirm recorded, never run)}
+// and window.confirm recorded, never run), "viewer": "Marcus" (R2a: the "I'm..." pick stored before the
+// page loads; with it the visible screen is awaited until its lazy part is in: My team's routing)}
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -32,6 +33,7 @@ const dom = new JSDOM(html, {
     if (!sc.old) { w.DecompressionStream = DecompressionStream; }
     w.URL.createObjectURL = () => 'blob:test';
     w.scrollTo = () => {};
+    if (sc.viewer) { try { w.localStorage.setItem('hub.viewer', sc.viewer); } catch (e) { /* no storage: nobody picked */ } }
     w.fetch = (file) => {
       const rel = String(file).replace(/^\.\//, '');
       let buf;
@@ -69,6 +71,11 @@ async function until(fn, ms = 15000) {
     // HUB-C5: the column definitions (fetched right after unlock) and, on the compare screen,
     // Compare's data (its lazy parts) are in before anything is read
     await until(() => !d.querySelector('[data-coldefs]'));
+    if (sc.viewer !== undefined) {               // R2a: My team's page is a lazy part: wait for it
+      await until(() => { const s = d.querySelector('.v2-screen:not([hidden])');
+        return s && (!s.getAttribute('data-screen-part') || s.getAttribute('data-loaded')); });
+      await sleep(100);
+    }
     const cmpScr = d.querySelector('.v2-screen[data-route="compare"]');
     if (cmpScr && !cmpScr.hidden) { await until(() => !d.querySelector('#cmp-rows > .v2-part-load')); }
     const vis = [...d.querySelectorAll('.v2-screen')].filter((s) => !s.hidden).map((s) => s.getAttribute('data-route'));

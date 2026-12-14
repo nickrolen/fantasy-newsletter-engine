@@ -265,7 +265,7 @@ def test_a_missing_input_raises(tmp_path):
 # =============================================================================
 
 def _team_section(h, m="Marcus"):
-    return re.search(rf'data-route="teams/{m}" data-detail="1" hidden>(.*?)</section>\s*(?:<section class="v2-screen"|</main>)',
+    return re.search(rf'data-route="teams/{m}" hidden>(.*?)</section>\s*(?:<section class="v2-screen"|</main>)',
                      h, re.S).group(1)
 
 
@@ -659,7 +659,7 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
     for m in v2["teams"]:
         sec = _team_section(h, m)
         assert len(re.findall(r'data-dgroup="', sec)) == len(rc["groups"])
-        assert "gd-c" in sec and "data-swk=" in sec                   # 5d2: Team > Schedule (AR1: the grid, the weeks)
+        assert "v2-sday" in sec and "data-swk=" in sec                # 5d2: Team > Schedule (R2b: the day bars, the weeks)
     assert ("v2-ev-hit" in h) == any(pt.get("event") for mu in v2["matchups"] for pt in mu["win"]["points"])
     if v2["last"]:
         assert 'data-section="last"' in h

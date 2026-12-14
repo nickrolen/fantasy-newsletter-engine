@@ -41,6 +41,9 @@ const HEAD_MOVE = /^\s*([A-Za-z][A-Za-z .'-]*?)\s+move\s*:\s*([\s\S]*)$/i;     /
 const HEAD_BLOCK = /^\s*block\s*:\s*([\s\S]*)$/i;                             // phone_entries.RE_BLOCK
 const HEAD_ANY = /^\s*([A-Za-z][A-Za-z .'-]*?)\s*:\s*([\s\S]*)$/;
 const BODY_RE = /^[\p{L}\p{M}0-9 .,'’+\-]+$/u;
+// R2a: "looking for <what he wants>" (or "looking for clear"): a short line as he typed it, any printable
+// characters but the tag brackets; its length and everything else are the engine's (trade_block.LOOK_MAX)
+const LOOK_RE = /^looking for \S[^\u0000-\u001f\u007f<>]*$/iu;
 
 // His move as the check job will check it. The manager is the session's, never the model's.
 export function normMove(managers, m, text) {
@@ -57,7 +60,7 @@ export function normMove(managers, m, text) {
     if (!who) throw new MoveRefused(`a trade-block change starts "Block: ${m} ..."`);
     if (who !== m) throw new MoveRefused(`only ${m}'s own trade block can be changed here`);
     const body = rest.slice(who.length).trim().replace(/\s+/g, " ");
-    if (!body || !BODY_RE.test(body)) throw new MoveRefused("that isn't the trade block's grammar");
+    if (!body || !(BODY_RE.test(body) || LOOK_RE.test(body))) throw new MoveRefused("that isn't the trade block's grammar");
     return { kind: "block", text: `Block: ${m} ${body}` };
   }
   if ((b = HEAD_MOVE.exec(t))) {
@@ -163,7 +166,8 @@ export const MOVE_DEF = {
       + "IL+Paolo Banchero\" (the claim joins and Banchero goes to an open IL slot at the window), \"-Marcus Smart\" "
       + "(a drop on its own), \"IL+Paolo Banchero\" or \"IL-Paolo Banchero -Marcus Smart\" (next window's IL plan), "
       + "or \"Block: <his name> on the block X\" / \"untouchable X\" / \"remove X\" / \"buying\" / \"selling\" / "
-      + "\"neutral\" / \"clear\" for his trade block." },
+      + "\"neutral\" / \"looking for <what he wants, in his words, at most 80 characters>\" / \"looking for clear\" / "
+      + "\"clear\" for his trade block." },
     why: { type: "string", description: "One sentence: what he asked for (for the record)." } },
   required: ["move", "why"] },
 };

@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, List, Optional
 
-TABS = [("home", "Home"), ("matchups", "Matchups"), ("teams", "Teams"), ("players", "Players"),
+TABS = [("home", "Home"), ("matchups", "Matchups"), ("teams", "My team"), ("players", "Players"),   # R2a: My team
         ("market", "Market"), ("league", "League")]
 PLACEHOLDER = "Coming in the new hub."
 # preview only: where each placeholder's content lives on the current page

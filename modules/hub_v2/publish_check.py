@@ -167,7 +167,8 @@ def routes(page: str) -> dict:
                 else "player"
         if parts[0] == "manager" and len(parts) > 2:       # MC2: #/manager/<name>/<tab> is his card's screen
             want = "/".join(parts[:2])
-        if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front", "schedule"):   # TS2, FO1, PF1:
+        if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front", "schedule",   # TS2, FO1, PF1,
+                                                                    "roster", "keepers", "moves"):  # R2a:
             # a team page's tab (PF1: Schedule on a day, from Team > Roster's line)
             want = "/".join(parts[:2])
         if parts[0] == "market" and len(parts) > 1 and parts[1] == "advice":   # AR1: Market > Advice, a team, a goal

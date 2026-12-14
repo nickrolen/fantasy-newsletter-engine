@@ -209,6 +209,8 @@ def describe_block(ch: dict) -> dict:
         body = f"trade block: {ch['mode']}"
     elif ch["action"] == "clear":
         body = "trade block: clear"
+    elif ch["action"] == "looking":                      # R2a: his "looking for" line, or its clear
+        body = f"trade block: looking for {ch['text']}" if ch.get("text") else "trade block: looking for clear"
     else:
         body = f"trade block: {BLOCK_TEXT[ch['action']]} {', '.join(ch['players'])}"
     return {"body": body, "what": "now", "when": "his trade block · changes now · no add used"}
@@ -423,7 +425,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
             ch = tb.apply(base, p, issue=None, created_at=at, now=now, by=f"GM #{code}")
             d = describe_block(ch)
             return {**out, "verdict": "applied", "post": post_text(post_body(m, d), code, at),
-                    "cause_block": True, "block": {"action": ch["action"], "players": ch["players"]}}
+                    "cause_block": True, "block": {"action": ch["action"], "players": ch["players"],
+                                                   "text": ch.get("text")}}
         done = next((e for e in ml.entries(ml.read_rows(base)) if e.get("gm") == code), None)
         if done is not None:
             return {**out, "verdict": "already", "entry_id": done["id"]}

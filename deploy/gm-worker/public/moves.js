@@ -22,7 +22,7 @@ export function moveBody(text) {
   const t = String(text || "").trim();
   let m;
   if ((m = QUEUE_HEAD.exec(t))) return m[1] ? `Cancel queued move ${t.slice(m[0].length).trim()}` : t.slice(m[0].length);   // G3c
-  if ((m = /^\s*block\s*:\s*[A-Za-z][A-Za-z .'-]*?\s+(untouchable|on the block|remove|buying|selling|neutral|clear)\b\s*(.*)$/i.exec(t))) {
+  if ((m = /^\s*block\s*:\s*[A-Za-z][A-Za-z .'-]*?\s+(untouchable|on the block|remove|buying|selling|neutral|looking for|clear)\b\s*(.*)$/i.exec(t))) {   // R2a: looking for
     return `Trade block: ${m[1].toLowerCase()}${m[2] ? ` ${m[2]}` : ""}`;
   }
   return t.replace(/^\s*[A-Za-z][A-Za-z .'-]*?\s+move\s*:\s*/i, "");

@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from urllib.parse import quote
 
 from .text import clean, colh, colh_btn
 from .infotips import tip
@@ -928,6 +929,23 @@ def viewer_css(managers: list) -> str:
                       f'#hub[data-viewer="{m}"] .v2-wc-fav[data-wc-of*="|{m}|"]{{display:none}}' for m in managers))
 
 
+def _my_team(vm: dict, ids: "_Ids") -> str:
+    """R2a (the mock's screen E): "Whose team is this?" -- each team a row (mark, team, manager and record) that
+    picks him as the viewer (data-me-pick: the "I'm..." choice) and opens his page."""
+    o = ['<section class="v2-screen" data-route="teams" hidden><div class="v2-stack"><section class="lh-card" '
+         'data-section="my-team"><div class="lh-sechead v2-sechead-l"><h2 class="lh-eyebrow">Whose team is this?</h2>'
+         f'{_info(ids, "my_team")}</div>']
+    for tp in vm["team_pages"]:
+        t = tp["team"]
+        o.append(f'<button type="button" class="v2-mt-pick v2-tap {t["cls"]}" data-me-pick="{clean(t["manager"])}" '
+                 f'data-mt-go="1" data-mono="{clean(t["mono"])}" data-cls="{clean(t["cls"])}" aria-pressed="false">'
+                 f'{_mono(t)}<span class="v2-minw"><span class="lh-mrow__name">{clean(t["team"])}</span>'
+                 f'<span class="lh-sub">{clean(t["manager"])} &middot; {clean(tp["record"])}</span></span>'
+                 '<span class="v2-details" aria-hidden="true">&rsaquo;</span></button>')
+    o.append('<p class="lh-meta">Pick yours once; this phone remembers it.</p></section></div></section>')
+    return "".join(o)
+
+
 def _team_card(tp: dict, odds_label: str) -> str:
     t = tp["team"]
     tiles = [("Record", tp["record"]), (odds_label, tp["odds"]), ("Adds left", tp["adds_left"]),
@@ -1178,21 +1196,41 @@ def _keepers(tp: dict, ids: _Ids) -> str:
     return "".join(o)
 
 
+# R2a (Nick 12-13): My team's tabs, Front office first, as a scrolling row (front_office.PAGE_CSS)
+TEAM_TABS = [("front", "Front office"), ("roster", "Roster"), ("schedule", "Schedule"), ("stats", "Stats"),
+             ("keepers", "Keepers"), ("moves", "Moves")]
+
+
+def _others(tp: dict, vm: dict) -> str:
+    """R2a: the other teams as monograms in the team header; each opens that team's page on the same tab
+    (the script keeps the segment: seen['team'])."""
+    o = ['<div class="v2-others"><span class="lh-label">Other teams</span><span>']
+    for t in vm["teams"]:
+        if t["manager"] == tp["m"]:
+            continue
+        o.append(f'<a class="v2-oteam v2-tap" href="#/teams/{clean(quote(t["manager"], safe=""))}" '
+                 f'aria-label="{clean(t["team"])}, {clean(t["manager"])}">{_mono(t, "28")}</a>')
+    o.append("</span></div>")
+    return "".join(o)
+
+
 def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
+    """R2a: My team's page. A tab root (the hub's header shows, no back bar): it opens on Front office; the
+    other teams are the header's monograms."""
     t = tp["team"]
     k = tp["kpi"]
-    o = [f'<section class="v2-screen" data-route="{clean(tp["route"])}" data-detail="1" hidden>',
-         _topbar("#/teams", "Teams", vm["age"]),
+    o = [f'<section class="v2-screen" data-route="{clean(tp["route"])}" hidden>',
          f'<div class="v2-hdr-team">{_mono(t, "72")}<div class="v2-minw"><h1 class="v2-hdr-name">{clean(t["team"])}</h1>'
          + (f'<span class="lh-meta">{pmg.mlink(tp["m"])} &middot; {clean(tp["msub"])}</span>' if tp.get("msub") is not None
             else f'<span class="lh-meta">{clean(tp["sub"])}</span>')
          + _status_line(tp["status"], ids)                                     # V5: his team status
+         + _others(tp, vm)                                                     # R2a: the other teams
          + '</div></div><div class="v2-stack">',
-         _seg("team", [("roster", "Roster"), ("schedule", "Schedule"), ("moves", "Moves"), ("keepers", "Keepers"),
-                       ("stats", "Stats"),                      # TS2: Team > Stats (page_stats)
-                       ("front", "Front office")])]             # FO1: Teams > Front office (front_office)
+         _seg("team", TEAM_TABS)]
+    # front office (FO1; R2a: the first tab): the part's ref (published) or template (preview)
+    o.append(pfo.pane(tp, vm["mode"], first=True))
     # roster
-    o.append('<div class="v2-pane" data-pane-of="roster"><div class="v2-cols"><div class="v2-col"><div class="lh-kpis">'
+    o.append('<div class="v2-pane" data-pane-of="roster" hidden><div class="v2-cols"><div class="v2-col"><div class="lh-kpis">'
              + _kpi(k["odds"], t, ids, "odds", _spark(tp["spark"], tp["spark_aria"]))
              + _kpi(k["win"], t, ids, "win") + _kpi(k["pf"], t, ids, "pf") + _kpi(k["adds"], t, ids, "adds")
              + "</div>" + _keepers(tp, ids) + '</div><div class="v2-col">' + _roster(tp, ids) + "</div></div></div>")
@@ -1228,8 +1266,6 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
     o.append('</tbody></table></section></div>')                        # HC1 T16: in the keep InfoTip
     # stats (TS2): the frame's ref (published) or template (preview), opened on the tab's first show
     o.append(pst.pane(tp, vm["mode"]))
-    # front office (FO1): the part's ref (published) or template (preview), opened on the segment's first show
-    o.append(pfo.pane(tp, vm["mode"]))
     o.append("</div></section>")
     return "".join(o)
 
@@ -1533,12 +1569,9 @@ def render(vm: dict, *, cards: dict = None) -> str:
                                     _topbar("#/matchups", "Matchups", vm["age"]), _info(ids, "next_week")), vm))
 
     # ---------------------------------------------------------------- teams
-    o.append('<section class="v2-screen" data-route="teams" hidden><div class="v2-stack"><section class="v2-sec">'
-             '<div class="lh-sechead"><h2 class="lh-eyebrow">Teams</h2>'
-             # FO1 (decision 3): the "I'm..." team's Front office, shown once a team is picked
-             '<a class="lh-link v2-tap" id="fo-mine" href="#/teams" hidden>Your front office &rsaquo;</a>'
-             '</div><div class="v2-teamgrid">'
-             + "".join(_team_card(tp, vm["odds_label"]) for tp in vm["team_pages"]) + "</div></section></div></section>")
+    # R2a: My team. With a team picked the script opens his team's page on Front office (#/teams ->
+    # #/teams/<m>/front); with nobody picked, this list: a row picks (the same choice as "I'm...") and opens it
+    o.append(_my_team(vm, ids))
     for tp in vm["team_pages"]:
         o.append(_lazy(_team_page(tp, vm, ids), vm))
 
@@ -1722,7 +1755,9 @@ document.addEventListener('click',function(e){
     t.setAttribute('aria-expanded',String(open));return;}
   t=e.target.closest('[data-me-pick]');
   if(t){setViewer(t.getAttribute('data-me-pick'));document.getElementById('me-sheet').hidden=true;
-    var b2=document.getElementById('me-btn');if(b2){b2.setAttribute('aria-expanded','false');}}
+    var b2=document.getElementById('me-btn');if(b2){b2.setAttribute('aria-expanded','false');}
+    // R2a: My team's list (or the header's pick while it shows) opens the picked team
+    if(VIEWER&&(t.hasAttribute('data-mt-go')||/^#?\/?teams\/?$/.test(location.hash))){route();}}
 });
 var seen={};                       // segmented-tab choice per kind, for the session
 // 5c: A TAP REACHES WHAT IS DRAWN. A tap that reached a .v2-tap through its
@@ -1810,7 +1845,9 @@ function legacy(){                // 5a: the current hub's #v-... links land on 
   else if((m=/^v-mu(\d+)-(\d+)-(sum|win|flow)$/.exec(h))){to='matchups/w'+m[1]+'-'+m[2];sg='matchup';
     pn={sum:'summary',win:'win',flow:'flow'}[m[3]];}
   if(to===null){return;}
-  if(sg&&document.querySelector('.lh-seg[data-seg="'+sg+'"] [data-pane="'+pn+'"]')){seen[sg]=pn;
+  // 12-14: since R1 this week's matchup pages are lazy parts, so their tabs aren't in the page yet: a
+  // matchup's three panes are known, and the screen's route() after its part opens shows the one asked for
+  if(sg&&(sg==='matchup'||document.querySelector('.lh-seg[data-seg="'+sg+'"] [data-pane="'+pn+'"]'))){seen[sg]=pn;
     if(sg==='matchup'){seen['lastmu']=pn;}}
   try{history.replaceState(null,'','#/'+to);}catch(e){location.hash='#/'+to;}
 }
@@ -1835,6 +1872,13 @@ function route(){
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='stats'){want='teams/'+decodeURIComponent(parts[1]);dyn='tstats';seen['team']='stats';}
   // FO1: #/teams/<m>/front -- the team page, its Front office
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='front'){want='teams/'+decodeURIComponent(parts[1]);seen['team']='front';}
+  // R2a: #/teams/<m>/roster|keepers|moves -- the team page on that tab (the Front office cards' footers)
+  if(parts[0]==='teams'&&parts[1]&&/^(roster|keepers|moves)$/.test(parts[2]||'')){
+    want='teams/'+decodeURIComponent(parts[1]);seen['team']=parts[2];}
+  // R2a: My team. #/teams with a team picked opens his page on Front office; nobody picked, the list
+  if(r==='teams'&&VIEWER&&document.querySelector('.v2-screen[data-route="teams/'+VIEWER+'"]')){
+    try{history.replaceState(null,'','#/teams/'+encodeURIComponent(VIEWER)+'/front');}catch(e){}
+    want='teams/'+VIEWER;seen['team']='front';}
   // PF1: #/teams/<m>/schedule[/<day>] -- the team page, its Schedule, that day's tap open (Roster's line)
   if(parts[0]==='teams'&&parts[1]&&parts[2]==='schedule'){want='teams/'+decodeURIComponent(parts[1]);dyn='tsched';
     seen['team']='schedule';}

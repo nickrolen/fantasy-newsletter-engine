@@ -133,13 +133,13 @@ def test_the_races_are_the_odds_their_change_and_the_seed(syn):
         rs = {r["key"]: r for r in _model(p, m)["races"]}
         assert [r["label"] for r in _model(p, m)["races"]] == ["League Champion", "Playoff Champion", "Cup Champion"]
         o = inp["odds"][m]
-        for k in ("title", "playoff", "cup"):
-            assert rs[k]["value"] == f"{o[k]:.1f}%"
-            assert rs[k]["delta"] == fo._delta(o["change"][k])[0]
+        for k in ("title", "playoff", "cup"):                                 # R2a (rule A.1): R1's formatters
+            assert rs[k]["value"] == v2data.pct0(o[k])
+            assert rs[k]["delta"] == (v2data.pct_move(o["change"][k])[0] if o["change"][k] is not None else "—")
             assert rs[k]["spark"] is not None
         assert rs["cup"]["sub"] == f"{inp['seeds'][m]} now"
-        for k in ("title", "playoff", "cup"):                                 # FO2: "▲ 1.2 this week"
-            assert rs[k]["change"] == ("" if rs[k]["dir"] == "none" else rs[k]["delta"] + " this week")
+        for k in ("title", "playoff", "cup"):                                 # FO2: "▲ 1 this week"
+            assert rs[k]["change"] == ("" if rs[k]["dir"] in ("none", "flat") else rs[k]["delta"] + " this week")
         tr = _model(p, m)["trend"]                                            # FO2: the same six rows
         rows = [h for h in o["by_week"] if h.get("title") is not None]
         vals = [h["title"] for h in rows]
@@ -301,12 +301,15 @@ def test_any_team_renders_the_same_cards_in_decision_ones_order(syn):
     p, vm, parts = syn
     for m in FF.MGRS:
         h = parts[m]
-        assert re.findall(r'data-fo-card="(\w+)"', h) == ["races", "ranks", "chart", "next", "moves_advice",
-                                                         "weeks", "keepers", "trades", "others"]     # FO2's order
+        assert re.findall(r'data-fo-card="(\w+)"', h) == ["stand", "moves", "trade", "chart", "ranks", "weeks",
+                                                         "keepers"]                           # R2a's order
         assert "v2-fo-status" not in h                                              # the old status sentence went
-        others = re.findall(r'href="#/teams/([^"/]+)/front"', h)
+        # R2a: the other teams are the team header's monograms (page._others), not a footer row
+        scr = re.search(rf'<section class="v2-screen" data-route="teams/{m}".*?</section>\n', page.render(vm),
+                        re.S).group(0)
+        others = re.findall(r'class="v2-oteam v2-tap" href="#/teams/([^"/]+)"', scr)
         assert sorted(others) == sorted(x for x in FF.MGRS if x != m)              # the switcher: the other three
-        # the GM chat (FO2): a link in Moves & Advice to its own address (config hub.gm_chat_url), no card
+        # the GM chat (FO2): a link in Suggested moves to its own address (config hub.gm_chat_url), no card
         assert re.findall(r'<a class="v2-fo-ask v2-tap" data-m="[^"]+" href="([^"]+)"', h) == [vm["gm_url"]]
         assert 'data-fo-card="gm"' not in h and "Your GM" not in PC.visible_text(h)
         assert vm["gm_url"] == v2data.gm_chat_url() and vm["gm_url"].startswith("https://")
@@ -335,19 +338,24 @@ def test_gm_chat_url_takes_https_only():
             v2data.gm_chat_url({"hub": {"gm_chat_url": bad}})
 
 
-def test_the_team_page_has_the_segment_last_and_the_pane_opens_its_part(syn):
+def test_the_team_page_opens_on_front_office_and_the_pane_opens_its_part(syn):
+    """R2a (Nick 12-13: "yes front office is good"): Front office is the first tab, shown when the page opens;
+    the pane is still a template ref (published: a part), nothing inline."""
     p, vm, _ = syn
     h = page.render(vm)
     for m in FF.MGRS:
         scr = re.search(rf'<section class="v2-screen" data-route="teams/{m}".*?</section>\n', h, re.S).group(0)
         seg = re.search(r'data-seg="team">(.*?)</div>', scr).group(1)
-        assert re.findall(r'data-pane="(\w+)"', seg)[-1] == "front" and ">Front office<" in seg
-        pane = re.search(r'data-pane-of="front".*', scr, re.S).group(0)
-        assert f'data-fo="v2-fo-{m}"' in pane and "data-fo-card" not in pane      # a template ref, nothing inline
+        assert re.findall(r'data-pane="(\w+)"', seg) == ["front", "roster", "schedule", "stats", "keepers", "moves"]
+        assert re.search(r'data-pane="front" aria-selected="true">Front office<', seg)
+        pane = re.search(r'<div class="v2-pane" data-pane-of="front"([^>]*)>(.*)', scr, re.S)
+        assert "hidden" not in pane.group(1)                                     # shown when the page opens
+        assert f'data-fo="v2-fo-{m}"' in pane.group(2) and "data-fo-card" not in pane.group(2)
+        assert re.search(r'data-pane-of="roster" hidden', scr)
         assert f'<template id="v2-fo-{m}">' in h
-    # the "I'm..." default: one link on Teams, pointed at the viewer's team by the script
-    assert h.count('id="fo-mine"') == 1
-    assert "'#/teams/'+encodeURIComponent(v)+'/front'" in h and "parts[2]==='front'" in h
+    # R2a: My team replaces FO1's "Your front office" link: #/teams opens the viewer's team on Front office
+    assert 'id="fo-mine"' not in h
+    assert "'#/teams/'+encodeURIComponent(VIEWER)+'/front'" in h and "parts[2]==='front'" in h
 
 
 def test_a_failed_or_missing_front_office_says_so(syn):

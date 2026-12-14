@@ -113,7 +113,7 @@ DELETED = {
 }
 
 # the eight new InfoTips and where each is drawn (the heading it sits beside)
-NEW_TIPS = {"games_grid": "Games grid", "startable": "Startable games", "players_by_day": "Players by day",
+NEW_TIPS = {"games_grid": "Games grid", "startable": "Week ", "players_by_day": "Who plays when",   # R2b
             "best_available": "Best available", "alltime": "All-time standings", "trophy_case": "Trophy case",
             "draft": " draft", "potw": "Player of the Week"}
 

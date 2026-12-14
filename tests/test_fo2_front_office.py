@@ -4,7 +4,9 @@ made-up league, tests/hub_v2_front_fixture.py). The numbers-equal-their-source
 tests stay in tests/test_fo1_front_office.py; this file covers what FO2 adds:
 the card order, the pills, the Next move card (Market > Advice's own strings),
 the GM link (own team's viewer only), the tiles, the footer row, the ladder,
-the text rule, fonts, taps and the parts' sizes."""
+the text rule, fonts, taps and the parts' sizes. R2a (12-14) moved the cards
+into the batch-2 mock's order (Where you stand, Suggested moves, the Trade
+Center, ...): these tests follow it; tests/test_r2a_my_team.py covers the rest."""
 
 import html as _html
 import json
@@ -39,13 +41,13 @@ def _card(h, key):
 
 # ---------------------------------------------------------------- the order
 
-def test_the_cards_run_in_fo2s_order_and_next_move_sits_just_above_moves(syn):
+def test_the_cards_run_in_r2as_order_and_the_suggested_moves_card_holds_the_best_move(syn):
     _p, _vm, parts = syn
     for m, h in parts.items():
         cards = re.findall(r'data-fo-card="(\w+)"', h)
-        assert cards == ["races", "ranks", "chart", "next", "moves_advice", "weeks", "keepers", "trades", "others"]
-        assert cards.index("next") + 1 == cards.index("moves_advice")
-        assert 'data-fo-card="races"' in h.split('data-section="front">', 1)[1][:80]   # the hero is the first card
+        assert cards == ["stand", "moves", "trade", "chart", "ranks", "weeks", "keepers"]
+        assert 'data-fo-card="stand"' in h.split('data-section="front">', 1)[1][:120]   # Where you stand is first
+        assert 'data-fo-part="next"' in _card(h, "moves")                      # FO2's Next move, inside it
 
 
 # ---------------------------------------------------------------- the races (the hero)
@@ -57,28 +59,30 @@ def test_the_pills_are_the_old_status_sentences_parts(syn):
         sp = fo.status_parts(inp, m)
         want = [sp["rank"]] + [x[:1].upper() + x[1:] for x in (sp["gb"], sp["series"]) if x]
         assert [x["t"] for x in _model(p, m)["pills"]] == want
-        pills = re.findall(r'<span class="v2-fo-pill[^"]*">([^<]*)</span>', _card(parts[m], "races"))
+        pills = re.findall(r'<span class="v2-fo-pill[^"]*">([^<]*)</span>', _card(parts[m], "stand"))
         assert [_html.unescape(x) for x in pills] == want
         assert 'class="v2-fo-pill v2-fo-pill--rank">' + sp["rank"] in parts[m]
 
 
-def test_the_hero_is_league_champion_big_and_playoff_and_cup_under_it(syn):
+def test_the_hero_is_league_champion_big_and_playoffs_cup_and_money_tiles_under_it(syn):
     p, _vm, parts = syn
     for m in FF.MGRS:
         rs = {r["key"]: r for r in _model(p, m)["races"]}
-        c = _card(parts[m], "races")
-        assert re.search(r'<b class="v2-fo-big">([^<]*)</b>', c).group(1) == rs["title"]["value"]
-        assert "League Champion" in c and "Playoff Champion" in c and "Cup Champion" in c
-        assert ">Champion<" not in c                                     # never a bare "champion"
-        mids = re.findall(r'<b class="v2-fo-mid">([^<]*)</b>', c)
-        assert mids == [rs["playoff"]["value"], rs["cup"]["value"]]
-        for k in ("title", "playoff", "cup"):
+        c = _card(parts[m], "stand")
+        assert re.search(r'<b class="v2-fo-big"[^>]*>([^<]*)</b>', c).group(1) == rs["title"]["value"]
+        assert "League Champion" in c and ">Champion<" not in c                 # never a bare "champion"
+        tiles = re.findall(r'<span class="lh-label">([^<]*)</span><span class="lh-kpi__value">([^<]*)</span>', c)
+        assert tiles == [("Playoffs", rs["playoff"]["value"]), ("Cup", rs["cup"]["value"]),
+                         ("Money", _model(p, m)["money"]["value"])]
+        for k in ("title", "playoff", "cup"):                                   # rule A.1: whole percents
+            assert re.fullmatch(r"\d+%|<1%|>99%|—", rs[k]["value"]), rs[k]["value"]
             if rs[k]["change"]:
-                assert _html.escape(rs[k]["change"], quote=False) in c
+                assert _html.escape(rs[k]["delta"], quote=False) in c
         if rs["cup"]["sub"]:
             assert rs["cup"]["sub"] in c
         tr = _model(p, m)["trend"]
         assert f'points="{tr["spark"]["points"]}"' in c and tr["from"] in c and tr["to"] in c
+        assert 'href="#/league/standings"' in c.split("v2-mfoot", 1)[1]          # the footer: League >
 
 
 def test_no_history_rows_no_trend_and_no_change():
@@ -89,8 +93,8 @@ def test_no_history_rows_no_trend_and_no_change():
     md = _model(p)
     assert md["trend"] is None and all(r["change"] == "" for r in md["races"])
     vm = view.build(p, mode="preview", now=H.GEN + timedelta(hours=2))
-    c = _card(fo.parts_html(vm)["Marcus"], "races")
-    assert "v2-fo-trend" not in c and "this week" not in c
+    c = _card(fo.parts_html(vm)["Marcus"], "stand")
+    assert "v2-fo-trend" not in c and "v2-fo-delta" not in c and "this week</span>" not in c   # (the tip says "this week")
 
 
 # ---------------------------------------------------------------- how you rank: the ladder
@@ -104,21 +108,21 @@ def test_the_ladder_step_is_read_off_team_stats_rank_text():
             fo._ladder_pos(bad, 4)
 
 
-def test_each_rank_has_a_four_step_ladder_with_its_own_step_filled_and_stats_tone(syn):
+def test_each_rank_is_one_badge_in_team_stats_tone(syn):
+    """R2a (rule A.8): one rank badge, green for 1st and red for 4th (Team > Stats' tones); the ladder went
+    (the badge says the same)."""
     p, _vm, parts = syn
     for m in FF.MGRS:
         c = _card(parts[m], "ranks")
         rows = _model(p, m)["ranks"]["rows"]
-        ladders = re.findall(r'<span class="v2-fo-ladder"[^>]*>(.*?)</span>', c)
-        assert len(ladders) == len(rows)
-        for r, lad in zip(rows, ladders):
-            steps = re.findall(r"<i( class=\"v2-fo-me\")?></i>", lad)
-            assert len(steps) == 4 and [bool(x) for x in steps] == [k == r["pos"] for k in range(1, 5)]
-            badge = f'<span class="v2-ts-rk{" v2-ts-rk--" + r["tone"] if r["tone"] else ""}">{r["rank"]}</span>'
-            assert badge in c                                            # Team > Stats' colour: 1st top, 4th bot
+        assert "v2-fo-ladder" not in c
+        for r in rows:
+            badge = re.search(r'<span class="v2-ts-rk([^"]*)"[^>]*>' + re.escape(r["rank"]) + "</span>",
+                              c[c.index(_html.escape(r["label"], quote=False)):])
+            assert badge and badge.group(1) == (" v2-ts-rk--" + r["tone"] if r["tone"] else "")
             if r["rank"] in ("1st", "4th"):
                 assert r["tone"] == {"1st": "top", "4th": "bot"}[r["rank"]]
-        assert "How you rank (of 4)" in c
+        assert "How you rank" in c and ">of 4<" in c
 
 
 # ---------------------------------------------------------------- the Next move card
@@ -134,9 +138,9 @@ def test_next_move_is_balanceds_first_move_as_market_advice_prints_it(syn):
     assert (nx["value"], nx["label"]) == (r["value"], r["label"])
     assert nx["meta"] == f'{tv["head"]["adds"]} · {tv["head"]["window"]}'
     assert nx["stop"] == "" and nx["href"] == "#/market/advice/Marcus/balanced"
-    c = _card(parts["Marcus"], "next")
-    assert c.startswith('data-fo-card="next" href="#/market/advice/Marcus/balanced"')
-    for x in (nx["move"], nx["value"], nx["label"], nx["meta"], "Next move"):
+    c = _card(parts["Marcus"], "moves")
+    assert 'data-fo-part="next" href="#/market/advice/Marcus/balanced"' in c
+    for x in (nx["move"], nx["value"], nx["label"], nx["meta"], "Best move"):
         assert _html.escape(x, quote=False) in c
 
 
@@ -148,7 +152,7 @@ def test_next_move_without_a_move_says_what_advice_says(syn):
         nx = _model(p, m)["next"]
         assert stop and nx["stop"] == stop and nx["move"] == ""
         assert nx["meta"] == f'{adv[m]["head"]["adds"]} · {adv[m]["head"]["window"]}'
-        assert _html.escape(stop, quote=False) in _card(parts[m], "next")
+        assert _html.escape(stop, quote=False) in _card(parts[m], "moves")
 
 
 def test_next_move_after_the_window_closed_and_when_advice_failed():
@@ -179,16 +183,20 @@ def test_a_balanced_row_without_its_move_card_raises():
 
 # ---------------------------------------------------------------- Moves & Advice, the GM link
 
-def test_moves_and_advice_is_one_card_chips_then_rows(syn):
+def test_suggested_moves_is_one_card_chips_the_best_move_then_the_other_goals(syn):
     p, _vm, parts = syn
     for m in FF.MGRS:
-        c = _card(parts[m], "moves_advice")
+        c = _card(parts[m], "moves")
         mv, ad = _model(p, m)["moves"], _model(p, m)["advice"]
         for x in mv["chips"]:
             assert _html.escape(x, quote=False) in c
-        assert len(re.findall(r'class="v2-fo-adv v2-tap"', c)) == len(ad["rows"])
-        assert c.index("v2-fo-chips") < c.index("v2-fo-adv")
-        assert "Moves &amp; Advice" in c
+        others = [r for r in ad["rows"] if r["goal"] != "Balanced"]
+        assert len(re.findall(r'class="v2-fo-adv v2-tap"', c)) == len(others)
+        assert c.index("v2-fo-chips") < c.index('data-fo-part="next"')
+        if others:
+            assert c.index('data-fo-part="next"') < c.index("v2-fo-adv")
+        assert "Suggested moves" in c and "Moves &amp; Advice" not in c
+        assert f'href="#/market/advice/{m}"' in c.split("v2-mfoot", 1)[1]        # the footer: Advice >
 
 
 def test_the_gm_link_is_in_every_part_and_shown_only_for_its_own_manager(syn):
@@ -198,11 +206,11 @@ def test_the_gm_link_is_in_every_part_and_shown_only_for_its_own_manager(syn):
         body = h.split("</style>", 1)[1]
         links = re.findall(r'<a class="v2-fo-ask v2-tap" data-m="([^"]+)" href="([^"]+)">', body)
         assert links == [(m, vm["gm_url"])]
-        assert "Price another move with your GM" in _card(h, "moves_advice")
+        assert "Price another move with your GM" in _card(h, "moves")
         assert re.search(r"\.v2-fo-ask\{display:none;", css)                      # hidden by default (no pick)
         shows = re.findall(r'#hub\[data-viewer="([^"]+)"\] \.v2-fo-ask\[data-m="([^"]+)"\]\{display:flex\}', css)
         assert shows == [(m, m)]                                                    # his own pick only
-        assert css.count("data-viewer") == 1
+        assert css.count(".v2-fo-ask[") == 1                     # (R2a: the ideas' GM links have their own rules)
         # another pick: no rule in ANY part shows this team's link (each rule needs data-m to match its viewer)
         for o, oh in parts.items():
             rules = re.findall(r'#hub\[data-viewer="([^"]+)"\] \.v2-fo-ask\[data-m="([^"]+)"\]', oh)
@@ -252,28 +260,31 @@ def test_a_three_digit_week_shrinks_rather_than_wraps():
 
 # ---------------------------------------------------------------- the footer rows
 
-def test_trades_fold_into_one_footer_row_linking_history(syn):
+def test_trades_fold_into_the_trade_centers_footnote_linking_history(syn):
+    """R2a: FO2's footer row is the Trade Center's footnote (Nick 12-13: "trade history as a sidenote at the
+    bottom is a-ok")."""
     p, _vm, parts = syn
     for m in FF.MGRS:
-        row = _card(parts[m], "trades")
+        c = _card(parts[m], "trade")
+        foot = c[c.index('data-fo-card-part="history"'):]
         tr = _model(p, m)["trades"]
-        text = re.sub(r"\s+", " ", PC.visible_text(row[row.index(">") + 1:].split("</div>", 1)[0])).strip()
-        assert text.startswith(f"Trades · {tr['line']} · last {tr['last']}")
-        assert 'href="#/league/history/trades"' in row
-    assert "Trades by partner" not in "".join(parts.values())
+        text = re.sub(r"\s+", " ", PC.visible_text(foot[foot.index(">") + 1:])).strip()
+        assert text.startswith(f"Trades · {tr['line']} · last one {tr['last']}")
+        assert 'href="#/league/history/trades"' in foot
     p2 = H.synth_payload()
     FF.add_front(p2, trades={m: {"count": 0, "partners": {}, "recent": [], "source": "x"} for m in FF.MGRS})
     assert _model(p2)["trades"]["line"] == "" and _model(p2)["trades"]["last"] == ""
     vm2 = view.build(p2, mode="preview", now=H.GEN + timedelta(hours=2))
-    row = _card(fo.parts_html(vm2)["Marcus"], "trades")
-    assert "Trades · No trades in this league yet." in re.sub(r"\s+", " ", PC.visible_text(row[row.index(">") + 1:]))
+    c = _card(fo.parts_html(vm2)["Marcus"], "trade")
+    assert "Trades · No trades in this league yet." in re.sub(r"\s+", " ", PC.visible_text(c))
 
 
 # ---------------------------------------------------------------- the text rule, fonts, taps, sizes
 
 def _strings(x, key=""):
     """Every string the part prints from the model (not hrefs, arias, sparks, keys)."""
-    skip = {"href", "aria", "spark", "key", "k", "card", "dir", "tone", "h", "w", "m"}
+    skip = {"href", "aria", "spark", "key", "k", "card", "dir", "tone", "h", "w", "m",
+            "ask", "request"}                    # R2a: an idea's GM text (a link's), and G2's card (V3's own test)
     if isinstance(x, dict):
         for k, v in x.items():
             if k not in skip:
@@ -298,8 +309,9 @@ def test_no_standing_line_over_about_ninety_characters(syn):
                 continue
             assert len(s) <= 90, (m, key, s)
         shown = re.sub(r"\s+", " ", PC.visible_text(parts[m]))
-        assert tones.LEGEND in shown
-        for x in ("Price another move with your GM", "Next move", "Moves & Advice", "The races", "Next 3 weeks"):
+        assert tones.LEGEND in _html.unescape(parts[m])                    # R2a: in Next 3 weeks' tip (rule A.6)
+        for x in ("Price another move with your GM", "Best move", "Suggested moves", "Where you stand",
+                  "Trade Center", "Next 3 weeks"):
             assert x in shown
 
 
@@ -317,11 +329,11 @@ def test_the_parts_pass_the_font_champion_rule_and_text_audits(syn):
 
 def test_every_new_tap_target_is_44_points(syn):
     _p, _vm, parts = syn
-    for cls in ("v2-fo-ask", "v2-fo-sw", "v2-fo-frow"):
+    for cls in ("v2-fo-ask", "v2-fo-next"):
         assert re.search(r"\." + cls + r"\{[^}]*min-height:var\(--tap-min\)", fo.CSS), cls
     for h in parts.values():
-        nx = re.search(r'<a class="([^"]+)" data-fo-card="next"', h).group(1).split()
-        assert "lh-card" in nx                                       # a whole card: a tap class (page.TAP_CLASSES)
+        nx = re.search(r'<a class="([^"]+)" data-fo-part="next"', h).group(1).split()
+        assert "v2-tap" in nx                                        # a tap class (page.TAP_CLASSES)
         for tag in re.findall(r"<(?:a|button)\b[^>]*>", h):
             if 'aria-controls="fotip-' in tag:
                 continue

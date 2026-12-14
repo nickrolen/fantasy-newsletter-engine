@@ -114,8 +114,8 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-sc-l b{font-size:var(--type-meta-size);font-weight:800}
 .ar-v .ar-up{color:var(--up)} .ar-v .ar-down{color:var(--down)}
 """
-from .ideas_card import CSS as _IDEAS_CSS          # V3: the Trade ideas card's own rules (one component),
-CSS = _IDEAS_CSS + CSS                             # ahead of Advice's own (V4's scorecard CSS stays last)
+# R2a: the Trade ideas card's rules left with the card (hub_v2/ideas_card.CSS rides in the Front office part)
+IDEAS_LINK = "Trade ideas are in your Trade Center"      # R2a (Nick 12-13): the card's place on Advice
 
 JS = r"""
 // AR1: Market > Advice around the 3-week grid. One team shown (the "I'm..."
@@ -402,9 +402,11 @@ def team_html(tv: dict, mark_of) -> str:
                  + (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
                     if mv.get("players") else "") + "</div>")
     o.append(f'<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
-    if tv.get("ideas") is not None:               # V3: Trade ideas, under the grid, in the team's lazy part
-        from .ideas_card import html as ideas_html
-        o.append(ideas_html(tv["ideas"], tv["m"]))
+    if tv.get("ideas") is not None:               # R2a: the ideas moved to the Trade Center; one line links there
+        from urllib.parse import quote as _q
+        o.append(f'<section class="lh-card" data-ti-link><a class="lh-link v2-tap" '
+                 f'href="#/teams/{clean(_q(tv["m"], safe=""))}/front/trade">{clean(IDEAS_LINK)}&nbsp;&rsaquo;</a>'
+                 "</section>")
     if tv.get("scorecard"):                       # V4: under the grid, in the team's lazy part
         o.append(scorecard_html(tv["scorecard"], tv["m"]))
     return "".join(o)

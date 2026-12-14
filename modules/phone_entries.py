@@ -40,7 +40,10 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Block: <Manager> on the block <p1>[, <p2>...]  add to his block            modules/trade_block;
   Block: <Manager> remove <p1>[, <p2>...]        off either list             task 49, 11-11)
   Block: <Manager> buying | selling | neutral    set his mode
-  Block: <Manager> clear                         empty both lists, mode neutral
+  Block: <Manager> looking for <text>            what he wants (R2a, 12-14: one line,
+                                                 at most trade_block.LOOK_MAX characters)
+  Block: <Manager> looking for clear             take that line off
+  Block: <Manager> clear                         empty both lists and the line, mode neutral
 
   Journal: [<tag>] <text>                    a line in the GM agent's strategy  (modules/gm_journal;
                                              journal: tag decision, goal, trade,  G1, 11-30)
@@ -61,6 +64,10 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   case) and, for the list forms, players separated by commas. The players
   are kept AS TYPED here; trade_block.apply resolves them on that manager's
   roster (the ledger's resolver) and refuses one on any other roster.
+- "Block: <Manager> looking for <text>" (R2a): the text is kept as typed
+  (trimmed), at most trade_block.LOOK_MAX (80) characters, longer refuses;
+  the hub cleans it when it prints it. "looking for clear" (any case) takes
+  the line off.
 
 This module only reads the title. scripts/apply_entry.py applies it through
 scripts/overrides.py and modules/move_ledger, whose checks are the gate.
@@ -94,6 +101,8 @@ FORMS = (
     "Block: <Manager> on the block <player>[, ...]",
     "Block: <Manager> remove <player>[, ...]",
     "Block: <Manager> buying | selling | neutral",
+    "Block: <Manager> looking for <text>  (at most 80 characters)",
+    "Block: <Manager> looking for clear",
     "Block: <Manager> clear",
     "Journal: [decision|goal|trade|watch|note] <text>  (the tag optional)",
 )
@@ -119,6 +128,7 @@ RE_BLOCK_ANY = re.compile(r"^\s*block\b", re.I)
 RE_BLOCK_LIST = re.compile(r"^(?P<kw>untouchable|on\s+the\s+block|remove)(?:\s+(?P<players>\S.*))?$", re.I)
 RE_BLOCK_MODE = re.compile(r"^(?P<mode>buying|selling|neutral)$", re.I)
 RE_BLOCK_CLEAR = re.compile(r"^clear$", re.I)
+RE_BLOCK_LOOK = re.compile(r"^looking\s+for(?:\s+(?P<text>\S.*?))?\s*$", re.I)     # R2a
 BLOCK_KW = {"untouchable": "untouchable", "on the block": "block", "remove": "remove"}
 BLOCK_TEXT = {"untouchable": "untouchable", "block": "on the block", "remove": "remove"}
 
@@ -226,8 +236,9 @@ def parse_title(title: str, managers=None) -> dict:
 
 def parse_block(t: str, managers) -> dict:
     """A "Block:" title -> {"kind": "block", "manager": the config's spelling,
-    "action": "untouchable" | "block" | "remove" | "mode" | "clear",
-    "mode": buying|selling|neutral (mode only), "players": [as typed]}."""
+    "action": "untouchable" | "block" | "remove" | "mode" | "looking" | "clear",
+    "mode": buying|selling|neutral (mode only), "players": [as typed],
+    "text": looking only: the line as typed, or None for "looking for clear"}."""
     m = RE_BLOCK.match(t)
     if not m:
         raise _refuse(f"{t!r} starts like a trade-block entry but names no manager.")
@@ -237,10 +248,23 @@ def parse_block(t: str, managers) -> dict:
     if not hits:
         raise _refuse(f"{t!r}: a trade-block entry starts with a manager ({', '.join(managers)}).")
     mgr = max(hits, key=len)
-    after = re.sub(r"\s+", " ", rest[len(mgr):].strip())
+    raw = rest[len(mgr):].strip()
+    after = re.sub(r"\s+", " ", raw)
     if not after:
         raise _refuse(f"{t!r} says nothing to do for {mgr}.")
     base = {"kind": "block", "manager": mgr, "mode": None, "players": []}
+    lk = RE_BLOCK_LOOK.match(raw)                        # R2a: before the list forms
+    if lk:
+        from .trade_block import LOOK_MAX
+        text = lk["text"]
+        if not text:
+            raise _refuse(f"{t!r} says nothing {mgr} is looking for (or \"looking for clear\").")
+        if text.casefold() == "clear":
+            return dict(base, action="looking", text=None)
+        if len(text) > LOOK_MAX:
+            raise _refuse(f"{t!r}: the \"looking for\" line is at most {LOOK_MAX} characters; this one has "
+                          f"{len(text)}.")
+        return dict(base, action="looking", text=text)
     mm = RE_BLOCK_MODE.match(after)
     if mm:
         return dict(base, action="mode", mode=mm["mode"].lower())
@@ -271,6 +295,8 @@ def format_title(p: dict) -> str:
             return f"Block: {p['manager']} {p['mode']}"
         if p["action"] == "clear":
             return f"Block: {p['manager']} clear"
+        if p["action"] == "looking":                     # R2a
+            return f"Block: {p['manager']} looking for {p['text'] if p.get('text') else 'clear'}"
         return f"Block: {p['manager']} {BLOCK_TEXT[p['action']]} {', '.join(p['players'])}"
     if p["kind"] == "queue":                             # G3c
         from .move_ledger import format_queue, queue_label

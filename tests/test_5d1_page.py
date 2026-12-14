@@ -68,10 +68,11 @@ def _shown(out):
 def test_every_title_odds_place_links_to_the_chart_with_the_team_highlighted(html):
     for m in T2.MGRS:
         href = f'href="#/league/standings?hl={m}"'
-        # Home's power rankings, the Teams grid's tile, the team page's KPI, Standings and its weekly rows
-        assert html.count(href) >= 5, (m, html.count(href))
+        # Home's power rankings, the team page's KPI, Standings and its weekly rows (R2a: the Teams grid's
+        # tile went with the grid: My team opens on the team itself, whose Roster KPI links the chart)
+        assert html.count(href) >= 4, (m, html.count(href))
         assert f'class="v2-rank-team" href="#/teams/{m}"' in html                  # the team still opens his page
-        assert f'class="v2-tc-link" href="#/teams/{m}"' in html
+        assert f'data-me-pick="{m}" data-mt-go="1"' in html                       # R2a: My team's list picks him
     assert view.odds_href("Dana") == "#/league/standings?hl=Dana"
     # the chart's series and end labels carry their manager, for the highlight
     # (MC2: each manager card draws the four lines too, so every chart carries each manager once)

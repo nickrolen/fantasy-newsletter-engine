@@ -282,9 +282,13 @@ def _synth_payload_4b() -> dict:
                                                                          "kind": "neu"}, "mode_since": "",
                                    "lists": ([{"label": "On the block", "key": "block",
                                                "rows": [{"name": "Jordan Bench", "pos": "C", "nba": "BBB",
-                                                         "since": "since 11-30", "card": "jordan-bench"}]}]
+                                                         "since": "since 11-30", "since_day": "since Nov 30",
+                                                         "card": "jordan-bench"}]}]
                                              if m == "Jordan" else []),
-                                   "empty": "" if m == "Jordan" else "Nothing listed."} for m in MGRS]},
+                                   "empty": "" if m == "Jordan" else "Nothing listed.",
+                                   # R2a: the "looking for" line (hub_state.trade_block_view)
+                                   "looking": "a guard who plays Mondays" if m == "Jordan" else "",
+                                   "looking_since": "since Dec 1" if m == "Jordan" else ""} for m in MGRS]},
         "newsletter": {"current": {"week": "8", "label": "Week 8", "file": "week08-aaaaaaaaaaaa.enc", "size": "2.4 MB"},
                        "archive": [], "empty": "", "note": ""},
         "sources": {"actuals_through": "2026-12-01"},
@@ -567,11 +571,14 @@ def test_player_names_carry_the_card_key_and_open_the_new_card():
     assert "window.pcShow" not in js and "The hub has been updated: reload the page to open player cards." in js
 
 
-def test_detail_pages_hide_the_header_and_keep_freshness():
+def test_team_pages_are_my_teams_tab_roots():
+    """R2a: a team page is My team's page (a tab root): the hub's header shows over it (the "I'm..." pick, the
+    freshness line), so it carries no back bar and no data-detail; detail pages keep both."""
     h = render()
     for m in MGRS:
-        sec = re.search(rf'data-route="teams/{m}" data-detail="1" hidden>(.*?)</section>\s*(?:<section|</main>)', h, re.S)
-        assert sec and 'class="v2-age"' in sec.group(1)
+        sec = re.search(rf'data-route="teams/{m}" hidden>(.*?)</section>\s*(?:<section|</main>)', h, re.S)
+        assert sec and "v2-topbar" not in sec.group(1)
+    assert 'data-route="teams/Marcus" data-detail' not in h and 'data-detail="1"' in h
 
 
 # =============================================================================

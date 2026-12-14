@@ -310,7 +310,7 @@ def states_for(page, route):
         // 5d2: Team > Schedule's week chips and a day's tap; the Players groups (and the Box score's
         // totals); Market's ranges
         s.querySelectorAll('[data-swk]').forEach(b=>out.push(['swk', b.getAttribute('data-swk')]));
-        if(s.querySelector('[data-sched] .gd-c')) out.push(['sday','0']);
+        if(s.querySelector('[data-sched] .v2-sday')) out.push(['sday','0']);
         s.querySelectorAll('[data-pgrp]').forEach(b=>out.push(['pgrp', b.getAttribute('data-pgrp')]));
         if(s.querySelector('[data-pgroup="box"]')) out.push(['boxv','tot']);
         const r=s.querySelector('[data-section="available"]')?s.querySelector('select[data-mkr]'):null;
@@ -339,7 +339,7 @@ def states_for(page, route):
 APPLY_5D2 = """([k,p]) => { const s=[...document.querySelectorAll('.v2-screen')].find(x=>!x.hidden);
   const seg=(g,pn)=>{const b=s.querySelector('.lh-seg[data-seg="'+g+'"] button[data-pane="'+pn+'"]'); if(b) b.click();};
   if(k==='swk'){seg('team','schedule'); const b=s.querySelector('[data-swk="'+p+'"]'); if(b) b.click();}
-  else if(k==='sday'){seg('team','schedule'); const b=s.querySelector('[data-swpane]:not([hidden]) .gd-c'); if(b) b.click();}
+  else if(k==='sday'){seg('team','schedule'); const b=s.querySelector('[data-swpane]:not([hidden]) .v2-sday'); if(b) b.click();}
   else if(k==='pgrp'){const b=s.querySelector('[data-pgrp="'+p+'"]'); if(b) b.click();}
   else if(k==='boxv'){const g=s.querySelector('[data-pgrp="box"]'); if(g) g.click();
     setTimeout(()=>{const b=s.querySelector('[data-pgroup="box"] [data-boxv="tot"]'); if(b) b.click();},300);}

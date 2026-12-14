@@ -875,17 +875,36 @@ def current(blob: Optional[dict], *, rosters, il, owners, taken, window_week: Op
     return out
 
 
+ASK_HEAD = "Price this trade: "         # R2a: the GM link's text, the trade's own request after it
+
+
+def side_items(line: str, m: str) -> list:
+    """R2a: one side line of G2's card ("Nick gets Booker + 2027 2nd", gm_trade._gets_line: the one definition) as
+    its items ["Booker", "2027 2nd"]; "Nick gets nothing" -> []. Only a split of the card's own string (a test
+    joins it back); a line that isn't "<m> gets ..." RAISES."""
+    head = f"{m} gets "
+    if not str(line).startswith(head):
+        raise ValueError(f"{line!r} is not {m}'s side line")
+    rest = str(line)[len(head):]
+    return [] if rest == "nothing" else rest.split(" + ")
+
+
 def team_view(cur: dict, manager: str) -> dict:
-    """One team's card: {"ideas": [{"card", "why", "steer", "fit"}], "note", "error"} -- the strings the hub
-    and the GM show (the card is G2's own card() from his side)."""
+    """One team's card: {"ideas": [{"card", "why", "steer", "fit", "sides", "ask", "with"}], "note", "error"} --
+    the strings the hub and the GM show (the card is G2's own card() from his side). R2a: "sides" [{"m", "items"}]
+    (his first: the card's own side lines, split by side_items), "with" (the other manager) and "ask" (the GM link's
+    text: ASK_HEAD + the trade's request, the text propose_trade prices)."""
     from .team_status import priced_for
     t = (cur.get("teams") or {}).get(manager) or {"ideas": [], "note": None}
     ideas = []
     for x in t["ideas"]:
         o = x["b"] if x["a"] == manager else x["a"]
-        ideas.append({"id": x["id"], "card": x["cards"][manager], "why": [x["why"][manager], x["why"][o]],
+        card = x["cards"][manager]
+        sides = [{"m": who, "items": side_items(line, who)} for who, line in zip(card["cols"], card["sides"])]
+        ideas.append({"id": x["id"], "card": card, "why": [x["why"][manager], x["why"][o]],
                       "steer": priced_for((x["lines"][manager] or {}).get("status")),
-                      "fit": "Schedule fit" if x.get("schedule_fit") else None, "request": x["request"]})
+                      "fit": "Schedule fit" if x.get("schedule_fit") else None, "request": x["request"],
+                      "sides": sides, "with": o, "ask": ASK_HEAD + str(x["request"])})
     note = t.get("note")
     if t.get("moved") and ideas:
         note = (note + " " if note else "") + MOVED_TEXT
