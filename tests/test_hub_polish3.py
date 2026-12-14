@@ -272,7 +272,9 @@ def test_nothing_scores_the_win_pct_history():
                      "modules/team_stats.py",
                      # NL1: the newsletter's win-% figure draws it; the picker reads its swing to
                      # choose a chart, never to score a forecast
-                     "modules/nl_figures.py"}
+                     "modules/nl_figures.py",
+                     # 19c: the season reset moves the week files aside (archives them); it never scores them
+                     "scripts/start_new_season.py"}
     for scorer in ("modules/calibration_log.py", "modules/backtest_metrics.py", "modules/title_odds_run.py",
                    "modules/closing_line.py"):
         if (ROOT / scorer).exists():
