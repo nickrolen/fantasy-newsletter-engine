@@ -50,7 +50,7 @@ ESPN = "https://www.espn.com/nba/story/_/id/1/x"
 ATH = "https://www.nytimes.com/athletic/2/y"
 DRAFTS = {"mode": "on", "per_night": 6, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
-          "flag_cards": "off"}                          # ID2's flag cards: tests/test_id2_flag_cards.py
+          "flag_cards": "off", "recheck_no_date_days": 1}   # ID2's flag cards: tests/test_id2_flag_cards.py
 
 
 def cfg_full(**over):
@@ -546,3 +546,42 @@ def test_tonights_real_candidates_read_only():
     out = idr.run(ROOT, league_now(), run_id="read-only", dry_run=True, cfg_full=cfg_full())
     assert out["candidates"] >= 0 and out["drafted"] == 0 and out["usd"] == 0
     assert h() == before and (ROOT / idr.RECORD_REL).exists() == rec_before
+
+
+
+# -- Nick 12-14: a "no return date" draft is asked again the next league day ------------------------------------
+
+def _nodate(player, days_ago, **k):
+    return _last(player, drafted_at=(NOW - timedelta(days=days_ago)).isoformat(),
+                 checked={"kind": "unknown", "date": None, "sources": [], "reason": "no timeline yet"}, **k)
+
+
+def test_a_no_date_draft_is_asked_again_after_recheck_days(tmp_path):
+    base = league(tmp_path, entries=[])
+    recs = records({"Alpha Player": "O"})
+    is_c = lambda rec, cfg=None: any(n == "Alpha Player" for n, _k, _t in names(cands(base, recs, rec=rec, cfg=cfg)[0]))  # noqa: E731
+    # yesterday's no-date card, still open on the Worker, same signature: asked again tonight
+    assert is_c(_nodate("Alpha Player", 1, worker_state="checked"))
+    assert is_c(_nodate("Alpha Player", 1, worker_state="expired"))
+    # drafted earlier today: not yet
+    assert not is_c(_nodate("Alpha Player", 0, worker_state="checked"))
+    # every other day
+    two = cfg_full(recheck_no_date_days=2)
+    assert not is_c(_nodate("Alpha Player", 1, worker_state="checked"), two)
+    assert is_c(_nodate("Alpha Player", 2, worker_state="checked"), two)
+    # 0 turns it off; a cancel or a card being saved still holds him back
+    assert not is_c(_nodate("Alpha Player", 3, worker_state="checked"), cfg_full(recheck_no_date_days=0))
+    assert not is_c(_nodate("Alpha Player", 3, worker_state="cancelled"))
+    assert not is_c(_nodate("Alpha Player", 3, worker_state="confirmed"))
+    # a draft WITH a date is not re-asked while nothing changed
+    assert not is_c(_last("Alpha Player", worker_state="expired",
+                          checked={"kind": "date", "date": "2026-11-20", "sources": []}))
+
+
+def test_recheck_no_date_days_is_required_and_checked():
+    c = cfg_full()
+    del c["injury_drafts"]["recheck_no_date_days"]
+    with pytest.raises(idr.InjuryDraftsConfigError, match="recheck_no_date_days"):
+        idr.config(c)
+    with pytest.raises(idr.InjuryDraftsConfigError, match="recheck_no_date_days"):
+        idr.config(cfg_full(recheck_no_date_days=-1))

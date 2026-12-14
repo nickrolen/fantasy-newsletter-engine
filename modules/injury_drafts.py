@@ -118,7 +118,7 @@ PLAYS_STATUSES = ("Available", "Probable")
 INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
 REQUIRED = ("mode", "per_night", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
-            "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards")
+            "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days")
 ID1_FORMS = ("add", "season", "set-return")                       # a drafted entry (ID1)
 CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry")   # a flag card's choices (ID2)
 
@@ -157,7 +157,8 @@ def config(cfg: dict = None) -> dict:
     if out["effort"] not in EFFORTS:
         raise InjuryDraftsConfigError(f"injury_drafts.effort must be one of {EFFORTS}, not {out['effort']!r}")
     for k, lo, hi in (("per_night", 1, 20), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
-                      ("web_search_max_uses", 1, 10), ("step_budget_s", 30, 840), ("keep_days", 7, 365)):
+                      ("web_search_max_uses", 1, 10), ("step_budget_s", 30, 840), ("keep_days", 7, 365),
+                      ("recheck_no_date_days", 0, 14)):
         v = out[k]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise InjuryDraftsConfigError(f"injury_drafts.{k} must be an integer {lo}-{hi}, not {v!r}")
@@ -436,11 +437,24 @@ def signature(c: dict, kind: str, code: str) -> dict:
             "entry_return": e.get("return_date") if c["entry"] is not None else None}
 
 
-def blocked_by(last: Optional[dict], c: dict, sig: dict, now: datetime) -> Optional[str]:
+def no_date_due(last: dict, now: datetime, recheck_days: int) -> bool:
+    """Nick 12-14 (Franz Wagner: a "no return date" card on 12-13, the 7-10 days news later that day, no
+    card 12-14): a draft whose news had NO timeline (checked.kind "unknown") is asked again once
+    recheck_no_date_days league days have passed since it was drafted, even if nothing the engine tracks
+    changed and even while that card is still open (a newer draft supersedes it on the Worker). 0: never."""
+    if not recheck_days or (last.get("checked") or {}).get("kind") != "unknown":
+        return False
+    at = datetime.fromisoformat(last["drafted_at"])
+    return (now.date() - at.astimezone(now.tzinfo).date()).days >= recheck_days
+
+
+def blocked_by(last: Optional[dict], c: dict, sig: dict, now: datetime, recheck_days: int = 0) -> Optional[str]:
     """Why his newest draft keeps him from a new one tonight, or None."""
     if last is None:
         return None
     st = last.get("worker_state")
+    if st != "cancelled" and st != "confirmed" and no_date_due(last, now, recheck_days):
+        return None                                      # no date last time: look again (Nick 12-14)
     live = datetime.fromisoformat(last["valid_until"]) > now if last.get("valid_until") else False
     if last.get("status") == "card" and (st in OPEN_STATES or (st is None and last.get("pushed") and live)):
         return "his card is open"
@@ -464,7 +478,7 @@ def candidates(fx: dict, rec: dict, cfg: dict, now: datetime) -> tuple:
             continue
         kind, code, why = t
         sig = signature(c, kind, code)
-        b = blocked_by(last.get(_fold(name)), c, sig, now)
+        b = blocked_by(last.get(_fold(name)), c, sig, now, cfg["recheck_no_date_days"])
         if b:
             blocked.append((name, b))
             continue
