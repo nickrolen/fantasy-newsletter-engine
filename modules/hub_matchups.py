@@ -25,6 +25,10 @@ is the first that applies: Final, Blowout, Comeback, Lead change, Close,
 Steady. Each framing has at least three phrasings, chosen by a hash of
 (season, week, league day, matchup), so a rerun is byte-identical.
 
+R1 (12-14): output/night_paragraph.json keeps every night's paragraph of this
+week and last week (schema 2, "history"), with its night and its chips' numbers,
+so the Summary shows the week as a timeline (hub_v2/data.timeline).
+
 Voice: plain, short, factual; no causation the numbers do not show ("his top
 scorer was X" is fine, "X won it" is not). Two to four sentences.
 """
@@ -598,29 +602,80 @@ def night_path(base) -> Path:
     return Path(base) / NIGHT_FILE
 
 
+# R1 (12-14, the matchup Summary as the week's timeline): the file keeps every
+# night's paragraph of this week and last week ("history"), beside the latest
+# night's ("paras", read byte for byte by a refresh or pre-tip run as before).
+# Schema 2; a schema-1 file (before R1) reads as its one night, no invented text.
+NIGHT_SCHEMA = 2
+HISTORY_WEEKS = 2          # this week and last week: the hub shows no Summary older than last week's
+LEGACY = "legacy"          # a schema-1 paragraph's night key (it never said which night it described)
+
+
 def read_night(base):
-    """The stored nightly paragraphs (output/night_paragraph.json), or None."""
+    """The stored nightly paragraphs (output/night_paragraph.json), or None.
+    Schema 2 (R1): {"schema", "run_id", "week", "league_day", "paras",
+    "history": {week: {"a|b": {night: para}}}}; a schema-1 file reads with its
+    one night as its history (keyed LEGACY: it never said which night)."""
     p = night_path(base)
     if not p.is_file():
         return None
     import json as _json
     blob = _json.loads(p.read_text(encoding="utf-8"))
-    if blob.get("schema") != 1 or not isinstance(blob.get("paras"), dict):
-        raise SummaryError(f"{NIGHT_FILE.as_posix()} is not a schema-1 night-paragraph file")
+    if blob.get("schema") not in (1, NIGHT_SCHEMA) or not isinstance(blob.get("paras"), dict):
+        raise SummaryError(f"{NIGHT_FILE.as_posix()} is not a schema-1 or schema-2 night-paragraph file")
+    if blob.get("schema") == 1:
+        blob = dict(blob, history={str(blob.get("week")): {
+            k: {f"{LEGACY}:{blob.get('league_day')}": dict(v, legacy=True)} for k, v in blob["paras"].items()}})
+    elif not isinstance(blob.get("history"), dict):
+        raise SummaryError(f"{NIGHT_FILE.as_posix()} is schema 2 without its history")
     return blob
+
+
+def night_key(para: dict, league_day: str) -> str:
+    """A stored paragraph's key in the history: the night it describes (R1:
+    "night", the last banked day), or LEGACY:<league day> for one written
+    before R1."""
+    return str(para["night"]) if para.get("night") else f"{LEGACY}:{league_day}"
 
 
 def write_night(base, night: dict, *, run_id: str) -> Path:
     """Store the nightly run's paragraphs (decisions 2-3, Step 3a): written
     ONLY by the nightly run's hub step (modules/nightly.step_hub; a test pins
-    it), read by every later build that day. League state (the manifest)."""
+    it), read by every later build that day. League state (the manifest).
+    R1: the history keeps every night of this week and last week (older
+    weeks drop: HISTORY_WEEKS); a rerun of the same night replaces it."""
     from .data_loader import atomic_write_json
+    old = read_night(base)
+    hist = {w: {k: dict(v) for k, v in pairs.items()} for w, pairs in ((old or {}).get("history") or {}).items()}
+    wk = str(int(night["week"]))
+    for pair, para in (night.get("paras") or {}).items():
+        hist.setdefault(wk, {}).setdefault(pair, {})[night_key(para, night["league_day"])] = dict(para)
+    keep = {str(int(wk) - i) for i in range(HISTORY_WEEKS)}
     blob = dict(night)
-    blob["schema"] = 1
+    blob["schema"] = NIGHT_SCHEMA
     blob["run_id"] = run_id
+    blob["history"] = {w: hist[w] for w in sorted(hist, key=int) if w in keep}
     p = night_path(base)
     atomic_write_json(p, blob, indent=1)
     return p
+
+
+def night_history(stored, week: int, a: str, b: str) -> List[dict]:
+    """R1: every stored night of week `week` for a vs b, newest first (the
+    night's ISO date; a LEGACY night last among them), each as stored."""
+    if stored is None:
+        return []
+    by = ((stored.get("history") or {}).get(str(int(week))) or {}).get(f"{a}|{b}") or {}
+    return [dict(by[k]) for k in sorted(by, key=lambda k: (not k.startswith(LEGACY), k), reverse=True)]
+
+
+def para_facts(f: dict) -> dict:
+    """R1: the numbers a night's chips print (the lead, the win chance and its
+    move), as the paragraph's own facts: banked a and b, win a and b, the
+    previous nightly's win a and b (None before the week's second update)."""
+    r = lambda x: None if x is None else round(float(x), 2)
+    return {"ba": r(f["banked_a"]), "bb": r(f["banked_b"]), "wa": r(f.get("win_a")), "wb": r(f.get("win_b")),
+            "pa": r(f.get("prev_a")), "pb": r(f.get("prev_b"))}
 
 
 def prev_nightly_row(rows: list, line_at):
@@ -674,7 +729,7 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
         blk = prev_block["by"].get((a, b)) or prev_block["by"].get((b, a))
         if blk is None:
             raise SummaryError(f"the newsletter has no block for {a} vs {b}")
-        return [{"head": f"Monday's preview (newsletter line: {blk['line']})", "text": t}
+        return [{"head": f"Monday's preview (newsletter line: {blk['line']})", "text": t, "line": blk["line"]}
                 for t in blk["paragraphs"][:1]] + [{"head": "", "text": t} for t in blk["paragraphs"][1:]]
 
     def add_views(w, i, a, b, entry, *, back, back_label, paras, win_points, flow_banked, flow_exp,
@@ -752,7 +807,9 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
             _add_riser(f, cfg)
             para = night_paragraph(f, cfg, season=CURRENT_SEASON, week=week, day=today.isoformat())
             paras.append({"head": f"Tonight's update \u00b7 {now.strftime('%a')} {now.month:02d}-{now.day:02d}",
-                          "text": para["text"], "framing": para["framing"]})
+                          "text": para["text"], "framing": para["framing"],
+                          # R1: the night it describes (the last banked day) and its chips' numbers
+                          "night": last, "f": para_facts(f)})
             built[f"{a}|{b}"] = dict(paras[-1])
         paras += preview_paras(prev_block, a, b)
         ids = add_views(week, i, a, b, entry, back="v-main", back_label="Hub", paras=paras,
@@ -790,7 +847,8 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
                      "pts_b": flow["banked"][b][last], "top_a": flow["top"][a][last], "top_b": flow["top"][b][last]}
             f = night_facts(a, b, final_ln, None, close, swing, "", "", False, "", True)
             para = night_paragraph(f, cfg, season=CURRENT_SEASON, week=lw, day=last)
-            paras = [{"head": "Final", "text": para["text"], "framing": para["framing"]}]
+            paras = [{"head": "Final", "text": para["text"], "framing": para["framing"],
+                      "night": last, "f": para_facts(f)}]                  # R1
             paras += preview_paras(pb2, a, b)
             win_points = hc.winprob_points(a, b, rows2, close2, {"at": at, "a": fa, "b": fb})
             ids = add_views(lw, i, a, b, e2, back="v-last", back_label="Last week's matchups", paras=paras,

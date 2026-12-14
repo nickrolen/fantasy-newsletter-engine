@@ -39,7 +39,8 @@ def test_the_manifest_names_the_rules():
     assert cloud == ["output/fa_value_ranges.json", "output/hub_state.json",          # VTY1 (12-09)
                      "output/injury_drafts.json", "output/mvp_odds.json", "output/nba_top_night.json",  # ID1
                      "output/night_paragraph.json",
-                     "output/nightly_last.json", "output/stakes.json", "output/title_odds_latest.json"]
+                     "output/nightly_last.json", "output/stakes.json", "output/title_odds_latest.json",
+                     "output/trade_ideas.json"]                                     # V3 (12-11)
     assert man.merge_rule("config/ROSTERS.json") is None
     assert sm.MERGE_RULES == smg.RULES
 

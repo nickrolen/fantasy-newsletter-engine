@@ -50,8 +50,8 @@ button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:colum
 .v2-sover{display:flex;flex-direction:column-reverse;gap:var(--space-2);min-height:calc(var(--space-6) * 3 + var(--space-2) * 2)}
 .v2-slab{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2);text-align:center;line-height:1.2;padding:var(--space-2) 0}
 .v2-slab small{display:block;font-size:var(--type-small-size);font-weight:600;color:var(--ink-3)}
-.v2-sn{font-size:var(--type-small-size);font-weight:800;text-align:center;color:var(--ink-3);min-height:var(--space-14)}
-.v2-sn-e{color:var(--down)} .v2-sn-i{color:var(--ink-2)}
+.v2-sn{font-size:var(--type-small-size);font-weight:800;text-align:center;color:var(--ink);min-height:var(--space-14)}
+.v2-sn-l{color:var(--status-q)} .v2-sn-i{color:var(--ink-3)}
 .v2-soff{font-size:var(--type-small-size);color:var(--ink-3);text-align:center;font-weight:700;overflow-wrap:anywhere}
 .v2-smark{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-align:center;min-height:var(--space-14)}
 .v2-slegend{display:flex;flex-wrap:wrap;gap:var(--space-12);font-size:var(--type-meta-size);color:var(--ink-2)}
@@ -180,7 +180,7 @@ def _strip(days: list, key: str, tcls: str = "") -> str:
         if x["off"]:
             cells = '<span class="v2-soff">no NBA games</span>'
         over = "".join('<span class="v2-sc v2-sc-i"></span>' for _ in range(min(x["i"], 3)))
-        lab_cls = {"i": " v2-sn-i", "e": " v2-sn-e"}.get(x["lab_k"], "")
+        lab_cls = {"i": " v2-sn-i", "l": " v2-sn-l"}.get(x["lab_k"], "")       # R1: amber on a light day
         mark = ("~" if x["est"] else "") + ("\u2020" if x["nba"] else "")
         o.append(f'<button type="button" class="v2-sday" data-sday="{clean(x["iso"])}" aria-pressed="false" '
                  f'aria-label="{clean(x["aria"])}"><span class="v2-sn{lab_cls}">{clean(x["lab"])}</span>'
@@ -201,6 +201,7 @@ LEGEND = ('<div class="v2-slegend"><span><i class="v2-sc-s"></i>Starts</span>'
           '<span><i class="v2-sc-q"></i>Starts if the Q plays</span>'
           '<span><i class="v2-sc-e"></i>Empty slot</span>'
           '<span><i class="v2-sc-i"></i>Idle (over the line of 10)</span>'
+          '<span><b class="v2-sn-l">3</b> starts on a light day</span>'
           '<span>~ estimated day &middot; &dagger; out tonight (NBA report)</span></div>')
 
 
@@ -336,14 +337,16 @@ def schedule_pane(sp: dict, t: dict, pl_link, info=None) -> str:
 # =============================================================================
 
 def next_week(nw: dict, teams: dict, mono, info: str = "") -> str:
-    """5e (Nick's note 1, the mock as approved 11-22): Last week's card
-    pattern. One note under the header; each card one link (no underline),
-    two team rows with startable games as the big number, labelled once,
-    the light and overflow counts under it, the injury chips (3, then "+N
-    more"), one early-look line and the footer."""
+    """5e (Nick's note 1, the mock as approved 11-22); R1 (rule B.2, the mock
+    Nick approved 12-12): each card in the live card's shape -- startable
+    games for the big numbers in team colour, the light and overflow days as
+    chips under them (light amber, rule A.11), the early look's win chance as
+    the bar ("Early look"), the tiles Early spread, Out or IL (the counts; the
+    Preview names them) and Moneyline, the footer "Day by day, both teams"
+    (Preview). One note under the header; the InfoTip after the title."""
     o = ['<section class="v2-sec" data-section="next"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">{clean(nw["label"])}</h2><span class="lh-meta lh-meta--canvas">{clean(nw["sub"])}</span>'
-         f'{info}</div>']
+         f'<h2 class="lh-eyebrow">{clean(nw["label"])}</h2>{info}'
+         f'<span class="lh-meta lh-meta--canvas">{clean(nw["sub"])}</span></div>']
     if nw["unknown"] is not None:
         u = nw["unknown"]
         o.append(f'<div class="lh-card v2-gap8"><p class="v2-p"><b>{clean(u["text"])}</b></p>')
@@ -358,51 +361,84 @@ def next_week(nw: dict, teams: dict, mono, info: str = "") -> str:
         o.append(f'<span class="lh-sub">{clean(nw["note"])}</span></div></section>')
         return "".join(o)
     o.append(f'<p class="v2-nxnote">{clean(nw.get("head_note") or nw["early"])}</p>')
-    if any((c["a"].get("tones") for c in nw["cards"])):
-        o.append(tones.legend_html())                     # S7: the colours' legend, once on this screen
-    for c in nw["cards"]:
-        o.append(f'<a class="lh-card v2-lcard v2-nxcard" href="#/{clean(c["route"])}" data-next="{clean(c["id"])}">'
-                 '<span class="v2-nx-colh">Startable games</span>')
-        for s in (c["a"], c["b"]):
-            t = teams[s["m"]]
-            o.append(f'<span class="v2-nx-row {t["cls"]}">{mono(t)}<span class="v2-minw"><span class="lh-mrow__name">'
-                     f'{clean(s["team"])}</span><span class="lh-sub">{clean(s["m"])} &middot; {clean(s["record"])}</span></span>'
-                     f'<span class="v2-nx-num">{_toned((s.get("tones") or {}).get("starts"), s["starts"], "lh-dsp v2-banked")}'
-                     f'<span class="lh-sub">{_nx_days(s)}</span></span></span>')
-            chips = s.get("chips") or []
-            if chips:
-                o.append('<span class="v2-nx-chips">'
-                         + "".join(f'<span class="v2-nx-chip" title="{clean(x["full"])}">{clean(x["text"])}</span>'
-                                   for x in chips)
-                         + (f'<span class="v2-nx-chip v2-nx-more">{clean(s["more"])}</span>' if s.get("more") else "")
-                         + "</span>")
-        lk = c["look"]
-        o.append(f'<span class="v2-lverdict">{clean(lk["line"]) if lk else "No early look yet: the simulation has not priced this week."}</span>'
-                 '<span class="lh-divider v2-mfoot"><span class="v2-note">Day by day, both teams</span>'
-                 '<span class="v2-details">Preview &rsaquo;</span></span></a>')
+    for i, c in enumerate(nw["cards"]):
+        o.append(next_mcard(c, teams, mono, i))
     return "".join(o) + "</section>"
 
 
-def next_page(c: dict, nw: dict, strips: dict, teams: dict, mono, topbar) -> str:
-    """A next-week matchup's preview: both teams' day strips side by side."""
-    o = [f'<section class="v2-screen" data-route="{clean(c["route"])}" data-detail="1" hidden>', topbar,
-         '<div class="v2-stack"><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">{clean(nw["label"])}</h2><span class="lh-meta">{clean(nw["sub"])}</span></div>'
-         f'<span class="v2-nwtag">{clean(nw["early"])}</span>']
+def next_mcard(c: dict, teams: dict, mono, i: int = 0) -> str:
+    """R1: one next-week matchup in the card family (next_week). Every value
+    an engine string (schedule.next_week): the startable games and the day
+    counts, the early look's win chance, spread and moneyline, the out
+    counts. The S7 tones stay on Team > Schedule; here the numbers are in
+    team colour (rule A.11)."""
+    a, b = c["a"], c["b"]
+    ta, tb = teams[a["m"]], teams[b["m"]]
+    o = [f'<div class="lh-card v2-mcard v2-nxcard" data-next="{clean(c["id"])}" data-mgr="{clean(a["m"])}|{clean(b["m"])}" '
+         f'data-ord="{i}"><a class="v2-mc-link" href="#/{clean(c["route"])}" '
+         f'aria-label="{clean(a["team"])} vs {clean(b["team"])}: next week, day by day"></a><span class="v2-mc-who">']
+    for k, s, t in (("a", a, ta), ("b", b, tb)):
+        ident = (f'<span class="v2-minw v2-mc-id v2-mc-id--{k}"><span class="lh-mrow__name">{clean(s["team"])}</span>'
+                 f'<span class="lh-sub">{clean(s["m"])} &middot; {clean(s["record"])}</span></span>')
+        o.append(mono(t) + ident if k == "a" else ident + mono(t))
+    o.append('</span><span class="v2-mc-sb">')
+    for k, s, t in (("a", a, ta), ("b", b, tb)):
+        if k == "b":
+            o.append('<span class="v2-mc-vs" aria-hidden="true">VS</span>')
+        o.append(f'<span class="v2-mc-t {t["cls"]}"><span class="lh-dsp v2-mc-score">{clean(s["starts"])}</span>'
+                 '<span class="lh-sub v2-mc-proj">startable games</span><span class="v2-mc-chips">'
+                 f'<span class="v2-bchip{" v2-bchip--light" if s["light"] != "0" else ""}">{clean(s["light"])} light</span>'
+                 f'<span class="v2-bchip">{clean(s["over"])} overflow</span></span></span>')
+    o.append('</span>')
     lk = c["look"]
     if lk:
-        o.append(f'<p class="v2-p"><b>{clean(lk["margin"])}</b> &middot; {clean(c["a"]["team"])} {clean(lk["win_a"])}, '
-                 f'{clean(c["b"]["team"])} {clean(lk["win_b"])}</p>')          # HC1 M6
-    o.append('</section><div class="v2-nwboth">')
+        o.append(f'<span class="lh-winbar" role="img" aria-label="Early look: {clean(a["m"])} {clean(lk["win_a"])}, '
+                 f'{clean(b["m"])} {clean(lk["win_b"])}"><span class="{ta["cls"]}" style="width:{clean(lk["win_a"])}"></span>'
+                 f'<span class="{tb["cls"]}"></span></span>'
+                 f'<span class="v2-mc-wlab"><span class="lh-team-text {ta["cls"]}">{clean(a["m"])} {clean(lk["win_a"])}</span>'
+                 f'<span class="lh-team-text {tb["cls"]}">{clean(b["m"])} {clean(lk["win_b"])}</span></span>'
+                 '<span class="v2-mc-day">Early look</span>')
+    else:
+        o.append('<span class="v2-mc-day">No early look yet: the simulation has not priced this week.</span>')
+    tiles = [("Early spread", lk["spread"] if lk else "\u2014"), ("Out or IL", f'{a["out_n"]} / {b["out_n"]}'),
+             ("Moneyline", lk["ml"] if lk else "\u2014")]
+    o.append('<span class="lh-tiles3">' + "".join(
+        f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">{clean(lab)}</span>'
+        f'<span class="lh-kpi__value">{clean(v)}</span></span>' for lab, v in tiles) + '</span>')
+    o.append('<span class="lh-divider v2-mfoot"><span class="v2-note">Day by day, both teams</span>'
+             '<span class="v2-details">Preview &rsaquo;</span></span></div>')
+    return "".join(o)
+
+
+def next_page(c: dict, nw: dict, strips: dict, teams: dict, mono, topbar, info: str = "") -> str:
+    """A next-week matchup's preview: both teams' day strips side by side.
+    R1 (the mock Nick approved 12-12): one eyebrow title with the InfoTip and
+    the dates as its meta, the early look as chips (the spread, each
+    manager's win chance), the line's one note; the tiles' labels the label
+    style; the number over each day's bar counts the starts (amber on a
+    light day: schedule.strip_day)."""
+    o = [f'<section class="v2-screen" data-route="{clean(c["route"])}" data-detail="1" hidden>', topbar,
+         '<div class="v2-stack"><section class="lh-card v2-gap8"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">{clean(nw["label"])}</h2>{info}<span class="lh-meta">{clean(nw["sub"])}</span></div>']
+    lk = c["look"]
+    if lk:
+        o.append('<div class="v2-bchips">'
+                 f'<span class="v2-bchip">{clean(lk["spread"])} &middot; early look</span>'
+                 f'<span class="v2-bchip v2-bchip--team {teams[c["a"]["m"]]["cls"]}">{clean(c["a"]["m"])} {clean(lk["win_a"])}</span>'
+                 f'<span class="v2-bchip v2-bchip--team {teams[c["b"]["m"]]["cls"]}">{clean(c["b"]["m"])} {clean(lk["win_b"])}</span>'
+                 '</div>')                                                      # HC1 M6
+    else:
+        o.append('<p class="v2-p">No early look yet: the simulation has not priced this week.</p>')
+    o.append(f'<span class="lh-sub">{clean(nw["early"])}</span></section><div class="v2-nwboth">')
     for s in (c["a"], c["b"]):
         t = teams[s["m"]]
         o.append(f'<section class="lh-card v2-gap8 {t["cls"]}"><div class="v2-nwside">{mono(t)}<span class="v2-minw">'
                  f'<a class="lh-mrow__name v2-tap" href="{t["href"]}">{clean(s["team"])}</a>'
                  f'<span class="lh-sub">{clean(s["m"])} &middot; {clean(s["record"])}</span></span></div>'
-                 '<div class="v2-nwnums">'
-                 f'<div class="v2-stile"><span>Startable</span><b>{clean(s["starts"])}</b></div>'
-                 f'<div class="v2-stile"><span>Light days</span><b>{clean(s["light"])}</b></div>'
-                 f'<div class="v2-stile"><span>Overflow days</span><b>{clean(s["over"])}</b></div></div>'
+                 '<span class="lh-tiles3">'
+                 f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Startable</span><span class="lh-kpi__value">{clean(s["starts"])}</span></span>'
+                 f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Light days</span><span class="lh-kpi__value">{clean(s["light"])}</span></span>'
+                 f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Overflow days</span><span class="lh-kpi__value">{clean(s["over"])}</span></span></span>'
                  + (_strip(strips[s["m"]], f'n-{s["m"]}') if strips.get(s["m"]) else "")
                  + (f'<span class="lh-sub">Out or IL: {clean("; ".join(s["injuries"]))}</span>' if s["injuries"] else "")
                  + "</section>")

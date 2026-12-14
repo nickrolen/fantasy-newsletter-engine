@@ -673,7 +673,8 @@ function mwShow(n){
   document.getElementById('mw-sheet').hidden=true;btn.setAttribute('aria-expanded','false');
   if(n===cur){past.hidden=true;now.hidden=false;return;}
   now.hidden=true;past.hidden=false;
-  mwLoad(opt).then(function(html){if(r.getAttribute('data-mw-on')===n){past.innerHTML=html;}},
+  mwLoad(opt).then(function(html){if(r.getAttribute('data-mw-on')===n){past.innerHTML=html;
+    if(window.ownFirst){window.ownFirst(past);}}},                 // R1: the viewer's game first
     function(err){bxFail(past,err);});
   r.setAttribute('data-mw-on',n);
   past.innerHTML='<p class="v2-bx-load">Opening…</p>';
@@ -712,6 +713,14 @@ document.addEventListener('click',function(e){
   t=e.target.closest('[data-mw-open]');
   if(t){var sh=document.getElementById('mw-sheet'),open=sh.hidden;sh.hidden=!open;t.setAttribute('aria-expanded',String(open));return;}
   t=e.target.closest('.lh-seg button[data-pane="box"]');
-  if(t){var scr=t.closest('.v2-screen');if(scr){setTimeout(function(){window.bxRoute(scr);},0);}}
+  if(t){var scr=t.closest('.v2-screen');if(scr){setTimeout(function(){window.bxRoute(scr);},0);}return;}
+  // R1: a night of the Summary's chart opens that night in the Box score (its frame first)
+  t=e.target.closest('[data-bx-go]');
+  if(t){var sc2=t.closest('.v2-screen'),sb=sc2?sc2.querySelector('.lh-seg button[data-pane="box"]'):null;
+    if(!sb){return;}
+    var key=t.getAttribute('data-bx-go'),n=0;sb.click();
+    (function wait(){var c=sc2.querySelector('.v2-bx [data-bx-day='+JSON.stringify(key)+']');
+      if(c){if(c.getAttribute('aria-disabled')!=='true'){bxDay(c);}return;}
+      if(++n<100){setTimeout(wait,50);}})();}
 });
 """

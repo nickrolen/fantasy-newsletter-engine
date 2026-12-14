@@ -184,6 +184,140 @@ def _pct1(x: float) -> str:
     return f"{float(x):.1f}%"
 
 
+def pct0(x: float) -> str:
+    """A win chance as the hub prints it (R1, design rule A.1): a whole
+    percent, "<1%" under 1 and ">99%" over 99. The engine's number is
+    unchanged; only its print."""
+    v = float(x)
+    if v < 1:
+        return "<1%" if v > 0 else "0%"
+    if v > 99:
+        return ">99%" if v < 100 else "100%"
+    return f"{v:.0f}%"
+
+
+def pct_move(x: float) -> tuple:
+    """(text, dir) of a change in win chance in points (rule A.1: whole
+    points, one decimal only under 1): "\u25b2 3", "\u25bc 0.4"; ("", "flat")
+    when it rounds to nothing."""
+    v = round(float(x), 1)
+    if v == 0:
+        return "", "flat"
+    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(v):.0f}"
+    return (f"{UP} {t}", "up") if v > 0 else (f"{DOWN} {t}", "down")
+
+
+def day_text(d: date) -> str:
+    """A date in text (rule A.10): "Mon Dec 14"."""
+    return f"{d:%a} {d:%b} {d.day}"
+
+
+def night_cells(nights: list, a: str, b: str) -> list:
+    """R1: the Summary's night-by-night chart, every printed string made here
+    (the page prints them): each night {"iso", "k" ("b" banked, "p" to come),
+    "a", "b" (its points, the line's own), "ha", "hb" (each bar's height, a
+    share of the chart's tallest night), "dow", "d", "top" (a banked night:
+    its winner's margin, "+40", on the two printed whole scores; a night to
+    come: each team's starts left, "8\u00b77"), "top_m" (the winner, for his
+    colour), "aria"}. In place; returns the list."""
+    vals = [x for n in nights for x in (n["a"], n["b"]) if x is not None]
+    top = max(vals) if vals and max(vals) > 0 else 1.0
+    for n in nights:
+        d = date.fromisoformat(n["iso"])
+        n["dow"], n["d"] = f"{d:%a}", str(d.day)
+        n["ha"] = f"{100.0 * max(0.0, n['a']) / top:.0f}%" if n["a"] is not None else "0%"
+        n["hb"] = f"{100.0 * max(0.0, n['b']) / top:.0f}%" if n["b"] is not None else "0%"
+        if n["k"] == "b":
+            ra, rb = int(round(n["a"])), int(round(n["b"]))
+            w = a if ra > rb else b if rb > ra else ""
+            n["top"] = f"+{abs(ra - rb):,}" if w else ("even" if ra else "")
+            n["top_m"] = w
+            n["aria"] = (f"{day_text(d)}: {a} {ra:,}, {b} {rb:,}" + (f", {w} by {abs(ra - rb):,}" if w else "")
+                         + ". Open its box score")
+        else:
+            sa, sb = n.get("sa") or "", n.get("sb") or ""
+            n["top"] = f"{sa}\u00b7{sb}" if (sa or sb) else ""
+            n["top_m"] = ""
+            proj = (f"{a} {n['a']:,.0f}, {b} {n['b']:,.0f} projected" if n["a"] is not None and n["b"] is not None
+                    else "not projected yet")
+            n["aria"] = (f"{day_text(d)}, to come: {proj}" + (f"; starts left: {a} {sa}, {b} {sb}" if sa or sb else "")
+                         + ". Open its preview")
+    return nights
+
+
+def _lead_chip(f: dict, a: str, b: str) -> Optional[dict]:
+    if not f or f.get("ba") is None:
+        return None
+    ra, rb = int(round(f["ba"])), int(round(f["bb"]))
+    if ra == rb:
+        return {"t": f"Tied {ra:,}", "m": "", "dir": ""}
+    w = a if ra > rb else b
+    return {"t": f"{w} +{abs(ra - rb):,}", "m": w, "dir": ""}
+
+
+def timeline_view(items: list, a: str, b: str, left: Optional[tuple]) -> list:
+    """R1: the timeline (timeline()) as the page prints it, newest first:
+    {"kind", "eyebrow" (the night's date, rule A.10), "chips": [{"t", "m"
+    (a manager: his colour), "dir" ("up" / "down": the win chance's move)}],
+    "texts"}. Chips: the lead ("Jordan +30", the two printed whole scores),
+    the win chance and its move since the last nightly ("Dana 48% \u25bc 1",
+    rule A.1), and on the newest night the starts left ("Starts left 30 \u00b7
+    30", the Starts left grid's totals); Monday's preview carries the
+    newsletter's line."""
+    out, first_night = [], True
+    for it in items:
+        chips = []
+        if it["kind"] == "final":
+            nd = it.get("night")
+            eyebrow = "Final" + (f" \u00b7 {day_text(date.fromisoformat(nd))}" if nd else "")
+            lc = _lead_chip(it.get("f"), a, b)
+            if lc:
+                chips.append(lc)
+        elif it["kind"] == "night":
+            eyebrow = "Latest update" if it["legacy"] else day_text(date.fromisoformat(it["night"]))
+            f = it.get("f")
+            lc = _lead_chip(f, a, b)
+            if lc:
+                chips.append(lc)
+            if f and f.get("wa") is not None:
+                fav, wf, pf = (a, f["wa"], f.get("pa")) if f["wa"] >= f["wb"] else (b, f["wb"], f.get("pb"))
+                t, dr = f"{fav} {pct0(wf)}", ""
+                if pf is not None:
+                    mv, dr = pct_move(wf - pf)
+                    t += f" {mv}" if mv else ""
+                chips.append({"t": t, "m": "", "dir": dr if dr in ("up", "down") else ""})
+            if first_night and left is not None:
+                chips.append({"t": f"Starts left {left[0]} \u00b7 {left[1]}", "m": "", "dir": ""})
+            first_night = False
+        else:
+            eyebrow = "Monday\u2019s preview"
+            if it.get("line"):
+                chips.append({"t": f"Newsletter line: {it['line']}", "m": "", "dir": ""})
+        out.append({"kind": it["kind"], "eyebrow": eyebrow, "chips": chips,
+                    "texts": list(it.get("texts") or [it["text"]])})
+    return out
+
+
+def final_r1(a: str, b: str, won: str, margin: str, close_win, close_spread: str, covered: str) -> dict:
+    """R1: a finished matchup's card in the live card's shape (rule B.2),
+    every string: Won / Lost under the scores, the bar at the closing line's
+    win chance ("At the close"; none without a closing line, a one-line
+    note), the tiles Line (the closing spread), Margin and Covered (cover())."""
+    res = {"a": "Won" if won == "a" else "Lost" if won == "b" else "Tied",
+           "b": "Won" if won == "b" else "Lost" if won == "a" else "Tied"}
+    if close_win is None:
+        bar, cap = None, NO_CLOSE[:-1]
+    else:
+        bar = {"bar_a": f"{float(close_win[0]):.1f}%", "la": f"{a} {pct0(close_win[0])}",
+               "lb": f"{b} {pct0(close_win[1])}"}
+        cap = "At the close"
+    cov = ("Push" if covered == "push" else f"{covered} \u2713" if covered else DASH)
+    return {"res": res, "close_bar": bar, "close_cap": cap,
+            "tiles": [{"label": "Line", "value": close_spread or "No line"},
+                      {"label": "Margin", "value": margin},
+                      {"label": "Covered", "value": cov}]}
+
+
 def _md(d: date) -> str:
     return f"{d:%a} {d.month:02d}-{d.day:02d}"
 
@@ -1012,6 +1146,42 @@ def attach_players(payload: dict, obj: Optional[dict]) -> dict:
     return payload
 
 
+def timeline(paras: list, history: list, league_day: str = "") -> list:
+    """R1: a matchup's Summary as the week's timeline, newest first: the
+    Final paragraph (a finished week), each night's paragraph (the stored
+    history, hub_matchups.night_history, with this build's own night on
+    top of it: the same night once), then Monday's preview (the newsletter's
+    paragraphs, last). Each item {"kind": "final" | "night" | "preview",
+    "night" (ISO, or None), "legacy" (a night stored before R1: which night
+    it described was never kept), "text" / "texts", "f" (the chips' numbers,
+    hub_matchups.para_facts; None before R1), "line" (the newsletter's line)}.
+    Text only as stored or built: nothing is written here."""
+    from ..hub_matchups import night_key
+    final, nights, preview = [], {}, None
+    for p in history:
+        nights[night_key(p, league_day)] = p
+    for p in paras:
+        head = str(p.get("head") or "")
+        if head == "Final":
+            final.append({"kind": "final", "night": p.get("night"), "legacy": False, "text": p["text"],
+                          "f": p.get("f"), "line": None})
+        elif p.get("night") or head.startswith("Tonight's update"):
+            nights[night_key(p, league_day)] = p
+        elif head.startswith("Monday's preview") or preview is None:
+            preview = {"kind": "preview", "night": None, "legacy": False, "texts": [p["text"]], "f": None,
+                       "line": p.get("line")}
+        else:                                       # the preview's later paragraphs (head "")
+            preview["texts"].append(p["text"])
+    out = list(final)
+    for k in sorted(nights, key=lambda k: (not k.startswith("legacy"), k), reverse=True):
+        p = nights[k]
+        out.append({"kind": "night", "night": p.get("night"), "legacy": not p.get("night"), "text": p["text"],
+                    "f": p.get("f"), "line": None})
+    if preview is not None:
+        out.append(preview)
+    return out
+
+
 def build(base, ctx: dict) -> dict:
     """payload["v2"] from hub_state.build's own locals (ctx). RAISES V2Error."""
     from .. import hub_charts as hc, winprob_history as wh, keepability_v3 as kv3
@@ -1190,6 +1360,14 @@ def build(base, ctx: dict) -> dict:
     this_tab = grid_rows["this"]
     days_hdr = [{"dow": f"{d:%a}", "day": str(d.day)} for d in this_days]
     day_text, final = day_line(line)                     # MC1: the card's "Day N of M" under the win bar
+    # R1: the stored nights (output/night_paragraph.json's history): the Summary's timeline
+    from .. import hub_matchups as _hm
+    try:
+        stored = _hm.read_night(base)
+    except _hm.SummaryError as e:
+        raise V2Error(str(e)) from None
+    stored_day = str((stored or {}).get("league_day") or "")
+    week_days = [str(d)[:10] for d in (wk_dates.get(week) or [])]
     mus, swing_this = [], []
     for i, (c, ln) in enumerate(zip(cards, line["lines"])):
         a, b = c["a"]["manager"], c["b"]["manager"]
@@ -1304,7 +1482,24 @@ def build(base, ctx: dict) -> dict:
             lines["note"] = "The close is the official line."           # HC1 M14
         else:
             lines["note"] = "The close is the official line."           # HC1 M14
+        # R1: the Summary's night-by-night chart: each day of the week, banked or projected
+        # (the line's own daily numbers; the Starts left grid's starts under a night to come)
+        left = {m: {str(d)[:10]: x["starts"] for d, x in zip(this_days, this_tab[m]["cells"])} for m in (a, b)}
+        nights = []
+        for iso in week_days:
+            if iso in banked[a] or iso in banked[b]:
+                nights.append({"iso": iso, "k": "b", "a": round(float(banked[a].get(iso, 0.0)), 2),
+                               "b": round(float(banked[b].get(iso, 0.0)), 2)})
+            else:
+                ea = (expected or {}).get(a, {}).get(iso)
+                eb = (expected or {}).get(b, {}).get(iso)
+                nights.append({"iso": iso, "k": "p", "a": None if ea is None else round(float(ea), 2),
+                               "b": None if eb is None else round(float(eb), 2),
+                               "sa": left[a].get(iso, ""), "sb": left[b].get(iso, "")})
+        tl = timeline_view(timeline(sv["paras"], _hm.night_history(stored, week, a, b), stored_day), a, b,
+                           (this_tab[a]["starts"], this_tab[b]["starts"]) if this_days else None)
         mus.append({"id": f"w{week}-{i}", "a": a, "b": b, "fav": fav, "note": note, "note_src": src,
+                    "nights": night_cells(nights, a, b), "timeline": tl,
                     "views": dict(c["views"]), "win": win, "flow": flow,
                     "starts": {"days": days_hdr, "rows": srows,
                                # HC1 M12 (the "+2" sentence is 12-01's, not in the approval: kept)
@@ -1318,6 +1513,14 @@ def build(base, ctx: dict) -> dict:
 
     # --- last week's matchups, final, with how the closing line did (4c2)
     last = last_week(base, data, week, ctx.get("matchups_last"), team_of, mono, tz)
+    if last is not None:                                 # R1: last week's Summary, its whole timeline
+        for c in last["cards"]:
+            sv = views.get(c["views"]["sum"])
+            if sv is None:
+                raise V2Error(f"last week's {c['a']} vs {c['b']}: no Summary view {c['views']['sum']}")
+            c["timeline"] = timeline_view(timeline(sv["paras"], _hm.night_history(stored, last["week"], c["a"],
+                                                                                    c["b"]), stored_day),
+                                          c["a"], c["b"], None)
 
     # --- the issue bar
     cur = (ctx["newsletter"] or {}).get("current")
@@ -1347,17 +1550,16 @@ def day_line(line: dict) -> tuple:
 
 
 def win_labels(c: dict, ln: dict, final: bool) -> dict:
-    """MC1: the small labels under the card's win bar, {"a", "b"}: the
-    favourite's "64.0% to win" and the other's "36.0%" (a coin flip: both
-    plain); in a final week "Won" / "Lost" (or "Tied") on the banked scores."""
+    """MC1, R1 (rules A.1/A.2): the small labels under the card's win bar,
+    {"a", "b"}: each manager's whole-percent win chance, "Dana 48%"; in a
+    final week "Won" / "Lost" (or "Tied") on the banked scores."""
     if final:
         fa, fb = float(ln["banked_a"]), float(ln["banked_b"])
         if fa == fb:
             return {"a": "Tied", "b": "Tied"}
         return {"a": "Won", "b": "Lost"} if fa > fb else {"a": "Lost", "b": "Won"}
-    pa, pb = float(ln["win_prob_a"]), float(ln["win_prob_b"])
-    return {"a": c["a"]["win"] + (" to win" if pa > pb else ""),
-            "b": c["b"]["win"] + (" to win" if pb > pa else "")}
+    return {"a": f"{c['a']['manager']} {pct0(ln['win_prob_a'])}",
+            "b": f"{c['b']['manager']} {pct0(ln['win_prob_b'])}"}
 
 
 def _raw_pts(wpts: list) -> list:
@@ -1369,21 +1571,39 @@ def _raw_pts(wpts: list) -> list:
 # last week (4c2; 4b decision 11)
 # =============================================================================
 
-def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
-    """(line text, verdict) for a matchup's closing line against its printed
-    final scores: the spread's favourite and how it went."""
-    from ..hub_state import _signed
-    from ..hub_charts import pts
+def cover(close_ln: dict, a: str, b: str, fa: int, fb: int) -> dict:
+    """THE one rule for how a finished matchup did against its closing spread
+    (line_verdict's, R1: the final card's Covered tile reads it too), on the
+    PRINTED final scores. {"fav" (None: a pick'em), "dog", "spread" (the
+    favourite's, negative), "win_fav", "margin" (the favourite's, or a's in a
+    pick'em), "need", "covered": the manager who covered, "push" or "" (a
+    pick'em that tied)}. The favourite covers when his margin beats the
+    spread; exactly the spread is a push; short of it, the underdog covered."""
     sa, sb = (float(close_ln["spread_a"]), float(close_ln["spread_b"])) if close_ln["manager_a"] == a else \
         (float(close_ln["spread_b"]), float(close_ln["spread_a"]))
     wa = float(close_ln["win_prob_a"]) if close_ln["manager_a"] == a else float(close_ln["win_prob_b"])
     if sa == sb:
-        return "Pick'em at the close", ("Tied" if fa == fb else f"{a if fa > fb else b} won by {pts(abs(fa - fb))}")
+        return {"fav": None, "dog": None, "spread": 0.0, "win_fav": wa, "margin": fa - fb, "need": 0.0,
+                "covered": "" if fa == fb else (a if fa > fb else b)}
     fav, spread, wf = (a, sa, wa) if sa < sb else (b, sb, 100.0 - wa)
     dog = b if fav == a else a
-    text = f"{fav} {_signed(spread)} \u00b7 {wf:.0f}% at the close"
     margin = (fa - fb) if fav == a else (fb - fa)
     need = -spread
+    covered = fav if margin > need else "push" if margin == need else dog
+    return {"fav": fav, "dog": dog, "spread": spread, "win_fav": wf, "margin": margin, "need": need,
+            "covered": covered}
+
+
+def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
+    """(line text, verdict) for a matchup's closing line against its printed
+    final scores: the spread's favourite and how it went (cover(), the rule)."""
+    from ..hub_state import _signed
+    from ..hub_charts import pts
+    cv = cover(close_ln, a, b, fa, fb)
+    if cv["fav"] is None:
+        return "Pick'em at the close", ("Tied" if fa == fb else f"{a if fa > fb else b} won by {pts(abs(fa - fb))}")
+    fav, dog, spread, wf, margin, need = cv["fav"], cv["dog"], cv["spread"], cv["win_fav"], cv["margin"], cv["need"]
+    text = f"{fav} {_signed(spread)} \u00b7 {wf:.0f}% at the close"
     if margin > need:
         verdict = f"{fav} covered: won by {pts(margin)}"
     elif margin == need:
@@ -1466,8 +1686,14 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
                 raise V2Error(f"closing_line_week{w}.json has no line for {a} vs {b}")
         if close_ln is None:
             ltext, verdict = NO_CLOSE[:-1], ""
+            close_r1 = {"close_win": None, "close_spread": "", "covered": ""}
         else:
             ltext, verdict = line_verdict(close_ln, a, b, fa, fb)
+            cv = cover(close_ln, a, b, fa, fb)
+            oa = close_ln["manager_a"] == a
+            close_r1 = {"close_win": [float(close_ln["win_prob_a" if oa else "win_prob_b"]),
+                                      float(close_ln["win_prob_b" if oa else "win_prob_a"])],
+                        "close_spread": "", "covered": cv["covered"]}
         wpts = hc.winprob_points(a, b, rows2, close2, {"at": at, "a": fa_, "b": fb_})
         has_hist = bool(rows2) or close2 is not None
         win = win_series(e2, a, b, wpts, tz, team_of, mono) if has_hist else None
@@ -1478,11 +1704,24 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
         lead = a if fa_ > fb_ else b if fb_ > fa_ else None
         # the margin of the PRINTED scores (hub_matchups' last-week block's rule)
         result = (f"Final: {lead} by {hc.pts(abs(round(fa_) - round(fb_)))}" if lead else "Final: tied")
+        lines_ = final_lines(close2, close_ln, a, b, fa_, fb_)
+        if close_ln is not None:
+            close_r1["close_spread"] = lines_["rows"][0]["value"]          # the Lines pane's own Spread
+        # R1: the final card's Margin tile, the difference of the PRINTED scores (result's rule)
+        margin = (f"{lead} +{hc.pts(abs(round(fa_) - round(fb_)))}" if lead else "Tied")
+        days_ = [str(d)[:10] for d in sorted(set(flow["banked"][a]) | set(flow["banked"][b]))]
         cards.append({"id": f"w{w}-{i}", "a": a, "b": b, "score_a": hc.pts(fa_), "score_b": hc.pts(fb_),
                       "result": result, "line": ltext, "verdict": verdict,
                       "win_a": win_a, "win_b": win_b, "won": "a" if fa > fb else "b" if fb > fa else "",
                       "win": win, "win_note": "" if has_hist else NO_WIN_HISTORY, "flow": fl,
-                      "lines": final_lines(close2, close_ln, a, b, fa_, fb_)})
+                      "lines": lines_, "margin": margin, **close_r1,
+                      "r1": final_r1(a, b, "a" if fa > fb else "b" if fb > fa else "", margin,
+                                     close_r1["close_win"], close_r1["close_spread"], close_r1["covered"]),
+                      # R1: the Summary's night-by-night chart, every night banked
+                      "nights": night_cells([{"iso": d, "k": "b",
+                                              "a": round(float(flow["banked"][a].get(d, 0.0)), 2),
+                                              "b": round(float(flow["banked"][b].get(d, 0.0)), 2)} for d in days_],
+                                            a, b)})
     return cards, raw, e2
 
 

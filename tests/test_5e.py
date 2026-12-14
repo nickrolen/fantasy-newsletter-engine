@@ -192,20 +192,26 @@ def test_matchups_order_ends_with_next_week(syn):
 
 
 def test_next_week_card_is_last_weeks_pattern_one_link_no_underline(syn):
+    """R1 (rule B.2, the mock Nick approved 12-12): the live card's shape, one
+    stretched link (the card family's), startable games as the big numbers."""
     p, h = syn
     sec = h[h.index('data-section="next"'):]
     sec = sec[:sec.index("</section>")]
-    cards = re.findall(r'<a class="lh-card v2-lcard v2-nxcard"[^>]*>(.*?)</a>', sec, re.S)
-    assert cards and all("<a " not in c and "<button" not in c for c in cards)   # one tap target each
+    cards = re.findall(r'<div class="lh-card v2-mcard v2-nxcard"[^>]*>(.*?)(?=<div class="lh-card v2-mcard|$)', sec, re.S)
+    assert cards and all(c.count("<a ") == 1 and 'class="v2-mc-link"' in c and "<button" not in c for c in cards)
     css = h[h.index("<style>"):h.index("</style>")]
     assert ".v2-nxcard,.v2-nxcard *{text-decoration:none}" in css
-    assert ".v2-lcard{text-decoration:none" in css
     assert sec.count('class="v2-nxnote"') == 1                                  # one note, the section's
     assert "Early look: the line is set at Monday" in sec               # HC1 M4
-    assert all(c.count("Startable games") == 1 for c in cards)                  # labelled once
+    assert all(c.count("startable games") == 2 for c in cards)                  # under each big number
     nw = p["v2"]["next_week"]
     for c, html_ in zip(nw["cards"], cards):
-        assert c["look"]["line"].startswith("Early look: ") and c["look"]["line"] in html_.replace("&middot;", "·")
+        assert f'>{c["a"]["starts"]}</span>' in html_ and f'>{c["b"]["starts"]}</span>' in html_
+        assert f'{c["a"]["m"]} {c["look"]["win_a"]}' in html_ and '<span class="v2-mc-day">Early look</span>' in html_
+        assert [x for x in re.findall(r'<span class="lh-label">([^<]+)</span>', html_)] == \
+            ["Early spread", "Out or IL", "Moneyline"]
+        assert c["look"]["spread"] in html_ and c["look"]["ml"] in html_
+        assert f'{c["a"]["out_n"]} / {c["b"]["out_n"]}' in html_
         assert "Day by day, both teams" in html_ and "Preview &rsaquo;" in html_
 
 
@@ -222,7 +228,7 @@ def test_the_trade_block_left_home_and_stays_on_market(syn):
     _p, h = syn
     home = _home_of(h)
     assert 'data-section="trade"' not in home and "Trade block" not in home
-    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "teams", "window"]
+    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "window"]   # R1: no Teams
     mk = re.search(r'data-route="market"(.*?)<section class="v2-screen"', h, re.S).group(1)
     assert 'data-pane="block"' in mk
 

@@ -178,7 +178,9 @@ def add_box(p: dict) -> dict:
                            "result": f"Final: {a} by 49", "line": "No closing line that week", "verdict": "",
                            "win_a": "100.0%", "win_b": "0.0%", "won": "a", "win": None,
                            "win_note": "No Win % chart that week (they start in week 4).",     # HC1 M15
-                           "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."}})
+                           "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."},
+                           # R1: the card family's strings (data.final_r1, the real path)
+                           **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "")})
     for i, c in enumerate((p["v2"].get("last") or {}).get("cards") or []):
         c["lines"] = lines_pane(i)
         c["win_note"] = ""

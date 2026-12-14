@@ -62,6 +62,11 @@ def dmd(d: date) -> str:
     return f"{DOW[d.weekday()]} {md(d)}"
 
 
+def date_range(d0: date, d1: date) -> str:
+    """Dates as a range (rule A.10): "Dec 7\u201313", "Nov 30\u2013Dec 6"."""
+    return f"{d0:%b} {d0.day}{NDASH}" + (f"{d1.day}" if d1.month == d0.month else f"{d1:%b} {d1.day}")
+
+
 def _avg(vals: List[float]) -> str:
     return f"{sum(vals) / len(vals):.1f}"
 
@@ -182,20 +187,22 @@ def strip_day(src, m: str, d: date, today: date, standins: dict) -> dict:
     est = x.est
     if est:
         lines.append(["Estimated", "", "a game the NBA hasn't scheduled yet is counted on this day"])
+    # R1 (rule B.3; Nick 12-12: "instead of a red 7, it should just be a 3"): the number over a
+    # day's bar counts its starts, what the bar shows filled ("3", "3-4" when a Q's game is in it),
+    # amber on a light day (lab_k "l"); an overflow day keeps its "+N" over the idle (grey, "i")
     if not x.nba:
         lab = ""
     elif i_hi:
         lab = f"+{i_hi}"
-    elif e_hi:
-        lab = str(e_hi)
     else:
-        lab = ""
+        lab = rng(s_lo, s_hi)
     aria = (f"{dmd(d)}: no NBA games" if not x.nba else
             f"{dmd(d)}: {rng(s_lo, s_hi)} start, {rng(*x.idle)} idle, {rng(*x.empty)} empty slots"
             + (f", {kind.lower()}" if kind else ""))
     return {"iso": d.isoformat(), "dow": DOW[d.weekday()][0], "d": str(d.day), "today": d == today,
             "s": s_lo, "q": s_hi - s_lo, "e": e_hi, "i": i_hi, "off": not x.nba, "kind": x.kind,
-            "est": est, "nba": bool(x.nba_out), "lab": lab, "lab_k": "i" if i_hi else ("e" if e_hi else ""),
+            "est": est, "nba": bool(x.nba_out), "lab": lab,
+            "lab_k": "i" if i_hi else ("l" if (x.nba and x.kind == "light") else ""),
             "aria": aria, "dd": {"head": head + (f" {DOT} {kind}" if kind else ""), "lines": lines}}
 
 
@@ -428,8 +435,9 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
         return None                                    # after the season's last week: hidden
     days = wk[w]
     long = len(days) > 7
-    label = f"Next week {DOT} week {w}" + (f" {DOT} {len(days)} days" if long else "")
-    sub = f"{dmd(days[0])} to {dmd(days[-1])}"
+    # R1 (rule A.10): "Next week · Week 10", its dates as a range ("Dec 7–13")
+    label = f"Next week {DOT} Week {w}" + (f" {DOT} {len(days)} days" if long else "")
+    sub = date_range(days[0], days[-1])
     opp = opponents_for(ctx["data"], w, managers)
     recs = ctx["records"]
     stakes = ctx.get("stakes")
@@ -484,6 +492,7 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
             lo = [x for x in ((f"{t.light_days} light" if t.light_days else ""),
                               (f"{t.over_days} overflow" if t.over_days else "")) if x]
             sides.append({"m": s, "team": team_of.get(s, s), "record": recs.get(s, ""),
+                          "out_n": str(len(inj)),             # R1: the card's Out or IL tile
                           "starts": rng(*t.starts), "games": rng(*t.games), "light": str(t.light_days),
                           "over": str(t.over_days), "injuries": inj,
                           # 5e (Nick's note 1): the card's chips (3, then "+N more") and day counts
@@ -504,7 +513,14 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 mm = float(row["margin_mean"])
                 fav = m if mm >= 0 else o
                 pb_ = 100.0 * int(row['n_loss']) / n_all
+                # R1: the card's Early spread (the early look's own margin, as a spread) and its
+                # Moneyline (the engine's one conversion, simulator_betting.probability_to_american_odds)
+                from ..simulator_betting import probability_to_american_odds as _ml
+                from ..hub_state import _odds
+                mg = round(abs(mm))
                 look = {"win_a": f"{pa:.0f}%", "win_b": f"{pb_:.0f}%",
+                        "spread": f"{fav} {MINUS}{mg:.0f}" if mg else "Pick\u2019em",
+                        "ml": f"{_odds(_ml(pa / 100.0))} / {_odds(_ml(pb_ / 100.0))}",
                         "margin": f"{team_of.get(fav, fav)} by {abs(mm):.0f}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
                         "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {(pa if fav == m else pb_):.0f}%",

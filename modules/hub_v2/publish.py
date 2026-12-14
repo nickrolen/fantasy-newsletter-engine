@@ -559,13 +559,17 @@ def box_files(vm: dict, root_key: bytes, terms=()) -> tuple:
                    "weeks": week_sizes, "weeks_bytes": sum(week_sizes.values())}
 
 
-LAZY_SCREENS = ("team pages", "last week's matchup pages", "next week's matchup previews", "manager cards")
+LAZY_SCREENS = ("team pages", "this week's matchup pages", "last week's matchup pages",
+                "next week's matchup previews", "manager cards")
 
 
 def lazy_routes(vm: dict) -> set:
     """5b: the screens that leave the published first load (LAZY_SCREENS):
-    every team page and last week's matchup pages."""
+    every team page and last week's matchup pages. R1 (12-14): this week's
+    matchup pages too (the Summary's night chart and timeline ride in the
+    matchup's own part, not the first load)."""
     return ({tp["route"] for tp in vm.get("team_pages") or []}
+            | {mu["route"] for mu in vm.get("matchups") or []}
             | {lc["route"] for lc in ((vm.get("last") or {}).get("cards") or [])}
             | {c["route"] for c in ((vm.get("next_week") or {}).get("cards") or [])}       # 5d2
             | {f"manager/{m}" for m in ((vm.get("managers") or {}).get("order") or [])})    # MC2

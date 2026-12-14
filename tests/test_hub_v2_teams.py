@@ -375,7 +375,11 @@ def test_every_grid_cell_is_a_tap_with_its_tooltip():
         assert cell.startswith("<button") and 'class="lh-heat__cell v2-cell' in cell, cell
         assert 'data-tip-h="' in cell and 'data-tip-b="' in cell and 'aria-label="' in cell
     assert re.search(r'<span class="lh-sub">[^<]*IL slot', h)        # 5d2: the Schedule grid says why
-    assert 'data-tip-b="Marcus Guard, Marcus Big"' in h                         # who starts that day
+    # R1: the Summary's Starts left grid is gone: its numbers are the night chart's (each night to
+    # come, both teams' starts left), who starts is that night's Box score preview (a tap on the night)
+    assert 'data-tip-b="Marcus Guard, Marcus Big"' not in h
+    assert re.search(r'<button type="button" class="v2-nt-n v2-nt-p" data-bx-go="2026-12-03" '
+                     r'aria-label="[^"]*starts left: Marcus 8, Tyler 5', h)
 
 
 def test_win_chart_has_no_event_markers_and_its_cause_is_on_tap():
@@ -501,14 +505,17 @@ def test_last_week_on_the_page_and_no_closing_line():
     p = synth_payload()
     h = render(p)
     m = re.search(r'data-route="matchups" hidden>(.*?)</section></div></div></section>', h, re.S).group(1)
-    assert 'data-section="last"' in m and "Final: Marcus by 158" in m
-    assert "Closing line: Marcus" in m and "Marcus covered: won by 158" in m
-    assert "No closing line that week" in m and "Closing line: No closing" not in m
+    # R1 (rule B.2): the card family -- the result is the Margin tile, the closing line the Line tile
+    # and its verdict the Covered tile; the full sentences moved to the page (its header, its Summary)
+    assert 'data-section="last"' in m and ">Marcus +158<" in m and ">Marcus \u221264<" in m
+    assert ">Marcus \u2713<" in m and ">Jordan +32<" in m and ">No line<" in m
+    assert '<span class="v2-mc-day">No closing line that week</span>' in m and "Closing line: No closing" not in m
     routes = set(re.findall(r'data-route="([^"]+)"', h))
     assert {"matchups/w8-0", "matchups/w8-1"} <= routes
     lp = re.search(r'data-route="matchups/w8-0" data-detail="1" hidden>(.*?)</section>\s*<section class="v2-screen"',
                    h, re.S).group(1)
     assert "1,702" in lp and "1,544" in lp and 'data-pane-of="win"' in lp and 'data-pane-of="flow"' in lp
+    assert "Final: Marcus by 158" in lp and "Marcus covered: won by 158" in lp and "Marcus \u221264" in lp
 
 
 def test_last_week_scores_must_equal_the_results():

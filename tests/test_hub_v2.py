@@ -9,7 +9,7 @@ import inspect
 import json
 import pickle
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -111,6 +111,44 @@ def build_synth_payload() -> dict:
         MF.add_market(add_synth_teams(add_synth_players(_synth_payload_4b()))))))))))
 
 
+# R1: week 9's nights (Mon Nov 30 to Wed Dec 2 banked, Thu to Sun to come); each card's banked
+# nights add up to its score (760-700, 690-720)
+SYN_NIGHTS = {0: ([250.4, 240.1, 269.6], [230.2, 259.9, 209.8], [231.5, 244.0, 236.2, 198.7], [221.0, 251.3, 228.4, 207.5]),
+              1: ([240.2, 209.9, 239.8], [279.7, 185.2, 255.1], [226.4, 248.8, 210.1, 199.3], [219.9, 233.0, 241.5, 188.0])}
+SYN_W9 = [date(2026, 11, 30) + timedelta(days=k) for k in range(7)]
+
+
+def synth_r1_week(i: int, a: str, b: str, paras: list) -> dict:
+    """R1: a this-week card's "nights" and "timeline" as data.build makes them
+    (night_cells, timeline over the stored history, timeline_view)."""
+    ba, bb, pa, pb = SYN_NIGHTS[i]
+    left = (["8", "9", "", ""], ["5", "6", "", ""])
+    nights = [{"iso": d.isoformat(), "k": "b", "a": ba[k], "b": bb[k]} for k, d in enumerate(SYN_W9[:3])]
+    nights += [{"iso": d.isoformat(), "k": "p", "a": pa[k], "b": pb[k], "sa": left[0][k], "sb": left[1][k]}
+               for k, d in enumerate(SYN_W9[3:])]
+    hist = [{"head": "Tonight's update \u00b7 Tue 12-01", "night": "2026-11-30", "framing": "close",
+             "text": f"{a} and {b} opened the week close: {a} won Monday by 20.",
+             "f": {"ba": ba[0], "bb": bb[0], "wa": 58.0, "wb": 42.0, "pa": None, "pb": None}}]
+    now = dict(paras[0], night="2026-12-01",
+               f={"ba": ba[0] + ba[1], "bb": bb[0] + bb[1], "wa": 64.0 if i == 0 else 48.0,
+                  "wb": 36.0 if i == 0 else 52.0, "pa": 58.0 if i == 0 else 49.0, "pb": 42.0 if i == 0 else 51.0})
+    tl = v2data.timeline([now] + paras[1:], hist, "2026-12-02")
+    return {"nights": v2data.night_cells(nights, a, b),
+            "timeline": v2data.timeline_view(tl, a, b, ("17", "11") if i == 0 else ("11", "17"))}
+
+
+def synth_r1_final(a: str, b: str, won: str, margin: str, close_win, close_spread: str, covered: str,
+                   nights: list = None, paras: list = None) -> dict:
+    """R1: a finished card's strings as data.final_cards makes them (final_r1,
+    night_cells) and its timeline (last week's: data.build)."""
+    out = {"margin": margin, "close_win": close_win, "close_spread": close_spread, "covered": covered,
+           "r1": v2data.final_r1(a, b, won, margin, close_win, close_spread, covered),
+           "nights": v2data.night_cells(list(nights or []), a, b)}
+    if paras is not None:
+        out["timeline"] = v2data.timeline_view(v2data.timeline(paras, [], ""), a, b, None)
+    return out
+
+
 def _synth_payload_4b() -> dict:
     rosters = {}
     for m in MGRS:
@@ -186,9 +224,12 @@ def _synth_payload_4b() -> dict:
                     # MC1: the card's day line and win labels (data.day_line, data.win_labels's
                     # shape); "vsp" is the box score fixture's (data.vsp_soft, the real path)
                     "day": "Day 3 of 7",
-                    "wlab": ({"a": c["a"]["win"] + " to win", "b": c["b"]["win"]} if i == 0 else
-                             {"a": c["a"]["win"], "b": c["b"]["win"] + " to win"}),
-                    "vsp": None})
+                    "wlab": v2data.win_labels(c, {"win_prob_a": float(c["a"]["win"][:-1]),
+                                                  "win_prob_b": float(c["b"]["win"][:-1])}, False),
+                    "vsp": None,
+                    # R1: the Summary's night chart and timeline (data.night_cells / timeline_view, the real
+                    # formatters, on made-up nights that add up to the card's scores)
+                    **synth_r1_week(i, a, b, views[i]["paras"])})
     v2 = {"schema": 1, "teams": teams, "team_order": MGRS,
           "spark_scale": {"max": 50.0, "top": "50%", "note": "Title odds at the end of each week, and now; 0\u201350%."},
           "grid3": {"cols": [{"label": "Wk 9", "sub": "rest"}, {"label": "Wk 10", "sub": ""}, {"label": "Wk 11", "sub": ""}],
@@ -503,7 +544,8 @@ def test_home_sections_are_in_page_map_order():
     h = render()
     home = re.search(r'data-route="home">(.*?)<section class="v2-screen"', h, re.S).group(1)
     # 5e (Nick, 11-22): Last night . Tonight second, Moves window where the trade block was
-    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "teams", "window"]
+    # R1 (Nick 12-11/12-12): Home's Teams card is gone
+    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "window"]
     assert home.index("lh-issuebar") < home.index('data-section="matchups"')
     assert "Week 8 issue" in home                      # until 4d's headline
 
@@ -616,6 +658,7 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     # 5a: and the archive's issues, byte for byte, as the current hub publishes them; 5b: + the
     # title-odds chart, Moves' older weeks, and the lazy screens (team pages, last week's matchups)
     n_screens = len(p["v2"]["teams"]) + len((p["v2"].get("last") or {}).get("cards") or []) \
+        + len(p["v2"]["matchups"]) \
         + len((p["v2"].get("next_week") or {}).get("cards") or []) \
         + len(((p["v2"]["league"].get("managers") or {}).get("cards")) or {})   # 5d2: next week's previews; MC2: the cards
     assert len(rep["screen_parts"]) == n_screens and "odds" in rep["league_parts"]["bytes"]
@@ -1214,18 +1257,31 @@ def add_synth_teams(p: dict) -> dict:
     lw = {"week": 8, "title": "Week 8 \u00b7 Nov 23\u201329",
           "note": "How last week ended, and how Monday's closing line did.", "cards": []}
     p["matchups"]["last"] = {"cards": []}
+    w8 = [date(2026, 11, 23) + timedelta(days=k) for k in range(7)]
     for i, (a, b, sa, sb, line, verdict) in enumerate([
             ("Marcus", "Tyler", "1,702", "1,544", "Marcus \u221264 \u00b7 61% at the close",
              "Marcus covered: won by 158"),
             ("Dana", "Jordan", "1,480", "1,512", "No closing line that week", "")]):
         ids = {k: f"v-mu8-{i}-{k}" for k in ("sum", "win", "flow")}
+        fparas = [{"head": "Final", "text": f"{a} and {b} are done.", "night": "2026-11-29",
+                   "f": {"ba": 1702.0 if i == 0 else 1480.0, "bb": 1544.0 if i == 0 else 1512.0,
+                         "wa": None, "wb": None, "pa": None, "pb": None}},
+                  {"head": "Monday's preview (newsletter line: " + ("Marcus \u221264)" if i == 0 else "Jordan \u221220)"),
+                   "text": "A close one on paper.", "line": "Marcus \u221264" if i == 0 else "Jordan \u221220"}]
         p["matchup_views"].append({"id": ids["sum"], "title": "x", "sub": "Week 8 \u00b7 Summary \u00b7 final",
-                                   "kind": "summary", "paras": [{"head": "Final", "text": f"{a} and {b} are done."}]})
+                                   "kind": "summary", "paras": fparas})
+        pts_a = [243.1, 250.0, 240.4, 239.6, 250.2, 228.7, 250.0] if i == 0 else [210.0, 211.5, 212.0, 208.5, 211.0, 213.0, 214.0]
+        pts_b = [220.6, 221.0, 220.4, 220.0, 221.0, 220.0, 221.0] if i == 0 else [216.0, 216.5, 216.0, 216.0, 215.5, 216.0, 216.0]
+        r1x = synth_r1_final(a, b, "a" if i == 0 else "b", "Marcus +158" if i == 0 else "Jordan +32",
+                             [61.0, 39.0] if i == 0 else None, "Marcus \u221264" if i == 0 else "",
+                             "Marcus" if i == 0 else "",
+                             [{"iso": d.isoformat(), "k": "b", "a": pts_a[k], "b": pts_b[k]} for k, d in enumerate(w8)],
+                             fparas)
         lw["cards"].append({"id": f"w8-{i}", "a": a, "b": b, "score_a": sa, "score_b": sb,
                             "result": f"Final: {a if sa > sb else b} by {158 if i == 0 else 32}", "line": line,
                             "verdict": verdict, "views": ids, "win_a": "100.0%" if i == 0 else "0.0%",
                             "win_b": "0.0%" if i == 0 else "100.0%", "won": "a" if i == 0 else "b",
-                            "win": _win(), "flow": _flow(a, b)})
+                            "win": _win(), "flow": _flow(a, b), **r1x})
     v2["last"] = lw
     v2["line_text"] = p["header"]["line_text"]
     return p

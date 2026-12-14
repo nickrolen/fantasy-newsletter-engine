@@ -290,7 +290,7 @@ def test_an_earlier_weeks_part_holds_its_cards_and_matchup_pages(syn):
     T = _templates(h)
     ref = re.search(r"data-mw=\"7\"[^>]*data-part='&quot;(v2-bx-t\d+)&quot;'", h).group(1)
     part = T[ref]
-    assert "Final scores" in part and part.count('class="lh-card v2-lcard"') == 2
+    assert "Final scores" in part and part.count('class="lh-card v2-mcard" data-last=') == 2     # R1: the card family
     for mid in ("w7-0", "w7-1"):
         scr = _screen(part, f'matchups/{mid}')
         seg = re.search(r'data-seg="pastmu">(.*?)</div>', scr).group(1)

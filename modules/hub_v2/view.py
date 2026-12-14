@@ -107,14 +107,23 @@ def _spread(ys: List[float], gap: float = 12.0) -> List[float]:
     return list(ys)
 
 
-def final_card(c: dict, teams: dict, *, sub: str, paras: list) -> dict:
+def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = None) -> dict:
     """A finished matchup (data.final_cards) for its card and its page: last
-    week's (with its Summary) and every earlier week's (BX1: the week picker)."""
+    week's (with its Summary) and every earlier week's (BX1: the week picker).
+    R1: the card in the live card's shape (data.final_r1's strings), the
+    Summary's night chart and timeline (last week's: data.build)."""
     a, b = c["a"], c["b"]
+    if "r1" not in c:
+        raise ViewError(f"the finished matchup {c['id']} predates R1 (its card's strings): rebuild the payload "
+                        "(python scripts/build_hub_state.py)")
+    r1 = c["r1"]
+    power = power or {}
     sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
-              "win": w, "won": c["won"] == s}
+              "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": (power.get(m) or {}).get("record", "")}
              for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
-    return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}",
+    return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}", "mgrs": f"{a}|{b}",
+            "close_bar": r1["close_bar"], "close_cap": r1["close_cap"], "tiles": r1["tiles"],
+            "nights": c.get("nights") or [], "timeline": c.get("timeline") or [],
             "sides": sides, "result": c["result"], "line": c["line"], "verdict": c["verdict"],
             "bar_a": c["win_a"],
             "bar_aria": f"Final: {teams[a]['team']} {c['score_a']}, {teams[b]['team']} {c['score_b']}",
@@ -125,12 +134,29 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list) -> dict:
             "box_id": c["id"]}
 
 
-def future_card(x: dict, teams: dict, power: dict, w: str) -> dict:
+def _week_counts(sched_teams: dict, m: str, w: str) -> dict:
+    """R1: a team's startable games and light days in week w, Team >
+    Schedule's own strings (v2.sched.teams[m].panes: the Startable tile and
+    the Light / overflow tile's parts); a dash when the week isn't shown."""
+    from .data import DASH
+    for pn in ((sched_teams.get(m) or {}).get("panes") or []):
+        if str(pn.get("w")) == str(w):
+            tl = {t["k"]: t for t in pn["tiles"]}
+            parts = tl["days"].get("parts") or [DASH, DASH]
+            return {"starts": tl["starts"]["v"], "light": parts[0], "over": parts[1]}
+    return {"starts": DASH, "light": "", "over": ""}
+
+
+def future_card(x: dict, teams: dict, power: dict, w: str, sched_teams: dict = None) -> dict:
     """BX2: an upcoming week's matchup (data.preview_soft's box["future"]) for
-    the week picker's card and its page (the Box score, projected)."""
+    the week picker's card and its page (the Box score, projected). R1: its
+    card in the live card's shape: startable games for the big numbers, light
+    days as a chip (Team > Schedule's strings), no bar (no line yet)."""
     sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m,
-              "record": (power.get(m) or {}).get("record", "")} for m in (x["a"], x["b"])]
+              "record": (power.get(m) or {}).get("record", ""), **_week_counts(sched_teams or {}, m, w)}
+             for m in (x["a"], x["b"])]
     return {"id": x["id"], "route": f"matchups/{x['id']}", "href": f"#/matchups/{x['id']}", "sides": sides,
+            "mgrs": f"{x['a']}|{x['b']}",
             "title": f"{teams[x['a']]['team']} vs {teams[x['b']]['team']}", "sub": f"Week {w} \u00b7 upcoming",
             "box_id": x["id"]}
 
@@ -309,8 +335,12 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                     "card": player(r["m"], r["i"]).get("card"), "chip": r["chip"], "sub": r["sub"]}
                    for r in mv["missing"]]
         sv = views[mv["views"]["sum"]]
+        if "nights" not in mv or "timeline" not in mv:
+            raise ViewError("the payload's matchups predate R1 (the Summary's night chart and timeline): rebuild "
+                            "it (python scripts/build_hub_state.py)")
         mus.append({
             "id": mv["id"], "route": f"matchups/{mv['id']}", "href": f"#/matchups/{mv['id']}",
+            "mgrs": f"{a}|{b}", "nights": mv["nights"], "timeline": mv["timeline"],
             "sides": sides, "bar_a": c["bar_a"],
             "bar_aria": f"Win chance: {c['a']['team']} {c['a']['win']}, {c['b']['team']} {c['b']['win']}",
             "spread": c["spread"], "total": c["total"], "moneyline": c["moneyline"],
@@ -422,7 +452,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         lcards = []
         for c in lw["cards"]:
             sv = views[c["views"]["sum"]]
-            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"]))
+            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"], power=power))
         last = {"title": lw["title"], "note": lw["note"], "cards": lcards}
     # BX1: the box score (each matchup's parts, drawn by page_box) and the
     # week picker (this week, last week, and each earlier week's final cards)
@@ -437,14 +467,14 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         if last is not None:
             mw_weeks[str(lw["week"])] = {"list": dict(last, note=lw["note"]), "pages": []}
         for w, blk in (bxd.get("past") or {}).items():
-            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[]) for c in blk["cards"]]
+            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[], power=power) for c in blk["cards"]]
             mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
                                     "note": "How the week ended, and how its closing line did."},   # HC1 M3
                            "pages": cards}
         # BX2: the next two weeks, projected (their matchups; each opens a page whose
         # only pane is its Box score, every night a preview)
         for w, blk in (bxd.get("future") or {}).items():
-            fcards = [future_card(x, teams, power, w) for x in blk["matchups"]]
+            fcards = [future_card(x, teams, power, w, v2["sched"]["teams"]) for x in blk["matchups"]]
             mw_weeks[w] = {"kind": "future", "list": {"title": blk["title"], "cards": fcards,
                                                       "note": ""},
                            "pages": fcards}

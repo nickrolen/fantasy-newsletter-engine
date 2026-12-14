@@ -142,9 +142,11 @@ def test_matchups_next_week_cards_are_toned_once_legended(syn):
     assert len(sides) == 4
     for k in ("starts", "light", "over"):
         assert len({s["tones"][k]["avg"] for s in sides}) == 1
+    # R1 (rule A.11, the mock Nick approved 12-12): the cards' numbers are in team colour, the light
+    # days an amber chip; the tones (and their legend) stay on Team > Schedule, not on these cards
     scr = _screen(h, "matchups")
-    assert scr.count('data-tone-legend="1"') == 1
-    assert all(f'{s["light"]} light' in scr for s in sides)            # both counts shown, toned
+    assert scr.count('data-tone-legend="1"') == 0
+    assert all(f'{s["light"]} light' in scr and f'{s["over"]} overflow' in scr for s in sides)
 
 
 def test_the_games_grid_is_untouched(syn):

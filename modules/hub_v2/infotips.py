@@ -93,14 +93,22 @@ TIPS = {
                   "Startable games: games each team can actually start next week, the daily 10, with players in "
                   "IL slots and players who are out left out: the same numbers as Team \u203a Schedule. Light "
                   "day: 4 or fewer of the team's players have a game; overflow: more than 10, so someone sits. "
-                  "The chips: who is in an IL slot or out, with his return date when there is one. The early "
+                  "Out or IL: how many players each team has in an IL slot or out; the Preview names them, "
+                  "with a return date when there is one. The early "
                   "look is the title-odds simulation's for that week, with rosters as they will stand; the "
                   "line itself is set at Monday's close."),
     # HC1 (12-01, Nick's approval of the inventory, row M1): the Games grid's standing note, moved
     "games_grid": ("Games grid",
                    "Starts: games that fit a starting lineup, for players who will play. Shaded within each week, "
                    "so a short week compares fairly. Later weeks count pending moves. Idle: games by players who "
-                   "sit. \u2020 out tonight on the NBA's injury report."),
+                   "sit. \u2020 out tonight on the NBA's injury report. Darker = more starts than the other "
+                   "teams that week. Tap a cell for its days."),                  # R1 (rule A.6): the grid's caption
+    # R1 (12-14): the matchup Summary's lead chart; its legend lives here (rule A.6)
+    "mu_nights": ("The week, night by night",
+                  "Each night, both teams' fantasy points side by side, in their colours. A night already played "
+                  "is solid, with the night's winner and his margin on top. A night to come is dashed: the "
+                  "line's projection, with each team's starts left on top (first team \u00b7 second team). "
+                  "Tap a night for its box score."),
     # HC1 T7 and T13: Team > Schedule's Startable games and Players by day
     "startable": ("Startable games",
                   "Games the team can actually start: the daily 10, without players in IL slots or out. Later "
