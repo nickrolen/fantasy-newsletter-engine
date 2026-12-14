@@ -1,24 +1,6 @@
 {
   "_comment": "Patches on Yahoo PLAYERLIST rows that are wrong UPSTREAM. Applied by scripts/fetch_playerlist.py after parsing and before writing, so they survive every refetch; scripts/check_playerlist.py lists the live ones and FAILS on any past review_by, or whose Yahoo row no longer matches 'replaces' (upstream may be fixed). Keyed by Yahoo player id. 'set' may name projectedFPPG (a number) and player_proj_GP (a number, or \"team\": the most games remaining Yahoo projects for any teammate in the same fetch). Total FP is derived, FPPG x GP. See modules/projection_overrides.py.",
-  "overrides": [
-    {
-      "yahoo_id": "6691",
-      "player_name": "Paolo Banchero",
-      "set": {
-        "projectedFPPG": 34.13,
-        "player_proj_GP": "team"
-      },
-      "replaces": {
-        "projectedFPPG": 0.0,
-        "player_proj_GP": 0.0
-      },
-      "reason": "Yahoo's rest-of-season view gave Banchero 0 GP and 0.00 FP on 11-29 while he is tagged O with an injury entry returning 12-01 (no news of a setback found), the Mobley 11-16 pattern. check_playerlist refused the 11-29 forced nightly (below 5.0 FPPG). His absence is the tags' and injury entries' job, not the projection's.",
-      "source": "11-29 PLAYERLIST (the overnight nightly's fetch): projectedFPPG 34.13, 60.4 GP; 11-29 10:25 AM forced nightly fetch and Yahoo's page (Nick's screenshot): 0 GP, 0.00 FP",
-      "added": "2026-11-29",
-      "reviewed": "2026-12-07: the 12-07 12:05 AM nightly's fetch still matched 'replaces' (Yahoo 0 GP, 0.00 FP); his injury entry now returns 12-18 (Nick, 12-03). Review again once he is back.",
-      "review_by": "2026-12-21"
-    }
-  ],
+  "overrides": [],
   "_retired": [
     {
       "yahoo_id": "6514",
@@ -38,6 +20,25 @@
       "review_by": "2026-12-07",
       "retired": "2026-11-24",
       "retired_why": "Yahoo fixed it upstream: the 11-24 7:13 AM forced nightly's fetch had Mobley back in the 175-player pool at GP 60.4, FP 2,203.05 (36.5 FPPG), and check_playerlist refused the run because his row no longer matched 'replaces' -- the check working as designed. Removed (reviewer, with Nick's 5f deploy)."
+    },
+    {
+      "yahoo_id": "6691",
+      "player_name": "Paolo Banchero",
+      "set": {
+        "projectedFPPG": 34.13,
+        "player_proj_GP": "team"
+      },
+      "replaces": {
+        "projectedFPPG": 0.0,
+        "player_proj_GP": 0.0
+      },
+      "reason": "Yahoo's rest-of-season view gave Banchero 0 GP and 0.00 FP on 11-29 while he is tagged O with an injury entry returning 12-01 (no news of a setback found), the Mobley 11-16 pattern. check_playerlist refused the 11-29 forced nightly (below 5.0 FPPG). His absence is the tags' and injury entries' job, not the projection's.",
+      "source": "11-29 PLAYERLIST (the overnight nightly's fetch): projectedFPPG 34.13, 60.4 GP; 11-29 10:25 AM forced nightly fetch and Yahoo's page (Nick's screenshot): 0 GP, 0.00 FP",
+      "added": "2026-11-29",
+      "reviewed": "2026-12-07: the 12-07 12:05 AM nightly's fetch still matched 'replaces' (Yahoo 0 GP, 0.00 FP); his injury entry now returns 12-18 (Nick, 12-03). Review again once he is back.",
+      "review_by": "2026-12-21",
+      "retired": "2026-12-14",
+      "retired_why": "Yahoo fixed it upstream: the 12-14 1:47 PM Phoenix forced nightly's fetch had Banchero at GP 53.5, FP 1,641.95 (30.7 FPPG), and check_playerlist refused the run because his row no longer matched 'replaces' -- the check working as designed (as Mobley's, 11-24). Removed (reviewer, with Nick's 12-14 deploy). His absence stays the injury entry's job (back 12-18)."
     }
   ]
 }
