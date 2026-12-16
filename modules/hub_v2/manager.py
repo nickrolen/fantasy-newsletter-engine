@@ -82,13 +82,6 @@ def _short(season: str) -> str:
     return season[2:]                               # 2018-19 -> 18-19
 
 
-def _span(seasons: List[str], current: str) -> str:
-    """A run of seasons: "2014-15", "2017-18 to 2018-19", "2021-22 on"."""
-    if seasons[-1] == current:
-        return f"{seasons[0]} on" if len(seasons) > 1 else f"{current} on"
-    return seasons[0] if len(seasons) == 1 else f"{seasons[0]} to {seasons[-1]}"
-
-
 def _rec3(w: int, l: int, t: int = 0) -> str:
     return L._rec(w, l, t)
 
@@ -557,36 +550,22 @@ def _card(m, inp, results, extra, tab, tcm, atm, games, rec_all, past, stm, powe
     route = f"manager/{m}"
 
     # ---------------------------------------------------------------- hero
-    names, run = [], []
-    for s in seasons:
-        t = mine[s]["team"]
-        if run and run[-1][0] == t:
-            run[-1][1].append(s)
-        else:
-            run.append((t, [s]))
-    for t, ss in reversed(run):
-        names.append({"t": f"{t}{DOT}{_span(ss, cur)}", "now": ss[-1] == cur})
-    n_seasons = len(seasons)
+    # MH1 (12-16, Nick's pick, "Trophy shelf"): each kind of title with its seasons, one by one
     tc = tcm[m]
-    def _list(k):
-        return ", ".join(_short(x["season"]) for x in tc["items"][k])
     cup_played = any(v for s, v in (inp.get("cup_winners") or {}).items() if not s.startswith("_"))
-    hon = [{"k": "lc", "n": str(tc["counts"]["league"]), "label": "League Championships"
-            if tc["counts"]["league"] != 1 else "League Championship", "sub": _list("league") or "none yet"},
-           {"k": "po", "n": str(tc["counts"]["playoff"]), "label": "Playoff titles"
-            if tc["counts"]["playoff"] != 1 else "Playoff title", "sub": _list("playoff") or "none yet"},
-           {"k": "cup", "n": str(tc["counts"]["cup"]), "label": "Cup",
-            "sub": _list("cup") or ("none yet" if cup_played else "the first Cup is this season")}]
+
+    def _honour(k, kind, label, none="none yet"):
+        return {"k": k, "n": str(tc["counts"][kind]), "label": label,
+                "seasons": [_short(x["season"]) for x in tc["items"][kind]],
+                "none": "" if tc["items"][kind] else none}
+    hon = [_honour("lc", "league", "League Championships"),
+           _honour("po", "playoff", "Playoff titles"),
+           _honour("cup", "cup", "Cups", "none yet" if cup_played else "The first Cup is this season")]
     a = atm[m]
-    pre_s = [s for s in seasons if mine[s]["kind"] == "pre"]
-    hero = {"name": m, "team": team["team"],
-            "bio": f"{team['team']}{DOT}{_ord(n_seasons)} season{DOT}in the league since {seasons[0]}",
-            "names": names, "hon": hon,
+    hero = {"name": m, "team": team["team"], "season": f"{_ord(len(seasons))} season", "hon": hon,
             "kpis": [{"label": "Career record", "v": a["record"], "sub": "regular season"},
-                     {"label": "Win %", "v": a["pct"], "sub": "a T counts half"},
-                     {"label": "All-time rank", "v": _ord(int(a["rank"])), "sub": f"of {len(ms)}, by win %"}],
-            "foot": (f"{n_seasons} seasons" + (f"; {' and '.join(pre_s)} are standings and brackets only."   # HC1 G2
-                                               if pre_s else ".")),
+                     {"label": "Win %", "v": a["pct"], "sub": ""},
+                     {"label": "All-time", "v": _ord(int(a["rank"])), "sub": f"of {len(ms)}"}],
             "team_href": f"#/teams/{m}"}
 
     # ---------------------------------------------------------------- overview: this season

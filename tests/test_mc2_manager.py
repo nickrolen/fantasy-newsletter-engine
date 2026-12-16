@@ -221,8 +221,8 @@ def test_the_pre_yahoo_seasons_on_the_card():
     assert "Old Cannons" in rows["2014-15"]["team"]
     hatched = [b for b in c["career"]["ppw"]["bars"] if b["cls"] == "mc-hatch"]
     assert len(hatched) == 2                                 # no points bar: hatched, "standings only"
-    names = [n["t"] for n in c["hero"]["names"]]
-    assert names[-1] == "Old Cannons · 2014-15" and names[0].startswith("Glass Cannons")
+    # MH1 (12-16): the top card has no team-names row; each season's name is the Career table's
+    assert "names" not in c["hero"] and c["hero"]["team"] == "Glass Cannons" == rows["2026-27"]["team"]
     # the postseason counts the pre-Yahoo brackets, marked; the regular season starts in 2017-18
     post = {r["o"]: r for r in c["rivals"]["phases"][1]["rows"]}
     assert post["Dana"]["pre"] and "2014-15 and 2016-17 brackets" in c["rivals"]["phases"][1]["intro"]
@@ -270,10 +270,11 @@ def test_the_card_route_taps_and_names():
     home = h[h.index('data-route="home"'):h.index('data-route="matchups"')]
     for card in re.findall(r'<a class="lh-card[^"]*"[^>]*>.*?</a>', home, re.S):
         assert "v2-mn" not in card
-    # the team page's header name opens the card; the card's hero has Team page
+    # the team page's header name opens the card; the team's name on the card's hero opens the team (MH1)
     assert re.search(r'data-route="teams/Marcus".*?<span class="lh-meta"><a class="v2-mn v2-tap" href="#/manager/Marcus">'
                      r'Marcus</a> &middot;', h, re.S)
-    assert 'href="#/teams/Marcus">Team page &rsaquo;</a>' in h
+    assert '<a class="mc-tlink v2-tap" href="#/teams/Marcus">Glass Cannons &rsaquo;</a>' in h
+    assert "Team page" not in h[h.index('data-route="manager/Marcus"'):h.index('data-route="manager/Tyler"')]
     # Back: history, or League > History > All-time from a link
     assert 'data-back="#/league/history/alltime"' in h
 

@@ -25,27 +25,32 @@ MGR_LINK_CSS = ("a.v2-mn{color:inherit;font-weight:inherit;text-decoration:under
 
 CSS = """
 .mc .lh-card{display:flex;flex-direction:column;gap:var(--space-10)}
-.mc-hero{display:flex;flex-direction:column;gap:var(--space-12)}
-.mc-hrow{display:flex;justify-content:space-between;align-items:center;gap:var(--space-8)}
-.mc-top{display:grid;grid-template-columns:var(--mono-72) minmax(0,1fr);column-gap:var(--space-14);align-items:center}
+.mc .mc-hero{gap:var(--space-14)}
+.v2-mono-48{--s:calc(var(--space-16)*3)}
+.mc-hrow{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--space-12)}
 .mc-name{font-family:var(--font-display);font-size:var(--type-display-xl-size);line-height:1;font-weight:800;margin:0;color:var(--ink)}
-.mc-bio{font-size:var(--type-body-size);color:var(--ink-2);margin-top:var(--space-4)}
-.mc-names{display:flex;flex-wrap:wrap;gap:var(--space-4);margin-top:var(--space-6)}
-.mc-tn{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2);background:var(--surface-subtle);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8)}
-.mc-tn--now{background:var(--team-tint);color:var(--team-ink)}
-.mc-hon{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:var(--space-6)}
-.mc-ht{border-radius:var(--radius-9);padding:var(--space-8) var(--space-10);background:var(--surface-subtle);min-width:0;display:flex;flex-direction:column;gap:var(--space-2)}
-.mc-ht b{font-family:var(--font-display);font-size:var(--type-display-lg-size);line-height:1;font-weight:800;color:var(--ink)}
-.mc-ht span{font-size:var(--type-small-size);font-weight:800;color:var(--ink-2);line-height:1.2}
-.mc-ht em{font-style:normal;font-size:var(--type-small-size);color:var(--ink-3);line-height:1.25}
-.mc-ht--lc{background:var(--dark)}
-.mc-ht--lc b,.mc-ht--lc span{color:var(--ink-on-dark)} .mc-ht--lc em{color:var(--ink-on-dark-2)}
+.mc-now{font-size:var(--type-body-size);line-height:1.35;color:var(--ink-2);margin-top:var(--space-4)}
+.mc-now span{white-space:nowrap}
+a.mc-tlink{display:inline-block;max-width:100%;color:var(--accent);font-weight:700;text-decoration:none;overflow-wrap:anywhere}
+.mc-tro{display:grid;grid-template-columns:calc(var(--space-14)*4) minmax(0,1fr);column-gap:var(--space-12);align-items:start}
+.mc-tro-n{display:flex;flex-direction:column;gap:var(--space-2)}
+.mc-tro-n b{font-family:var(--font-display);font-size:var(--type-display-lg-size);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink)}
+.mc-tro-n span{font-size:var(--type-small-size);color:var(--ink-3);white-space:nowrap}
+.mc-tro .mc-chips{gap:var(--space-6);padding-top:var(--space-4)}
+.mc-tro .mc-chip{font-size:var(--type-meta-size);padding:var(--space-4) var(--space-10);font-variant-numeric:tabular-nums}
+.mc-tro-0 .mc-tro-n b{color:var(--ink-3)}
+.mc-tro-e{font-size:var(--type-meta-size);color:var(--ink-3);padding-top:var(--space-8)}
+.mc-st{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:var(--hairline) solid var(--line-soft)}
+.mc-st > div{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;padding-top:var(--space-10)}
+.mc-st > div + div{border-left:var(--hairline) solid var(--line-soft);padding-left:var(--space-12)}
+.mc-st b{font-family:var(--font-display);font-size:var(--type-title-size);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
+.mc-st span{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2)}
+.mc-st small{font-size:var(--type-small-size);color:var(--ink-3)}
 .mc-k3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6)}
 .mc-k{min-width:0;display:flex;flex-direction:column}
 .mc-k b{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:800;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap}
 .mc-k small{font-size:var(--type-small-size);color:var(--ink-3);font-weight:600}
 .mc-k small.mc-up{color:var(--up)} .mc-k small.mc-down{color:var(--down)}
-.mc-foot{font-size:var(--type-small-size);color:var(--ink-3);line-height:1.35;margin:0}
 .mc-strip{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--space-2);align-items:end}
 button.mc-fin{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:var(--space-2);cursor:pointer;min-height:var(--tap-min);min-width:0}
 .mc-marks{display:block;width:100%;min-height:var(--space-14);overflow:hidden;white-space:nowrap;text-align:center;font-size:var(--type-label-size);line-height:1.2;color:var(--team-ink)}
@@ -114,7 +119,6 @@ button.mc-fin[aria-pressed="true"] .mc-yr{background:var(--dark);color:var(--ink
 .mc-tbl td .lh-sub{display:block}
 .mc-pre td{color:var(--ink-3)}
 @media (min-width:{{bp-wide}}){
- .mc-dhero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:var(--space-20);align-items:start}
  .mc-tc{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 """
@@ -171,22 +175,27 @@ def _bars(ch: dict, cid: str) -> str:
     return "".join(o)
 
 
+HON = {"lc": "&#9733; League", "po": "&#9670; Playoff", "cup": "Cup"}       # the Overview legend's own marks
+
+
 def _hero(c: dict, cls: str) -> str:
+    """MH1: the name, his team (the link to its page) and its mark; his trophies,
+    a row a kind and a chip a season; three numbers."""
     h = c["hero"]
-    o = ['<section class="lh-card mc-hero"><div class="mc-dhero"><div>',
-         f'<div class="mc-hrow"><span class="lh-meta">Manager</span>'
-         f'<a class="lh-btn v2-btn" href="{clean(h["team_href"])}">Team page &rsaquo;</a></div>',
-         f'<div class="mc-top">{_mono(c["team"], cls, "72")}<div class="v2-minw"><h1 class="mc-name">{clean(h["name"])}</h1>'
-         f'<span class="mc-bio">{clean(h["bio"])}</span><span class="mc-names">'
-         + "".join(f'<span class="mc-tn{" mc-tn--now" if n["now"] else ""}">{clean(n["t"])}</span>' for n in h["names"])
-         + "</span></div></div></div><div>",
-         '<div class="mc-hon">' + "".join(
-             f'<div class="mc-ht{" mc-ht--lc" if x["k"] == "lc" else ""}"><b>{clean(x["n"])}</b>'
-             f'<span>{clean(x["label"])}</span><em>{clean(x["sub"])}</em></div>' for x in h["hon"]) + "</div>",
-         '<div class="mc-k3">' + "".join(
-             f'<div class="mc-k"><span class="lh-label">{clean(k["label"])}</span><b>{clean(k["v"])}</b>'
-             f'<small>{clean(k["sub"])}</small></div>' for k in h["kpis"]) + "</div>",
-         f'</div></div><p class="mc-foot">{clean(h["foot"])}</p></section>']
+    o = ['<section class="lh-card mc-hero"><div class="mc-hrow"><div class="v2-minw">'
+         f'<h1 class="mc-name">{clean(h["name"])}</h1><div class="mc-now">'
+         f'<a class="mc-tlink v2-tap" href="{clean(h["team_href"])}">{clean(h["team"])} &rsaquo;</a>'
+         f' &middot; <span>{clean(h["season"])}</span></div></div>{_mono(c["team"], cls, "48")}</div>',
+         _sec("Trophies")]
+    for x in h["hon"]:
+        o.append(f'<div class="mc-tro{"" if x["seasons"] else " mc-tro-0"}" role="group" aria-label="{clean(x["label"])}">'
+                 f'<div class="mc-tro-n"><b>{clean(x["n"])}</b><span>{HON[x["k"]]}</span></div>'
+                 + ('<div class="mc-chips">' + "".join(f'<span class="mc-chip mc-chip--po">{clean(y)}</span>'
+                                                       for y in x["seasons"]) + "</div>" if x["seasons"] else
+                    f'<span class="mc-tro-e">{clean(x["none"])}</span>') + "</div>")
+    o.append('<div class="mc-st">' + "".join(
+        f'<div><b>{clean(k["v"])}</b><span>{clean(k["label"])}</span>'
+        + (f'<small>{clean(k["sub"])}</small>' if k["sub"] else "") + "</div>" for k in h["kpis"]) + "</div></section>")
     return "".join(o)
 
 
