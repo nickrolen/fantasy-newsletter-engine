@@ -38,12 +38,17 @@ PLAYER_COLS = [("name", "Player"), ("ovr", "OVR"), ("pot", "POT"), ("dur", "DUR"
 CSS = """
 .v2-search{display:flex;align-items:center;gap:var(--space-8);background:var(--surface);border:var(--hairline) solid var(--line);border-radius:var(--radius-12);padding:0 var(--space-12);min-height:var(--tap-min);color:var(--ink-3)}
 .v2-search input{all:unset;flex:1;min-width:0;min-height:var(--tap-min);font-size:var(--type-row-size);color:var(--ink)}
-.v2-fchips{display:flex;flex-wrap:wrap;gap:var(--space-8)}
+.v2-fchips{display:flex;gap:var(--space-8);overflow-x:auto;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,var(--ink) 88%,transparent);mask-image:linear-gradient(90deg,var(--ink) 88%,transparent)}
+.v2-fchips>*{flex:none}
+.v2-fchips::after{content:"";flex:none;width:var(--space-32)}
 .v2-fchip{position:relative;display:inline-flex;align-items:center;gap:var(--space-4);min-height:var(--tap-min);padding:0 var(--space-12);border-radius:var(--radius-pill);border:var(--hairline) solid var(--line);background:var(--surface);font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);cursor:pointer}
 button.v2-fchip[aria-pressed="true"]{background:var(--dark);border-color:var(--dark);color:var(--ink-on-dark)}
 .v2-fchip select{all:unset;cursor:pointer;font-weight:800;color:var(--ink)}
 button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inherit}
 .v2-pt .v2-sticky{position:sticky;left:0;background:var(--surface);z-index:1;max-width:48vw}
+.v2-pt .lh-name,.v2-mk-fa .lh-name{white-space:normal;overflow-wrap:anywhere}
+.v2-pt td.v2-sticky{min-width:34vw}
+.v2-mk-fa td:first-child{min-width:24vw}
 .v2-pt th.v2-sticky{background:var(--surface-subtle)}
 .v2-pt .lh-sub{display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap}
 .v2-mini{font-size:var(--type-small-size);padding:var(--space-2) var(--space-8);min-height:0}
@@ -53,7 +58,6 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-ovr-dsp{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700}
 .v2-empty{padding:var(--space-12) var(--space-14)}
 .v2-btn{min-height:var(--tap-min);display:inline-flex;align-items:center;text-decoration:none}
-.v2-tbr{display:flex;align-items:center;gap:var(--space-8)}
 .v2-hs{position:relative;align-items:center}
 .v2-ini{font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;color:var(--ink-3)}
 .v2-hs img{position:absolute;inset:0}
@@ -78,8 +82,8 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-hs-cmp{width:var(--headshot-compare);height:var(--headshot-compare)}
 .v2-hs-cmp .v2-ini{font-size:var(--type-display-lg-size)}
 .v2-cmp-name{font-family:var(--font-display);font-size:var(--type-title-size);font-weight:700;line-height:1;min-height:var(--tap-min);display:flex;align-items:flex-end;overflow-wrap:anywhere}
-.v2-ring-sm{width:var(--ring-compare);height:var(--ring-compare)}
-.v2-ring-sm .lh-ring__value{font-size:var(--type-title-size)}
+.v2-cmp-ovr{min-width:var(--headshot-compare)}
+.lh-kpi--nested.v2-cmp-ovr .lh-kpi__value{font-size:var(--type-display-lg-size)}
 .v2-cmp-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);font-variant-numeric:tabular-nums}
 .v2-cmp-row>span:first-child{text-align:left}
 .v2-cmp-row>span:last-child{text-align:right}
@@ -159,13 +163,29 @@ document.addEventListener('click',function(e){
 """
 
 
-def _info(ids, key: str, meta: str = "") -> str:
-    title, body = tip(key)
-    pid = ids.next("tip")
-    return (f'<span class="lh-info">' + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "")
-            + f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(title)} means">'
-            f'{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(title)}</b>'
-            f'{clean(body)}</span></span>')
+def tip_html(pid: str, title: str, body: str) -> str:
+    """An InfoTip with its id and words given."""
+    return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
+            f'aria-label="What {clean(title)} means">{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" '
+            f'hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
+
+
+def _info(ids, key: str) -> str:
+    return tip_html(ids.next("tip"), *tip(key))
+
+
+def head_html(title: str, info: str = "", meta: str = "", pad: bool = False) -> str:
+    """R4 (rule A.3): a card's header -- the eyebrow, the InfoTip right after it, at
+    most one short meta on the right."""
+    return (f'<div class="lh-sechead{" v2-pad" if pad else ""}"><h2 class="lh-eyebrow">{clean(title)}</h2>{info}'
+            + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
+
+
+def back_html(age: str) -> str:
+    """R4 (rule A.7): the detail pages' bar, as page._topbar's: back to where you
+    came from (the page's cameFrom names it), and how old the hub is."""
+    return (f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Players</button>'
+            f'<span class="lh-meta">Updated <span class="v2-age">{clean(age)}</span></span></div>')
 
 
 def _status(c: dict) -> str:
@@ -237,8 +257,8 @@ def players_screen(vm: dict, ids) -> str:
         else:
             o.append(f'<section class="lh-card lh-card--flush" data-pgroup="{clean(g["key"])}" hidden>'
                      + group_html(g, det) + "</section>")
-    o.append('<section class="lh-card lh-card--flush" data-section="players" id="pl-simple"><div class="lh-sechead v2-pad">'
-             f'<h2 class="lh-eyebrow">Players</h2>{_info(ids, "players", pv["count"])}</div>')
+    o.append('<section class="lh-card lh-card--flush" data-section="players" id="pl-simple">'
+             + head_html("Players", _info(ids, "players"), pv["count"], pad=True))
     srefs = parts.get("simple")
     if srefs is not None:                         # HUB-C: published, the table is lazy (plRoute opens it)
         o.append(f"<div data-plsimple data-parts='{_refs_attr(srefs)}'>"
@@ -347,9 +367,11 @@ def _gtable(g: dict, cells_key: str, tid: str) -> str:
 def group_html(g: dict, det: dict) -> str:
     """One Detailed group's table (5d2 s.3): the published page carries it as
     a lazy part (publish.players_files), the preview inline. The Box score has
-    a per-game / totals toggle; every group's note says why a dash is a dash."""
-    o = [f'<div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">Players &middot; {clean(g["label"])}</h2>'
-         '<span class="lh-meta">tap a column for its definition and to sort</span></div>']
+    a per-game / totals toggle. Why a dash is a dash is in each column's own
+    definition (R4, rule A.6: infotips.columns_flat joins pcols.WHY); a reason that
+    is this build's alone (the player cards weren't built) still shows here."""
+    from .pcols import WHY
+    o = [head_html(f"Players \u00b7 {g['label']}", tip_html(f"tip-pg-{clean(g['key'])}", *tip("players_group")), pad=True)]
     if g["key"] == "box":
         o.append('<div class="v2-fchips v2-pad" role="tablist" aria-label="Box score">'
                  '<button type="button" class="v2-fchip" data-boxv="pg" aria-pressed="true">Per game</button>'
@@ -358,24 +380,23 @@ def group_html(g: dict, det: dict) -> str:
                  f'<div data-boxpane="tot" hidden>{_gtable(g, "tot", "boxtot")}</div>')
     else:
         o.append(_gtable(g, "cells", g["key"]))
-    notes = " ".join(f'<b>{clean(w["label"])}</b>: a dash when: {clean(w["t"])}.' for w in g["why"])
+    known = set(WHY.values())
+    notes = " ".join(f'<b>{clean(w["label"])}</b>: a dash when: {clean(w["t"])}.' for w in g["why"] if w["t"] not in known)
     rng = det.get("ranges") or {}
     if g["key"] in ("schedule", "all") and rng:
         notes += " " + " ".join(f"{clean(k)}: {clean(v)}." for k, v in
                                 (("Next 3 wks", rng.get("nx3")), ("Semis", rng.get("semis")),
                                  ("Finals", rng.get("finals")), ("Cup", rng.get("cup"))) if v)
     hid = " ".join(f'Not shown: {clean(h["what"])}, because {clean(h["why"])}.' for h in det["hidden"])
-    o.append(f'<div class="lh-table-note">{notes} {hid}</div>')
+    if notes.strip() or hid:
+        o.append(f'<div class="lh-table-note">{notes.strip()} {hid}</div>')
     return "".join(o)
 
 
 def card_screen(vm: dict) -> str:
     return ('<section class="v2-screen" data-route="player" data-detail="1" hidden>'
-            f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
-            # PC1: Compare moved up to the top bar (the page sets its link when the card opens)
-            f'<span class="v2-tbr"><span class="lh-meta"><span class="v2-age">{clean(vm["age"])}</span></span>'
-            '<a class="lh-btn v2-btn" id="card-cmp" href="#/players" hidden>Compare</a></span></div>'
-            '<div id="card-body"><p class="v2-card-load">Opening the card&hellip;</p></div></section>')
+            + back_html(vm["age"])                  # R4 (rule A.7): Compare is in the card's own header
+            + '<div id="card-body"><p class="v2-card-load">Opening the card&hellip;</p></div></section>')
 
 
 def compare_screens(vm: dict) -> str:
@@ -386,8 +407,7 @@ def compare_screens(vm: dict) -> str:
     pv = vm["players"]
     refs = pv.get("cmp_parts")
     o = ['<section class="v2-screen" data-route="compare-pick" data-detail="1" hidden>'
-         f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
-         '<span class="lh-meta">Compare</span></div><div class="v2-stack">'
+         + back_html(vm["age"]) + '<div class="v2-stack">'
          '<h2 class="lh-eyebrow">Compare <span id="cmp-a-name"></span> with</h2>'
          f'<label class="v2-search">{SEARCH}<input type="search" id="cmp-search" autocomplete="off" '
          'placeholder="Search for a player" aria-label="Search for the second player"></label>'
@@ -399,11 +419,10 @@ def compare_screens(vm: dict) -> str:
         o.append(pick_html(pv["pick"]))
     o.append('</section></div></section>')
     o.append('<section class="v2-screen" data-route="compare" data-detail="1" hidden>'
-             f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/players">{BACK}Back</button>'
-             '<span class="lh-meta">Compare</span></div><div class="v2-stack"><section class="lh-hero">'
-             '<div class="v2-cmp-hero" id="cmp-hero"></div></section><section class="lh-card" id="cmp-rows">'
-             + ('<p class="v2-part-load">Opening&hellip;</p>' if refs is not None else "") + '</section>'
-             '<div class="lh-table-note">Bold: the better value in each row.</div></div></section>')   # HC1 P7
+             + back_html(vm["age"]) + '<div class="v2-stack"><section class="lh-hero"><h2 class="lh-eyebrow">Compare</h2>'
+             '<div class="v2-cmp-hero" id="cmp-hero"></div></section><section class="lh-card"><div id="cmp-rows">'
+             + ('<p class="v2-part-load">Opening&hellip;</p>' if refs is not None else "") + '</div>'
+             '<div class="lh-table-note">Bold: the better value in each row.</div></section></div></section>')   # HC1 P7
     if refs is None:
         blob = pv["cmp_json"].replace("</", "<\\/")
         o.append(f'<script type="application/json" id="v2-cmp">{blob}</script>')
@@ -416,7 +435,7 @@ def pick_html(rows: list) -> str:
     return "".join(
         f'<button type="button" class="v2-pick" data-pick="{clean(r["key"])}" data-q="{clean(r["data"]["q"])}">'
         f'<span class="v2-minw"><span class="lh-name">{clean(r["name"])}</span>'
-        f'<span class="lh-sub">{clean(r["chip"]["team"])} &middot; {clean(r["meta"])}</span></span>'
+        f'<span class="lh-sub">{clean(r["chip"]["m"] or r["chip"]["team"])} &middot; {clean(r["meta"])}</span></span>'
         f'<span class="lh-ovr">{clean(r["ovr"])}</span></button>' for r in rows)
 
 
@@ -451,7 +470,7 @@ def _kpi(k: dict, ids, tipkey: str = "") -> str:
     head = f'<span class="lh-label">{clean(k["label"])}</span>'
     if tipkey:
         head = f'<span class="v2-kpi-head">{head}{_info(ids, tipkey)}</span>'
-    return (f'<div class="lh-kpi">{head}<span class="lh-kpi__value">{clean(k["value"])}</span>'
+    return (f'<div class="lh-kpi lh-kpi--nested">{head}<span class="lh-kpi__value">{clean(k["value"])}</span>'
             f'<span class="{cls}">{clean(k["ctx"])}</span></div>')
 
 
@@ -508,7 +527,7 @@ def _hero_html(cv: dict, ids, tcls: str) -> str:
     name, bio, chips and notes top left, the archetype bottom left, the
     headshot (cut-out, or the framed original, or the initials) bottom right."""
     h = cv["hero"]
-    chip = {"text": h["chip"]["team"] if h["chip"]["slot"] else "Free agent",
+    chip = {"text": h["m"] if h["chip"]["slot"] else "Free agent",                # R4 (rule A.2)
             "cls": tcls, "team": h["chip"]["team"], "m": h["m"]}
     status = "".join(_status(c) for c in h["chips"]) or '<span class="lh-status lh-status--ok">Healthy</span>'
     if chip["cls"] and chip["m"]:
@@ -517,6 +536,8 @@ def _hero_html(cv: dict, ids, tcls: str) -> str:
     else:
         tchip = f'<span class="pc-tchip">{clean(chip["text"])}</span>'
     o = [f'<section class="pc-hero" data-band="{clean(h["slot"] or "fa")}"><div class="pc-who">'
+         # R4 (rule A.7): Compare, in the card's own header
+         f'<a class="pc-cmp v2-tap" href="#/players/compare/{clean(cv["key"])}">Compare&nbsp;&rsaquo;</a>'
          f'<h1 class="pc-name">{clean(h["name"])}</h1><p class="pc-bio">{clean(h["bio"])}</p>'
          f'<div class="pc-chips">{status}{tchip}</div>'
          + "".join(f'<p class="pc-note">{clean(n)}</p>' for n in h["notes"]) + "</div>"]
@@ -548,10 +569,9 @@ def _mtag_html(h: dict, ids) -> str:
             f'{_info(ids, "minutes_tag")}</span>')
 
 
-def _tile(label: str, value: str, d: str, ddir: str, ids, tipkey: str, main: bool = False, extra: str = "",
-          sub: str = "") -> str:
+def _tile(label: str, value: str, d: str, ddir: str, ids, tipkey: str, extra: str = "", sub: str = "") -> str:
     cls = {"up": "lh-delta lh-delta--up", "down": "lh-delta lh-delta--down"}.get(ddir, "lh-delta pc-flat")
-    return (f'<div class="pc-tile{" pc-main" if main else ""}"><span class="v2-kpi-head">'
+    return (f'<div class="lh-kpi pc-tile"><span class="v2-kpi-head">'
             f'<span class="lh-label">{clean(label)}</span>{_info(ids, tipkey)}</span>'
             f'<span class="pc-tv">{clean(value)}</span>'
             + (f'<span class="{cls}">{clean(d)}</span>' if d else "")
@@ -559,16 +579,16 @@ def _tile(label: str, value: str, d: str, ddir: str, ids, tipkey: str, main: boo
 
 
 def _tiles_html(cv: dict, ids) -> str:
-    """PC1: OVR (the main tile), POT and DUR under the band: each number, its
+    """PC1: OVR, POT and DUR under the band: each number, its
     weekly change and its InfoTip; the provisional mark and the OVR note in
     OVR's tile, as before."""
     h = cv["hero"]
     prov = (f'<span class="v2-kpi-head"><span class="v2-prov">Prov.</span>{_info(ids, "prov")}</span>'
             if h.get("prov") else "")
     if h["ring"]:
-        ovr = _tile("OVR", h["ovr"], h["ovr_d"], h["ovr_dir"], ids, "ovr", True, prov)
+        ovr = _tile("OVR", h["ovr"], h["ovr_d"], h["ovr_dir"], ids, "ovr", prov)
     else:
-        ovr = _tile("OVR", "\u2014", "", "", ids, "ovr", True, "", h["ovr_note"])
+        ovr = _tile("OVR", "\u2014", "", "", ids, "ovr", "", h["ovr_note"])
     return ('<div class="pc-tiles">' + ovr + _tile("POT", h["pot"], h["pot_d"], h["pot_dir"], ids, "pot")
             + _tile("DUR", h["dur"], h["dur_d"], h["dur_dir"], ids, "dur") + "</div>")
 
@@ -584,8 +604,7 @@ def _season_html(s: dict, ids, tcls: str) -> str:
          + (f'<span class="lh-sub">{clean(s["league"])}</span>' if s["league"] else "")
          + (f'<span class="v2-kpi-head"><span class="lh-sub">{clean(s["minutes"])}</span>{_info(ids, "min")}</span>'
             if s.get("minutes") else "") + "</section>"]
-    o.append(f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Attributes</h2>'
-             f'{_info(ids, "grades", "vs rostered players")}</div>')
+    o.append('<section class="lh-card v2-gap8">' + head_html("Attributes", _info(ids, "grades"), "vs rostered players"))
     if s["grades"]:
         gid = ids.next("g")
         o.append('<div class="lh-grades v2-g9">' + "".join(_grade(t, gid) for t in s["grades"]) + "</div>"
@@ -693,21 +712,14 @@ def _sched_html(sc: dict, ids) -> str:
     grid, one week: each game day carries every manager's fit class where the
     three-week fit reaches; the page colours the viewer's: card_css), a
     second tap closes it, one open at a time."""
-    o = ['<div class="v2-pane" data-pane-of="sched" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">Schedule</h2>{_info(ids, "card_sched", "every week left")}</div>']
+    o = ['<div class="v2-pane" data-pane-of="sched" hidden><section class="lh-card v2-gap8">'
+         + head_html("Schedule", _info(ids, "card_sched"), "every week left")]
     al = sc.get("all") or {"error": "The schedule couldn't update on this run.", "rows": []}
     if al["error"]:
         o.append(f'<p class="v2-p">{clean(al["error"])}</p></section></div>')
         return "".join(o)
     if sc["error"]:
         o.append(f'<p class="v2-p">{clean(sc["error"])}</p>')
-    else:
-        o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"])}</b> (you).</p>'
-                 '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>'
-                 '<p class="pc-leg pc-vonly"><span><i class="pc-k pc-ks"></i>Starts for you (an open seat)</span>'
-                 '<span><i class="pc-k pc-ko"></i>Only if you bench someone</span>'
-                 '<span><i class="pc-k"></i>No game</span><span><i class="pc-k pc-kb"></i>back-to-back</span></p>'
-                 '<p class="pc-leg pc-noview"><span><i class="pc-k pc-kb"></i>back-to-back</span></p>')
     wid = ids.next("wk")
     o.append('<div class="pc-wks" role="list"><div class="pc-wkr pc-wkhd" aria-hidden="true"><span>Week</span>'
              '<span>Dates</span><span>G</span><span>B2B</span><span>Opponents</span></div>')
@@ -725,10 +737,14 @@ def _sched_html(sc: dict, ids) -> str:
         for c in w["cells"]:
             cls = "pc-d" + (" pc-g " + c["cls"] if c["opp"] else "") + (" pc-past" if c["past"] else "") \
                 + (" pc-b2b" if c["b2b"] else "")
-            o.append(f'<div class="{cls.strip()}"><span>{clean(c["day"])}</span>'
+            o.append(f'<div class="{cls.strip()}"><span>{clean(c["dow"])}</span><span>{clean(c["d"])}</span>'
                      + (f'<b>{clean(c["opp"])}</b>' if c["opp"] else "") + "</div>")
         o.append("</div></div></div>")
-    o.append("</div></section></div>")
+    o.append("</div>")
+    if not sc["error"]:                           # the card's last line (rule A.6); the colours are the InfoTip's
+        o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"])}</b> (you).</p>'
+                 '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>')
+    o.append("</section></div>")
     return "".join(o)
 
 
@@ -749,8 +765,6 @@ def _career_html(c: dict, ids) -> str:
                  + "".join(f'<i class="{x["c"]}" data-l="{clean(x["label"])}"></i>' for x in r["cells"])
                  + "</span></div>")
     o.append("</div>")
-    o.append('<p class="pc-leg">' + "".join(f'<span><i class="pc-k pc-ck {k}"></i>{clean(t)}</span>'
-                                             for k, t in c["cal"]["key"]) + "</p>")
     o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a game for its points.</div>'
              "</section>")
     o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">By season'
@@ -766,16 +780,13 @@ def _career_html(c: dict, ids) -> str:
 
 
 def _keeper_html(k: dict, ids) -> str:
-    """PC1 s.1c: the keep chance as a ring with its line and rank, then the
-    team's keeper race and keepers like him (no age curve)."""
-    o = ['<div class="v2-pane" data-pane-of="keeper" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">Keeper outlook</h2>{_info(ids, "keep")}</div><div class="pc-keep">']
-    if k["ring"]:
-        o.append('<svg class="pc-ring" width="84" height="84" viewBox="0 0 84 84" role="img" '
-                 f'aria-label="Keep chance {clean(k["keep"])}"><circle class="lh-ring__track" cx="42" cy="42" r="35" '
-                 'fill="none" stroke-width="9"/><circle class="pc-ring-arc" cx="42" cy="42" r="35" fill="none" '
-                 f'stroke-width="9" stroke-linecap="round" stroke-dasharray="{clean(k["ring"])}" '
-                 f'transform="rotate(-90 42 42)"/><text x="42" y="49" text-anchor="middle">{clean(k["keep"])}</text></svg>')
+    """PC1 s.1c: the keep chance as a tile (R4, rule A.13: the ring is gone) with
+    its line and rank, then the team's keeper race and keepers like him."""
+    o = ['<div class="v2-pane" data-pane-of="keeper" hidden><section class="lh-card v2-gap8">'
+         + head_html("Keeper outlook", _info(ids, "keep")) + '<div class="pc-keep">']
+    if k["keep"] != "\u2014":
+        o.append('<div class="lh-kpi lh-kpi--nested"><span class="lh-label">Keep chance</span>'
+                 f'<span class="lh-kpi__value">{clean(k["keep"])}</span></div>')
     o.append(f'<div class="pc-kline"><span>{clean(k["keep_ctx"])}</span>')
     if k["rank"] != "\u2014":
         o.append(f'<span class="lh-sub">{clean(k["rank"])} &middot; POT {clean(k["pot"])}'
@@ -784,8 +795,8 @@ def _keeper_html(k: dict, ids) -> str:
     o.append("</div></div></section>")
     r = k.get("race")
     if r:
-        o.append(f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">{clean(r["title"])}'
-                 f'</h2>{_info(ids, "keep_race", r["spots"])}</div><div class="pc-race">')
+        o.append('<section class="lh-card v2-gap8">' + head_html(r["title"], _info(ids, "keep_race"), r["spots"])
+                 + '<div class="pc-race">')
         for x in r["rows"]:
             nm = (f'<a class="lh-name v2-tap" href="{clean(x["href"])}">{clean(x["name"])}</a>' if x["href"]
                   else f'<span>{clean(x["name"])}</span>')
@@ -798,9 +809,9 @@ def _keeper_html(k: dict, ids) -> str:
                  + (f'<p class="v2-p">{clean(r["text"])}</p>' if r["text"] else "") + "</section>")
     lk = k.get("likes")
     if lk:
-        o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">'
-                 f'Keepers like him</h2>{_info(ids, "keep_like", lk["band"])}</div><div class="v2-scroll">'
-                 '<table class="lh-table pc-like"><thead><tr><th>Player</th><th>Team</th><th>OVR</th><th>POT</th>'
+        o.append('<section class="lh-card lh-card--flush">'
+                 + head_html("Keepers like him", _info(ids, "keep_like"), lk["band"], pad=True) + '<div class="v2-scroll">'
+                 '<table class="lh-table pc-like"><thead><tr><th>Player</th><th>Manager</th><th>OVR</th><th>POT</th>'
                  '<th>Keep</th></tr></thead><tbody>')
         for z in lk["rows"]:
             me = ' class="pc-me"' if z["me"] else ""
@@ -840,9 +851,9 @@ def _history_html(hs: dict) -> str:
 
 
 def card_html(cv: dict) -> str:
-    """One player's card (PC1, direction A): the hero band, the OVR / POT /
-    DUR tiles, then Season / Schedule / Career / Keeper / History. Compare
-    sits in the screen's top bar (card_screen; the page sets its link)."""
+    """One player's card (PC1, direction A): the hero band (Compare in it: R4,
+    rule A.7), the OVR / POT / DUR tiles, then Season / Schedule / Career /
+    Keeper / History."""
     key = cv["key"]
     ids = _CardIds(f"c-{key}-")
     h = cv["hero"]
@@ -869,6 +880,7 @@ CARD_CSS = """
 .pc-who{position:relative;z-index:2;display:flex;flex-direction:column;gap:var(--space-6);min-width:0}
 .pc-name{margin:0;font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;line-height:1;letter-spacing:var(--type-display-xl-ls);text-wrap:balance;overflow-wrap:anywhere}
 .pc-bio{margin:0;font-size:var(--type-meta-size);font-weight:700;color:var(--ink-on-dark)}
+.pc-cmp{position:absolute;z-index:3;top:var(--space-4);right:calc(var(--headshot-feature) * -1 + var(--space-16));display:inline-flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size);font-weight:800;color:var(--ink-on-dark);text-decoration:none}
 .pc-chips{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center}
 .pc-hero .lh-status{background:var(--surface);border-radius:var(--radius-pill);padding:var(--space-2) var(--space-10)}
 .pc-tchip{display:inline-flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size);font-weight:800;color:var(--ink-on-dark);text-decoration:none}
@@ -889,9 +901,8 @@ CARD_CSS = """
 .pc-photo[data-photo-kind="cut"] .v2-ini{display:none}
 .pc-photo .v2-ini{color:var(--team-ink,var(--ink-3))}
 .pc-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-8);padding:var(--space-12) var(--space-16);background:var(--surface);border-bottom:var(--hairline) solid var(--line)}
-.pc-tile{border:var(--hairline) solid var(--line);border-radius:var(--radius-12);padding:var(--space-8) var(--space-10);display:flex;flex-direction:column;align-items:center;gap:var(--space-2);text-align:center;min-width:0}
+.pc-tile{padding:var(--space-8) var(--space-10);align-items:center;text-align:center}
 .pc-tile .v2-kpi-head{justify-content:center}
-.pc-tile.pc-main{border-color:var(--team,var(--axis-strong));background:var(--team-tint,var(--surface-subtle))}
 .pc-tv{font-family:var(--font-display);font-size:var(--type-display-xl-size);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
 .pc-flat{color:var(--ink-3)}
 .pc-tile .lh-delta{white-space:normal}
@@ -906,14 +917,6 @@ CARD_CSS = """
 #hub[data-viewer] .pc-vonly{display:block}
 #hub[data-viewer] span.pc-vonly{display:inline}
 #hub[data-viewer] .pc-noview{display:none}
-.pc-leg{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-10);margin:0;font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
-.pc-leg.pc-vonly{display:none}
-#hub[data-viewer] .pc-leg.pc-vonly{display:flex}
-.pc-leg span{display:inline-flex;align-items:center;gap:var(--space-4)}
-.pc-k{display:inline-block;width:var(--space-10);height:var(--space-10);border-radius:var(--radius-3);background:var(--line-soft);border:var(--hairline) solid var(--line)}
-.pc-ks{background:var(--grade-a-tint);border-color:var(--grade-a)}
-.pc-ko{background:var(--status-q-tint);border-color:var(--status-q)}
-.pc-kb{box-shadow:inset 0 calc(var(--space-4) * -1) 0 var(--seq-2)}
 .pc-wkh{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-8);margin-top:var(--space-8)}
 .pc-wkh b{font-family:var(--font-display);font-size:var(--type-display-sm-size)}
 .pc-wkh>span{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2);text-align:right}
@@ -923,10 +926,9 @@ CARD_CSS = """
 .pc-d b{font-family:var(--font-display);font-size:var(--type-meta-size);color:inherit}
 .pc-d.pc-g{background:var(--surface-sunken);color:var(--ink-2)}
 .pc-d.pc-past{opacity:0.4}
-.pc-d.pc-b2b{box-shadow:inset 0 calc(var(--space-4) * -1) 0 var(--seq-2)}
+.pc-d.pc-b2b{box-shadow:inset 0 calc(var(--space-4) * -1) 0 var(--seq-3)}
 .pc-keep{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-14);align-items:center}
-.pc-ring .pc-ring-arc{stroke:var(--team,var(--ink-strong))}
-.pc-ring text{font-family:var(--font-display);font-weight:700;font-size:var(--type-display-sm-size);fill:var(--ink)}
+.lh-table.pc-like .lh-name{white-space:normal}
 .pc-kline{display:flex;flex-direction:column;gap:var(--space-4);font-size:var(--type-body-size);font-weight:700;min-width:0}
 .pc-race{display:flex;flex-direction:column}
 .pc-rr{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:var(--space-8);align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size)}
@@ -956,8 +958,8 @@ CARD_CSS = """
 .pc-log td.pc-vw{opacity:0.6}
 .pc-log td.pc-l-st,.pc-log th.pc-l-st{text-align:center}
 .pc-wks{display:flex;flex-direction:column}
-.pc-wkr{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);text-align:left}
-button.pc-wkr{all:unset;box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);cursor:pointer}
+.pc-wkr{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);text-align:left}
+button.pc-wkr{all:unset;box-sizing:border-box;position:relative;display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1.15fr) minmax(0,0.45fr) minmax(0,0.5fr) minmax(0,2fr);gap:var(--space-6);align-items:center;width:100%;min-height:var(--tap-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);cursor:pointer}
 button.pc-wkr[aria-expanded="true"]{background:var(--surface-subtle)}
 button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-offset:calc(var(--space-2) * -1)}
 .pc-wkhd{border-top:0;min-height:0;font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}
@@ -971,11 +973,11 @@ button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-o
 .pc-cs{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);font-variant-numeric:tabular-nums}
 .pc-cc{display:flex;gap:var(--hairline);height:var(--space-14)}
 .pc-cc>i{flex:1 1 0;min-width:0;border-radius:var(--hairline);background:var(--line-soft)}
-.pc-cc>i.l,.pc-ck.l{background:var(--seq-2)}
-.pc-cc>i.m,.pc-ck.m{background:var(--seq-3)}
-.pc-cc>i.h,.pc-ck.h{background:var(--seq-4)}
-.pc-cc>i.x,.pc-ck.x{background:var(--status-out)}
-.pc-cc>i.f,.pc-ck.f{background:var(--surface);box-shadow:inset 0 0 0 var(--hairline) var(--line)}
+.pc-cc>i.l{background:var(--seq-2)}
+.pc-cc>i.m{background:var(--seq-3)}
+.pc-cc>i.h{background:var(--seq-4)}
+.pc-cc>i.x{background:var(--status-out)}
+.pc-cc>i.f{background:var(--surface);box-shadow:inset 0 0 0 var(--hairline) var(--line)}
 .pc-cc>i.pc-on{outline:var(--space-2) solid var(--ink-strong)}
 .pc-seas th,.pc-seas td{white-space:nowrap}
 .pc-seas th:nth-child(-n+2),.pc-seas td:nth-child(-n+2),.pc-seas td.pc-lg,.pc-seas th:last-child{text-align:left}
@@ -989,10 +991,10 @@ button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-o
 def card_css(managers) -> str:
     """CARD_CSS plus the viewer's fit colours: manager i's letters are the
     day's classes f<i>s (a start: green), f<i>o (only by benching someone:
-    amber); the "I'm..." pick (#hub[data-viewer]) chooses whose."""
+    the slate scale's middle; yellow means a light day only, rule A.11); the "I'm..." pick (#hub[data-viewer]) chooses whose."""
     rules = []
     for i, m in enumerate(managers):
         v = f'#hub[data-viewer="{m}"]'
         rules.append(f"{v} .pc-d.f{i}s{{background:var(--grade-a-tint);color:var(--grade-a)}}"
-                     f"{v} .pc-d.f{i}o{{background:var(--status-q-tint);color:var(--status-q)}}")
+                     f"{v} .pc-d.f{i}o{{background:var(--seq-2);color:var(--ink-strong)}}")
     return CARD_CSS + "".join(rules)

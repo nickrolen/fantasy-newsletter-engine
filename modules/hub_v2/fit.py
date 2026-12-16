@@ -13,8 +13,8 @@ recounted here (a source test pins it); the strings are made here.
 
     team_fit(src, m, days, *, route, market) -> dict or None
 
-        {"line": "Light at C: 4 starts lost over the next 3 weeks (Mon 12-14,
-                  Thu 12-17, Sat 12-19, ...)",
+        {"line": "Light at C: 4 starts lost over the next 3 weeks (Mon Dec 14,
+                  Thu Dec 17, Sat Dec 19, ...)",
          "lost": 4, "seats": [["C", 4]], "days": [iso, ...],
          "href": Team > Schedule on the first such day, its tap open,
          "fix": {"pos": ["C"], "n": 4, "text": "A C-eligible player would win
@@ -86,8 +86,8 @@ def _starts(n: int) -> str:
 
 
 def line_text(split: Sequence[list], days: Sequence[date]) -> str:
-    """"Light at C: 4 starts lost over the next 3 weeks (Mon 12-14, Thu 12-17,
-    Sat 12-19, ...)"; several seats: "Light at C: 3 starts lost and F: 1 over
+    """"Light at C: 4 starts lost over the next 3 weeks (Mon Dec 14, Thu Dec 17,
+    Sat Dec 19, ...)"; several seats: "Light at C: 3 starts lost and F: 1 over
     the next 3 weeks (...)"."""
     if not split:
         raise FitError("no seat to name")

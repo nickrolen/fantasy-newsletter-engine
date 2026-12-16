@@ -67,6 +67,8 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
+from .text import day_text, hub_words
+
 MINUS = "\u2212"
 DASH = "\u2014"
 UP, DOWN = "\u25b2", "\u25bc"
@@ -500,7 +502,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             age = kw_age.get((m, n))
             nxt = tv["roster"]["extra"][i]["next"]
             keep, keep_rank = p["keep"], tv["roster"]["keep_rank"][i]
-            chip = {"text": tv["mono"], "slot": tv["slot"], "team": tv["team"]}
+            chip = {"text": m, "slot": tv["slot"], "team": tv["team"]}       # R4 (rule A.2): the manager, no code
         else:
             prow = proj.get(n) or {}
             pos = str(prow.get("player_position(s)") or "")
@@ -513,7 +515,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         if age is not None:
             age = int(age) if float(age).is_integer() else age
         r = rp.get(n) if u["kind"] == "rostered" else fp.get(n)
-        chips = [c for c in u["status"] if c.get("kind") in ("out", "q", "il")]
+        # R4 (rule A.10): the engine's "back 12-14" in the hub's dates
+        chips = [dict(c, text=hub_words(c["text"])) for c in u["status"] if c.get("kind") in ("out", "q", "il")]
         # 5c: a free agent the tag record has no tag for (the fallback team's,
         # outside PLAYERLIST) is never read as healthy ("Healthy only" leaves him out)
         healthy = not chips and n not in fa_untagged
@@ -534,7 +537,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         row = {"key": u["key"], "name": n, "kind": u["kind"], "m": m, "chip": chip,
                "pos": pos, "nba": nba or DASH, "meta": f"{pos or DASH} \u00b7 {nba or DASH}",
                "age": DASH if age is None else str(age), "fppg": fppg, "l14": l14, "next": nxt,
-               "keep": keep, "keep_rank": keep_rank, "g3": g3, "chips": [dict(c) for c in chips],
+               "keep": keep, "keep_rank": keep_rank, "g3": g3, "chips": chips,
                "healthy": healthy, "ini": initials(n), "gp": str(x["gp"]),
                "team_gp": DASH if team_gp is None else str(team_gp),
                "total": f"{x['pts']:,.0f}" if x["covered"] else DASH,
@@ -698,7 +701,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         for n, d in cands[:RISERS_MAX]:
             z = rows[pos_of[n]]
             pool = league | {n}
-            mark = z["chip"]["team"] if z["kind"] == "rostered" else "FA"
+            mark = z["m"] if z["kind"] == "rostered" else "FA"          # R4 (rule A.2)
             risers.append({"i": pos_of[n], "ovr": z["ovr"], "d": change(d)["t"],
                            "reason": f"{mark} \u00b7 {riser_reason(n, now_terms, then_terms, pool, rkind)}"})
 
@@ -726,8 +729,7 @@ def _neg(k):
 
 
 def _md(iso: str) -> str:
-    d = date.fromisoformat(str(iso)[:10])
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+    return day_text(date.fromisoformat(str(iso)[:10]))
 
 
 def tiles(grades: Optional[list]) -> Optional[list]:

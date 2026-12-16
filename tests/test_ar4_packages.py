@@ -271,7 +271,7 @@ def test_the_selector_and_the_package_rows():
     assert bal["buttons"][2]["off"] == "3 needs a third add (you have 2)"      # the mock's line
     assert set(bal["lists"]) == {"2"} and len(bal["lists"]["2"]) == 3
     r1, r2, r3 = bal["lists"]["2"]
-    assert len(r1["moves"]) == 2 and r1["why"].startswith("both week-7 adds")
+    assert len(r1["moves"]) == 2 and r1["why"].startswith("both Week 7 adds")
     assert any(line.endswith("needed to fit " + r2["moves"][1]["add"]["name"]) for line in r2["il"])
     assert r3["weak"] == "The 2nd add is worth only +0.3%: worth keeping it?"
     assert r1["id"] in tv["moves"] and tv["moves"][r1["id"]]["roster"] == "now"
@@ -280,7 +280,7 @@ def test_the_selector_and_the_package_rows():
     cl = [k for k in tv["panes"] if k.startswith("week:")][0]           # MN1: Wk N+1, this week's adds
     cp = tv["panes"][cl]["packs"]
     assert [b["on"] for b in cp["buttons"]] == [True, True, False] and set(cp["lists"]) == {"2"}
-    assert cp["lists"]["2"][0]["why"].startswith("both week-7 adds")
+    assert cp["lists"]["2"][0]["why"].startswith("both Week 7 adds")
     assert all(tv["moves"][r["id"]]["roster"] == "now" for rs in cp["lists"].values() for r in rs)
     assert tv["panes"]["next3"]["packs"] is None and tv["panes"]["ros"]["packs"] is None
     jordan = _view()["teams"]["Jordan"]

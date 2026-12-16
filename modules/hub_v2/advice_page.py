@@ -58,6 +58,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional
 
 from . import grid as gd
+from .text import hub_words, pct_move1
 
 DOT = " · "
 MINUS = "−"
@@ -126,10 +127,10 @@ def il_lines(x: dict) -> list:
         out.append(f"{x['to_il']} to IL, {x['drop']} out of it: needed to fit {x['add']}")
     elif k == "il_stash":
         bw = x.get("back_week")
-        out.append(f"{x['add']} straight to IL (no drop)" + (f", back week {bw}" if bw else ""))
+        out.append(f"{x['add']} straight to IL (no drop)" + (f", back Week {bw}" if bw else ""))
     sw = x.get("standin_week")
     if sw and x.get("drop") and k != "il_stash":
-        out.append(f"a free agent fills {x['drop']}’s spot (week {sw}, uses an add)")
+        out.append(f"a free agent fills {x['drop']}’s spot (Week {sw}, uses an add)")
     fu = x.get("followup_drop")
     if fu:
         who = x.get("to_il") or x.get("add")
@@ -139,12 +140,13 @@ def il_lines(x: dict) -> list:
 
 
 def weak_line(k: int, gain: float, goal: dict) -> str:
-    """AR4: the weak last add: "The 2nd add is worth only +0.3%: worth keeping it?"."""
+    """AR4: the weak last add: "The 2nd add is worth only +0.3%: worth keeping it?". A change in a
+    chance, so one decimal (Nick 12-16)."""
     ws = [int(w) for w in goal.get("weeks") or []]
     if goal.get("target") == "wins" and len(ws) > 1:
         v = f"{gain:+.2f} wins".replace("-", MINUS)
     else:
-        v = _pct(gain)
+        v = _said(_pct(gain))
     nth = _ORD.get(int(k), f"{int(k)}th")
     if gain > 0:
         return f"The {nth} add is worth only {v}: worth keeping it?"
@@ -178,8 +180,50 @@ def early_line(d: dict) -> str:
 
 
 def _pct(x) -> str:
-    from .. import advice_live as al
-    return DASH if x is None else al._pct(float(x))
+    """A move's change in a chance (the engine's, 0-1), one decimal, rounded once
+    (Nick 12-16; rule A.11's arrow): "▲ 2.7%", "▼ 0.4%", "0.0%"."""
+    if x is None:
+        return DASH
+    t = pct_move1(100.0 * float(x))[0]
+    return f"{t}%" if t else "0.0%"
+
+
+def _said(change: str) -> str:
+    """A change as a sentence says it: "▲ 0.3%" -> "+0.3%", "▼ 0.3%" -> "−0.3%"."""
+    return change.replace("▲ ", "+").replace("▼ ", MINUS)
+
+
+def _dir(x) -> str:
+    return "flat" if x is None else pct_move1(100.0 * float(x))[1]
+
+
+def _points(v: float) -> tuple:
+    """(text, dir) of a points change: "▲ 35", "▼ 5", "0" (whole, rule A.10)."""
+    n = int(round(float(v)))
+    if not n:
+        return "0", "flat"
+    return (f"▲ {n}", "up") if n > 0 else (f"▼ {-n}", "down")
+
+
+def day_tiles(pts: Optional[float], win: list, title: Optional[dict]) -> list:
+    """advice_live.day_tiles' tiles (Proj points, Win %, Title odds) with the hub's
+    changes: each value the engine's own number, rounded once here."""
+    out = []
+    if pts is not None:
+        v, d = _points(pts)
+        out.append({"label": "Proj points", "value": v, "dir": d})
+    if win:
+        out.append({"label": "Win %", "value": "", "dir": "flat",
+                    "rows": [{"label": lab, "value": _pct(v), "dir": _dir(v)} for lab, v in win]})
+    if title is not None:
+        out.append(dict(title))
+    return out
+
+
+def hold_numbers(h: dict) -> str:
+    """The hold's numbers sentence, the engine's own (advice_live.hold_numbers_text: each
+    change one decimal, rounded once), its weeks and dates in the hub's forms."""
+    return hub_words((h.get("texts") or {}).get("numbers") or "")
 
 
 def _who(name: str, key_of) -> dict:
@@ -204,10 +248,10 @@ def stash_note(d: dict) -> str:
     no such player. "" for any other move."""
     if d.get("kind") == "il_stash":
         bw = d.get("back_week")
-        return "to IL" + DOT + "no drop" + (f"{DOT}back week {bw}" if bw else "")
+        return "to IL" + DOT + "no drop" + (f"{DOT}back Week {bw}" if bw else "")
     sw = d.get("standin_week")
     if sw and d.get("drop"):
-        return f"drops {d['drop']}; a free agent fills his spot (week {sw}, uses an add)"   # HC1 s.7 (Nick 12-01)
+        return f"drops {d['drop']}; a free agent fills his spot (Week {sw}, uses an add)"   # HC1 s.7 (Nick 12-01)
     return ""
 
 
@@ -271,8 +315,17 @@ def _engine_starts(d: dict, goal: dict, gw) -> Optional[float]:
     return round(sum(v), 3) if v else None
 
 
-def _value(goal: dict, d: dict, show_title: bool) -> tuple:
-    """(value, label) of a row: the goal's own number."""
+def _weeks(chip: str) -> str:
+    """A goal's chip in a title (rule A.10): "Wk 8" -> "Week 8", "Wks 8-10" -> "Weeks 8-10"."""
+    return chip.replace("Wks ", "Weeks ").replace("Wk ", "Week ")
+
+
+def _value(goal: dict, d: dict, show_title: bool, words: bool = False) -> tuple:
+    """(value, label) of a row: the goal's own number. words: as a sentence says it
+    ("adds +0.3%"), else the change's own form ("▲ 0.3%")."""
+    if words:
+        val, lab = _value(goal, d, show_title)
+        return _said(val), lab
     if goal["key"] == "balanced":
         if show_title and d.get("title_odds") is not None:
             return _pct(d["title_odds"]), "title odds"
@@ -289,7 +342,7 @@ def _value(goal: dict, d: dict, show_title: bool) -> tuple:
         if show_title:
             return _pct(t), "title odds"
         pts = d.get("target_pts")
-        return (DASH if pts is None else f"{pts:+.0f}".replace("-", MINUS)), "proj points"
+        return (DASH if pts is None else _points(pts)[0]), "proj points"
     ws = [int(w) for w in goal["weeks"]]
     if len(ws) > 1:
         return (DASH if t is None else f"{t:+.2f} wins".replace("-", MINUS)), f"Wks {ws[0]}{NDASH}{ws[-1]}"
@@ -427,19 +480,17 @@ class Builder:
         # MN1: the only step a move is priced after is the plan's activation (no claim on Balanced's plan)
         elabel = "the activation" if earlier else None
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
-        title = ({"label": "Title odds", "value": _pct(d.get("title_odds")),
-                  "dir": "flat" if d.get("title_odds") is None else ("up" if d["title_odds"] > 0 else
-                                                                      "down" if d["title_odds"] < 0 else "flat")}
+        title = ({"label": "Title odds", "value": _pct(d.get("title_odds")), "dir": _dir(d.get("title_odds"))}
                  if self.show_title else None)
         if by is None:
             out["missing"] = al.DAYS_MISSING
-            out["tiles"] = al.day_tiles(None, win, title)
+            out["tiles"] = day_tiles(None, win, title)
             xs_all, delta = [], {}
         else:
             mvw = gd.moved_view(base, by, self.positions, lambda d: self.src.day(m, d), earlier_label=elabel)
             out["grid"], out["notes"] = mvw["weeks"], mvw["notes"]
             xs_all = [x for w in self.weeks for x in by[int(w["w"])]]
-            out["tiles"] = al.day_tiles(_pts3(d, self.weeks, xs_all), win, title)
+            out["tiles"] = day_tiles(_pts3(d, self.weeks, xs_all), win, title)
             delta = mvw["delta"]
         cost = [adds_text]
         drops = [x["drop"] for x in parts if x.get("drop")]
@@ -464,7 +515,7 @@ class Builder:
                  "text": " / ".join(gd._signed(int(delta.get(int(w["w"]), 0))) for w in self.weeks) if by else DASH,
                  "v": sum(delta.values()) if by else None, "better": "high"},
                 {"k": "pts", "label": "Proj points (3 wks)",
-                 "text": DASH if pts is None else (f"{pts:+.0f}".replace("-", MINUS) if round(pts) else "0"),
+                 "text": DASH if pts is None else _points(pts)[0],
                  "v": pts, "better": "high"}]
             + [{"k": f"win{w['w']}", "label": f"Win % Wk {w['w']}", "text": _pct(g.get(str(w["w"]))),
                 "v": g.get(str(w["w"])), "better": "high"} for w in self.weeks]
@@ -493,7 +544,7 @@ class Builder:
         g = latest.get("goals") or {}
         bw = int(self.hz["budget_week"])
         left = int(e["adds_left"])
-        head = {"adds": f"{left} add{'s' if left != 1 else ''} left{DOT}week {bw}", "window": self.window_text(),
+        head = {"adds": f"{left} add{'s' if left != 1 else ''} left{DOT}Wk {bw}", "window": self.window_text(),
                 # V5: the team status it was priced under ("Priced for Rebuild"); none for Balanced or not set
                 "priced": (e.get("team_status") or {}).get("priced_for")}
         view = {"m": m, "head": head, "grid": self.base(m), "chips": [], "panes": {}, "moves": {},
@@ -525,7 +576,7 @@ class Builder:
             if self.closed:
                 # this week's moves can't be made now: one line on every chip until the nightly
                 view["panes"][x["key"]] = {
-                    "key": x["key"], "title": f"Best moves for {x['chip']}" if x["key"] != "balanced"
+                    "key": x["key"], "title": f"Best moves for {_weeks(x['chip'])}" if x["key"] != "balanced"
                     else "Best moves (Balanced)", "sub": "", "vs": "", "rows": [], "stop": CLOSED_TEXT,
                     "asof": updated_short(self.latest.get("updated_text")), "adds": "", "near": bool(x.get("near", True)),
                     "pre": "", "packs": None}
@@ -584,7 +635,7 @@ class Builder:
         from .. import advice_live as al
         key = x["key"]
         hz = self.hz
-        p = {"key": key, "title": f"Best moves for {x['chip']}" if key != "balanced" else "Best moves (Balanced)",
+        p = {"key": key, "title": f"Best moves for {_weeks(x['chip'])}" if key != "balanced" else "Best moves (Balanced)",
              "sub": "", "vs": "", "rows": [], "stop": "", "asof": "", "adds": "", "near": bool(x.get("near", True)),
              "pre": "", "packs": None}
         act = e.get("activation")
@@ -595,7 +646,7 @@ class Builder:
             firsts.append(keep_line(e.get("keep") or {}))
         elif act and not held and act.get("text"):
             # 4c3: the plan's activation comes first; every move here is priced after it (44a)
-            firsts.append(act["text"])
+            firsts.append(hub_words(act["text"]))
         if not held:
             # H55: a mid-week returner worth activating now rather than at the next window
             firsts += [early_line(d) for d in e.get("early") or [] if d.get("recommended")]
@@ -612,8 +663,8 @@ class Builder:
             p["asof"] = updated_short(self.latest.get("updated_text"))            # HC1 K13
             if held:
                 h = e.get("hold") or {}
-                nums = ((h.get("texts") or {}).get("numbers") or "")
-                p["stop"] = (al.hold_text(h) if h else HOLD_TEXT) + (f" {nums}" if nums else "")
+                nums = hold_numbers(h)
+                p["stop"] = (hub_words(al.hold_text(h)) if h else HOLD_TEXT) + (f" {nums}" if nums else "")
                 return p
             if stop_code == "adds":                      # MN1: no add/drop advice; the calendar's line
                 p["stop"] = self.no_adds()
@@ -627,7 +678,7 @@ class Builder:
             self._packs(p, m, goal, x, (src or {}).get("packages"), earlier0, joins=self.eff, roster="now",
                         moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]))
             if not p["rows"]:
-                p["stop"] = self._stop(m, goal, closest, e.get("v2_empty") or al.EMPTY_V2[stop_code])
+                p["stop"] = self._stop(m, goal, closest, hub_words(e.get("v2_empty") or al.EMPTY_V2[stop_code]))
             return p
         ge = ((g.get("managers") or {}).get(m) or {}).get(key) or {}
         p["sub"] = self._sub(x)
@@ -676,20 +727,20 @@ class Builder:
         if x["target"] in BRACKET_RANKED:                # AB1: the round's own number
             return f"Ranked by {BRACKET_RANKED[x['target']]}"
         if len(ws) == 1:
-            return f"Ranked by week {ws[0]} win chance"
+            return f"Ranked by Week {ws[0]} win chance"
         return f"Ranked by matchups won, weeks {ws[0]}{NDASH}{ws[-1]}"
 
     def no_adds(self) -> str:
         """MN1: the out-of-adds line, its next window from the calendar."""
         from .. import advice_live as al
-        return al.no_adds_text(int(self.hz["budget_week"]), al.first_day_of(self.wk))
+        return hub_words(al.no_adds_text(int(self.hz["budget_week"]), al.first_day_of(self.wk)))
 
     def _stop(self, m: str, goal: dict, closest: Optional[dict], fallback: str) -> str:
         """No move beats standing pat: the roster as it is and the closest move."""
         if not closest:
             return fallback
         odds = self.odds_of(m)
-        val, lab = _value(goal, closest, self.show_title)
+        val, lab = _value(goal, closest, self.show_title, words=True)
         mv = f"+ {closest['add']}" + (f" {MINUS} {closest['drop']}" if closest.get("drop") else "")
         lead = f"Your roster as it is: title odds {odds}. " if (odds and self.show_title) else "Your roster as it is. "
         return f"{lead}The closest move ({mv}) {('adds ' + val) if not val.startswith(MINUS) else 'changes it ' + val}" \
@@ -701,7 +752,7 @@ class Builder:
         gw = self._gw(goal)
         for i, d in enumerate(opts, 1):
             adds = al.adds_text(left) if left > 0 else "No add left"
-            lead = f"1 add{DOT}week {budget}"
+            lead = f"1 add{DOT}Week {budget}"
             mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=adds, goal_weeks=gw)
             moves[mvd["id"]] = mvd
             why = self._why(mvd, d, goal, gw)
@@ -762,8 +813,8 @@ class Builder:
     def _pack_row(self, m: str, goal: dict, d: dict, i: int, k: int, earlier: list, *, joins: date, roster: str,
                   moves: dict, budget: int, left: int) -> dict:
         gw = self._gw(goal)
-        uses = (f"both week-{budget} adds" if k == 2 and left == 2 else
-                f"all {k} week-{budget} adds" if k == left else f"{k} of your {left} week-{budget} adds")
+        uses = (f"both Week {budget} adds" if k == 2 and left == 2 else
+                f"all {k} Week {budget} adds" if k == left else f"{k} of your {left} Week {budget} adds")
         lead = uses
         mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=uses[0].upper() + uses[1:],
                         goal_weeks=gw)

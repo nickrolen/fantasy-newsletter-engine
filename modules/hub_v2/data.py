@@ -71,10 +71,13 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .text import pct0, pct_move, day_text, stamp, hub_words, span_text      # R4: the hub's formats, once each
+
 SLOTS = ("blue", "orange", "teal", "plum")
 DAGGER = "\u2020"
 MINUS = "\u2212"
 DASH = "\u2014"
+NDASH = "\u2013"
 UP, DOWN = "\u25b2", "\u25bc"
 SPARK_MAX_POINTS = 8
 # starts left by day (the matchup page's HeatGrid): bucket edges on a day's
@@ -171,6 +174,9 @@ def monograms(team_of: Dict[str, str]) -> Dict[str, str]:
 # formatting
 # =============================================================================
 
+_ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}        # a team's rank in words (rule A.8)
+
+
 def _int(x: float) -> str:
     return f"{float(x):,.0f}"
 
@@ -178,38 +184,6 @@ def _int(x: float) -> str:
 def _signed_int(x: float) -> str:
     v = int(round(float(x)))
     return (f"+{v:,}" if v > 0 else f"{MINUS}{abs(v):,}" if v < 0 else "0")
-
-
-def _pct1(x: float) -> str:
-    return f"{float(x):.1f}%"
-
-
-def pct0(x: float) -> str:
-    """A win chance as the hub prints it (R1, design rule A.1): a whole
-    percent, "<1%" under 1 and ">99%" over 99. The engine's number is
-    unchanged; only its print."""
-    v = float(x)
-    if v < 1:
-        return "<1%" if v > 0 else "0%"
-    if v > 99:
-        return ">99%" if v < 100 else "100%"
-    return f"{v:.0f}%"
-
-
-def pct_move(x: float) -> tuple:
-    """(text, dir) of a change in win chance in points (rule A.1: whole
-    points, one decimal only under 1): "\u25b2 3", "\u25bc 0.4"; ("", "flat")
-    when it rounds to nothing."""
-    v = round(float(x), 1)
-    if v == 0:
-        return "", "flat"
-    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(v):.0f}"
-    return (f"{UP} {t}", "up") if v > 0 else (f"{DOWN} {t}", "down")
-
-
-def day_text(d: date) -> str:
-    """A date in text (rule A.10): "Mon Dec 14"."""
-    return f"{d:%a} {d:%b} {d.day}"
 
 
 def night_cells(nights: list, a: str, b: str) -> list:
@@ -303,7 +277,7 @@ def timeline_view(items: list, a: str, b: str, left: Optional[tuple]) -> list:
             if it.get("line"):
                 chips.append({"t": f"Newsletter line: {it['line']}", "m": "", "dir": ""})
         out.append({"kind": it["kind"], "eyebrow": eyebrow, "chips": chips,
-                    "texts": list(it.get("texts") or [it["text"]])})
+                    "texts": [hub_words(t) for t in (it.get("texts") or [it["text"]])]})
     return out
 
 
@@ -325,10 +299,6 @@ def final_r1(a: str, b: str, won: str, margin: str, close_win, close_spread: str
             "tiles": [{"label": "Line", "value": close_spread or "No line"},
                       {"label": "Margin", "value": margin},
                       {"label": "Covered", "value": cov}]}
-
-
-def _md(d: date) -> str:
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
 
 
 def _lo(text: str) -> int:
@@ -358,8 +328,8 @@ def week_head(w: int, sub: str) -> str:
 
 
 def day_name(d: date, long_week: bool) -> str:
-    """"Mon", or "Mon 12-21" in a week longer than seven days (rule 9)."""
-    return f"{d:%a}" + (f" {d.month:02d}-{d.day:02d}" if long_week else "")
+    """"Mon", or "Mon Dec 21" in a week longer than seven days (rule 9)."""
+    return day_text(d) if long_week else f"{d:%a}"
 
 
 def b2b_text(days: list, long_week: bool) -> list:
@@ -431,6 +401,34 @@ def odds_points(base: Path, data, key: str, upto: str = None) -> dict:
     return {d: v["values"] for d, v in pts.items()}
 
 
+def odds_view(shown: dict, before: Optional[dict]) -> dict:
+    """R4 (rule A.1): {manager: {"odds": "40%", "delta": "\u25b2 2", "dir": "up" |
+    "down" | "flat" | "none"}} for one run's odds and the run's before it (None:
+    the first run) -- the ONE print of the odds and their change: Home's power
+    rankings, the team page, League > Standings and the manager card all show
+    these. A change that rounds to nothing is "\u2013", no run before is a dash."""
+    out = {}
+    for m, v in shown.items():
+        if before and m in before:
+            t, d = pct_move(float(v) - float(before[m]))
+            t = t or "\u2013"
+        else:
+            t, d = DASH, "none"
+        out[m] = {"odds": pct0(v), "delta": t, "dir": d}
+    return out
+
+
+def power_odds(base, data, managers, power: dict) -> dict:
+    """odds_view for the power rows' own odds (power["kind"]: title, then playoff,
+    then Cup odds) from the run they were read from (hub_state.title_odds_inputs)."""
+    from ..hub_state import ODDS_KEY, title_odds_inputs
+    _res, latest, prev = title_odds_inputs(base, data, managers)
+    key = ODDS_KEY[power["kind"]]
+    if not latest.get(key):
+        raise V2Error(f"the latest title-odds run {latest['run_id']} has no {key}")
+    return odds_view(latest[key], (prev or {}).get(key))
+
+
 def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> tuple:
     """({manager: spark}, scale): each manager's odds at the end of each week
     so far (the last point on or before that week's last day), the current
@@ -452,10 +450,10 @@ def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> t
                 raise V2Error(f"the week-{w} title-odds point has no value for {m}")
             vals.append(float(vs[m]))
         top = max(top, max(vals))
-        texts = [_pct1(v) for v in vals]
+        texts = [pct0(v) for v in vals]
         out[m] = {"values": vals, "texts": texts, "labels": [f"Wk {w}" for w, _ in by_week],
                   "aria": f"{label} at the end of each week: "
-                          + ", ".join(f"week {w} {t}" for (w, _), t in zip(by_week, texts))}
+                          + ", ".join(f"Week {w} {t}" for (w, _), t in zip(by_week, texts))}
     mx = 25.0 * max(1, math.ceil(top / 25.0))
     scale = {"max": mx, "top": f"{mx:.0f}%"}         # HC1 H2: no standing scale note
     return out, scale
@@ -476,7 +474,6 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
     two percentages, the tap text (time, run or cause, both values), and an
     event label where the engine recorded a cause off the routine schedule and
     the line moved. points: hub_charts.winprob_points (the current chart's own)."""
-    from ..hub_charts import clock, pct
     from datetime import time as _time
     a0 = date.fromisoformat(str(entry["start_date"])[:10])
     b0 = date.fromisoformat(str(entry["end_date"])[:10])
@@ -485,7 +482,7 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
     out, prev = [], None
     for dt, pa, pb, lab in points:
         x = min(max((dt - t0).total_seconds() / span, 0.0), 1.0)
-        when = "Final" if lab == "final" else clock(dt)
+        when = "Final" if lab == "final" else stamp(dt)
         routine = lab in ROUTINE or lab.endswith(" run")
         moved = prev is not None and abs(pa - prev) >= EVENT_MOVE
         ev = ""
@@ -494,22 +491,20 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
             short = own.split(": ", 1)[1] if ": " in own else own
             short = short.split(", ")[0].split("; ")[0]
             ev = short if len(short) <= EVENT_LABEL_MAX else short[:EVENT_LABEL_MAX - 1].rstrip() + "\u2026"
-        cause = "" if lab == "final" else lab
-        pt = {"x": x, "a": float(pa), "b": float(pb), "ta": pct(pa), "tb": pct(pb), "when": when,
+        cause = "" if lab == "final" else hub_words(lab)
+        pt = {"x": x, "a": float(pa), "b": float(pb), "ta": pct0(pa), "tb": pct0(pb), "when": when,
               "cause": cause, "event": ev}
         if ev:
             # 4c2: a hollow up/down dot, its words in the tooltip only
-            from ..hub_charts import signed
             sw = float(pa) - float(prev)
             pt["dir"] = "up" if sw > 0 else "down"
-            pt["tip"] = {"h": when, "b": short,
-                         "f": ((mono or {}).get(a, team_of[a]) + " " + signed(sw, 1) + "%")}
+            pt["tip"] = {"h": when, "b": hub_words(short), "f": f"{a} {pct_move(sw)[0] or NDASH}"}
         out.append(pt)
         prev = pa
     days = [a0 + timedelta(days=i) for i in range((b0 - a0).days + 1)]
     ticks = [{"x": (i + 0.5) / len(days), "t": day_tick(d, len(days))} for i, d in enumerate(days)]
     last = out[-1] if out else None
-    aria = (f"{team_of[a]}'s chance to beat {team_of[b]} through the week: "
+    aria = (f"{a}'s chance to beat {b} through the week: "
             + (f"{last['ta']} now" if last else "no priced line yet")
             + ".")
     return {"points": out, "ticks": ticks, "yticks": [{"v": 0.0, "t": "0%"}, {"v": 50.0, "t": "50%"},
@@ -523,7 +518,6 @@ def flow_series(entry: dict, a: str, b: str, banked: dict, expected: Optional[di
     (solid) then the same pricing run's expected days (dashed), with a tap
     text per day and the y ticks. The dashed end is the line's projected
     final (hub_matchups checks the same sums)."""
-    from ..hub_charts import day_label
     a0 = date.fromisoformat(str(entry["start_date"])[:10])
     b0 = date.fromisoformat(str(entry["end_date"])[:10])
     days = [a0 + timedelta(days=i) for i in range((b0 - a0).days + 1)]
@@ -547,7 +541,7 @@ def flow_series(entry: dict, a: str, b: str, banked: dict, expected: Optional[di
         end = exp[-1] if exp else seq[-1]
         kind = "exp." if exp else ("final" if nb == len(iso) else "so far")
         series[m] = {"banked": seq, "exp": exp, "end": end,
-                     "label": f"{mono[m]} {_int(end)}" + (" exp." if exp else ""), "kind": kind}
+                     "label": f"{m} {_int(end)}", "kind": kind}
     top = max([v for m in (a, b) for v in series[m]["banked"] + (series[m]["exp"] or [])] + [1.0])
     step = 500 if top > 1000 else 250 if top > 400 else 100
     vmax = step * math.ceil(top / step)
@@ -556,16 +550,16 @@ def flow_series(entry: dict, a: str, b: str, banked: dict, expected: Optional[di
     tips = []
     for i, d in enumerate(days):
         if i < nb:
-            tips.append(f"Through {day_label(d)}: {team_of[a]} {_int(series[a]['banked'][i + 1])}, "
-                        f"{team_of[b]} {_int(series[b]['banked'][i + 1])}")
+            tips.append(f"Through {day_text(d)}: {a} {_int(series[a]['banked'][i + 1])}, "
+                        f"{b} {_int(series[b]['banked'][i + 1])}")
         elif series[a]["exp"] is not None:
             j = i - nb + 1
-            tips.append(f"Expected through {day_label(d)}: {team_of[a]} {_int(series[a]['exp'][j])}, "
-                        f"{team_of[b]} {_int(series[b]['exp'][j])}")
+            tips.append(f"Expected through {day_text(d)}: {a} {_int(series[a]['exp'][j])}, "
+                        f"{b} {_int(series[b]['exp'][j])}")
         else:
-            tips.append(f"{day_label(d)}: not played yet")
-    aria = (f"Points added up by day: {team_of[a]} {_int(series[a]['banked'][-1])}, "
-            f"{team_of[b]} {_int(series[b]['banked'][-1])} banked"
+            tips.append(f"{day_text(d)}: not played yet")
+    aria = (f"Points added up by day: {a} {_int(series[a]['banked'][-1])}, "
+            f"{b} {_int(series[b]['banked'][-1])} banked"
             + (f"; projected to finish {_int(series[a]['end'])} to {_int(series[b]['end'])}"
                if series[a]["exp"] else "") + ".")
     return {"n_days": len(days), "nb": nb, "ticks": [{"i": i, "t": day_tick(d, len(days))} for i, d in enumerate(days)],
@@ -1219,7 +1213,8 @@ def build(base, ctx: dict) -> dict:
     for c in cards:
         a, b = c["a"]["manager"], c["b"]["manager"]
         opp[a], opp[b] = b, a
-        win_of[a], win_of[b] = c["a"]["win"], c["b"]["win"]
+    for ln in ctx["line"]["lines"]:                      # R4: the line's own chances, rounded once (rule A.1)
+        win_of[ln["manager_a"]], win_of[ln["manager_b"]] = pct0(ln["win_prob_a"]), pct0(ln["win_prob_b"])
 
     # --- points for, vs the league average (the PF the power rows print)
     pf_pts = cup_seeding_points(data)
@@ -1232,7 +1227,7 @@ def build(base, ctx: dict) -> dict:
     # --- adds: the budget week resets with the next fantasy week
     budget = int(ctx["budget"])
     nxt = wk_dates.get(week + 1)
-    reset = f"resets {_md(nxt[0])}" if nxt else "the season's last week"
+    reset = f"resets {day_text(nxt[0])}" if nxt else "the season's last week"
 
     # --- the sparkline: the odds the power rows show (title odds: weeks 1-15)
     key = ODDS_KEY[power["kind"]]
@@ -1240,9 +1235,10 @@ def build(base, ctx: dict) -> dict:
     pts = odds_points(base, data, key, upto=_tor.load_latest(base)["as_of"])
     spark, scale = sparks(pts, wk_dates, today, managers, power["label"])
     for m in managers:
-        if spark[m]["texts"][-1] != by_rank[m]["odds"]:
-            raise V2Error(f"the sparkline's latest point for {m} is {spark[m]['texts'][-1]}, "
+        if f"{spark[m]['values'][-1]:.1f}%" != by_rank[m]["odds"]:          # the rows' own print, one decimal
+            raise V2Error(f"the sparkline's latest point for {m} is {spark[m]['values'][-1]:.1f}%, "
                           f"the power rows say {by_rank[m]['odds']}")
+    odds = power_odds(base, data, managers, power)       # R4: the odds and their change as the hub prints them
 
     # --- three weeks of days: the rest of this week, next week, the week after
     this_days, next_days = list(ctx["this_days"]), list(ctx["next_days"])
@@ -1330,22 +1326,23 @@ def build(base, ctx: dict) -> dict:
                 if it["who"] == m or (str(it.get("kind")) == "trade" and
                                       any(str(x["text"]).startswith(f"{m} ") for x in it["parts"])):
                     moves.append({"w": w["key"], "j": j})
-        d = rk["delta_dir"]
-        odds_ctx = (f"{rk['delta']} pts since the last run" if d in ("up", "down") else
+        d = odds[m]["dir"]
+        odds_ctx = (f"{odds[m]['delta']} pts since the last run" if d in ("up", "down") else
                     "No change since the last run" if d == "flat" else "Change appears from the second run")
         o = opp.get(m)
         teams[m] = {
             "slot": slots[m], "mono": mono[m], "team": team_of[m], "manager": m,
             "sub": f"{m} \u00b7 {rk['record']} \u00b7 Power #{rk['rank']} \u00b7 {rk['pf']} PF",
-            "record": rk["record"], "odds": rk["odds"], "injured": str(injured),
+            "record": rk["record"], "odds": odds[m]["odds"], "odds_move": {"t": odds[m]["delta"], "dir": d},
+            "injured": str(injured),
             "adds_left": str(left),
             "kpi": {
-                "odds": {"label": power["label"], "value": rk["odds"], "ctx": odds_ctx,
+                "odds": {"label": power["label"], "value": odds[m]["odds"], "ctx": odds_ctx,
                          "dir": d if d in ("up", "down") else "flat"},
                 "win": {"label": "This week", "value": win_of.get(m, DASH),
-                        "ctx": f"to beat {team_of[o]}" if o else "No matchup this week", "dir": ""},
+                        "ctx": f"to beat {o}" if o else "No matchup this week", "dir": ""},
                 "pf": {"label": "Points for", "value": rk["pf"],
-                       "ctx": f"#{pf_rank[m]} of {len(managers)} \u00b7 {_signed_int(float(pf_pts[m]) - avg)} "
+                       "ctx": f"{_ORD[pf_rank[m]]} of {len(managers)} \u00b7 {_signed_int(float(pf_pts[m]) - avg)} "
                               "vs league avg", "dir": ""},
                 "adds": {"label": "Adds left", "value": str(left),
                          "ctx": (f"{over} over the {budget} \u00b7 {reset}" if over > 0 else
@@ -1368,7 +1365,7 @@ def build(base, ctx: dict) -> dict:
     views = {v["id"]: v for v in ctx["matchup_views"]}
     this_tab = grid_rows["this"]
     days_hdr = [{"dow": f"{d:%a}", "day": str(d.day)} for d in this_days]
-    day_text, final = day_line(line)                     # MC1: the card's "Day N of M" under the win bar
+    day_line_, final = day_line(line)                     # MC1: the card's "Day N of M" under the win bar
     # R1: the stored nights (output/night_paragraph.json's history): the Summary's timeline
     from .. import hub_matchups as _hm
     try:
@@ -1392,7 +1389,7 @@ def build(base, ctx: dict) -> dict:
         if night:
             note, src = first_sentence(night[0]["text"]), "night"
         else:
-            note = (f"Starts left: {team_of[a]} {this_tab[a]['starts']}, {team_of[b]} {this_tab[b]['starts']}"
+            note = (f"Starts left: {a} {this_tab[a]['starts']}, {b} {this_tab[b]['starts']}"
                     if this_days else "Every day of the week is banked.")
             src = "starts"
         # series: the same inputs the current charts draw
@@ -1432,7 +1429,7 @@ def build(base, ctx: dict) -> dict:
                     foot.append(f"{idle} more with a game, on the bench")
                 cells.append({"n": x["starts"], "b": bucket(_lo(x["starts"]), DAY_EDGES),
                               **({"sub": f"+{idle}"} if idle else {}),
-                              "tip": {"h": f"{d:%a} {d.month:02d}-{d.day:02d} \u00b7 {team_of[m]}",
+                              "tip": {"h": f"{day_text(d)} \u00b7 {m}",
                                       "b": ", ".join(st) or "Nobody starts", "f": " \u00b7 ".join(foot)}})
             srows.append({"m": m, "total": r["starts"], "cells": cells})
         # who's missing: either side's players who are not healthy, in roster order
@@ -1447,18 +1444,18 @@ def build(base, ctx: dict) -> dict:
                 if not kinds:
                     continue
                 k0 = kinds[0]["kind"]
-                backs = [t["text"] for t in p["tags"] if t["kind"] == k0 and str(t["text"]).startswith("back ")]
+                backs = [hub_words(t["text"]) for t in p["tags"] if t["kind"] == k0 and str(t["text"]).startswith("back ")]
                 if k0 == "il":
                     chip = "IL" + (f" \u00b7 {backs[0]}" if backs else "")
                 elif k0 == "q":
                     # TO1: an unconfirmed O keeps its own mark (hub_state.UNCONFIRMED_MARK)
                     chip = "O?" if kinds[0]["text"] == "O?" else "Q"
                 else:
-                    chip = "Out" + (" \u00b7 " + kinds[0]["text"].split(", ", 1)[1]
+                    chip = "Out" + (" \u00b7 " + hub_words(kinds[0]["text"].split(", ", 1)[1])
                                     if ", " in kinds[0]["text"] else "")
                 why = p["status"]["why"] or kinds[0]["text"]
                 missing.append({"m": m, "i": j, "chip": {"text": chip, "kind": k0},
-                                "sub": f"{team_of[m]} \u00b7 {why}"})
+                                "sub": f"{m} \u00b7 {hub_words(why)}"})
         # the lines, and how they moved since Monday's closing line
         cl = None
         for cc in close_cards:
@@ -1485,9 +1482,9 @@ def build(base, ctx: dict) -> dict:
                 ctx_t = "Unchanged since the close" if was == now_t else f"Was {was} at the close"
             lines["rows"].append({"label": lab, "value": now_t, "ctx": ctx_t, "close": cl[key_] if cl else DASH})
         if cl is not None:
-            ca = cl["a"]["win"] if cl["a"]["manager"] == a else cl["b"]["win"]
-            lines["rows"].append({"label": "Win %", "value": c["a"]["win"],
-                                  "ctx": f"{team_of[a]} \u00b7 was {ca} at the close", "close": ca})
+            ca = pct0(cl_ln["win_prob_a"] if cl_ln["manager_a"] == a else cl_ln["win_prob_b"])
+            lines["rows"].append({"label": "Win %", "value": pct0(pa),
+                                  "ctx": f"{a} \u00b7 was {ca} at the close", "close": ca})
             lines["note"] = "The close is the official line."           # HC1 M14
         else:
             lines["note"] = "The close is the official line."           # HC1 M14
@@ -1518,7 +1515,7 @@ def build(base, ctx: dict) -> dict:
         mus[-1]["lines"] = lines
         # MC1: the card's small labels under the win bar, and its day line;
         # "vsp" (vs proj) is box_soft's (vsp_soft), after the box score
-        mus[-1].update(day=day_text, wlab=win_labels(c, ln, final), vsp=None)
+        mus[-1].update(day=day_line_, wlab=win_labels(c, ln, final), vsp=None)
 
     # --- last week's matchups, final, with how the closing line did (4c2)
     last = last_week(base, data, week, ctx.get("matchups_last"), team_of, mono, tz)
@@ -1612,7 +1609,7 @@ def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
     if cv["fav"] is None:
         return "Pick'em at the close", ("Tied" if fa == fb else f"{a if fa > fb else b} won by {pts(abs(fa - fb))}")
     fav, dog, spread, wf, margin, need = cv["fav"], cv["dog"], cv["spread"], cv["win_fav"], cv["margin"], cv["need"]
-    text = f"{fav} {_signed(spread)} \u00b7 {wf:.0f}% at the close"
+    text = f"{fav} {_signed(spread)} \u00b7 {pct0(wf)} at the close"
     if margin > need:
         verdict = f"{fav} covered: won by {pts(margin)}"
     elif margin == need:
@@ -1630,12 +1627,11 @@ def week_title(entry: dict) -> str:
     """"Week 5 · Nov 16–22" (the dates as hub_matchups' last-week title)."""
     w0 = date.fromisoformat(str(entry["start_date"])[:10])
     w1 = date.fromisoformat(str(entry["end_date"])[:10])
-    return (f"Week {int(entry['week'])} · {w0:%b} {w0.day}–"
-            + (f"{w1.day}" if w1.month == w0.month else f"{w1:%b} {w1.day}"))
+    return f"Week {int(entry['week'])} · {span_text(w0, w1)}"
 
 
 NO_CLOSE = "No closing line that week."
-NO_WIN_HISTORY = "No Win % chart that week (they start in week 4)."     # HC1 M15
+NO_WIN_HISTORY = "No Win % chart that week (they start in Week 4)."     # HC1 M15
 
 
 def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str, fa: float, fb: float) -> dict:
@@ -1653,7 +1649,7 @@ def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str
     if cl is None:
         raise V2Error(f"closing_line_week{close2.get('week')}.json has no card for {a} vs {b}")
     ml = cl["moneyline"] if cl["a"]["manager"] == a else " / ".join(reversed(cl["moneyline"].split(" / ")))
-    ca = cl["a"]["win"] if cl["a"]["manager"] == a else cl["b"]["win"]
+    ca = pct0(close_ln["win_prob_a"] if close_ln["manager_a"] == a else close_ln["win_prob_b"])
     _t, verdict = line_verdict(close_ln, a, b, int(round(fa)), int(round(fb)))
     rows = [{"label": "Spread", "value": cl["spread"], "ctx": verdict or "At the close", "close": cl["spread"]},
             {"label": "Total", "value": cl["total"], "ctx": f"Final total {pts(fa + fb)}", "close": cl["total"]},
@@ -1849,7 +1845,7 @@ def vsp_soft(base, v2: dict, raw: dict, ctx: dict, echo=print, projection=None) 
             if x["week"] is None:
                 mu["vsp"] = None
                 continue
-            mu["vsp"] = {s: vp.pill(vp.team(x["week"]["teams"][mu[s]], projection), team_of[mu[s]])
+            mu["vsp"] = {s: vp.pill(vp.team(x["week"]["teams"][mu[s]], projection), mu[s])
                          for s in ("a", "b")}
     except Exception as e:                       # noqa: BLE001 -- the pill fails softly
         err = f"{type(e).__name__}: {e}".splitlines()[0][:400]

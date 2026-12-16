@@ -180,9 +180,10 @@ def test_streaks_count_every_week_and_a_t_ends_one():
 
 def test_standings_rows_carry_the_power_rows_odds_and_change():
     p = synth_payload()
-    power = {r["manager"]: r for r in p["power"]["rows"]}
+    # R4: the odds and their change as Home prints them (data.power_odds), whole percents
+    teams = p["v2"]["teams"]
     for r in p["v2"]["league"]["standings"]["rows"]:
-        assert (r["odds"], r["delta"]) == (power[r["m"]]["odds"], power[r["m"]]["delta"])
+        assert (r["odds"], r["delta"]) == (teams[r["m"]]["odds"], teams[r["m"]]["odds_move"]["t"])
 
 
 # =============================================================================
@@ -200,7 +201,7 @@ def test_the_chart_points_are_the_history_runs_and_the_reports_before_them():
     hist = pts[len(reports):]
     for p, r in zip(hist, rows):
         assert p["vals"] == {m: float(v) for m, v in r["title_odds"].items()}
-        assert p["texts"] == {m: f"{float(v):.1f}%" for m, v in r["title_odds"].items()}
+        assert p["texts"] == {m: f"{float(v):.0f}%" for m, v in r["title_odds"].items()}
     xs = [p["x"] for p in pts]
     assert xs == sorted(xs) and 0.0 <= xs[0] and xs[-1] <= 1.0
 
@@ -215,13 +216,13 @@ def test_no_markers_the_causes_ride_on_their_runs_tap_text():
     heads = " ".join(p["head"] for p in lg["chart"]["points"])
     assert "Week 4 final:" in heads and "closing line priced" in heads and "Trade: Dana \u21c4 Jordan" in heads
     moved = [p for p in lg["chart"]["points"] if "final:" in p["head"] or "priced" in p["head"] or "Trade:" in p["head"]]
-    assert moved and all(re.search(r"\([A-Z]{2} [+\u2212-]\d", p["body"]) for p in moved)
+    assert moved and all(re.search(r"\(\w+ [\u25b2\u25bc] \d", p["body"]) for p in moved)
     h = _league_html(render())
     svg = re.search(r'<svg class="lh-chart"[^>]*data-chart="lg-odds".*?</svg>', h, re.S).group(0)
     assert "lh-c-event" not in svg and "v2-ev-hit" not in svg
     assert "Week 4 final:" in svg                                   # on a tap strip's data-head
     texts = re.findall(r"<text[^>]*>([^<]*)</text>", svg)
-    assert all(re.fullmatch(r"\d+%|W\d+|[A-Z]{2} \d+\.\d%", t) for t in texts), texts
+    assert all(re.fullmatch(r"\d+%|Wk \d+|\d+|[A-Z][a-z]+ \d+%", t) for t in texts), texts
 
 
 def test_a_cause_that_moved_nothing_is_not_named():
@@ -277,8 +278,8 @@ def test_champions_per_season_without_2015_16_and_the_records_only_seasons():
     # 5f (Nick, 11-23): the full results -- the champion's team, the final's score
     r16 = rows["2016-17"]
     assert r16["team"] == "Tyler's Team"
-    assert r16["lines"][0]["t"] == "Marcus (Cannons Two)"
-    assert r16["lines"][1]["t"] == "Jordan (Jordan Two), over Tyler, 1,500.00\u20131,400.25"
+    assert r16["lines"][0]["t"] == "Marcus"                  # R4: each season's team name is his card's Career table's
+    assert r16["lines"][1]["t"] == "Jordan, over Tyler, 1,500\u20131,400"
     assert r16["lines"][2] == {"k": "Standings and brackets only", "t": "no weekly scores or stats"}
     assert not any("Records only" in x["k"] for x in r16["lines"])
     assert rows["2014-15"]["kind"] == "records" and rows["2014-15"]["who"] == "Marcus"
@@ -339,7 +340,7 @@ def test_alltime_is_leaguehistory_plus_the_live_season():
         live = sum(e["score"] for e in inp["weekly_scores"][r["m"]])
         assert r["pf"] == f"{done + live:,.0f}"
         assert r["titles"] == str(lh["titles_won"]) and r["playoff_titles"] == str(lh["playoff_championships"])
-    assert h["alltime"]["note"].startswith("Every season with records, this one through week")   # HC1 L15
+    assert h["alltime"]["note"].startswith("Every season with records, this one through Week")   # HC1 L15
     from modules.hub_v2.infotips import tip
     assert "2015-16 was not played" in tip("alltime")[1] and "Titles = League Championships" in tip("alltime")[1]
 
@@ -374,14 +375,15 @@ def test_the_record_book_equals_records_json():
     assert "best_waiver_pickup" not in book and "trade_winner" not in book
     ap = inp["awards_past"]["alltime"]
     assert [r["who"] for r in shown["best_pickup"]["rows"]] == [f"{x['label']} \u00b7 {x['m']}" for x in ap["pickup"]]
-    assert [r["who"] for r in shown["lopsided_trade"]["rows"]] == [x["label"] for x in ap["trade"]]
+    assert [r["who"] for r in shown["lopsided_trade"]["rows"]] == [L._trade_label(x["label"]) for x in ap["trade"]]
+    assert all(re.search(r"\u21c4 \w+, (?:Oct|Nov|Dec|Jan|Feb|Mar) \d+$", r["who"]) for r in shown["lopsided_trade"]["rows"])
     for key, _label, _g, val, who in L.RECORD_BOOK:
         top = at[f"{key}_top10"]
         assert [r["value"] for r in shown[key]["rows"]] == [val(e) for e in top]
         assert [r["who"] for r in shown[key]["rows"]] == [who(e) for e in top]
     assert [t["key"] for t in h["records"]["tiles"]] == L.TILES
     tip = shown["highest_weekly_score"]["rows"][0]["tip"]
-    assert tip["h"] == "2024-25 \u00b7 Week 1 \u00b7 2024-10-20" and "won by" in tip["f"]
+    assert tip["h"] == "2024-25 \u00b7 Week 1 \u00b7 Sun Oct 20" and "won by" in tip["f"]
     with pytest.raises(L.LeagueError, match="closest_game_top10"):
         bad = _inputs()
         del bad["records_alltime"]["closest_game_top10"]
@@ -445,7 +447,7 @@ def test_awards_show_the_races_and_player_of_the_week_with_its_backfilled_points
     assert aw["potw"][0]["rows"][0]["week"] == "Wk 8"
     # 4c5 (4c4 decision 14): week 1's points from the league log, his started games only (61.5 + 48.0)
     wk2, wk1 = aw["potw"][1]["rows"]
-    assert wk1["pts"] == "109.5" and wk1["sub"].startswith("2 games") and "from the league log" in wk1["sub"]
+    assert wk1["pts"] == "110" and wk1["sub"].startswith("2 games") and "from the league log" in wk1["sub"]
     assert wk2["pts"] == "\u2014" and "not recorded" in wk2["sub"]          # not in the log: never guessed
     assert set(aw) == {"potw", "potw_current", "potw_note", "races", "races_error", "par_note", "races_note",
                        "managers", "managers_error", "managers_note"}          # 4c7: the manager awards

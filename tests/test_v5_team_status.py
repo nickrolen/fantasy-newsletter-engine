@@ -410,7 +410,7 @@ def test_the_team_page_shows_his_status_and_home_shows_it_once_set():
     t = h[h.index('data-route="teams/Tyler"'):]
     t = t[:t.index("</section>")]
     assert re.search(r'<span class="lh-label">Team status</span><span class="lh-status lh-status--neutral">'
-                     r'Rebuild · set 12-10</span>', t)
+                     r'Rebuild · set Dec 10</span>', t)
     from modules.hub_v2.text import clean
     assert "Tyler sets it himself in his GM chat" in t and clean(p["team_status"]["advice"]["rebuild"]) in t
     m = h[h.index('data-route="teams/Marcus"'):]

@@ -48,6 +48,8 @@ import math
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
+from .text import pct0, md_text                      # R4: the hub's formats
+
 MINUS = "\u2212"
 DASH = "\u2014"
 MIDDOT = "\u00b7"
@@ -120,10 +122,6 @@ class RosterError(RuntimeError):
 # small formatters (engine side)
 # =============================================================================
 
-def _md(d: date) -> str:
-    return f"{d.month:02d}-{d.day:02d}"
-
-
 def _signed1(x: float) -> str:
     v = round(float(x), 1)
     return f"+{v:.1f}" if v > 0 else (f"{MINUS}{abs(v):.1f}" if v < 0 else "0.0")
@@ -135,7 +133,7 @@ def _signed0(x: float) -> str:
 
 
 def _pct0(x: float) -> str:
-    return f"{100.0 * float(x):.0f}%"
+    return pct0(100.0 * float(x))
 
 
 def nearest_rank(vals: List[float], p: float) -> float:
@@ -199,7 +197,7 @@ def best_game(games: List[tuple], team: str, opp: dict, worst: bool = False) -> 
     g = (min(games, key=lambda g: (g[1], g[0].toordinal())) if worst
          else max(games, key=lambda g: (g[1], -g[0].toordinal())))
     o = opp.get((team, g[0]))
-    return (f"{g[1]:.0f} {o}" if o else f"{g[1]:.0f} on {_md(g[0])}"), g[1]
+    return (f"{g[1]:.0f} {o}" if o else f"{g[1]:.0f} on {md_text(g[0])}"), g[1]
 
 
 def back_to_backs(dates: List[date]) -> List[tuple]:
@@ -260,14 +258,14 @@ def draft_picks(base) -> tuple:
 
 
 def acquired(m: str, n: str, acq: dict, picks: dict, yr: str, joined: Optional[str]) -> tuple:
-    """(text, sort day): "Kept '26", "R2 '26", "FA 11-09", "Trade 10-30", or
-    "Joined 11-09" when only a lineup row shows when he came (no transaction,
+    """(text, sort day): "Kept '26", "R2 '26", "FA Nov 9", "Trade Oct 30", or
+    "Joined Nov 9" when only a lineup row shows when he came (no transaction,
     no pick)."""
     from ..data_loader import PlayerIndex
     hit = PlayerIndex({k[1]: v for k, v in acq.items() if k[0] == m}).get(n)
     if hit is not None:
         day = date.fromisoformat(joined) if joined else hit["day"]
-        return f"{hit['kind']} {_md(day)}", (day.toordinal(), 0)
+        return f"{hit['kind']} {md_text(day)}", (day.toordinal(), 0)
     pk = (picks.get(m) or PlayerIndex()).get(n)
     if pk is not None:
         if pk.get("is_keeper"):
@@ -275,7 +273,7 @@ def acquired(m: str, n: str, acq: dict, picks: dict, yr: str, joined: Optional[s
         return f"R{int(pk['round'])} {yr}", (0, int(pk["pick_number"]))
     if joined:
         d = date.fromisoformat(joined)
-        return f"Joined {_md(d)}", (d.toordinal(), 0)
+        return f"Joined {md_text(d)}", (d.toordinal(), 0)
     raise RosterError(f"{n} ({m}): no transaction, no draft pick and no join date: Acquired is unknown")
 
 
@@ -439,17 +437,16 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             r["missed"], v["missed"] = str(missed), missed
             back = [c["text"] for c in p["tags"] if str(c["text"]).startswith("back ")]
             e = over_idx.get(n)
+            v["back"] = None
             if back:
-                r["back"] = back[0].replace("back ", "")
+                bd = parse_back(back[0].replace("back ", ""), ctx["today"])
+                r["back"], v["back"] = md_text(bd), bd.toordinal()
             elif e is not None and e.get("return_date") and not p["status"]["source"] == "healthy":
                 from ..absence import parse_return_date
-                r["back"] = _md(parse_return_date(e["return_date"], n))
+                bd = parse_return_date(e["return_date"], n)
+                r["back"], v["back"] = md_text(bd), bd.toordinal()
             else:
                 r["back"] = DASH
-            v["back"] = None
-            if r["back"] != DASH:
-                bd = parse_back(r["back"], ctx["today"])
-                v["back"] = bd.toordinal()
 
             # --- Keeper
             r["keep"] = p["keep"]
@@ -474,7 +471,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             mine_pts = float(mine.loc[started_slots.loc[mine.index], "fantasy_points"].fillna(0.0).sum())
             if team_pts > 0:
                 sh = mine_pts / team_pts
-                r["share"], v["share"] = f"{100.0 * sh:.1f}%", sh
+                r["share"], v["share"] = pct0(100.0 * sh), sh
             else:
                 r["share"], v["share"] = DASH, None
             if games:

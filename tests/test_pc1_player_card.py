@@ -126,7 +126,7 @@ def test_the_three_tiles_carry_the_rows_numbers_and_weekly_changes(syn):
                 assert d["long"] in tiles
         assert tiles.count('class="lh-info"') >= 3                                    # each tile keeps its InfoTip
         assert ('<span class="v2-prov">Prov.</span>' in tiles) == bool(z.get("prov"))
-        assert '<div class="pc-tile pc-main">' in tiles
+        assert tiles.count('<div class="lh-kpi pc-tile">') == 3 and "pc-main" not in tiles   # R4a (A.4): one tile style
 
 
 # =============================================================================
@@ -159,12 +159,13 @@ def test_no_age_curve_is_left(syn):
     assert not hasattr(C, "age_curve") and "age_curve" not in infotips.TIPS
 
 
-def test_compare_moved_to_the_top_bar():
+def test_compare_is_a_link_in_the_band(syn):
+    for k, h in _html(*syn).items():                                         # R4a: each card carries its own link
+        assert f'href="#/players/compare/{k}">Compare&nbsp;&rsaquo;</a>' in h
     vm = {"age": "38 min ago"}
     s = PP.card_screen(vm)
-    assert '<a class="lh-btn v2-btn" id="card-cmp" href="#/players" hidden>Compare</a>' in s
+    assert "card-cmp" not in s and "Updated" in s                          # R4a (rules A.5): the bar is back + updated
     js = page.PAGE_JS
-    assert "cmp.href='#/players/compare/'+key;cmp.hidden=false;" in js
     assert "if(ix.css&&!document.getElementById('v2-card-css'))" in js                # the CSS goes in once
 
 
@@ -212,7 +213,7 @@ def test_the_race_line_says_inside_or_outside():
 
 
 def _row(key, name, age, ovr, pot, kind="rostered", keep="50%", team="Glass Cannons"):
-    return {"key": key, "name": name, "age": str(age), "ovr_k": ovr, "pot_k": pot, "ovr": str(ovr), "pot": str(pot),
+    return {"key": key, "name": name, "m": "Marcus" if kind == "rostered" else "", "age": str(age), "ovr_k": ovr, "pot_k": pot, "ovr": str(ovr), "pot": str(pot),
             "kind": kind, "keep": keep if kind == "rostered" else DASH,
             "chip": {"team": team if kind == "rostered" else "Free agent", "slot": "blue" if kind == "rostered" else ""}}
 
@@ -245,19 +246,21 @@ def test_keepers_like_him_widens_once_then_hides():
     assert pcard.likes([dict(rows[0], ovr_k=None)] + rows[1:], "me") is None        # no OVR: hidden
 
 
-def test_the_keeper_tab_renders_ring_race_and_likes(syn):
+def test_the_keeper_tab_renders_tile_race_and_likes(syn):
     p, cards = syn
     views = C.views(p, cards)
     hh = _html(p, cards)
     z = next(z for z in _rows(p) if z["kind"] == "rostered")
     h = hh[z["key"]]
     kp = h[h.index('data-pane-of="keeper"'):h.index('data-pane-of="history"')]
-    assert 'class="pc-ring"' in kp and f'aria-label="Keep chance {views[z["key"]]["keeper"]["keep"]}"' in kp
+    # R4a (rules A.13): the ring is a number tile, the race line its sub-line
+    keep = views[z["key"]]["keeper"]["keep"]
+    assert "pc-ring" not in kp and re.search(rf'<div class="lh-kpi[^"]*">.*?>{re.escape(keep)}<', kp)
     assert "keeper race" in kp and 'class="pc-cut"' in kp or len(p["rosters"][z["m"]]["players"]) <= \
         int(p["v2"]["teams"][z["m"]]["roster"]["keep_line"])
     fa = hh[H.FA_KEY]
     kf = fa[fa.index('data-pane-of="keeper"'):fa.index('data-pane-of="history"')]
-    assert "keeper race" not in kf and "Free agents have no keep chance." in kf and 'class="pc-ring"' not in kf
+    assert "keeper race" not in kf and "Free agents have no keep chance." in kf and "pc-ring" not in kf
 
 
 # =============================================================================
@@ -374,26 +377,29 @@ def test_the_tab_without_im_set_the_legend_b2b_and_the_past_days(syn):
     tab = h[h.index('data-pane-of="sched"'):h.index('data-pane-of="career"')]
     assert "Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team." in tab
     assert 'class="lh-sub pc-noview"' in tab and 'class="lh-sub pc-vonly"' in tab
-    assert "Starts for you (an open seat)" in tab and "Only if you bench someone" in tab and "back-to-back" in tab
+    # R4a (rules A.6): the colours' words are the card's InfoTip
+    tip = infotips.TIPS["card_sched"][1]
+    assert "open seat" in tip and "bench someone" in tip and "back-to-back" in tip
+    assert 'class="pc-key' not in tab
     css = v2pub.card_css(p)
     assert "#hub[data-viewer] .pc-noview{display:none}" in css and ".pc-vonly{display:none}" in css
     for i, m in enumerate(p["v2"]["team_order"]):
         assert f'#hub[data-viewer="{m}"] .pc-d.f{i}s{{background:var(--grade-a-tint)' in css
-        assert f'#hub[data-viewer="{m}"] .pc-d.f{i}o{{background:var(--status-q-tint)' in css
+        assert f'#hub[data-viewer="{m}"] .pc-d.f{i}o{{background:' in css and "status-q-tint" not in css
     cells = [c for w in sc["weeks"] for c in w["cells"]]
     assert [c["past"] for c in cells[:2]] == [True, True] and not any(c["past"] for c in cells[2:])
     # PC2 (12-09, on purpose): the tab lists every remaining week, each week's grid the 3-week grid's own
     # cells where it reaches (days, games, b2b marks, past days, fit classes), so the counts run over all weeks
     allc = [c for r in sc["all"]["rows"] for c in r["cells"]]
     for w, r in zip(sc["weeks"], sc["all"]["rows"]):
-        assert [(c["day"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in w["cells"]] == \
-            [(c["day"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in r["cells"]]
+        assert [(*c["day"].split(), c["opp"], c["b2b"], c["past"], c["cls"]) for c in w["cells"]] == \
+            [(c["dow"], c["d"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in r["cells"]]
     assert tab.count("pc-past") == 2 == sum(c["past"] for c in allc)        # Mon 11-30 and Tue 12-01, dimmed
     b2b = [c for c in cells if c["b2b"]]
     assert b2b and tab.count(" pc-b2b") == sum(c["b2b"] for c in allc)
     # a free agent can't join until Mon 12-14: week 7's head says so, no colour classes there
     w7 = sc["weeks"][0]
-    assert set(w7["plus"].values()) <= {"joins Mon 12-14", ""}
+    assert set(w7["plus"].values()) <= {"joins Mon Dec 14", ""}
     assert all(not re.search(r"f\ds", c["cls"]) for c in w7["cells"])
     assert any(t.startswith("+") and t.endswith(" for you") for t in sc["weeks"][1]["plus"].values())
 

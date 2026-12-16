@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import league as L
+from .text import pct0, md_text, hub_words, win_pct1     # R4: the hub's formats
 
 MINUS = "−"
 DASH = "—"
@@ -78,8 +79,19 @@ def _signed1(x: float) -> str:
     return f"+{x:,.1f}" if x > 0 else (f"{MINUS}{-x:,.1f}" if x < 0 else "0.0")
 
 
+def _pts(x: float) -> str:
+    """A margin on a card (rule A.10): whole points; under 1, one decimal (a win by 0.4 is not a win by 0)."""
+    return f"{x:,.1f}" if 0 < abs(x) < 1 else f"{x:,.0f}"
+
+
 def _short(season: str) -> str:
     return season[2:]                               # 2018-19 -> 18-19
+
+
+def _md(iso) -> str:
+    """An ISO day as "Dec 1" ("" when the history file has none)."""
+    from datetime import date
+    return md_text(date.fromisoformat(str(iso)[:10])) if iso else ""
 
 
 def _rec3(w: int, l: int, t: int = 0) -> str:
@@ -217,11 +229,11 @@ def meetings(inp: dict, results: dict) -> List[dict]:
 def _when(g: dict, cur: str) -> str:
     if g["pre"]:
         return f"{g['season']} {g['label']}"
-    return ("this season" if g["season"] == cur else g["season"]) + f", week {g['week']}"
+    return ("this season" if g["season"] == cur else g["season"]) + f", Week {g['week']}"
 
 
 def _short_when(g: dict) -> str:
-    return f"{_short(g['season'])} {g['label']}" if g["pre"] else f"{_short(g['season'])} wk {g['week']}"
+    return f"{_short(g['season'])} {g['label']}" if g["pre"] else f"{_short(g['season'])} Wk {g['week']}"
 
 
 def runs(games: List[dict], me: str, opp: str) -> dict:
@@ -303,9 +315,9 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
         if r["run_id"] in seen:
             continue
         seen.add(r["run_id"])
-        pts.append((f"wk {int(wk['week'])}", f"after week {int(wk['week'])}", r))
+        pts.append((f"Wk {int(wk['week'])}", f"After Week {int(wk['week'])}", r))
     if rows and rows[-1]["run_id"] not in seen:
-        pts.append(("now", "today", rows[-1]))
+        pts.append(("Now", "Today", rows[-1]))
     out = {"vb": f"0 0 {W} {H_}", "aria": f"Title odds this season, {me} and the other three, at each week's end",
            "grid": [], "labels": [], "lines": [], "events": [], "ends": [], "hits": [], "dot": None,
            "empty": "" if pts else "No title odds yet this season.",
@@ -333,12 +345,12 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
     last = pts[-1][2]["title_odds"]
     ys = _spread([Y(float(last[m])) for m in order], 12.0, Y0, Y1 - 2)
     out["ends"] = [{"cls": cls[m], "m": m, "style": "" if m == me else "faint", "x": _f(xs[-1] + 6),
-                    "y": _f(y + 4), "t": f"{m} {float(last[m]):.0f}%"} for m, y in zip(order, ys)]
+                    "y": _f(y + 4), "t": f"{m} {pct0(last[m])}"} for m, y in zip(order, ys)]
     out["dot"] = {"cls": cls[me], "cx": _f(xs[-1]), "cy": _f(Y(float(last[me])))}
     for (lo, hi), x, (lab, head, r) in zip(_hits_for(xs, X0, X1), xs, pts):
-        body = DOT.join(f"{m} {float(r['title_odds'][m]):.1f}%" for m in sorted(ms, key=lambda k: -float(r['title_odds'][k])))
+        body = DOT.join(f"{m} {pct0(r['title_odds'][m])}" for m in sorted(ms, key=lambda k: -float(r['title_odds'][k])))
         out["hits"].append({"x": _f(lo), "y": _f(Y0 - 6), "w": _f(hi - lo), "h": _f(Y1 - Y0 + 12), "cx": _f(x),
-                            "cy": _f(Y(float(r["title_odds"][me]))), "head": head.capitalize(), "body": body,
+                            "cy": _f(Y(float(r["title_odds"][me]))), "head": head, "body": body,
                             "label": f"{head}: {body}"})
     return out
 
@@ -431,11 +443,11 @@ def fill_chart(series: List[tuple], me: str, cls_me: str) -> dict:
                          "points": " ".join(f"{_f(x)},{_f(Y(a))}" for x, (_s, a, _b) in zip(xs, series))})
     la, lb = series[-1][1], series[-1][2]
     ya, yb = _spread([Y(la), Y(lb)], 12.0, Y0, Y1 - 2)
-    out["ends"] = [{"cls": cls_me, "x": _f(xs[-1] + 6), "y": _f(ya + 4), "t": f"{la:.1f}%"},
-                   {"cls": "mc-lg", "x": _f(xs[-1] + 6), "y": _f(yb + 4), "t": f"league {lb:.1f}%"}]
+    out["ends"] = [{"cls": cls_me, "x": _f(xs[-1] + 6), "y": _f(ya + 4), "t": pct0(la)},
+                   {"cls": "mc-lg", "x": _f(xs[-1] + 6), "y": _f(yb + 4), "t": f"league {pct0(lb)}"}]
     out["dot"] = {"cls": cls_me, "cx": _f(xs[-1]), "cy": _f(Y(la))}
     for (a0, a1), x, (s, a, b) in zip(_hits_for(xs, X0, X1), xs, series):
-        body = f"{me} {a:.1f}%{DOT}the league {b:.1f}%"
+        body = f"{me} {pct0(a)}{DOT}the league {pct0(b)}"
         out["hits"].append({"x": _f(a0), "y": _f(Y0 - 6), "w": _f(a1 - a0), "h": _f(Y1 - Y0 + 12), "cx": _f(x),
                             "cy": _f(Y(a)), "head": s, "body": body, "label": f"{s}: {body}"})
     return out
@@ -573,11 +585,11 @@ def _card(m, inp, results, extra, tab, tcm, atm, games, rec_all, past, stm, powe
         raise ManagerError(f"the power rows have no {m}")
     gap = None if me_now["ppw"] is None or me_now["lg_ppw"] is None else me_now["ppw"] - me_now["lg_ppw"]
     rank = int(stm[m]["rank"])
-    season = {"meta": (f"week {tab['through']}{DOT}{_ord(rank)}, {stm[m]['record']}" if tab["through"]
+    od = inp["odds"][m]                                  # R4: the odds and their change as Home prints them
+    season = {"meta": (f"Week {tab['through']}{DOT}{_ord(rank)}, {stm[m]['record']}" if tab["through"]
                        else "no week played yet"),
-              "kpis": [{"label": inp["power"]["label"], "v": pr["odds"],
-                        "sub": (pr["delta"] + " since the run before") if pr["delta"] else "",
-                        "dir": pr["delta_dir"] or ""},
+              "kpis": [{"label": inp["power"]["label"], "v": od["odds"],
+                        "sub": od["delta"] + " since the run before", "dir": od["dir"]},
                        {"label": "Record", "v": stm[m]["record"], "sub": f"{_ord(rank)} of {len(ms)}", "dir": ""},
                        {"label": "Pts a week", "v": DASH if gap is None else _signed0(gap),
                         "sub": "vs the league" if gap is not None else "no week played yet", "dir": ""}],
@@ -589,7 +601,7 @@ def _card(m, inp, results, extra, tab, tcm, atm, games, rec_all, past, stm, powe
         r = mine[s]
         marks = (STAR if r["lc"] else "") + (DIAMOND if r["pc"] else "") + ("" if r["bracket"] else "–")
         if r["kind"] == "live":
-            body = f"{_ord(r['finish'])} so far, {_rec3(r['w'], r['l'], r['t'])} through week {tab['through']}."
+            body = f"{_ord(r['finish'])} so far, {_rec3(r['w'], r['l'], r['t'])} through Week {tab['through']}."
         else:
             bits = [f"{_ord(r['finish'])}, {_rec3(r['w'], r['l'], r['t'])}."]
             po = _po_text(r, s, srows, m, inp)
@@ -660,7 +672,7 @@ def _card(m, inp, results, extra, tab, tcm, atm, games, rec_all, past, stm, powe
 def _po_text(r: dict, s: str, srows: dict, m: str, inp: dict) -> str:
     if not r["bracket"]:
         note = (inp["season_structure"].get(s) or {}).get("note") or "none played"
-        return f"no playoffs that season ({note})"
+        return f"no playoffs that season ({hub_words(str(note))})"
     other = {x: v for x, v in srows[s].items() if x != m}
     if r["po"] == "won":
         ru = next((x for x, v in other.items() if v["po"] == "final"), None)
@@ -773,8 +785,8 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
                               f"league {lg_k:.1f}{DOT}{lean}" + (f"{DOT}{missing} without an age" if missing else ""))},
                        {"k": "Trades", "b": f"{n_tr} in {len(tr_by)} season" + ("" if len(tr_by) == 1 else "s"),
                         "e": f"most with {most} ({with_[most]})" if most else "none on record"}],
-             "glance_b": (f"Lineup: {fill_last[1]:.1f}%" if fill_last else f"{n_tr} trades"),
-             "glance_e": ((f"league {fill_last[2]:.1f}%" if fill_last else "")
+             "glance_b": (f"Lineup: {pct0(fill_last[1])}" if fill_last else f"{n_tr} trades"),
+             "glance_e": ((f"league {pct0(fill_last[2])}" if fill_last else "")
                           + (f"{DOT}keepers {lean}" if lean else ""))}
     return {"ppw": ppw, "ppw_note": ("Hatched: standings and brackets only. " if pre else "") + "Faint: this season.",  # HC1 G5
             "rows": rows, "note": note, "style": style}
@@ -798,7 +810,7 @@ def _rivals(m, inp, games, cls) -> dict:
             n = w + l + t
             pct = (w + 0.5 * t) / n if n else 0.0
             rows.append({"o": o, "g": n, "rec": _rec3(w, l, t), "_pct": pct, "pct_s": _pct3(w, l, t),
-                         "pct": f"{100 * pct:.1f}%" if n else DASH,
+                         "pct": win_pct1(pct) if n else DASH,
                          "bar": f"{100 * pct:.1f}%" if n else "50%",
                          "pre": any(g["pre"] for g in gs)})
         phases.append({"k": k, "t": lab, "rows": rows})
@@ -821,14 +833,14 @@ def _rivals(m, inp, games, cls) -> dict:
         post = phases[1]["rows"][opps.index(o)]
         if last is not None:
             d = (last["sa"] - last["sb"]) if last["a"] == m else (last["sb"] - last["sa"])
-            last_t = (("Won by " if d > 0 else "Lost by " if d < 0 else "Tied") + (f"{abs(d):,.1f}" if d else "")
+            last_t = (("Won by " if d > 0 else "Lost by " if d < 0 else "Tied") + (_pts(abs(d)) if d else "")
                       + f"{DOT}{_when(last, cur)}")
         else:
             last_t = "They have not met."
         info[o] = {"his_run": run_v(m), "their_run": run_v(o),
-                   "big_win": {"v": _signed1(bw[1]) if bw and bw[1] > 0 else DASH,
+                   "big_win": {"v": "+" + _pts(bw[1]) if bw and bw[1] > 0 else DASH,
                                "e": _when(bw[0], cur) if bw and bw[1] > 0 else "never beaten him"},
-                   "worst_loss": {"v": _signed1(wl[1]) if wl and wl[1] < 0 else DASH,
+                   "worst_loss": {"v": MINUS + _pts(-wl[1]) if wl and wl[1] < 0 else DASH,
                                   "e": _when(wl[0], cur) if wl and wl[1] < 0 else "never lost to him"},
                    "last": f"Last meeting: {last_t}", "post": f"playoffs {post['rec']}" if post["g"] else "no playoff meeting",
                    "team": inp["teams"][o]["team"], "cls": cls[o]}
@@ -883,7 +895,7 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
         if how:
             bits.append(how)
         fp = {"name": b["player"], "card": L._slug(b["player"]), "ini": "".join(w[0] for w in b["player"].split()[:2]),
-              "pts": f"{float(b['total_fp']):,.1f}", "sub": DOT.join(bits),
+              "pts": f"{float(b['total_fp']):,.0f}", "sub": DOT.join(bits),
               "sub_short": (f"{int(b['seasons'])} seasons{DOT}" if b.get("seasons") else "")
               + f"{float(b['total_fp']):,.0f} pts"}
     # best pickups: the awards' season top-fives (AWARDS_PAST keeps five a season)
@@ -895,7 +907,7 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
             if x["m"] == m:
                 pk.append({"name": x["player"], "card": L._slug(x["player"]), "v": f"{float(x['value']):,.1f}",
                            "unit": "PAR", "_v": float(x["value"]),
-                           "sub": f"{s}{DOT}added {str(x.get('add_day') or '')[5:]}"
+                           "sub": f"{s}{DOT}added {_md(x.get('add_day'))}"
                                   + (f"{DOT}Best pickup" if x["player"] == win else "")})
     pk.sort(key=lambda x: -x["_v"])
     # best trades: the awards' trade rows (each side's PAR, picks estimated), his gap
@@ -911,7 +923,7 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
             gap = float(sides[m]["par"]) - float(sides[o]["par"])
             got = ", ".join(sides[m].get("got") or []) or "picks"
             gave = ", ".join(sides[o].get("got") or []) or "picks"
-            tr.append({"o": o, "when": f"{s}, {str(x.get('date') or '')[5:]}", "got": got, "gave": gave, "_v": gap,
+            tr.append({"o": o, "when": f"{s}, {_md(x.get('date'))}", "got": got, "gave": gave, "_v": gap,
                        "v": _signed1(gap), "unit": "Trade of the Year" if x.get("label") == win_label and gap > 0
                        else "PAR gap"})
     tr.sort(key=lambda x: -x["_v"])
@@ -980,7 +992,7 @@ def _trophies(m, inp, tc, mine, srows, rec_all, money) -> dict:
         its = tc["items"][k]
         case.append({"k": k, "n": str(n), "label": TC.LABELS[k], "apart": k in TC.APART,
                      "tip": None if not its else {"h": f"{m}: {TC.LABELS[k]}",
-                                                  "b": "; ".join(f"{x['season']} {x['what']}".strip()
+                                                  "b": "; ".join(f"{x['season']} {L.trophy_what(inp, k, x)}".strip()
                                                                  for x in its)[:400],
                                                   "f": f"{n} in all"}})
     # by season, newest first
@@ -993,7 +1005,7 @@ def _trophies(m, inp, tc, mine, srows, rec_all, money) -> dict:
         for x in tc["items"][k]:
             s = x["season"]
             r = mine.get(s)
-            what = x["what"]
+            what = L.trophy_what(inp, k, x)
             if k == "league" and r is not None:
                 what = _rec3(r["w"], r["l"], r["t"]) + (f"{DOT}standings and brackets only" if r["kind"] == "pre" else "")
             elif k == "playoff" and r is not None:
@@ -1019,7 +1031,7 @@ def _trophies(m, inp, tc, mine, srows, rec_all, money) -> dict:
             if i == 0:
                 ctx = str(e.get("season") or "")
                 if e.get("week") is not None:
-                    ctx += f", week {int(e['week'])}"
+                    ctx += f", Week {int(e['week'])}"
                 p = e.get("player_name")
                 team = group in TEAM_GROUPS
                 p = None if team else p                  # a team record is his own, not a player's

@@ -17,7 +17,7 @@ goal's list and opens its first move; opening a move shows that move's grid
 (drawn by the engine) and its tiles; Pin keeps a move (A); opening another
 (B) shows A's grid with B's tag on the days whose engine strings differ, and
 the side-by-side table (each row's better value bold, by the engine's numbers
-and the stat's direction) -- or, for two moves priced from different rosters,
+and the stat's direction; R4: none where the two print the same) -- or, for two moves priced from different rosters,
 the line "Priced from a different roster" (MN1: every move is made now, on the
 roster as it is, so today none). The route carries the team and the goal:
 #/market/advice/<team>[/<goal>].
@@ -37,7 +37,9 @@ from __future__ import annotations
 import json
 
 from .text import clean
+from .infotips import tip
 from .page_grid import grid_html
+from .page_players import head_html, tip_html
 
 TAP_CLASSES = ("ar-mv", "ar-pin", "ar-kb")
 
@@ -46,13 +48,12 @@ CSS = """
 .ar-top{display:flex;align-items:center;justify-content:space-between;gap:var(--space-10)}
 .ar-who{display:flex;align-items:center;gap:var(--space-8);min-width:0}
 .ar-who b{font-size:var(--type-heading-size);font-weight:800}
+.ar-who .lh-sub{display:block}
 .ar-sw{position:relative}
 .ar-sw select{font:inherit;font-size:var(--type-meta-size);font-weight:700;color:var(--accent);background:transparent;border:0;min-height:var(--tap-min);cursor:pointer}
 .ar-pills{display:flex;flex-wrap:wrap;gap:var(--space-6)}
 .ar-pill{font-size:var(--type-meta-size);font-weight:700;background:var(--surface-sunken);border-radius:var(--radius-pill);padding:var(--space-4) var(--space-10);color:var(--ink-2)}
 .ar-pickline{font-size:var(--type-meta-size);color:var(--ink-2);margin:0}
-.ar-h3{margin:0;font-size:var(--type-heading-size);font-weight:800}
-.ar-chips{display:flex;flex-wrap:wrap;gap:var(--space-6)}
 .ar-list{display:flex;flex-direction:column;gap:var(--space-6)}
 .ar-row{display:flex;flex-direction:column;gap:var(--space-2)}
 button.ar-mv{all:unset;box-sizing:border-box;display:grid;grid-template-columns:var(--space-24) minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;cursor:pointer;min-height:var(--row-min);border:var(--hairline) solid var(--line);border-radius:var(--radius-9);padding:var(--space-8) var(--space-10);background:var(--surface)}
@@ -73,7 +74,7 @@ button.ar-kb{all:unset;box-sizing:border-box;cursor:pointer;min-width:var(--tap-
 button.ar-kb[aria-pressed="true"]{background:var(--ink);color:var(--ink-on-dark);border-color:var(--ink)}
 button.ar-kb:disabled{cursor:default;color:var(--ink-3);border-style:dashed}
 .ar-p .ar-pl{display:block}
-.ar-p em.ar-weak{color:var(--status-q);font-weight:700}
+.ar-p em.ar-weak{color:var(--ink);font-weight:700}
 .ar-p em.ar-iline{color:var(--status-il);font-weight:700}
 button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--accent);border-radius:var(--radius-6)}
 .ar-tagc{display:inline-flex;font-size:var(--type-label-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-4);white-space:nowrap}
@@ -82,11 +83,10 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-line{font-size:var(--type-meta-size);color:var(--ink-2);margin:0;line-height:var(--type-meta-lh)}
 .ar-stop{font-size:var(--type-body-size);color:var(--ink);margin:0}
 .ar-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8);margin-top:var(--space-10)}
-.ar-tile{background:var(--surface-subtle);border-radius:var(--radius-9);padding:var(--space-8) var(--space-10);display:flex;flex-direction:column;gap:var(--space-2)}
 .ar-tile b{font-size:var(--type-display-row-size);font-weight:800}
 .ar-tile .ar-up{color:var(--up)} .ar-tile .ar-down{color:var(--down)}
 .ar-tile span{font-size:var(--type-meta-size);color:var(--ink-2)}
-.ar-tile .lh-label{color:var(--ink-3)}
+.ar-tile>.lh-label{font-size:var(--type-label-size);color:var(--ink-3)}
 .ar-tw{display:grid;grid-template-columns:auto auto;justify-content:start;column-gap:var(--space-8)}
 .ar-tw b{font-size:var(--type-body-size)}
 .ar-notes{font-size:var(--type-meta-size);color:var(--ink-2);margin:var(--space-8) 0 0}
@@ -100,7 +100,6 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-cmp td.ar-best{font-weight:800}
 .ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-kb{min-height:var(--tap-min)}
 .ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden],[data-ar-kl][hidden]{display:none}
-.ar-sc-top{display:flex;align-items:center;gap:var(--space-6)}
 .ar-sc-rows{display:flex;flex-direction:column}
 .ar-sc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
 .ar-sc-row:last-child{border-bottom:0}
@@ -207,7 +206,7 @@ function arCompare(el,a,b,box){
   for(var r=0;r<A.rows.length;r++){var ra=A.rows[r],rb=B.rows[r];if(!rb||rb.k!==ra.k){continue;}
     var tr=h.insertRow();var c0=tr.insertCell();c0.textContent=ra.label;
     var c1=tr.insertCell(),c2=tr.insertCell();c1.textContent=ra.text;c2.textContent=rb.text;
-    if(ra.better&&ra.v!==null&&rb.v!==null&&ra.v!==rb.v){((ra.v>rb.v)===(ra.better==='high')?c1:c2).className='ar-best';}}
+    if(ra.better&&ra.v!==null&&rb.v!==null&&ra.v!==rb.v&&ra.text!==rb.text){((ra.v>rb.v)===(ra.better==='high')?c1:c2).className='ar-best';}}
   box.appendChild(h);
 }
 document.addEventListener('click',function(e){
@@ -242,7 +241,7 @@ setTimeout(arRoute,0);
 """
 
 DIFF_LINE = "Priced from a different roster: these two don’t compare."
-GRID_SUB = "Starts each day. Tap a day for who plays."                  # HC1 K10
+GRID_T = "Your next 3 weeks"
 
 
 def _name(p: dict, cls: str = "") -> str:
@@ -276,6 +275,9 @@ def _move_text(r: dict) -> str:
     return "".join(o)
 
 
+TILE = "lh-kpi lh-kpi--nested ar-tile"                                 # rule A.4: the nested tile
+
+
 def _tiles(tiles: list, cost: list) -> str:
     o = ['<div class="ar-mini">']
     for t in tiles:
@@ -286,8 +288,8 @@ def _tiles(tiles: list, cost: list) -> str:
                 f'{clean(r["value"])}</b>' for r in t["rows"]) + "</span>")
         else:
             val = f'<b class="{d}">{clean(t["value"])}</b>'
-        o.append(f'<div class="ar-tile"><span class="lh-label">{clean(t["label"])}</span>{val}</div>')
-    o.append('<div class="ar-tile"><span class="lh-label">The cost</span>'
+        o.append(f'<div class="{TILE}"><span class="lh-label">{clean(t["label"])}</span>{val}</div>')
+    o.append(f'<div class="{TILE}"><span class="lh-label">The cost</span>'
              + "".join(f"<span>{clean(c)}</span>" for c in cost) + "</div></div>")
     return "".join(o)
 
@@ -325,16 +327,9 @@ def _pack_row(r: dict) -> str:
 def _packs_html(p: dict, m: str) -> str:
     """AR4: the selector, its line for a count past the adds left, and each
     count's list (1: the single moves, rendered by the caller)."""
-    from .page import INFO
-    from .infotips import tip
     pk = p["packs"]
-    title, body = tip("advice_packages")
-    pid = f"ar-k-tip-{clean(m)}-{clean(p['key'])}"
-    o = ['<div class="ar-ks" role="group" aria-label="Adds to use">'
-         f'<span class="lh-label">Adds to use</span><span class="lh-info">'
-         f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(title)} means">'
-         f'{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(title)}</b>'
-         f'{clean(body)}</span></span>']
+    o = ['<div class="ar-ks" role="group" aria-label="Adds to use"><span class="lh-label">Adds to use</span>'
+         + tip_html(f"ar-k-tip-{clean(m)}-{clean(p['key'])}", *tip("advice_packages"))]
     for b in pk["buttons"]:
         o.append(f'<button type="button" class="ar-kb" data-ar-k="{int(b["k"])}" aria-pressed="{"true" if b["k"] == 1 else "false"}"'
                  + ("" if b["on"] else f' disabled aria-label="{clean(b["off"])}"') + f'>{int(b["k"])}</button>')
@@ -348,22 +343,24 @@ def _packs_html(p: dict, m: str) -> str:
 def team_html(tv: dict, mark_of) -> str:
     """One team's Advice page (lazy part when published)."""
     t = tv["teamd"]
-    o = ['<div class="ar-top"><span class="ar-who">' + mark_of(t) + f'<b>{clean(t["team"])}</b></span>'
+    o = ['<div class="ar-top"><span class="ar-who">' + mark_of(t) + f'<span class="v2-minw"><b>{clean(t["team"])}</b><span class="lh-sub">'
+         f'{clean(t["manager"])}</span></span></span>'
          '<label class="ar-sw"><select data-ar-other aria-label="Other teams"><option value="" selected>Other teams '
-         '▾</option>' + "".join(f'<option value="{clean(x["m"])}">{clean(x["team"])}</option>'
+         '▾</option>' + "".join(f'<option value="{clean(x["m"])}">{clean(x["m"])}</option>'
                                      for x in tv["others"]) + "</select></label></div>",
          '<div class="ar-pills">' + "".join(f'<span class="ar-pill">{clean(x)}</span>'
                                             for x in (tv["head"]["adds"], tv["head"]["window"],
                                                       tv["head"].get("priced")) if x) + "</div>"]       # V5
     # the chips and each goal's list first: the answer is the first thing a manager sees (Nick, 11-30)
-    o.append('<div class="ar-chips" role="group" aria-label="Play for">'
+    o.append('<div class="v2-fchips" role="group" aria-label="Play for">'
              + "".join(f'<button type="button" class="v2-fchip" data-ar-chip="{clean(c["key"])}" '
                        f'aria-pressed="false">{clean(c["chip"])}</button>' for c in tv["chips"]) + "</div>")
     for c in tv["chips"]:
         p = tv["panes"][c["key"]]
+        # R4 (rules A.3, A.6): the eyebrow, and how the list is ranked in its InfoTip
         o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
-                 f'<h3 class="ar-h3">{clean(p["title"])}</h3>'
-                 + (f'<p class="ar-line">{clean(p["sub"])}</p>' if p["sub"] else "")
+                 + head_html(p["title"], tip_html(f"ar-t-{clean(tv['m'])}-{clean(c['key'])}", p["title"], p["sub"] + ".")
+                             if p["sub"] else "")
                  + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
                  + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
                  + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))
@@ -384,14 +381,14 @@ def team_html(tv: dict, mark_of) -> str:
             o.append(f'<span class="lh-sub">{clean(p["asof"])}</span>')
         o.append("</section>")
     # then the grid card: the base grid, each move's grid, its tiles, compare
-    o.append('<section class="lh-card v2-gap8"><h3 class="ar-h3" data-ar-gt data-base-t="Your next 3 weeks" '
-             'data-mv-t="Your next 3 weeks, with the move" data-cmp-t="Your next 3 weeks: A on the grid, B marked where it '
-             'differs">Your next 3 weeks</h3>'
-             f'<p class="ar-line">{clean(GRID_SUB)}</p>'
+    # (its legend and how to read A and B on it: the InfoTip, "advice_grid"; rule A.6)
+    o.append(f'<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow" data-ar-gt '
+             f'data-base-t="{GRID_T}" data-mv-t="{GRID_T} \u00b7 with the move" data-cmp-t="{GRID_T} \u00b7 A and B">{GRID_T}</h2>'
+             + tip_html(f"ar-g-tip-{clean(tv['m'])}", *tip("advice_grid")) + "</div>"
              f'<div data-ar-g="base">{grid_html(tv["grid"], tv["m"] + "-base")}</div>')
     for mid, mv in tv["moves"].items():
         if mv["grid"]:
-            o.append(f'<div data-ar-g="{clean(mid)}" hidden>{grid_html(mv["grid"], tv["m"] + "-" + mid, legend="move")}'
+            o.append(f'<div data-ar-g="{clean(mid)}" hidden>{grid_html(mv["grid"], tv["m"] + "-" + mid, move=True)}'
                      "</div>")
     for mid, mv in tv["moves"].items():
         cmp = dict(mv["cmp"], roster=mv["roster"])
@@ -414,7 +411,7 @@ def team_html(tv: dict, mark_of) -> str:
 
 
 SC_TITLE = "Scorecard"
-SC_LEAGUE_HEAD = ("Team", "Followed", "Followed pts", "Every pick")
+SC_LEAGUE_HEAD = ("Manager", "Followed", "Followed pts", "Every pick")
 
 
 def _so_far(sub) -> str:
@@ -426,22 +423,15 @@ def scorecard_html(sc: dict, m: str) -> str:
     """V4: the team's Advice scorecard (advice_scorecard.team_card's strings):
     the season line, each week's pick (newest first), and the league's four
     season lines. Labels and numbers; the method is in the InfoTip."""
-    from .page import INFO
-    from .infotips import tip
-    title, body = tip("advice_scorecard")
-    pid = f"ar-sc-tip-{clean(m)}"
     o = ['<section class="lh-card v2-gap8" data-ar-sc>'
-         f'<div class="ar-sc-top"><h3 class="ar-h3">{clean(SC_TITLE)}</h3><span class="lh-info">'
-         f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(title)} means">'
-         f'{INFO}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(title)}</b>'
-         f'{clean(body)}</span></span></div>']
+         + head_html(SC_TITLE, tip_html(f"ar-sc-tip-{clean(m)}", *tip("advice_scorecard")))]
     if sc.get("error"):
         o.append(f'<p class="ar-line">{clean(sc["error"])}</p></section>')
         return "".join(o)
     s = sc.get("season")
     if s:
         o.append(f'<p class="ar-line"><b>{clean(s["head"])}</b></p><div class="ar-mini">'
-                 + "".join(f'<div class="ar-tile"><span class="lh-label">{clean(t["label"])}</span>'
+                 + "".join(f'<div class="{TILE}"><span class="lh-label">{clean(t["label"])}</span>'
                            f'<b class="{ {"up": "ar-up", "down": "ar-down"}.get(t["dir"], "")}">{clean(t["value"])}'
                            + _so_far(t.get("sub")) + "</b></div>" for t in s["tiles"]) + "</div>")
     if sc.get("rows"):
@@ -460,7 +450,7 @@ def scorecard_html(sc: dict, m: str) -> str:
         o.append(f'<p class="ar-line">{clean(sc["empty"])}</p>')
     if sc.get("league"):
         o.append('<table class="ar-cmp"><tr>' + "".join(f"<th>{clean(h)}</th>" for h in SC_LEAGUE_HEAD) + "</tr>"
-                 + "".join(f'<tr><td>{clean(x["team"])}</td><td>{clean(x["followed"])}</td>'
+                 + "".join(f'<tr><td>{clean(x["m"])}</td><td>{clean(x["followed"])}</td>'
                            f'<td>{clean(x["pts"])}{_so_far(x.get("pts_sub"))}</td>'
                            f'<td>{clean(x["every"])}</td></tr>' for x in sc["league"]) + "</table>")
     o.append("</section>")

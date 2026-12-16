@@ -155,7 +155,7 @@ def test_the_game_log_has_every_row_type_newest_first(syn, fx):
     games = sorted(d for d in fx["team_dates"][one["nba"]] if d <= GF.THROUGH.isoformat())
     assert len(rows) == len(games)                                  # every team game through the last finished day
     days = [r["day"] for r in rows]
-    want = [f"{date.fromisoformat(d):%a} {date.fromisoformat(d).month:02d}-{date.fromisoformat(d).day:02d}"
+    want = [f"{date.fromisoformat(d):%a %b} {date.fromisoformat(d).day}"
             for d in reversed(games)]
     assert days == want                                             # newest first
     why = {r["miss"] for r in rows if r["miss"]}
@@ -403,7 +403,7 @@ def test_three_games_vs_proj_recounted_by_hand(syn, fx):
         diff = rec["days"][d][0] - pr
         want = ("+" if diff > 0.05 else MINUS if diff < -0.05 else "") + f"{abs(diff):.1f}"
         day = date.fromisoformat(d)
-        m = re.search(rf'<td class="pc-l-day">{day:%a} {day.month:02d}-{day.day:02d}</td><td>[^<]*</td>'
+        m = re.search(rf'<td class="pc-l-day">{day:%a %b} {day.day}</td><td>[^<]*</td>'
                       rf'<td><b>([^<]+)</b></td><td class="lh-delta([^"]*)">([^<]+)</td>', h)
         assert m, d
         assert m.group(1) == f"{rec['days'][d][0]:.1f}" and m.group(3) == want

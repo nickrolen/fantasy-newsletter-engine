@@ -40,6 +40,7 @@ from datetime import date, datetime, time
 from typing import Callable, Dict, List, Optional
 
 from .ranges import rng, SEATS
+from .text import pct0, day_text                     # R4: the hub's formats
 
 V = 1
 DOT = " · "
@@ -57,7 +58,7 @@ class PreviewError(RuntimeError):
 
 
 def day_label(d: date) -> str:
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+    return day_text(d)
 
 
 def clock(dt: datetime) -> str:
@@ -302,12 +303,11 @@ def swing(I: Inputs, a: str, d: date) -> dict:
     if v is None:
         return {"absent": SWING_ABSENT}
     bad, now, good = v
-    team = I.team_of[a]
     flat = bad == now == good
-    return {"absent": "", "m": a, "bad": f"{bad:.0f}%", "now": f"{now:.0f}%", "good": f"{good:.0f}%",
+    return {"absent": "", "m": a, "bad": pct0(bad), "now": pct0(now), "good": pct0(good),
             "tag": (sw.get("night_" + side) == d.isoformat()),
-            "note": (f"No one on {team} plays this night: it can’t move the week." if flat else
-                     f"A good or bad night: {possessive(team)} top or bottom quarter of the night’s "
+            "note": (f"No one on {possessive(a)} team plays this night: it can’t move the week." if flat else
+                     f"A good or bad night: {possessive(a)} top or bottom quarter of the night’s "
                      "simulated outcomes.")}
 
 
@@ -320,7 +320,6 @@ def watch(I: Inputs, a: str, b: str, d: date) -> List[dict]:
     for m in (a, b):
         av = I.src.av_on(d)
         x = I.src.day(m, d)
-        mono = I.mono.get(m) or I.team_of[m]
         il = av.il.get(m) or {}
         # Q: a projected starter whose game is a range (the grid's maybe)
         for n in x.started:
@@ -332,14 +331,14 @@ def watch(I: Inputs, a: str, b: str, d: date) -> List[dict]:
             sub = (f"If he sits, {ins[0]} moves in ({_p1(_proj(av, ins[0]))})." if ins else
                    "If he sits, his seat goes empty.")
             out.append({"kind": "q", "tag": "Q", "m": m, "name": n, "card": I.card_of(n),
-                        "text": f"({mono}) is questionable. He’s projected for {_p1(_proj(av, n))}.",
+                        "text": f"({m}) is questionable. He’s projected for {_p1(_proj(av, n))}.",
                         "sub": sub, "link": None})
         # D: counted out by a D (his next game, or the report's D)
         for n in av.rosters.get(m, []):
             if n in il or not av.has_game(n, d) or not d_tag_out(av, n, d):
                 continue
             out.append({"kind": "d", "tag": "D", "m": m, "name": n, "card": I.card_of(n),
-                        "text": f"({mono}) is doubtful: the lineup counts him out.",
+                        "text": f"({m}) is doubtful: the lineup counts him out.",
                         "sub": f"He’d be projected for {_p1(_proj(av, n))}.", "link": None})
         # rest risk: a back-to-back second night, a rest entry or the data's flag
         for n in av.rosters.get(m, []):
@@ -354,8 +353,8 @@ def watch(I: Inputs, a: str, b: str, d: date) -> List[dict]:
             if not rr["out"] and st not in ("plays", "maybe"):
                 continue
             out.append({"kind": "rest", "tag": "Rest risk", "m": m, "name": n, "card": I.card_of(n),
-                        "text": (f"({mono}) " + rr["text"] if rr["out"] else
-                                 f"({mono}) plays the second night of a back-to-back."),
+                        "text": (f"({m}) " + rr["text"] if rr["out"] else
+                                 f"({m}) plays the second night of a back-to-back."),
                         "sub": "" if rr["out"] else rr["text"], "link": None})
         # empty seats (the lineup as shown: the hi fill's open seats)
         if x.nba and x.empty[0] > 0:
@@ -365,14 +364,14 @@ def watch(I: Inputs, a: str, b: str, d: date) -> List[dict]:
                 counts[s] = counts.get(s, 0) + 1
             which = ", ".join(s + (f" {TIMES}{k}" if k > 1 else "") for s, k in counts.items())
             n_txt = rng(*x.empty)
-            out.append({"kind": "empty", "tag": "Empty", "m": m, "name": I.team_of[m], "card": None,
+            out.append({"kind": "empty", "tag": "Empty", "m": m, "name": m, "card": None,
                         "text": f"has {n_txt} empty seat{'' if n_txt == '1' else 's'}: {which}.",
                         "sub": "", "link": {"href": f"#/market/advice/{m}", "text": "Free agents who play: "
                                                                                    "Market › Advice"}})
         # overflow: a projected bench player with a game
         for n in sorted(x.sitting, key=lambda n: (-_proj(av, n), n)):
             out.append({"kind": "over", "tag": "Overflow", "m": m, "name": n, "card": I.card_of(n),
-                        "text": f"({mono}) sits on the bench with a game, projected {_p1(_proj(av, n))}.",
+                        "text": f"({m}) sits on the bench with a game, projected {_p1(_proj(av, n))}.",
                         "sub": "", "link": None})
         # late games: the two teams' players in games at or after the config time
         for n in list(x.sure) + list(x.maybe):
@@ -393,7 +392,7 @@ def watch(I: Inputs, a: str, b: str, d: date) -> List[dict]:
 
 
 def head(I: Inputs, d: date) -> str:
-    """"Thu 12-03 · 9 NBA games · first tip 4:00 PM"."""
+    """"Thu Dec 3 · 9 NBA games · first tip 4:00 PM"."""
     n = I.src.nba(d)
     tips = [t for t in (_tip(g, I.tz) for g in I.games.get(d, [])) if t]
     if not n:

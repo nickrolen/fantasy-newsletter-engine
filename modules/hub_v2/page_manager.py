@@ -63,11 +63,10 @@ button.mc-fin{all:unset;box-sizing:border-box;display:flex;flex-direction:column
 .mc-yr{font-size:var(--type-label-size);font-weight:700;color:var(--ink-3);text-align:center;line-height:1.1}
 .mc-ks > b,.mc-bys > b{white-space:nowrap}
 button.mc-fin[aria-pressed="true"] .mc-yr{background:var(--dark);color:var(--ink-on-dark);border-radius:var(--radius-3);padding:0 var(--space-2)}
-.mc-legend{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-12);font-size:var(--type-small-size);color:var(--ink-2)}
 .mc-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-6)}
 .mc-tile{display:flex;flex-direction:column;gap:var(--space-2);background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-8) var(--space-10);text-decoration:none;color:var(--ink);min-height:var(--tap-min);min-width:0}
-.mc-tile span{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-transform:uppercase}
-.mc-tile b{font-size:var(--type-heading-size);font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-tile span,.mc-r4 span,.mc-tcn span{font-size:var(--type-label-size);font-weight:800;letter-spacing:var(--type-label-ls);color:var(--ink-3);text-transform:uppercase}
+.mc-tile b{font-size:var(--type-heading-size);font-weight:800;overflow-wrap:anywhere}
 .mc-tile em{font-style:normal;font-size:var(--type-meta-size);color:var(--ink-2)}
 .mc-li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft);min-height:var(--tap-min)}
 .mc-li:last-child{border-bottom:0}
@@ -89,10 +88,9 @@ button.mc-fin[aria-pressed="true"] .mc-yr{background:var(--dark);color:var(--ink
 .mc-tc{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-6)}
 .mc-tcn{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-6);display:flex;flex-direction:column;gap:var(--space-2);min-width:0;min-height:var(--tap-min)}
 .mc-tcn b{font-family:var(--font-display);font-size:var(--type-title-size);font-weight:800;line-height:1.05}
-.mc-tcn span{font-size:var(--type-small-size);font-weight:700;color:var(--ink-2);line-height:1.15}
-.mc-tcn--lc{background:var(--dark);grid-column:span 2} .mc-tcn--lc b,.mc-tcn--lc span{color:var(--ink-on-dark)}
-.mc-tcn--po{background:var(--team-tint)} .mc-tcn--po b,.mc-tcn--po span{color:var(--team-ink)}
-.mc-tcn--apart{background:transparent;box-shadow:inset 0 0 0 var(--hairline) var(--line)} .mc-tcn--apart b,.mc-tcn--apart span{color:var(--ink-3)}
+.mc-tcn span{line-height:1.2;letter-spacing:0;overflow-wrap:break-word}
+.mc-tcn--lc{grid-column:span 2}
+.mc-tcn--apart b{color:var(--ink-3)}
 .mc-bys{display:grid;grid-template-columns:calc(var(--space-32)*2) minmax(0,1fr);gap:var(--space-8);padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft);align-items:start}
 .mc-bys:last-child{border-bottom:0}
 .mc-aw{display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap;margin-bottom:var(--space-4)}
@@ -103,7 +101,7 @@ button.mc-fin[aria-pressed="true"] .mc-yr{background:var(--dark);color:var(--ink
 .mc-bar i{display:block;height:100%;background:var(--team)}
 .mc-r4{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-6)}
 .mc-r4 > div{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-6) var(--space-8);min-width:0}
-.mc-r4 span{display:block;font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-transform:uppercase}
+.mc-r4 span{display:block}
 .mc-r4 b{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:800}
 .mc-r4 em{display:block;font-style:normal;font-size:var(--type-small-size);color:var(--ink-2)}
 .mc-tag{font-size:var(--type-label-size);font-weight:800;text-transform:uppercase;border-radius:var(--radius-pill);padding:0 var(--space-6);background:var(--dark);color:var(--ink-on-dark);margin-left:var(--space-4)}
@@ -131,8 +129,18 @@ def _mono(team: dict, cls: str, size: str) -> str:
     return (f'<span class="lh-mono {cls} v2-mono-{size}{pic}" aria-hidden="true">{clean(team["mono"])}</span>')
 
 
-def _sec(title: str, meta: str = "") -> str:
-    return (f'<div class="lh-sechead"><h2 class="lh-eyebrow">{clean(title)}</h2>'
+def _tip(key: str, pid: str) -> str:
+    """An InfoTip from infotips.TIPS, its id the card's own (pid)."""
+    from .infotips import tip
+    from .page import INFO
+    title, body = tip(key)
+    return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{clean(pid)}" '
+            f'aria-label="What {clean(title)} means">{INFO}</button><span class="lh-info__pop" id="{clean(pid)}" '
+            f'role="note" hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
+
+
+def _sec(title: str, meta: str = "", info: str = "") -> str:
+    return (f'<div class="lh-sechead"><h2 class="lh-eyebrow">{clean(title)}</h2>{info}'
             + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
 
 
@@ -211,7 +219,7 @@ def _overview(c: dict, cid: str, chart_fn) -> str:
     a.append(chart_fn(s["chart"], f"{cid}-odds"))
     a.append("</section>")
     st = ov["strip"]
-    b = ['<section class="lh-card">', _sec("Every season", "regular-season finish"),
+    b = ['<section class="lh-card">', _sec("Every season", "regular-season finish", _tip("mgr_strip", f"{cid}-striptip")),
          f'<div class="mc-strip" style="--n:{clean(st["n"])}">']
     for x in st["cells"]:
         kind = {"pre": " mc-pre", "live": " mc-live"}.get(x["kind"], "")
@@ -220,10 +228,7 @@ def _overview(c: dict, cid: str, chart_fn) -> str:
                  f'aria-label="{clean(x["tip"])}"><span class="mc-marks">{clean(x["marks"])}</span>'
                  f'<span class="mc-sq">{clean(x["place"])}</span><span class="mc-yr">{clean(x["yr"])}<br>{clean(x["yr2"])}</span>'
                  '</button>')
-    b.append('</div><div class="mc-legend"><span>&#9733; League Championship</span><span>&#9670; Playoff title</span>'
-             '<span>&ndash; no playoffs that season</span><span>dashed: standings and brackets only</span>'
-             '<span>outlined: this season, so far</span></div>')
-    b.append(f'<p class="v2-p" aria-live="polite" data-readout="{cid}-fin">{clean(st["readout"])}</p>'
+    b.append(f'</div><p class="v2-p" aria-live="polite" data-readout="{cid}-fin">{clean(st["readout"])}</p>'
              f'<span class="lh-sub">{clean(st["note"])}</span></section>')
     g = ['<section class="lh-card">', _sec("At a glance"), '<div class="mc-tiles">']
     for t in ov["glance"]:
@@ -346,7 +351,7 @@ def _trophies(c: dict, tip_attrs) -> str:
     tr = c["trophies"]
     a = ['<section class="lh-card">', _sec("Trophy case", "finished seasons"), '<div class="mc-tc">']
     for x in [x for x in tr["case"] if not x["apart"]]:
-        cls = {"league": " mc-tcn--lc", "playoff": " mc-tcn--po"}.get(x["k"], "")
+        cls = " mc-tcn--lc" if x["k"] == "league" else ""
         attrs = (tip_attrs(x["tip"]) + ' role="button" tabindex="0"') if x["tip"] else ""
         a.append(f'<div class="mc-tcn{cls}{" v2-tap" if x["tip"] else ""}"{attrs}><b>{clean(x["n"])}</b>'
                  f'<span>{clean(x["label"])}</span></div>')
@@ -397,7 +402,7 @@ def card_screen(c: dict, teams: dict, age: str, back_icon: str, chart_fn, tip_at
     cid = f'mc-{c["m"]}'
     o = [f'<section class="v2-screen" data-route="{clean(c["route"])}" data-detail="1" hidden>',
          f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="#/league/history/alltime">'
-         f'{back_icon}Back</button><span class="lh-meta">Updated <span class="v2-age">{clean(age)}</span></span></div>',
+         f'{back_icon}League</button><span class="lh-meta">Updated <span class="v2-age">{clean(age)}</span></span></div>',
          f'<style>{css}</style><div class="v2-stack mc {cls}">', _hero(c, cls),
          '<div class="lh-seg" role="tablist" data-seg="mgr">'
          + "".join(f'<button type="button" role="tab" data-pane="{t["k"]}" aria-selected="{"true" if i == 0 else "false"}">'

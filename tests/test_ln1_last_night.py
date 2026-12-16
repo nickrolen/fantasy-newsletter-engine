@@ -395,7 +395,7 @@ def test_the_fallback_tracked_players_its_sub_line_and_its_soft_note():
         assert [x["bench"] for x in best] == [False, True, False, True, False]
         assert best[2]["fa"] and best[2]["nba"] == "TTT"
         assert why in n["last"]["fallback"]
-        assert re.fullmatch(r"Tue 12-01 \u00b7 \d+ NBA games? \u00b7 Free agents not yet in", n["last"]["sub"])
+        assert re.fullmatch(r"Tue Dec 1 \u00b7 \d+ NBA games? \u00b7 Free agents not yet in", n["last"]["sub"])
         notes = Dd.soft_notes({"v2": {"home": {"nightly": n}}})
         assert any(x.startswith("Last night's top games: tracked players only (") for x in notes)
 
@@ -457,9 +457,9 @@ def test_the_fallback_page(page_html):
     import test_hub_v2 as TH
     p = TH.synth_payload()
     n = p["v2"]["home"]["nightly"]
-    n["last"]["sub"] = "Tue 12-01 · 1 NBA game · Free agents not yet in"
+    n["last"]["sub"] = "Tue Dec 1 · 1 NBA game · Free agents not yet in"
     h = TH.render(p)
-    assert "Tue 12-01 \u00b7 1 NBA game \u00b7 Free agents not yet in" in _home(h)
+    assert "Tue Dec 1 \u00b7 1 NBA game \u00b7 Free agents not yet in" in _home(h)
 
 
 def test_the_publish_check_passes_on_a_synthetic_world_with_the_new_card(tmp_path):

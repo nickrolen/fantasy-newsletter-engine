@@ -21,7 +21,7 @@ money (payload v2.league.money, its own encrypted part when published):
   error, why    one line each, or ""; why: the run was not priced through the Cup
   as_of         when the numbers were priced, by which run, from how many seasons
   prizes        the three prizes, one line each, from the config's payouts
-                (money.table), never hard-coded
+                (money.table), never hard-coded; since R4 in the Money cards' InfoTip
   cards         a card per manager, by expected net (both pots): the net, the
                 eight outcomes' chances as bars (one tap: every outcome with its
                 dollars, its words and its chance), the most likely outcome in
@@ -42,6 +42,8 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Optional
+
+from .text import pct0, stamp                       # R4: the hub's formats
 
 MINUS = "−"
 NDASH = "–"
@@ -64,19 +66,10 @@ def _amt(v) -> str:
 
 
 def pct(p: float) -> str:
-    """A chance as a whole percent; never 0% or 100% unless it is exactly so
-    in the sample (a sampled 100% is still not a proof: the tiles say settled
-    only from the arithmetic)."""
-    x = float(p) * 100.0
-    if x <= 0.0:
-        return "0%"
-    if x >= 100.0:
-        return "100%"
-    if x < 0.5:
-        return "<1%"
-    if x >= 99.5:
-        return ">99%"
-    return f"{int(x + 0.5)}%"                     # half up: 0.5% is 1%, never a 0% that is not zero
+    """A chance (0 to 1) as the hub prints one (text.pct0); never 0% or 100%
+    unless it is exactly so in the sample (a sampled 100% is still not a
+    proof: the tiles say settled only from the arithmetic)."""
+    return pct0(float(p) * 100.0)
 
 
 def _weeks(w) -> str:
@@ -94,9 +87,8 @@ def _ords(places) -> str:
 
 def _as_of(latest: dict) -> str:
     from ..league_clock import league_tz
-    from ..hub_state import _clock_text
     at = datetime.fromisoformat(str(latest["as_of"])).astimezone(league_tz())
-    return f"Priced {_clock_text(at)}."                       # HC1 L8
+    return f"Priced {stamp(at)}"                              # HC1 L8
 
 
 def prizes(blk: dict) -> list:
@@ -114,7 +106,7 @@ def prizes(blk: dict) -> list:
     even = [int(k) for k in ("2", "3", "4") if rs[k] == 0]
     reg = (f"{_amt(rs['1'])} to the League Champion, {paid}"
            + (f"; {_ords(even)} neither pays nor collects" if even else "")
-           + f". Decided after week {win['regular_season'][1]}.")
+           + f". Decided after Week {win['regular_season'][1]}.")
     if po["champion"] <= 0 or po["semifinal_loser"] >= 0:
         raise MoneyViewError(f"the playoff payouts {po} have no winner or no semifinal payer")
     p_paid = f"{_amt(po['semifinal_loser'])} from each semifinal loser"

@@ -219,9 +219,9 @@ def test_next_week_chips_collapse_after_three():
     from modules.hub_v2 import schedule as S
     assert S.CHIPS_SHOWN == 3
     assert S._back({"tags": [{"text": "IL slot", "kind": "il"}, {"text": "back 01-25", "kind": "il"}]}) == \
-        " · back 01-25"
+        " · back Jan 25"
     assert S._tagword({"tags": [{"text": "out, back 11-27", "kind": "out"}]}) == "O · "
-    assert S._back({"tags": [{"text": "out, back 11-27", "kind": "out"}]}) == " · back 11-27"
+    assert S._back({"tags": [{"text": "out, back 11-27", "kind": "out"}]}) == " · back Nov 27"
 
 
 def test_the_trade_block_left_home_and_stays_on_market(syn):
@@ -240,13 +240,13 @@ def test_last_nights_top_5_games_across_the_nba_with_top_and_bench(syn):
     n = p["v2"]["home"]["nightly"]
     best = n["last"]["best"]
     assert [x["name"] for x in best] == ["Free Guy", "Jordan Bench", "Dana Bench", "Deep Bench Guy", "Tyler Bench"]
-    assert [x["fp_text"] for x in best] == ["90.0", "85.0", "79.0", "76.5", "73.0"]
+    assert [x["fp_text"] for x in best] == ["90", "85", "79", "76", "73"]                       # R4: whole points, no "FP"
     assert [x["m"] for x in best] == [None, "Jordan", "Dana", None, "Tyler"]
     assert [x["top"] for x in best] == [True, False, False, False, False]
     assert [x["bench"] for x in best] == [False, True, True, False, True]
     assert [x["fa"] for x in best] == [True, False, False, True, False]
     assert [x["card"] for x in best] == ["free-guy", "jordan-bench", "dana-bench", None, "tyler-bench"]
-    assert n["last"]["fallback"] == "" and n["last"]["sub"] == "Tue 12-01 \u00b7 1 NBA game"
+    assert n["last"]["fallback"] == "" and n["last"]["sub"] == "Tue Dec 1 \u00b7 1 NBA game"
     home = _home_of(h)
     assert home.count('v2-hm-topmk">Top</span>') == 1
     assert home.count('v2-hm-bench">Bench</span>') == 3
@@ -337,7 +337,7 @@ def test_a_day_with_no_nba_games_says_so():
     from modules.hub_v2 import home as H
     _w, ctx = _world_ctx(date(2026, 11, 26))                        # the made-up league's Thanksgiving
     t = H.nightly(ctx)["tonight"]
-    assert t["rows"] == [] and t["empty"].startswith("No NBA games tonight.") and "Next games: Fri 11-27" in t["empty"]
+    assert t["rows"] == [] and t["empty"].startswith("No NBA games tonight.") and "Next games: Fri Nov 27" in t["empty"]
 
 
 def _window_ctx(today, now, close_at):
@@ -364,7 +364,7 @@ def test_moves_window_on_its_monday_before_and_after_the_close():
     assert w["open"] and w["head"] == "Window open: closes today at 7:25 PM"
     ctx["now"] = datetime(2026, 11, 23, 19, 30, tzinfo=tz)
     w = H.window(ctx)
-    assert not w["open"] and w["head"] == "Next window: Mon 11-30 · in 7 days"
+    assert not w["open"] and w["head"] == "Next window: Mon Nov 30 · in 7 days"
     assert w["sub"] == "Week 7 is 14 days: one window, and its 3 adds cover all 14."   # HC1 H7
 
 
@@ -378,8 +378,8 @@ def test_week_7_has_one_window_and_12_07_is_not_one():
         ctx["week"] = 7
         ctx["now"] = datetime.combine(today, datetime.min.time(), tzinfo=tz) + timedelta(hours=9)
         w = H.window(ctx)
-        assert not w["open"] and w["head"] == f"Next window: Mon 12-14 · in {n} days"
-    assert "Mon 12-07 is not a window" in H.window(dict(ctx, today=date(2026, 12, 1),
+        assert not w["open"] and w["head"] == f"Next window: Mon Dec 14 · in {n} days"
+    assert "Mon Dec 7 is not a window" in H.window(dict(ctx, today=date(2026, 12, 1),
                                                          now=ctx["now"] - timedelta(days=6)))["sub"]
 
 
@@ -397,8 +397,8 @@ def test_a_pending_claim_a_drop_and_a_blocked_team(syn):
     p, h = syn
     w = p["v2"]["home"]["window"]
     assert [x["text"] for x in w["moves"]] == ["Dana claimed Free Guy", "Dana dropped Dana Bench"]
-    assert w["moves"][0]["sub"] == "joins Mon 12-07 · used one of week 9's adds"
-    assert w["moves"][1]["sub"].startswith("free for week 10 now")
+    assert w["moves"][0]["sub"] == "joins Mon Dec 7 · used one of Week 9's adds"
+    assert w["moves"][1]["sub"].startswith("free for Week 10 now")
     assert w["blocked"][0]["player"] == "Tyler Hurt" and "can't make moves" in w["blocked"][0]["text"]
     assert [x["left"] for x in w["adds"]] == ["2", "3", "0", "1"]
     home = _home_of(h)

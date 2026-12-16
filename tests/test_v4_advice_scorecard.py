@@ -502,14 +502,14 @@ def test_the_page_strings_and_the_text_rule():
     v = sc.hub_view(c, {"Marcus": "Glass Cannons", "Tyler": "Zone Defense"}, ["Marcus", "Tyler"])
     h = pa.scorecard_html(sc.team_card(v, "Marcus"), "Marcus")
     for s in ("Scorecard", "Followed 1 of 2", "Followed picks", "Every pick", "Wks 5–6", "Monday",
-              "Chat", "+ Zed Free", "− Bo Bench", "Pred +15.0", "Glass Cannons", "so far"):
+              "Chat", "+ Zed Free", "− Bo Bench", "Pred +15.0", "Tyler", "so far"):
         assert s in h, s
     title, body = infotips.tip("advice_scorecard")
     assert title == "Scorecard" and len(body) < 420
     # the card computes nothing: every number on it is a view string
     for r in v["teams"]["Marcus"]["rows"]:
         assert r["pts"] in h and r["when"] in h
-    assert "px" not in pa.CSS.split(".ar-sc-top")[1] and "#" not in pa.CSS.split(".ar-sc-top")[1]
+    assert "px" not in pa.CSS.split(".ar-sc")[1] and "#" not in pa.CSS.split(".ar-sc")[1]
     from modules.hub_v2.text import clean
     err = pa.scorecard_html(sc.team_card({"error": "x"}, "Marcus"), "Marcus")
     assert clean(sc.ERROR_LINE) in err
@@ -530,7 +530,7 @@ def test_the_card_rides_in_the_teams_lazy_part_and_its_size():
     c = sc.Card(picks, [], "2027-03-28", ["Marcus", "Tyler", "Dana", "Jordan"], list(range(1, 22)))
     h = pa.scorecard_html(sc.team_card(sc.hub_view(c, {}, ["Marcus", "Tyler", "Dana", "Jordan"]), "Marcus"), "Marcus")
     assert len(gzip.compress(h.encode())) < 8_000
-    assert len(pa.CSS.split(".ar-sc-top", 1)[1].encode()) < 1_600
+    assert len(pa.CSS.split(".ar-sc", 1)[1].encode()) < 1_600
     src = inspect.getsource(pa.team_html)
     assert "scorecard_html" in src                   # inside team_html: the team's lazy part (publish.market_files)
 

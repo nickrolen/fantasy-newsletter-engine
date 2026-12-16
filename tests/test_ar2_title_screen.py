@@ -303,9 +303,9 @@ def test_repeated_day_notes_merge_into_one_line():
     one = gd.merged_notes([_day(a)], pos)
     assert one == [gd.explain(_day(a), pos)]
     two = gd.merged_notes([_day(a), _day(c)], pos)
-    assert two == ["Mon 12-14 and Sun 12-27: 11 play, but only Towns can fill a C seat, so 9 start. Duren fills it: 10."]
+    assert two == ["Mon Dec 14 and Sun Dec 27: 11 play, but only Towns can fill a C seat, so 9 start. Duren fills it: 10."]
     three = gd.merged_notes([_day(a), _day(b, s=8, n=10), _day(c)], pos)
-    assert len(three) == 2 and three[0].startswith("Mon 12-14 and Sun 12-27: ") and three[1].startswith("Wed 12-16: ")
+    assert len(three) == 2 and three[0].startswith("Mon Dec 14 and Sun Dec 27: ") and three[1].startswith("Wed Dec 16: ")
     assert gd.merged_notes([{**_day(a), "lost": 0}], pos) == []
 
 

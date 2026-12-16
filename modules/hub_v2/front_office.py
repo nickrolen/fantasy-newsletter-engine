@@ -108,7 +108,7 @@ from datetime import date, datetime
 from typing import Optional
 from urllib.parse import quote
 
-from .text import clean
+from .text import clean, pct0
 
 DOT = " · "
 DASH = "—"
@@ -141,23 +141,6 @@ class FrontOfficeError(RuntimeError):
 # =============================================================================
 # small strings
 # =============================================================================
-
-def _pct(x) -> str:
-    return DASH if x is None else f"{float(x):.1f}%"
-
-
-def _delta(d) -> tuple:
-    """(text, dir) as Home's power rows write a change: "▲ 1.2",
-    "▼ 1.2", "– 0.0"; (DASH, "none") with no earlier run."""
-    if d is None:
-        return DASH, "none"
-    d = float(d)
-    if d > 0.05:
-        return f"▲ {d:.1f}", "up"
-    if d < -0.05:
-        return f"▼ {abs(d):.1f}", "down"
-    return "– 0.0", "flat"
-
 
 def _rng(a) -> str:
     lo, hi = a
@@ -407,7 +390,7 @@ def chart(inp: dict, m: str) -> dict:
 
 
 def _pct0(x) -> str:
-    return DASH if x is None else f"{100 * float(x):.0f}%"
+    return DASH if x is None else pct0(100 * float(x))
 
 
 def finding(weeks: list) -> str:
@@ -462,7 +445,6 @@ def _move(d) -> tuple:
 
 def races(inp: dict, m: str) -> list:
     from .view import spark
-    from .data import pct0
     o = inp["odds"][m]
     out = []
     seed = (inp.get("seeds") or {}).get(m)
@@ -473,7 +455,7 @@ def races(inp: dict, m: str) -> list:
         out.append({"key": key, "label": label, "tile": RACE_TILE[key],
                     "value": DASH if o.get(key) is None else pct0(o[key]), "delta": d, "dir": dr,
                     "change": "" if dr in ("none", "flat") else f"{d} this week",       # FO2: the hero's change line
-                    "spark": sp, "aria": f"{label} odds by week: " + ", ".join(f"{v:.1f}%" for v in vals),
+                    "spark": sp, "aria": f"{label} odds by week: " + ", ".join(pct0(v) for v in vals),
                     "sub": (f"{seed} now" if (key == "cup" and seed) else "")})
     return out
 
@@ -498,7 +480,7 @@ def trend(inp: dict, m: str) -> Optional[dict]:
     lo, hi = min(vals) - TREND_PAD, max(vals) + TREND_PAD
     return {"spark": spark([v - lo for v in vals], hi - lo), "from": f"Wk {rows[0]['week']}",
             "to": f"Wk {rows[-1]['week']}",
-            "aria": "League Champion odds by week: " + ", ".join(f"{v:.1f}%" for v in vals)}
+            "aria": "League Champion odds by week: " + ", ".join(pct0(v) for v in vals)}
 
 
 def next_move(inp: dict, m: str) -> dict:

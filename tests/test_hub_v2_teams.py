@@ -175,15 +175,15 @@ def test_b2b_missed_best_worst_since_and_share(built):
     assert c["P One"]["vsproj"] == "+15.0"
     mine = 50 + 70 + 90 + 100 + 110 + 120              # started on M: benched 11-06 (60) and 11-08 (80)
     team = mine + 9 * 30 + 10 * 40 + 2 * 20
-    assert c["P One"]["share"] == f"{100.0 * mine / team:.1f}%" == "43.2%"
+    assert c["P One"]["share"] == f"{100.0 * mine / team:.0f}%" == "43%"
 
 
 def test_acquired_for_each_kind(built):
     _s, _d, c = built
-    assert c["P One"]["acq"] == "FA 11-05"
+    assert c["P One"]["acq"] == "FA Nov 5"
     assert c["P Two"]["acq"] == "Kept \u201926"
     assert c["P Three"]["acq"] == "R3 \u201926"         # a drop by someone else is not his acquisition
-    assert c["P Four"]["acq"] == "Trade 10-30"
+    assert c["P Four"]["acq"] == "Trade Oct 30"
 
 
 def test_title_delta_has_team_values_sign(built):
@@ -365,7 +365,7 @@ def test_the_days_match_the_count_out_and_b2b_marked():
     assert n == 2 and tip["h"] == "Wk 5 rest" and tip["b"] == "Fri \u00b7 Sat"     # only the remaining days
     long_ = [date(2026, 11, 30) + timedelta(days=i) for i in range(14)]
     n, tip = v2data.player_week_tip(_Av(7), "X", 7, "", long_, True)
-    assert tip["b"].startswith("Mon 11-30 \u00b7 Fri 12-04 \u00b7 Sat 12-05")     # the 14-day week: dates
+    assert tip["b"].startswith("Mon Nov 30 \u00b7 Fri Dec 4 \u00b7 Sat Dec 5")     # the 14-day week: dates
 
 
 def test_every_grid_cell_is_a_tap_with_its_tooltip():
@@ -388,11 +388,11 @@ def test_win_chart_has_no_event_markers_and_its_cause_is_on_tap():
     moment's cause is on its point's tap strip, as every point's is. The end
     dot and the tap ring are small."""
     h = render()
-    ch = re.search(r'<svg class="lh-chart"[^>]*aria-label="Glass Cannons\' chance[^"]*"[^>]*>.*?</svg>',
+    ch = re.search(r'<svg class="lh-chart"[^>]*aria-label="Marcus\'s chance[^"]*"[^>]*>.*?</svg>',
                    h.replace("&#x27;", "'"), re.S).group(0)
     assert "lh-c-event" not in ch and "v2-ev-hit" not in ch and "events marked" not in ch
     assert "healthy" not in "".join(re.findall(r"<text[^>]*>([^<]*)</text>", ch))
-    hit = re.search(r'<rect class="lh-c-hit"[^>]*data-head="Tue 12-03, 12:06 AM \u00b7 [^"]*healthy[^"]*"', ch)
+    hit = re.search(r'<rect class="lh-c-hit"[^>]*data-head="Tue Dec 3, 12:06 AM \u00b7 [^"]*healthy[^"]*"', ch)
     assert hit, "the cause is on the point's tap strip"
     assert re.search(r'<circle class="v2-dot" [^>]*r="3"/>', ch) and '<circle class="v2-sel" r="4.5"' in ch
 

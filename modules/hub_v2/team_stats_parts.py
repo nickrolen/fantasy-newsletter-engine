@@ -43,10 +43,12 @@ from __future__ import annotations
 
 import json
 import math
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
 from .. import team_stats as ts
+from .text import pct0, pct_signed, md_text, day_text, stamp     # R4: the hub's formats
 
 MINUS = "−"
 ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
@@ -72,14 +74,27 @@ def fmt(unit: str, v) -> str:
     if unit == "pts_signed":
         return _sign(f"{abs(v):,.1f}", v) if round(v, 1) else "0.0"
     if unit == "rate":
-        return f"{100 * v:.1f}%"
+        return pct0(100 * v)                         # R4 (rule A.1): a share is a whole percent
     if unit == "signed":
-        return _sign(f"{abs(100 * v):.1f}%", v) if round(100 * v, 1) else "0.0%"
+        return pct_signed(100 * v)
     if unit == "wins":
         return f"{v:.2f}"
     if unit == "wins_signed":
         return _sign(f"{abs(v):.2f}", v) if round(v, 2) else "0.00"
     raise ValueError(f"no format for unit {unit!r}")
+
+
+def _md(iso) -> str:
+    return md_text(date.fromisoformat(str(iso)[:10]))
+
+
+def _at(as_of) -> Optional[str]:
+    """A run's moment on the league clock: "Mon Nov 9, 9:05 PM" (None when the run kept none)."""
+    if not as_of:
+        return None
+    from ..league_clock import league_tz
+    t = datetime.fromisoformat(str(as_of))
+    return stamp(t.astimezone(league_tz()) if t.tzinfo else t)
 
 
 def _rank_text(rows: dict, m: str) -> Optional[str]:
@@ -94,7 +109,7 @@ def _status(st: dict) -> str:
     if not st["current"]:
         return "Final"
     fw = st["finished_weeks"]
-    return f"Through week {fw[-1]}" if fw else "No finished week yet"
+    return f"Through Week {fw[-1]}" if fw else "No finished week yet"
 
 
 def title_odds(root=ts.ROOT) -> Optional[dict]:
@@ -115,8 +130,9 @@ def title_odds(root=ts.ROOT) -> Optional[dict]:
         last = r["title_odds"]
     if last is None:
         return None
-    return {m: {"pct": f"{v:.1f}%", "v": float(v),
-                "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)]}
+    return {m: {"pct": pct0(v), "v": float(v),
+                "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)],
+                "spark_t": [pct0(by_week[w].get(m, 0.0)) for w in sorted(by_week)]}
             for m, v in last.items()}
 
 
@@ -151,7 +167,7 @@ def _odds_rows(to: Optional[dict], managers: list) -> dict:
         out[m] = {"key": "title_odds", "label": "Title odds", "value": x["pct"] if x else "", "rank": rt,
                   "tone": _tone(rt, len(managers)), "avg": "", "better": "higher", "tip": "ts_title_odds",
                   "spark": spark(x["spark"], vmax) if x and x["spark"] else None,
-                  "spark_aria": (f"Title odds by week: {', '.join(f'{v:.1f}%' for v in x['spark'])}"
+                  "spark_aria": (f"Title odds by week: {', '.join(x['spark_t'])}"
                                  if x and x["spark"] else ""),
                   "sub": "" if x else "", "chip": "",
                   "why_not": None if x else "no title-odds run on file"}
@@ -261,9 +277,9 @@ def _weekly(st: dict, m: str) -> dict:
                      "avg_h": "" if avg[w] is None else f"{100.0 * max(avg[w], 0.0) / top:.1f}%", "label": lab})
     full = [w for w in weeks if not by[m][w]["partial"]]
     best = max(full, key=lambda w: (by[m][w]["points"], -w)) if full else None
-    axis = ([f"Wk {weeks[0]}"] + ([f"Best: wk {best}, {fmt('pts', by[m][best]['points'])}"] if best else [])
+    axis = ([f"Wk {weeks[0]}"] + ([f"Best: Wk {best}, {fmt('pts', by[m][best]['points'])}"] if best else [])
             + ([f"Wk {weeks[-1]}"] if len(weeks) > 1 else [])) if weeks else []
-    aria = (f"Points in each of {len(weeks)} weeks" + (f"; best week {best}, {fmt('pts', by[m][best]['points'])}"
+    aria = (f"Points in each of {len(weeks)} weeks" + (f"; best: Week {best}, {fmt('pts', by[m][best]['points'])}"
                                                       if best else "") + "; a mark on each bar is the league average")
     return {"bars": bars, "axis": axis, "aria": aria,
             "partial_note": "A pale bar is the week in progress." if any(b["partial"] for b in bars) else ""}
@@ -300,14 +316,16 @@ def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
                              "starts_lost": fmt("n", e["starts_lost"]), "points": fmt("pts", e["points"]),
                              "il_games": fmt("n", e["il_games"])} for e in d["who_it_cost"][:12]],
             "longest_absence": None if not d["longest_absence"] else
-            {**d["longest_absence"], "games": fmt("n", d["longest_absence"]["games"])},
+            {**d["longest_absence"], "games": fmt("n", d["longest_absence"]["games"]),
+             "from": _md(d["longest_absence"]["from"]), "to": _md(d["longest_absence"]["to"])},
             "unvalued_missed": d["unvalued_missed"],
         },
         "roster": {
             "top_points": [{"player": e["player"], "points": fmt("pts", e["points"])} for e in d["top_points"]],
             "most_starts": [{"player": e["player"], "starts": fmt("n", e["starts"])} for e in d["most_starts"]],
             "best_game": None if not d["best_game"] else
-            {**d["best_game"], "points": fmt("pts", d["best_game"]["points"])},
+            {**d["best_game"], "points": fmt("pts", d["best_game"]["points"]),
+             "date": day_text(date.fromisoformat(str(d["best_game"]["date"])[:10]))},
         },
         "luck": {
             "opponents": [{"week": e["week"], "opp": e["opp"], "score": fmt("pts", e["score"]),
@@ -316,8 +334,8 @@ def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
             # comeback / collapse: the lowest (highest) win chance of a week
             # won (lost) and the run's time
             "lines": None if d["lines"] is None else {
-                k: (None if v is None else {"week": v[0], "win_pct": f"{100 * v[1]:.0f}%",
-                                            ("opp" if k.startswith("upset") else "when"): v[2]})
+                k: (None if v is None else {"week": v[0], "win_pct": pct0(100 * v[1]),
+                                            **({"opp": v[2]} if k.startswith("upset") else {"when": _at(v[2])})})
                 for k, v in d["lines"].items()},
             "lines_why_not": st["support"].get("ats_record"),
             "drama_why_not": st["support"].get("drama") or st["support"].get("time_ahead"),

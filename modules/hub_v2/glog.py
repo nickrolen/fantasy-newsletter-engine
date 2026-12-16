@@ -58,6 +58,8 @@ import time
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional
 
+from .text import day_text, span_text
+
 DASH = "—"
 NDASH = "–"
 MINUS = "−"
@@ -554,12 +556,8 @@ def build_from(base, payload: dict, ctx: dict) -> dict:
 # the views (card.view calls them; strings only from here on)
 # =============================================================================
 
-MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-
 def _day(iso: str) -> str:
-    d = date.fromisoformat(iso)
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+    return day_text(date.fromisoformat(iso))                    # R4 (rule A.10): "Mon Dec 14"
 
 
 def _signed1(x: float) -> str:
@@ -735,16 +733,13 @@ def table_view(cl: dict, card: dict, season_now: str, gp_now: Optional[str], fpp
 
 
 def _span(isos: List[str]) -> str:
-    a, b = date.fromisoformat(isos[0]), date.fromisoformat(isos[-1])
-    if a.month == b.month:
-        return f"{MON[a.month - 1]} {a.day}{NDASH}{b.day}"
-    return f"{MON[a.month - 1]} {a.day}{NDASH}{MON[b.month - 1]} {b.day}"
+    return span_text(date.fromisoformat(isos[0]), date.fromisoformat(isos[-1]))
 
 
 def weeks_view(cw: Optional[dict], team: str, fit_cells: Dict[str, str]) -> dict:
     """Every remaining week's row and its day grid: {"error", "rows": [{"w",
-    "label", "now", "dates", "games", "b2b", "opps", "cells": [{"day", "opp",
-    "b2b", "past", "cls"}]}]}. fit_cells: {iso: the 3-week grid's fit classes}
+    "label", "now", "dates", "games", "b2b", "opps", "cells": [{"dow", "d", "opp",
+    "b2b", "past", "cls"}]}]} (a day pill: "Mon" over "14", rule A.10). fit_cells: {iso: the 3-week grid's fit classes}
     (card.sched_view's), so a week inside it colours as before."""
     if not cw or cw.get("error"):
         return {"error": WEEKS_ERR, "rows": []}
@@ -762,7 +757,8 @@ def weeks_view(cw: Optional[dict], team: str, fit_cells: Dict[str, str]) -> dict
                 n += 1
                 opps.append(opp)
                 b2b += 1 if is_b2b else 0
-            cells.append({"day": f"{date.fromisoformat(iso):%a} {date.fromisoformat(iso).day}", "opp": opp,
+            day = date.fromisoformat(iso)
+            cells.append({"dow": f"{day:%a}", "d": str(day.day), "opp": opp,
                           "b2b": is_b2b, "past": past, "cls": fit_cells.get(iso, "")})
         rows.append({"w": f"Wk {w['w']}", "label": w["label"] or "", "now": i == 0, "dates": _span(w["days"]),
                      "games": str(n), "b2b": str(b2b), "opps": " ".join(opps) or DASH, "cells": cells})

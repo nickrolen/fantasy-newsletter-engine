@@ -1041,21 +1041,24 @@ def card(res: dict, first: str = None) -> dict:
     drops = move_lines(res, first)
     rows = []
 
-    def cell(x, fmt, chg):
+    def cell(x, fmt, chg, chance=False):
         if x is None or x.get("before") is None:
             return {"v": "—", "d": "", "dir": "", "noise": ""}
-        return {"v": f"{fmt(x['before'])} {ARROW} {fmt(x['after'])}", "d": chg(x["change"]), "dir": _dir(x["change"]),
-                "noise": "within" if x.get("within") else ""}
+        c = {"v": f"{fmt(x['before'])} {ARROW} {fmt(x['after'])}", "d": chg(x["change"]), "dir": _dir(x["change"]),
+             "noise": "within" if x.get("within") else ""}
+        if chance:                       # R4a: the hub rounds a chance once, from the engine's own number
+            c["raw"] = [round(float(x[k]), 6) for k in ("before", "after", "change")]
+        return c
 
     rows.append({"k": "title", "label": "Title odds", "cells": [cell(res["teams"][m]["title"], _pct,
-                                                                    lambda c: _pct(c, True)) for m in cols]})
+                                                                    lambda c: _pct(c, True), True) for m in cols]})
     rows.append({"k": "money", "label": "Expected money, both pots",
                  "cells": [cell(res["teams"][m]["money"], lambda v: _usd(v), lambda c: _usd(c)) for m in cols]})
     for i, w in enumerate(res["weeks"]):
         cells = []
         for m in cols:
             x = next((y for y in res["teams"][m]["weeks"] if y["week"] == w), None)
-            c = cell(x, lambda v: _pct(v, k=0), lambda c: _pct(c, True))
+            c = cell(x, lambda v: _pct(v, k=0), lambda c: _pct(c, True), True)
             if x is not None and x.get("opponent"):
                 c["sub"] = f"vs {x['opponent']}"
             cells.append(c)

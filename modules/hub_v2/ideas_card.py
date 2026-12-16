@@ -5,7 +5,7 @@ Ideas live ONLY in the Trade Center now (My team > Front office; hub_v2/trade_ce
 one line that links there (Nick 12-13: "ideas living only here and advice just linking here is fine").
 
 Its strings come from modules/trade_ideas.team_view: each idea's card is G2's own gm_trade.card, from his
-side; the numbers are exactly V3's. The idea, top to bottom:
+side; the numbers are V3's own. The idea, top to bottom:
   - a short row (the Trade Center's list): the swap (the card's own side lines) and the two "Helps" lines;
     a tap opens the rest (a <details>: static HTML, no script);
   - the pills ("Schedule fit", "Priced for Rebuild") and the day it takes effect;
@@ -19,6 +19,11 @@ side; the numbers are exactly V3's. The idea, top to bottom:
 
     idea_html(x, m, cls_of, gm_url) -> str     x: one of team_view's ideas, m the team page's manager
     card_html(c, head=True) -> str             G2's card (head=False: without its "from" and side lines)
+                                               R4 (Nick 12-16): each chance before and after, and its change, at one
+                                               decimal, each rounded once from the cell's "raw" (the engine's
+                                               before, after and change: gm_trade.card); the engine's dates and
+                                               weeks in the hub's words. A card priced before "raw" keeps its own
+                                               strings: a printed "43.5%" can't be rounded again honestly.
     viewer_css(managers) -> str                the GM link's rule, per manager
     CSS                                        rides in the Front office part (the Trade Center)
 
@@ -30,7 +35,7 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
-from .text import clean
+from .text import clean, hub_words, pct1, pct_move1
 
 TITLE = "Trade ideas"
 DOT = " · "
@@ -44,6 +49,7 @@ CSS = """
 .ti-mv{font-size:var(--type-small-size);color:var(--ink-3);margin:0;overflow-wrap:anywhere}
 .ti-cmp td em{display:block;font-style:normal;font-size:var(--type-small-size);color:var(--ink-3)}
 .ti-cmp td .ar-up{color:var(--up)} .ti-cmp td .ar-down{color:var(--down)}
+.ti-cmp td span{white-space:nowrap}
 .ti-pk{display:flex;flex-direction:column;gap:var(--space-4)}
 .ti-pk p{margin:0;font-size:var(--type-meta-size)}
 .ti-bar{display:grid;grid-template-columns:4.5em minmax(0,1fr) 3em;column-gap:var(--space-6);align-items:center;font-size:var(--type-small-size)}
@@ -66,12 +72,26 @@ CSS = """
 """
 
 
+def _pair(x: dict) -> tuple:
+    """(value, change, dir) of a cell: a chance's from its raw numbers (0-1), all three at
+    one decimal (Nick 12-16: a move's or trade's effect on a chance; the change is after minus before as printed), any
+    other (money, a keep chance) as the engine wrote it."""
+    raw = x.get("raw")
+    if not raw:
+        return x.get("v") or "", x.get("d") or "", x.get("dir") or ""
+    b, a, _c = (100.0 * float(v) for v in raw)
+    # the change is the two PRINTED numbers' difference (Nick 12-16, "(b)": before, after and
+    # change agree on the card), so it can be up to 0.05 off the engine's own change
+    d, dr = pct_move1(round(a, 1) - round(b, 1))
+    return f"{pct1(b)} → {pct1(a)}", f"{d}%" if d else "0.0%", dr
+
+
 def _cell(x: dict) -> str:
-    cls = {"up": "ar-up", "down": "ar-down"}.get(x.get("dir") or "", "")
-    d = x.get("d") or ""
-    return ("<td>" + clean(x.get("v") or "")
+    v, d, dr = _pair(x)
+    cls = {"up": "ar-up", "down": "ar-down"}.get(dr, "")
+    return ("<td>" + clean(v)
             + (f' <span class="{cls}">{clean(d)}</span>' if d else "")
-            + (" ~" if x.get("noise") else "")
+            + ("&nbsp;~" if x.get("noise") else "")
             + (f'<em>{clean(x["sub"])}</em>' if x.get("sub") else "") + "</td>")
 
 
@@ -81,11 +101,11 @@ def card_html(c: dict, head: bool = True) -> str:
     idea's numbers, under its own swap): without the window and the side lines."""
     o = []
     if head:
-        o.append(f'<p class="ar-line"><b>{clean(c["from"])}</b></p>')
+        o.append(f'<p class="ar-line"><b>{clean(hub_words(c["from"]))}</b></p>')
         o += [f'<p class="ti-side">{clean(s)}</p>' for s in c["sides"]]
-    o += [f'<p class="ti-mv">{clean(s)}</p>' for s in c.get("drops") or []]
+    o += [f'<p class="ti-mv">{clean(hub_words(s))}</p>' for s in c.get("drops") or []]
     o.append('<table class="ar-cmp ti-cmp"><tr><th></th>' + "".join(f"<th>{clean(x)}</th>" for x in c["cols"])
-             + "</tr>" + "".join("<tr><td>" + clean(r["label"]) + "</td>" + "".join(_cell(x) for x in r["cells"])
+             + "</tr>" + "".join("<tr><td>" + clean(hub_words(r["label"])) + "</td>" + "".join(_cell(x) for x in r["cells"])
                                  + "</tr>" for r in c["rows"]) + "</table>")
     for p in c.get("picks") or []:
         o.append(f'<div class="ti-pk"><p><b>{clean(p["h"])}</b> · {clean(p["sub"])}</p>')
@@ -97,7 +117,7 @@ def card_html(c: dict, head: bool = True) -> str:
             else:
                 o.append(f'<div class="ti-bar"><span>{clean(b["k"])}</span><span class="ti-h">{clean(b["h"])}</span></div>')
         o.append("</div>")
-    o += [f'<p class="ti-foot">{clean(s)}</p>' for s in c.get("foot") or []]
+    o += [f'<p class="ti-foot">{clean(hub_words(s))}</p>' for s in c.get("foot") or []]
     return "".join(o)
 
 
@@ -121,20 +141,21 @@ def gm_href(gm_url: str, ask: str) -> str:
 def idea_html(x: dict, m: str, cls_of: dict, gm_url: str = None) -> str:
     """One idea in the Trade Center: the short row, and behind it the redone card (screen B)."""
     c = x["card"]
+    why = [hub_words(w) for w in x["why"]]
     tcls = lambda who: clean((cls_of.get(who) or {}).get("cls", ""))
     o = [f'<details class="tc-idea" data-ti-idea="{clean(x["id"])}"><summary><span class="tc-irt">'
          f'<span>{clean(DOT.join(c["sides"]))}</span>'
-         + "".join(f"<small>{clean(w)}</small>" for w in x["why"])
+         + "".join(f"<small>{clean(w)}</small>" for w in why)
          + '</span><span class="tc-go" aria-hidden="true">&rsaquo;</span></summary><div class="ti-card">']
     pills = [p for p in (x.get("fit"), x.get("steer")) if p]
     o.append('<div class="ti-top"><span class="ar-pills">'
              + "".join(f'<span class="ar-pill">{clean(p)}</span>' for p in pills)
-             + f'</span><span class="lh-meta">{clean(c["from"])}</span></div><div class="ti-swap">')
+             + f'</span><span class="lh-meta">{clean(hub_words(c["from"]))}</span></div><div class="ti-swap">')
     for sd in x["sides"]:
         o.append(f'<div class="ti-sd {tcls(sd["m"])}"><span class="lh-label">{clean(sd["m"])} gets</span>'
                  + ("".join(f"<b>{clean(it)}</b>" for it in sd["items"]) or "<b>nothing</b>") + "</div>")
     o.append("</div>")
-    for who, w in zip([sd["m"] for sd in x["sides"]], x["why"]):
+    for who, w in zip([sd["m"] for sd in x["sides"]], why):
         o.append(f'<p class="ti-help {tcls(who)}">{clean(w)}</p>')
     o.append(f'<details class="ti-nums"><summary>The numbers</summary>{card_html(c, head=False)}</details>')
     if gm_url:

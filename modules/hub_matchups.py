@@ -317,6 +317,13 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
     S = []
     nums: Dict[str, str] = {}
 
+    def chance(x) -> str:
+        """A win chance as the hub prints it (hub_v2/text.pct0: a whole percent), its number recorded."""
+        from .hub_v2.text import pct0
+        t = pct0(x)
+        num(t.strip("<>%"))
+        return t
+
     def num(s: str) -> str:
         nums[s] = s
         return s
@@ -330,8 +337,7 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
             v = VARIANTS["final"][_variant("final", 3, season, week, day, pair)]
             S.append(v.format(W=W, L=L, ws=num(_pts(ws)), ls=num(_pts(ls)), margin=num(_margin(ws, ls))))
         if f.get("close_a") is not None:
-            S.append(f"The closing line had {a} at {num(_p1(f['close_a']))}% and {b} at "
-                     f"{num(_p1(f['close_b']))}%.")
+            S.append(f"The closing line had {a} at {chance(f['close_a'])} and {b} at {chance(f['close_b'])}.")
     else:
         if f["leader"] is None:
             v = TIED[_variant("tied", 3, season, week, day, pair)]
@@ -344,13 +350,13 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
             if fr == "comeback":
                 riser, wr, wfrom, since = f["riser"]
                 v = VARIANTS["comeback"][_variant("comeback", 3, season, week, day, pair)]
-                S.append(v.format(riser=riser, wr=num(_p1(wr)) + "%", wfrom=num(_p1(wfrom)) + "%", since=since))
+                S.append(v.format(riser=riser, wr=chance(wr), wfrom=chance(wfrom), since=since))
                 S.append(f"{lead} leads {trail} by {num(margin)}, {num(_pts(ls_))} to {num(_pts(ts_))}.")
             else:
                 wl = f[f"win_{'a' if lead == a else 'b'}"]
                 v = VARIANTS[fr][_variant(fr, 3, season, week, day, pair)]
                 S.append(v.format(lead=lead, trail=trail, margin=num(margin), ls_=num(_pts(ls_)),
-                                  ts_=num(_pts(ts_)), wl=num(_p1(wl)) + "%"))
+                                  ts_=num(_pts(ts_)), wl=chance(wl)))
         # the line now, and how it moved
         fav = a if f["win_a"] >= f["win_b"] else b
         sf = "a" if fav == a else "b"
@@ -363,7 +369,7 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
             moved.append(f"{num(_signed(f['win_' + sf] - f['close_' + sf]))} since the closing line")
         if len(moved) == 2 and moved[0].split(" since ")[0] == moved[1].split(" since ")[0]:
             moved = [moved[0].split(" since ")[0] + " since the last update and the closing line"]
-        s2 = f"The line gives {fav} {num(_p1(f['win_' + sf]))}%"
+        s2 = f"The line gives {fav} {chance(f['win_' + sf])}"
         s2 += (" (" + ", ".join(moved) + ")") if moved else ""
         s2 += (f", with {num(_games(f['games_left_a']))} games left for {a} and "
                f"{num(_games(f['games_left_b']))} for {b}.") if f.get("games_left_a") is not None else "."
@@ -395,8 +401,11 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
 
 
 def _signed(x: float) -> str:
+    """A move in a win chance, in points: whole, one decimal only under 1 (the hub's rule A.1)."""
     v = round(float(x), 1)
-    return f"up {abs(v):.1f} points" if v > 0 else f"down {abs(v):.1f} points" if v < 0 else "unchanged"
+    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(float(x)):.0f}"
+    u = "point" if t == "1" else "points"
+    return f"up {t} {u}" if v > 0 else f"down {t} {u}" if v < 0 else "unchanged"
 
 
 NUMBER = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")

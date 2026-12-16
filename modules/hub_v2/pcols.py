@@ -49,6 +49,8 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .text import hub_words, md_text, pct0
+
 DASH = "\u2014"
 MINUS = "\u2212"
 DOT = "\u00b7"
@@ -108,10 +110,6 @@ def _f1(x: float) -> str:
 def _signed1(x: float) -> str:
     v = round(float(x), 1)
     return f"+{v:.1f}" if v > 0 else (f"{MINUS}{abs(v):.1f}" if v < 0 else "0.0")
-
-
-def _md(d: date) -> str:
-    return f"{d.month:02d}-{d.day:02d}"
 
 
 def _pct(x: float) -> str:
@@ -348,8 +346,8 @@ def build(base, payload: dict, ctx: dict) -> dict:
             for k, m_, a_ in (("b_fgp", "FGM", "FGA"), ("b_ftp", "FTM", "FTA")):
                 if t0[a_]:
                     v = t0[m_] / t0[a_]
-                    put(k, f"{100.0 * v:.1f}%", v)
-                    tot[k].append(f"{100.0 * v:.1f}%")
+                    put(k, pct0(100.0 * v), v)               # R4 (rule A.1): whole percents
+                    tot[k].append(pct0(100.0 * v))
                 else:
                     put(k, DASH)
                     tot[k].append(DASH)
@@ -422,14 +420,14 @@ def build(base, payload: dict, ctx: dict) -> dict:
         put("ilslot", "IL slot" if (rostered and rblock[n][1]["in_il"]) else DASH, None)
 
         # ------------------------------------------------ Market
-        put("owner", z["chip"]["team"] if rostered else "Free agent", None)
+        put("owner", z["m"] if rostered else "Free agent", None)        # R4 (rule A.2): the manager
         put("acq", rd["acq"] if rostered else DASH, None)
         x = mv_idx.get(n) or {"adds": 0, "drops": 0, "last_drop": None}
         if rostered:
             put("free", DASH)
         elif x["last_drop"] is not None:
             dday, who = x["last_drop"]
-            put("free", f"Dropped by {who} {_md(dday)}" if who else f"Dropped {_md(dday)}", dday.toordinal())
+            put("free", f"Dropped by {who} {md_text(dday)}" if who else f"Dropped {md_text(dday)}", dday.toordinal())
         else:
             put("free", "Not rostered this season", None)
         put("adds", str(x["adds"]), x["adds"])
@@ -465,7 +463,7 @@ def build(base, payload: dict, ctx: dict) -> dict:
     return {"cells": cells, "tot": tot, "orders": orders, "trend": trend, "trend_max": round(float(tmax), 1),
             "vu": {k: [None if x is None else {m: t for m, (t, _v) in x.items()} for x in vu[k]] for k in VU_COLS},
             "vu_error": vu["error"],
-            "ranges": {k: (rl[r].sub if r in rl else None) for k, r in (("nx3", "next3"), ("semis", "semis"),
+            "ranges": {k: (hub_words(rl[r].sub) if r in rl else None) for k, r in (("nx3", "next3"), ("semis", "semis"),
                                                                          ("finals", "finals"), ("cup", "cup"))}}
 
 

@@ -182,7 +182,7 @@ def test_no_first_tip_playerlist_leaves_every_pill_out_softly(week9, monkeypatch
     v2data.vsp_soft(None, v2, raw, {"team_of": BF.TEAMS, "week": 9}, projection=I.projection)
     assert v2["vsp_error"] is None and all(set(mu["vsp"]) == {"a", "b"} for mu in v2["matchups"])
     assert v2["matchups"][0]["vsp"]["a"] == vp.pill(vp.team(xs[0]["week"]["teams"][xs[0]["a"]], I.projection),
-                                                    BF.TEAMS[xs[0]["a"]])
+                                                    xs[0]["a"])       # R4: the manager, not his team
     before = {k: dict(x, week=None) for k, x in raw.items()}
     v2data.vsp_soft(None, v2, before, {"team_of": BF.TEAMS, "week": 9}, projection=I.projection)
     assert v2["vsp_error"] is None and all(mu["vsp"] is None for mu in v2["matchups"])
@@ -300,7 +300,7 @@ def test_the_page_rules_on_the_card(syn):
     css = page.LAYOUT_CSS
     for rule in re.findall(r"([^{}]*\.v2-mc[^{}]*)\{([^}]*)\}", css):
         assert "ellipsis" not in rule[1] and "nowrap" not in rule[1] or "pill" in rule[0], rule
-    assert re.search(r"\.v2-mcard \.lh-mrow__name[^{]*\{white-space:normal;overflow-wrap:anywhere", css)
+    assert re.search(r"\n\.lh-mrow__name\{white-space:normal;overflow-wrap:anywhere", css)
     vals = tokens.values()
     for name in set(re.findall(r"var\(--([a-z0-9-]+)", css)):
         assert name in vals or name in ("team", "team-tint", "team-ink", "g", "g-tint", "s", "n", "y"), name

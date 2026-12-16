@@ -161,7 +161,7 @@ def sample_payload(**over) -> dict:
                         "rows": [{"name": "Zed Alpha", "pos": "PG", "nba": "AAA", "since": "since 11-01"}]}]},
             {"manager": "Mgr Two", "team": "Team Dos", "mode": {"text": "Neutral", "kind": "neu"},
              "mode_since": "", "lists": [], "empty": "Nothing listed."}],
-            "foot": "Text Nick to change your block. Clears at the trade deadline (03-04)."},
+            "foot": "Text the commissioner to change your block. Clears at the trade deadline (Thu Mar 4)."},
         "newsletter": {"current": {"week": "2", "label": "Week 2 \u00b7 Oct 26\u2013Nov 1",
                                    "file": "week02-aaaaaaaaaaaa.enc", "size": "2.4 MB"},
                        "archive": [], "empty": "No issue archived yet.", "note": "Past issues."},

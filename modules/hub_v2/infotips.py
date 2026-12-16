@@ -20,6 +20,11 @@ TIPS = {
              "The chance he is one of this team's keepers next season (the team's keeper line, 5 or 6), "
              "from the keeper model the newsletter's Keeper Watch uses. Rank: his place on the team by keep "
              "chance."),                                                             # HC1 T16
+    # R4 (12-16): Team > Keepers as bars; the old table's three column definitions are here
+    "keep_all": ("Keep %",
+                 "The chance he is one of this team's keepers next season (the team's keeper line, 5 or 6), from the "
+                 "keeper model the newsletter's Keeper Watch uses. Everyone on this team, in IL slots too, ranked by "
+                 "keep chance; the ones above the line are the likely keepers."),
     "proj": ("Proj",
              "Yahoo's projected fantasy points per game for him for the rest of the season."),
     # MC1 (12-02): the matchup card's pill; the words are the handoff's (s.2)
@@ -97,6 +102,14 @@ TIPS = {
                   "with a return date when there is one. The early "
                   "look is the title-odds simulation's for that week, with rosters as they will stand; the "
                   "line itself is set at Monday's close."),
+    # R4 (rule A.6): the manager card's Every season strip, the legend that stood under it
+    "mgr_strip": ("Every season",
+                  "His finish in each regular season; tap one for that season. \u2605 League Championship, \u25c6 playoff "
+                  "title, \u2013 no playoffs that season. Dashed: standings and brackets only. Outlined: this "
+                  "season, so far."),
+    # R4 (rule A.6): the captions that stood under Matchups' finished weeks
+    "last_week": ("Last week", "How last week ended, and how Monday's closing line did."),
+    "past_week": ("Final scores", "How the week ended, and how its closing line did."),
     # HC1 (12-01, Nick's approval of the inventory, row M1): the Games grid's standing note, moved
     "games_grid": ("Games grid",
                    "Starts: games that fit a starting lineup, for players who will play. Shaded within each week, "
@@ -212,9 +225,10 @@ TIPS = {
                    "Every week left in the season, with his team's games; tap a week for its days. Over the next "
                    "three weeks each game day is counted the way Advice counts an add: your lineup that day, filled "
                    "from your players who will play, with him added and nobody dropped. Green: he'd add a start (an "
-                   "open seat he can fill). Amber: he plays, but starts only if you bench someone. A game before he "
+                   "open seat he can fill). Slate: he plays, but starts only if you bench someone. A game before he "
                    "could join your roster has no colour: a pickup or trade now joins at the next Monday window. "
-                   "For your own player, green is a day he starts and amber a day he sits."),
+                   "For your own player, green is a day he starts and slate a day he sits. A blank day: no game. "
+                   "A bar under a day: the second night of a back-to-back."),         # R4a: the grid's legend
     # PC2 (12-09): the game log, the season picker, the career calendar and table
     "card_log": ("Game log",
                  "Every game of his team this season. vs proj: his fantasy points minus his projection for that "
@@ -225,8 +239,9 @@ TIPS = {
                  "Each bar is a game he played; a short red mark is a team game he missed. Past seasons are scored "
                  "at today's league scoring, so they compare with this season."),
     "card_cal": ("Career calendar",
-                 "One row a season, one square a team game: the darker, the more fantasy points. Red: a game he "
-                 "missed. Grey: games still to come this season. Past seasons at today's league scoring."),
+                 "One row a season, one square a team game, darker for more fantasy points: under 20, 20\u201335, "
+                 "35+. Red: missed. An empty square: a game to come this season. Past seasons at today's league "
+                 "scoring."),                                        # R4a: the calendar's legend (glog.BANDS)
     "card_seasons": ("By season",
                      "MIN and FPPG are per game played. NBA rank: his FPPG among every NBA player with 20 or more "
                      "games that season (none yet for this season). In this league: who rostered him, and how."),
@@ -281,7 +296,7 @@ TEAM_STATS = {
     'better_starts': ('From better starts (vs league)',
         'How much of your gap to the league average comes from scoring more (or less) per start.'),
     'vs_projection': ('Vs projection',
-        "Your starters' points against their projections: +3.3% means 3.3% above."),
+        "Your starters' points against their projections: +3% means 3% above."),
     'top_heavy': ("Top 3 scorers' share",
         "The share of your starters' points from your top 3 scorers."),
     'starts': ('Starts',
@@ -471,6 +486,14 @@ TIPS["my_team"] = ("Whose team is this?",
                    "My team opens on the team you pick here (the same choice as I\u2019m\u2026 at the top). It's "
                    "a convenience, not a login: it's remembered in this browser only, and every team can still "
                    "be opened from the monograms on a team page.")
+# R4a (12-16, rule A.6): the Detailed groups' caption; the Advice grid's caption and its two legends
+TIPS["players_group"] = ("Players", "Tap a column for its definition, why a cell is a dash, and to sort.")
+TIPS["advice_grid"] = ("Your next 3 weeks",
+                       "Starts each day. Tap a day for who plays. Shaded yellow: a light day (4 or fewer play). "
+                       "+2 on grey: two more with a game, on the bench. A dark outline: a seat empty (positions). "
+                       "With a move open, the outline says what it changes: green, a start gained; red, a start "
+                       "lost; blue, the bench changed. Comparing two moves: A on the grid, B marked where it "
+                       "differs.")
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
                        "odds. Under it: your chance to win that week, from the same run.")
@@ -509,7 +532,7 @@ COLUMNS = {
                              "either way is within the noise."),                          # HC1 T4
         "tdelta": ("Title \u0394", "His Team value turned into title odds: how many points of title odds he is "
                                    "worth to this team right now. It prices a point at this week's stakes: the "
-                                   "regular-season title through week 15, the playoff title after."),   # HC1 T5
+                                   "regular-season title through Week 15, the playoff title after."),   # HC1 T5
         "start": ("Start %", "Of his games while on this team this season, the share he was in a starting slot."),
         "l14": ("L14", "Fantasy points per game over the last 14 days."),
         "vsproj": ("vs Proj", "His FPPG this season minus Yahoo's projection for him: above zero, he is beating "
@@ -541,7 +564,7 @@ COLUMNS = {
         "worst": ("Worst", "His worst game this season, in fantasy points."),
     },
     "players": {
-        "name": ("Player", "The player, his fantasy team (or FA for a free agent), positions and NBA team. Tap "
+        "name": ("Player", "The player, his manager (or FA for a free agent), positions and NBA team. Tap "
                            "his name for his card."),
         "ovr": ("OVR", "How good he is per game when he plays, on a fixed 40-99 scale that means the same every "
                        "year. \"Prov.\" means it rests on few games and will settle."),
@@ -621,7 +644,7 @@ COLUMNS = {
         "avail": ("Avail %", "How often he plays when his NBA team does, this season with his history."),
         "missed": ("Missed", "His NBA team's games this season that he did not play."),
         "ilslot": ("IL slot", "\"IL slot\" when he sits in one of his team's IL slots now."),
-        "owner": ("Owner", "His fantasy team, or Free agent."),
+        "owner": ("Owner", "The manager whose team he is on, or Free agent."),
         "acq": ("Acquired", "How and when he joined his team: kept, drafted, a free-agent add or a trade."),
         "free": ("Free since", "For a free agent: who dropped him and when, or that no team has had him this "
                                "season."),
@@ -736,15 +759,10 @@ COLUMNS = {
                                   "season runs). Missed games count against him. 2026-27 on."),
         "kept": ("Kept next season", "Whether anyone kept him for the next season, and the round he cost to keep. "
                                      "Pending until those keepers are chosen."),
-        "then": ("Then", "His OVR when that season started, on the fixed 40-99 scale (\"wk 2\" when he was first "
+        "then": ("Then", "His OVR when that season started, on the fixed 40-99 scale (\"Wk 2\" when he was first "
                          "rated a week in)."),
         "now": ("Now", "His OVR today."),
         "deadline": ("Deadline", "His OVR at that season's trade-deadline point."),
-    },
-    "keepers": {
-        "player": ("Player", "Everyone on this team, in IL slots too."),
-        "keep": ("Keep", "The chance he is one of this team's keepers next season."),
-        "rank": ("Rank", "His place on this team by keep chance; the top ones are the likely keepers."),
     },
     # TS2: Team > Stats' tables
     "tstats": {
@@ -889,5 +907,12 @@ def column(table: str, key: str) -> tuple:
 
 
 def columns_flat() -> dict:
-    """{"table|key": [name, definition]}: the page's one copy (#v2-coldefs)."""
-    return {f"{t}|{k}": list(v) for t, cols in COLUMNS.items() for k, v in cols.items()}
+    """{"table|key": [name, definition]}: the page's one copy (#v2-coldefs).
+    R4a (rule A.6): a Players column's definition ends with why its cell is a
+    dash (pcols.WHY, the one copy of those words)."""
+    from .pcols import WHY
+    out = {f"{t}|{k}": list(v) for t, cols in COLUMNS.items() for k, v in cols.items()}
+    for k, why in WHY.items():
+        if f"players|{k}" in out:
+            out[f"players|{k}"][1] += f" A dash when: {why}."
+    return out

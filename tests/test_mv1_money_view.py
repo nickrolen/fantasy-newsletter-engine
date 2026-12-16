@@ -201,7 +201,7 @@ def test_the_prizes_read_the_payouts_and_change_with_them():
     blk = MV1.latest()["ledger"]
     p = {x["k"]: x["t"] for x in MV.prizes(blk)}
     assert p["regular"].startswith("$180 to the League Champion, $90 each from 3rd and 4th; 2nd neither pays nor "
-                                   "collects. Decided after week 15.")
+                                   "collects. Decided after Week 15.")
     assert p["playoffs"].startswith("$90 to the Playoff Champion, $45 from each semifinal loser")
     assert "weeks 16–18" in p["playoffs"] and "weeks 19–21" in p["playoffs"]
     assert p["cup"].startswith("No money: the winner gets a 6th keeper next season (2027-28") and "$" not in p["cup"]
@@ -246,7 +246,7 @@ def test_the_language_rule_refuses_a_forbidden_word():
 
 def test_pct_never_rounds_a_chance_to_zero_or_one_hundred():
     assert [MV.pct(x) for x in (0.0, 0.001, 0.005, 0.0149, 0.5, 0.996, 1.0)] == \
-        ["0%", "<1%", "1%", "1%", "50%", ">99%", "100%"]
+        ["0%", "<1%", "<1%", "1%", "50%", ">99%", "100%"]           # R4: text.pct0, the hub's one form
 
 
 def test_the_view_is_soft_and_says_why():
@@ -299,8 +299,8 @@ def test_every_dollar_line_names_its_pot_and_window_in_every_state():
         assert pc.money_audit({state: h}) == [], state
         lines = [m.group(2) for m in pc.MONEY_LINE.finditer(h)]
         assert sum("$" in x for x in lines) >= 4 * 4, state           # each card: net, note, two pots' tiles
-    bad = _money_html().replace("Decided after week 15.", "Decided later.").replace(
-        "Regular-season pot.", "First pot.")
+    bad = _money_html().replace("Decided after Week 15.", "Decided later.").replace(
+        "Regular-season pot</b>", "First pot</b>")
     hits = pc.money_audit({"x": bad})
     assert hits and "First pot" in hits[0][1]
     assert pc.money_audit({"x": _money_html().replace("No money", "No money, safe")})

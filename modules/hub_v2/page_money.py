@@ -27,8 +27,7 @@ TAP_CLASSES = ("v2-mny-sum",)
 
 MONEY_CSS = """
 .v2-mny{display:flex;flex-direction:column;gap:var(--space-20)}
-.v2-mny-prize{margin:0;font-size:var(--type-body-size);color:var(--ink-body)}
-.v2-mny-prize b{color:var(--ink);font-weight:800}
+.v2-mny-prize{margin-top:var(--space-6)}
 .v2-mny-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-10)}
 .v2-mny-head>:first-child{flex:1 1 auto;min-width:0}
 .v2-mny-net{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right;gap:var(--space-2)}
@@ -45,7 +44,7 @@ MONEY_CSS = """
 .v2-mny-top .v2-mny-p{color:var(--ink)}
 .v2-mny-zero i{min-height:0;height:0}
 .v2-mny-v{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3);white-space:nowrap}
-.v2-mny-hint{font-size:var(--type-small-size);color:var(--ink-3)}
+.v2-mny .lh-sechead.v2-mny-cards{margin-bottom:calc(-1 * var(--space-10))}
 .v2-mny-rows{display:flex;flex-direction:column}
 .v2-mny-row{display:grid;grid-template-columns:calc(var(--space-32) * 2) minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
 .v2-mny-row b{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -57,7 +56,7 @@ MONEY_CSS = """
 .v2-mny-tile span{font-size:var(--type-meta-size);font-weight:700;color:var(--ink-body)}
 .v2-mny-tile .lh-label{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}
 .v2-mny-tile .v2-mny-w{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
-.v2-mny-set{background:var(--surface-subtle)}
+.v2-mny-set{background:var(--surface-sunken)}
 .v2-mny-set span:not(.lh-label):not(.v2-mny-w){color:var(--ink)}
 .v2-mny-err{margin:0;font-size:var(--type-body-size);color:var(--ink-2)}
 """
@@ -87,7 +86,7 @@ def _card(c: dict, mgr) -> str:
     o.append(f'<p class="lh-sub" data-mline>{clean(c["rows_note"])}</p></div></details>')
     o.append(f'<p class="v2-mny-likely" data-mline>{clean(c["likely"])}</p><div class="v2-mny-tiles">')
     for tl in c["tiles"]:
-        o.append(f'<div class="lh-kpi v2-mny-tile{" v2-mny-set" if tl["settled"] else ""}" data-mline>'
+        o.append(f'<div class="lh-kpi lh-kpi--nested v2-mny-tile{" v2-mny-set" if tl["settled"] else ""}" data-mline>'
                  f'<span class="lh-label">{clean(tl["h"])}</span><span class="v2-mny-w">{clean(tl["w"])}</span>'
                  + "".join(f"<span>{clean(x)}</span>" for x in tl["lines"]) + "</div>")
     o.append("</div></section>")
@@ -97,7 +96,8 @@ def _card(c: dict, mgr) -> str:
 # The finish table's cells (12-08, Nick): the card also rides in League >
 # Standings, under the title-odds chart, as its own part (page_league.finish_html)
 FINISH_CSS = (".v2-mny-cell{height:var(--space-32);border-radius:var(--radius-6);font-size:var(--type-meta-size);"
-              "font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}")
+              "font-weight:800;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}"
+              ".v2-heat-lab .v2-lg-team{gap:var(--space-6)}.v2-heat-lab .v2-lg-team b{font-size:var(--type-body-size)}")
 
 
 def _finish(f: dict, mgr, section: str = "money-finish", cls: str = "lh-card") -> str:
@@ -117,9 +117,24 @@ def _finish(f: dict, mgr, section: str = "money-finish", cls: str = "lh-card") -
     return "".join(o)
 
 
+def _cards_head(mv: dict) -> str:
+    """R4 (rules A.3, A.6): the label over the managers' cards. Its InfoTip
+    carries the three prizes (each still a data-mline the publish check holds
+    to the pot and window words) and what a tap on the bars opens; the meta
+    says when the numbers were priced."""
+    from .page import INFO
+    return ('<div class="lh-sechead v2-mny-cards" data-section="money-prizes"><h2 class="lh-eyebrow">Money this season</h2>'
+            '<div class="lh-info"><button type="button" aria-expanded="false" aria-controls="mny-tip" '
+            f'aria-label="What the prizes are">{INFO}</button>'
+            '<div class="lh-info__pop" id="mny-tip" role="note" hidden><b>The prizes</b>'
+            + "".join(f'<div class="v2-mny-prize" data-mline><b>{clean(p["h"])}</b>{clean(p["t"])}</div>' for p in mv["prizes"])
+            + '<div class="v2-mny-prize">Tap a card’s bars for every way his season can end.</div></div></div>'
+            f'<span class="lh-meta">{clean(mv["as_of"])}</span></div>')
+
+
 def money_html(mv: dict, mgr) -> str:
-    """League > Money: the finish table (first, 12-08, Nick), the prizes, a
-    card per manager. mv: view.money's model; mgr: page_league._mgr bound to
+    """League > Money: the finish table (first, 12-08, Nick), then a card per
+    manager under their label and its InfoTip (the prizes). mv: view.money's model; mgr: page_league._mgr bound to
     the page's monogram."""
     o = [f"<style>{MONEY_CSS}{FINISH_CSS}</style>", '<div class="v2-mny" data-section="money">']
     if mv.get("error"):
@@ -128,16 +143,11 @@ def money_html(mv: dict, mgr) -> str:
         return "".join(o)
     if mv.get("finish"):
         o.append(_finish(mv["finish"], mgr))
-    if mv["prizes"]:
-        o.append('<section class="lh-card" data-section="money-prizes"><div class="lh-sechead">'
-                 '<h2 class="lh-eyebrow">The prizes</h2></div>')
-        o += [f'<p class="v2-mny-prize" data-mline><b>{clean(p["h"])}.</b> {clean(p["t"])}</p>' for p in mv["prizes"]]
-        o.append(f'<span class="lh-sub">{clean(mv["as_of"])}</span></section>')
     if mv.get("why"):
         o.append(f'<section class="lh-card"><h2 class="lh-eyebrow">Money</h2><p class="v2-mny-err">'
                  f'{clean(mv["why"])}</p><span class="lh-sub">{clean(mv["as_of"])}</span></section>')
     if mv["cards"]:
-        o.append('<span class="v2-mny-hint">Tap a card’s bars for every way his season can end.</span>')
+        o.append(_cards_head(mv))
     o += [_card(c, mgr) for c in mv["cards"]]
     o.append("</div>")
     return "".join(o)

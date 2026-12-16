@@ -16,8 +16,8 @@ only when enabled (or in a --archetype-preview build, marked).
                              "keeper", "history"}: strings, plus percentage
                              strings for the bars (the engine scales them)
 PC1 (12-02): the hero band's team slot, the Schedule tab (sched_view, from
-v2.players.card_sched: modules/hub_v2/pcard.schedule), the Keeper tab's ring,
-the team's keeper race and keepers like him (pcard.race / pcard.likes, from
+v2.players.card_sched: modules/hub_v2/pcard.schedule), the Keeper tab's
+number (R4, rule A.13: a tile, no ring), the team's keeper race and keepers like him (pcard.race / pcard.likes, from
 the payload's rosters and Players rows); the age curve is gone.
 4a3: the Season tab's minutes line (MIN and MIN delta, the Players row's
 strings).
@@ -36,10 +36,12 @@ content (publish.py), as hub_cards' are, and fetched on the tap.
 from __future__ import annotations
 
 import math
+import re
 from datetime import date
 from typing import Optional
 
 from .players import tiles
+from .text import day_text, hub_words, md_text
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -48,7 +50,6 @@ UP, DOWN = "\u25b2", "\u25bc"
 W, H = 356, 160
 X0, X1, Y0, Y1 = 36, 300, 12, 128
 NDASH = "\u2013"
-KEEP_R = 35                     # the Keeper tab's ring radius (viewBox units)
 # 4c2 (4c1 decision 9): past this many games the game-by-game BarChart becomes
 # a line. At 40 a bar is about 5 px wide in the 356-px phone chart with the
 # design's 4 px gaps, and its tap column about 9 px; past it the bars blur into
@@ -70,8 +71,7 @@ def _signed1(x: float) -> str:
 
 
 def _day(iso: str) -> str:
-    d = date.fromisoformat(str(iso)[:10])
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+    return day_text(date.fromisoformat(str(iso)[:10]))          # R4 (rule A.10): "Mon Dec 14"
 
 
 def _delta(d: float, unit: str) -> dict:
@@ -190,9 +190,19 @@ def _dl(iso: str) -> str:
     return f"{d:%a} {d.day}"
 
 
-def _md(iso: str) -> str:
-    d = date.fromisoformat(str(iso)[:10])
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+_WEEK_OF = re.compile(r"([A-Z][a-z]{2}) (\d{1,2}) - ([A-Z][a-z]{2}) (\d{1,2})")
+
+
+def _date_y(when: str) -> str:
+    """A past trade's date, with its year: "Jan 27, 2024". Two old trades are known only to
+    their week, as the record gives it ("Feb 2 - Feb 8", no year: the row names the season):
+    "Feb 2\u20138". Any other shape raises."""
+    wk = _WEEK_OF.fullmatch(str(when))
+    if wk:
+        a, b, c, d = wk.groups()
+        return f"{a} {int(b)}\u2013" + (str(int(d)) if a == c else f"{c} {int(d)}")
+    d = date.fromisoformat(str(when))
+    return f"{md_text(d)}, {d.year}"
 
 
 def _starts(n: int) -> str:
@@ -202,7 +212,7 @@ def _starts(n: int) -> str:
 SCHED_ERR = "How he'd fit couldn't update on this run."      # PC2: the weeks still list (glog.WEEKS_ERR if not)
 
 
-def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> dict:
+def sched_view(sc: Optional[dict], key: str, managers: list) -> dict:
     """The Schedule tab's strings: his games over the card's three fantasy
     weeks and, per manager (index i in the team order), each day's fit class
     "f<i><letter>" (pcard's letters; the page shows the viewer's). Each
@@ -240,23 +250,19 @@ def sched_view(sc: Optional[dict], key: str, managers: list, team_of: dict) -> d
             elif "n" in ls:
                 plus[m] = ""
             elif all(x == "j" for x in ls) and join:
-                plus[m] = f"joins {_md(join)}"
+                plus[m] = f"joins {_day(join)}"
             else:
                 plus[m] = f"+{_starts(mm)} for you"
         weeks.append({"label": f"Wk {wk['w']}" + (" \u00b7 rest" if rest else ""), "w": int(wk["w"]),
                       "games": f"{games} game" + ("" if games == 1 else "s"), "plus": plus, "cells": cells})
-    return {"error": "", "weeks": weeks, "fit_for": {m: team_of.get(m, m) for m in managers}}
+    return {"error": "", "weeks": weeks, "fit_for": {m: f"{_own(m)} team" for m in managers}}
 
 
-def keep_ring(pct: Optional[int]) -> Optional[str]:
-    """The keep ring's stroke-dasharray (radius KEEP_R)."""
-    if pct is None:
-        return None
-    c = 2 * math.pi * KEEP_R
-    return f"{c * pct / 100.0:.1f} {c:.1f}"
+def _own(m: str) -> str:
+    return f"{m}'" if m.endswith("s") else f"{m}'s"
 
 
-def race_view(rc: dict, key: str, name: str, team: str) -> dict:
+def race_view(rc: dict, key: str, name: str, m: str) -> dict:
     """The team's keeper race (pcard.race): the first RACE_SHOW rows, his own
     row added after them when he is further down, the dashed line after the
     keeper line, the "+K more" note and the line under it."""
@@ -286,8 +292,7 @@ def race_view(rc: dict, key: str, name: str, team: str) -> dict:
     else:
         k = me["rank"] - line
         text = f"He's {ordinal(me['rank'])}: {k} place{'s' if k != 1 else ''} outside the {line}."
-    own = f"{team}'" if team.endswith("s") else f"{team}'s"            # "Glass Cannons' keeper race"
-    return {"title": f"{own} keeper race", "spots": f"{line} spots", "line": f"{line} keeper spots",
+    return {"title": f"{_own(m)} keeper race", "spots": f"{line} spots", "line": f"{line} keeper spots",
             "rows": rows, "more": more, "text": text}
 
 
@@ -298,7 +303,7 @@ def likes_view(lk: Optional[dict], age) -> Optional[dict]:
     rows = []
     for z in lk["rows"]:
         ros = z["kind"] == "rostered"
-        rows.append({"name": z["name"], "href": f"#/players/{z['key']}", "team": z["chip"]["team"] if ros else "Free agent",
+        rows.append({"name": z["name"], "href": f"#/players/{z['key']}", "team": z["m"] if ros else "Free agent",
                      "ovr": z["ovr"], "pot": z["pot"], "keep": z["keep"] if ros else NDASH, "me": z["key"] == lk["key"]})
     young = age is not None and float(age) < 26
     return {"band": band + (" (widened)" if lk["widened"] else ""), "rows": rows,
@@ -310,7 +315,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     """The new card's strings for one player. card: hub_cards.build's card
     (every season's games: the preview's, or the published card with its
     history re-joined); row: his v2 Players row; ctx: {"season": the current
-    season key, "team_size": {manager: n}, PC1's "sched", "managers", "team_of",
+    season key, "team_size": {manager: n}, PC1's "sched", "managers",
     "race" and "rows": views() builds them}."""
     name = card["player_name"]
     if name != row["name"]:
@@ -333,7 +338,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     bio = " \u00b7 ".join(x for x in (card.get("positions") or row["pos"] or "", card.get("nba_team") or "",
                                        f"Age {age_t}" if age is not None else "") if x)
     # "new": since MM-DD; "note" (IA1): the NBA report's call on his next game, the commissioner's call
-    notes = [c["text"] for c in card.get("status") or [] if c.get("kind") in ("new", "note")]
+    notes = [hub_words(c["text"]) for c in card.get("status") or [] if c.get("kind") in ("new", "note")]
     hero = {"name": name, "bio": bio, "ini": row["ini"], "chip": row["chip"], "m": row["m"],
             "slot": row["chip"].get("slot") or "",                  # PC1: the band's colour ("" grey)
             "chips": row["chips"], "healthy": row["healthy"], "notes": notes,
@@ -406,19 +411,18 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
                   "note": ""}
 
     # ---------------------------------------------------------------- keeper
-    from .pcard import _pct_num, likes as _likes
+    from .pcard import likes as _likes
     if rostered:
         kp = card.get("keep_k5_pct") or DASH
         keeper = {"keep": kp, "keep_ctx": card.get("keep_text") or "",
-                  "rank": f"{row['keep_rank']} of {ctx['team_size'].get(row['m'], DASH)} on {row['chip']['team']}"
+                  "rank": f"{row['keep_rank']} of {ctx['team_size'].get(row['m'], DASH)} on {_own(row['m'])} roster"
                   if row["keep_rank"] else DASH,
-                  "pot": row["pot"], "pot_d": hero["pot_d"], "pot_dir": hero["pot_dir"],
-                  "ring": keep_ring(_pct_num(kp))}
+                  "pot": row["pot"], "pot_d": hero["pot_d"], "pot_dir": hero["pot_dir"]}
         rc = (ctx.get("race") or {}).get(row["m"])
-        keeper["race"] = race_view(rc, row["key"], name, row["chip"]["team"]) if rc else None
+        keeper["race"] = race_view(rc, row["key"], name, row["m"]) if rc else None
     else:
         keeper = {"keep": DASH, "keep_ctx": "Free agents have no keep chance.", "rank": DASH,
-                  "pot": DASH, "pot_d": "", "pot_dir": "", "ring": None, "race": None}
+                  "pot": DASH, "pot_d": "", "pot_dir": "", "race": None}
     keeper["likes"] = likes_view(_likes(ctx.get("rows") or [], row["key"]) if row["key"] else None, age)
 
     # ---------------------------------------------------------------- history
@@ -443,7 +447,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     for t in card.get("trade_history") or []:
         back = ", ".join(t.get("received_back") or [])
         trades.append({"season": t["season"], "text": f"{t['from_manager']} \u2192 {t['to_manager']}"
-                       + (f" ({t['date']})" if t.get("date") else "") + (f", for {back}" if back else "")})
+                       + (f" ({_date_y(t['date'])})" if t.get("date") else "") + (f", for {back}" if back else "")})
     records = []
     for r in card.get("record_book") or []:
         v = r.get("value")
@@ -451,7 +455,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
         records.append({"record": r["record"], "rank": f"#{r['rank']}", "value": vt,
                         "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
     history = {"own": own, "drafts": drafts, "trades": trades, "records": records}
-    sched = sched_view(ctx.get("sched"), row["key"], list(ctx.get("managers") or []), ctx.get("team_of") or {})
+    sched = sched_view(ctx.get("sched"), row["key"], list(ctx.get("managers") or []))
     # PC2: every remaining week, a tap opening its day grid; the 3-week grid's fit colours where it has them
     fit_cells = {c["iso"]: c["cls"] for w in sched["weeks"] for c in w["cells"]}
     plus = {w["w"]: w["plus"] for w in sched["weeks"]}
@@ -481,7 +485,6 @@ def views(payload: dict, cards_obj: dict) -> dict:
            "sched": v2["players"].get("card_sched"), "managers": order,
            # PC2: the game log, the seasons and the career table; every remaining week
            "glog": v2["players"].get("card_log"), "cweeks": v2["players"].get("card_weeks"),
-           "team_of": {m: v2["teams"][m]["team"] for m in order if m in (v2.get("teams") or {})},
            "race": {m: race(payload["rosters"][m], v2["teams"][m]) for m in order
                     if m in payload["rosters"] and m in (v2.get("teams") or {})},
            "rows": list(v2["players"]["rows"])}

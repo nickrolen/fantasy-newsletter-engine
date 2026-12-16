@@ -43,7 +43,7 @@ LAST NIGHT . TONIGHT ("nightly")
 MOVES WINDOW ("window")
 - The window Monday before its close: "Window open: closes today at 7:25 PM"
   (price_lock.window_close, the stored tip times). Otherwise the next window,
-  the first day of the next fantasy week ("Next window: Mon 11-30 . in 6
+  the first day of the next fantasy week ("Next window: Mon Nov 30 . in 6
   days"): windows follow fantasy weeks, so a 14-day week has one.
 - Adds left this fantasy week per team, of the budget (the hub's own count:
   transaction_rulings.add_budget_week and the ledger, hub_state's `adds`).
@@ -75,9 +75,10 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
+from .text import pct0, day_text                     # R4: the hub's formats
+
 DOT = " \u00b7 "
 ARROW = " \u2192 "
-DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 SEATS = 10
 BENCH_SLOTS = ("BN", "IL", "IL+")
 TOP_SHOWN = 5                     # LN1: the night's top 5 games
@@ -88,21 +89,14 @@ class HomeError(RuntimeError):
     """A Home card's input is missing or inconsistent; named."""
 
 
-def dmd(d: date) -> str:
-    return f"{DOW[d.weekday()]} {d.month:02d}-{d.day:02d}"
-
-
 def clock(dt: datetime) -> str:
     h = dt.strftime("%I").lstrip("0") or "12"
     return f"{h}:{dt.strftime('%M')} {dt.strftime('%p')}"
 
 
-def _pct(x: float) -> str:
-    return f"{float(x):.0f}%"
-
-
 def _pts(x: float) -> str:
-    return f"{float(x):,.1f}"
+    """A game's points on Home's card: whole (rule A.10)."""
+    return f"{float(x):,.0f}"
 
 
 def _last(name: str) -> str:
@@ -124,8 +118,8 @@ def swing(a: str, b: str, pts: list, cutoff: datetime) -> Optional[dict]:
     da = float(e[1]) - float(s[1])
     who, w0, w1 = (a, s[1], e[1]) if da >= 0 else (b, s[2], e[2])
     other = b if who == a else a
-    return {"who": who, "other": other, "from": _pct(w0), "to": _pct(w1), "delta": abs(da),
-            "text": f"{who} v {other}: {who} {_pct(w0)}{ARROW}{_pct(w1)}"}
+    return {"who": who, "other": other, "from": pct0(w0), "to": pct0(w1), "delta": abs(da),
+            "text": f"{who} v {other}: {who} {pct0(w0)}{ARROW}{pct0(w1)}"}
 
 
 def final_swing(a: str, b: str, pts: list, cutoff: datetime, fa: float, fb: float) -> dict:
@@ -135,10 +129,10 @@ def final_swing(a: str, b: str, pts: list, cutoff: datetime, fa: float, fb: floa
     before = [p for p in pts if p[0] < cutoff] or pts[:1]
     s = before[-1] if before else None
     if round(fa) == round(fb):
-        w0 = _pct(s[1]) if s else "\u2014"
+        w0 = pct0(s[1]) if s else "\u2014"
         return {"who": a, "other": b, "text": f"{a} v {b}: tied ({a} was {w0})", "delta": 0.0}
     who, other = (a, b) if fa > fb else (b, a)
-    w0 = (_pct(s[1] if who == a else s[2])) if s else "\u2014"
+    w0 = (pct0(s[1] if who == a else s[2])) if s else "\u2014"
     return {"who": who, "other": other, "delta": 100.0 - float((s[1] if who == a else s[2]) if s else 0.0),
             "text": f"{who} v {other}: {who} {w0}{ARROW}won by {round(abs(fa - fb)):,}"}
 
@@ -171,15 +165,15 @@ def nightly(ctx: dict) -> dict:
     n_games = _games_on(y, sched)
     best, why = last_night(ctx, y, card_of)
     if n_games == 0:
-        empty, why = f"No NBA games last night ({dmd(y)}).", ""
+        empty, why = f"No NBA games last night ({day_text(y)}).", ""
     elif not best:
-        empty = f"Last night's games ({dmd(y)}) aren't in the league log yet."
+        empty = f"Last night's games ({day_text(y)}) aren't in the league log yet."
     else:
         empty = ""
-    sub = (f"{dmd(y)}{DOT}{n_games} NBA game" + ("" if n_games == 1 else "s")) if n_games else dmd(y)
+    sub = (f"{day_text(y)}{DOT}{n_games} NBA game" + ("" if n_games == 1 else "s")) if n_games else day_text(y)
     if why and best:
         sub += f"{DOT}{FA_NOTE}"
-    out["last"] = {"day": dmd(y), "games": n_games, "sub": sub,
+    out["last"] = {"day": day_text(y), "games": n_games, "sub": sub,
                    "best": [{k: v for k, v in x.items() if k != "fp"} for x in best], "empty": empty,
                    "fallback": why if best else ""}
 
@@ -209,15 +203,15 @@ def nightly(ctx: dict) -> dict:
 
     # --- tonight
     n_tonight = _games_on(today, sched)
-    t = {"day": dmd(today), "games": n_tonight, "rows": [], "empty": ""}
+    t = {"day": day_text(today), "games": n_tonight, "rows": [], "empty": ""}
     if n_tonight == 0:
         nxt = next((today + timedelta(days=k) for k in range(1, 15) if _games_on(today + timedelta(days=k), sched)),
                    None)
-        t["empty"] = "No NBA games tonight." + (f" Next games: {dmd(nxt)}." if nxt else "")
-        t["sub"] = dmd(today)
+        t["empty"] = "No NBA games tonight." + (f" Next games: {day_text(nxt)}." if nxt else "")
+        t["sub"] = day_text(today)
     else:
         ft = _first_tip(today, sched)
-        t["sub"] = (f"{dmd(today)}{DOT}{n_tonight} NBA game{'' if n_tonight == 1 else 's'}"
+        t["sub"] = (f"{day_text(today)}{DOT}{n_tonight} NBA game{'' if n_tonight == 1 else 's'}"
                     + (f"{DOT}first tip {clock(ft)}" if ft else ""))
         for m in managers:
             d = src.day(m, today)
@@ -392,12 +386,12 @@ def window(ctx: dict) -> dict:
     else:
         d0 = wk[week + 1][0]
         n = (d0 - today).days
-        out["head"] = f"Next window: {dmd(d0)}{DOT}" + ("tomorrow" if n == 1 else f"in {n} days")
+        out["head"] = f"Next window: {day_text(d0)}{DOT}" + ("tomorrow" if n == 1 else f"in {n} days")
         if len(wk[week + 1]) > 7:
             out["sub"] = length_note(week + 1)
         elif len(wk[week]) > 7 and today < wk[week][0] + timedelta(days=7):
             out["sub"] = (f"Week {week} is one {len(wk[week])}-day week, so "
-                          f"{dmd(wk[week][0] + timedelta(days=7))} is not a window.")
+                          f"{day_text(wk[week][0] + timedelta(days=7))} is not a window.")
     # adds left this fantasy week
     out["adds_week"] = week
     out["adds"] = [{"m": m, "left": str(int(ctx["adds_left"][m])), "zero": int(ctx["adds_left"][m]) <= 0}
@@ -410,14 +404,14 @@ def window(ctx: dict) -> dict:
         wd = date.fromisoformat(c["window"])
         moves.append({"m": c["manager"], "kind": "claim", "player": c["player"], "card": card_of(c["player"]),
                       "text": f"{c['manager']} claimed {c['player']}",
-                      "sub": f"joins {dmd(wd)}{DOT}used one of week {int(c['claim_week'])}'s adds"})
+                      "sub": f"joins {day_text(wd)}{DOT}used one of Week {int(c['claim_week'])}'s adds"})
     for n, info in sorted((lv.get("dropped") or {}).items(), key=lambda kv: (kv[1]["window"], kv[0])):
         wd = date.fromisoformat(info["window"])
         w = week_of(wd)
         moves.append({"m": info["manager"], "kind": "drop", "player": n, "card": card_of(n),
                       "text": f"{info['manager']} dropped {n}",
-                      "sub": (f"free for week {w} now: anyone may claim him" if w else
-                              f"free from {dmd(wd)}")})
+                      "sub": (f"free for Week {w} now: anyone may claim him" if w else
+                              f"free from {day_text(wd)}")})
     out["moves"] = moves
     out["moves_sub"] = "they apply in the next window" if moves else ""
     # blocked: an IL slot held by a player whose tag no longer allows it
@@ -427,7 +421,7 @@ def window(ctx: dict) -> dict:
         for n in ctx["il_slots"].get(m) or []:
             if not tag_il_eligible(ctx["tags"].get(n), elig):
                 blocked.append({"m": m, "player": n, "card": card_of(n),
-                                "text": (f"{ctx['team_of'].get(m, m)} can't make moves: {n} is in an IL slot "
+                                "text": (f"{m} can't make moves: {n} is in an IL slot "
                                          "without an O, OFS, Q or D tag. Moves open again once he leaves it.")})
     out["blocked"] = blocked
     out["note"] = ("Moves happen once a fantasy week, on its Monday, until five minutes before the last game "

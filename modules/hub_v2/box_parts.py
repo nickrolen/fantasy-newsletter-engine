@@ -27,6 +27,7 @@ from datetime import date
 from typing import Callable, Optional
 
 from .. import box_score as bx, team_stats as ts
+from .text import pct0, pct_signed, day_text         # R4: the hub's formats
 
 MINUS = "−"
 DOT = " · "
@@ -54,16 +55,15 @@ def _int(x: float) -> str:
 
 
 def _pct(made: int, att: int) -> str:
-    return f"{100 * made / att:.1f}%" if att else DASH
+    return pct0(100 * made / att) if att else DASH
 
 
 def _sp(x: float) -> str:
-    return _s1(100 * x) + "%"
+    return pct_signed(100 * x)
 
 
 def day_label(iso: str) -> str:
-    d = date.fromisoformat(iso)
-    return f"{d:%a} {d.month:02d}-{d.day:02d}"
+    return day_text(date.fromisoformat(iso))
 
 
 def _dow(iso: str) -> str:
@@ -79,7 +79,7 @@ def grade_cls(g: Optional[str]) -> str:
 # =============================================================================
 
 def head_text(x: dict, view_key: str, today: Optional[str]) -> str:
-    """The segment's header: "Final", "Through Sat 11-28 · Sunday's games after
+    """The segment's header: "Final", "Through Sat Nov 28 · Sunday's games after
     tonight's run", or a night's own date."""
     if view_key != "week":
         return day_label(view_key) + DOT + "one night"
@@ -114,7 +114,7 @@ def line_tables(x: dict, vw: dict, team_of: dict) -> list:
                     cells.append({"t": DASH, "b": False, "dim": True})
                 else:
                     cells.append({"t": _int(L[d]), "b": L[d] > LO[d], "dim": False})
-            rows.append({"m": m, "name": team_of[m], "cells": cells,
+            rows.append({"m": m, "name": m, "cells": cells,
                          "total": _int(vw["teams"][m]["score"]) if last else ""})
         out.append({"cols": cols, "rows": rows, "total_head": "Tot" if last else "",
                     "title": (f"Days {7 * k + 1}{DASH}{7 * k + len(ch)}" if len(chunks) > 1 else "")})
@@ -133,7 +133,7 @@ def _star(vw: dict, m: str, name: str, card_of: Callable, team_of: dict, label: 
     bits = [f"{g} game{'s' if g != 1 else ''}", _cats_line(st["cats"]), f"{_p1(st['fpts'])} FPTS"]
     if st["pm"] is not None:
         bits.append(f"{_s1(st['pm'])} vs projection")
-    return {"m": m, "label": label, "name": name, "card": card_of(name), "team": team_of[m],
+    return {"m": m, "label": label, "name": name, "card": card_of(name), "team": m,
             "sub": DOT.join(bits), "grade": st["grade"] or "", "gcls": grade_cls(st["grade"])}
 
 
@@ -224,7 +224,7 @@ def won_part(vw: dict, team_of: dict) -> dict:
         d = round(r["diff"], 1)
         lead = "a" if d > 0 else "b" if d < 0 else ""
         rows.append({"key": r["key"], "label": r["label"], "lead": lead,
-                     "text": (f"{team_of[a if d > 0 else b]} +{abs(d):,.1f}" if d else "Level"),
+                     "text": (f"{(a if d > 0 else b)} +{abs(d):,.1f}" if d else "Level"),
                      "counts": count[r["key"]]})
     diff = round(W["diff"], 1)
     if not diff:
@@ -236,7 +236,7 @@ def won_part(vw: dict, team_of: dict) -> dict:
         lost = sum(-sgn * r["diff"] for r in W["rows"] if sgn * r["diff"] < 0)
         top = [r["label"].lower() for r in W["rows"][:2] if sgn * r["diff"] > 0 and r["key"] in
                {g[0] for g in bx.GROUPS}]
-        note = (f"Net: {team_of[lm]} +{abs(diff):,.1f} ({won:,.1f} won, {lost:,.1f} lost)"
+        note = (f"Net: {lm} +{abs(diff):,.1f} ({won:,.1f} won, {lost:,.1f} lost)"
                 + (DOT + "most of it from " + " and ".join(top) if top else "") + ".")
     return {"rows": rows, "note": note}
 
@@ -287,7 +287,7 @@ def abs_part(vw: dict, team_of: dict, card_of: Callable) -> dict:
     rows = []
     for m in (a, b):
         c = vw["teams"][m]["counts"]
-        rows.append({"m": m, "name": team_of[m], "cells": [str(c.missed_games), str(c.starts_lost),
+        rows.append({"m": m, "name": m, "cells": [str(c.missed_games), str(c.starts_lost),
                                                           _int(c.points_lost), str(c.il_games), str(c.dead_starts)],
                      "hot": 2 if c.points_lost > 0 else -1})
     who = []
@@ -308,7 +308,7 @@ def abs_part(vw: dict, team_of: dict, card_of: Callable) -> dict:
                 bits.append(f"{il} IL game{'s' if il != 1 else ''}")
             val, kind = ((f"{MINUS}{abs(c['points']):,.1f}", "r") if c["points"] > 0.05 else
                          ("IL", "m") if il and not n else ("0.0", "m"))
-            who.append({"m": m, "name": p["name"], "card": card_of(p["name"]), "team": team_of[m],
+            who.append({"m": m, "name": p["name"], "card": card_of(p["name"]), "team": m,
                         "sub": DOT.join(bits), "value": val, "kind": kind, "_k": (-c["points"], -n - il, p["name"])})
     who.sort(key=lambda r: r.pop("_k"))
     sw = vw["absence_swing"]
@@ -322,7 +322,7 @@ def abs_part(vw: dict, team_of: dict, card_of: Callable) -> dict:
             note = "Give each side back its points lost and it's about level."
         else:
             verb = "would have won by about" if vw.get("_final") else "would lead by about"
-            note = f"Give each side back its points lost and {team_of[lead]} {verb} {v:,}."
+            note = f"Give each side back its points lost and {lead} {verb} {v:,}."
     return {"rows": rows, "who": who, "note": note}
 
 
@@ -338,7 +338,7 @@ def lineups_part(vw: dict, team_of: dict, card_of: Callable) -> list:
             bl.append({"name": x["bench_player"], "card": card_of(x["bench_player"]),
                        "text": f"({_p1(x['bench_player_fp'])}) on the bench {_dow(x['date'])} with {seat}"})
         sub = ("no blunders" if not bl else f"{len(bl)} blunder{'s' if len(bl) != 1 else ''}")
-        out.append({"m": m, "name": team_of[m], "main": f"{c.bench_games} bench{DOT}{c.blunders} blunder"
+        out.append({"m": m, "name": m, "main": f"{c.bench_games} bench{DOT}{c.blunders} blunder"
                                                          f"{'s' if c.blunders != 1 else ''}{DOT}{c.overflow} overflow",
                     "pts": f"{_int(c.bench_points)} pts", "blunders": bl, "sub": sub})
     return out
@@ -415,7 +415,7 @@ def box_part(vw: dict, m: str, team_of: dict, card_of: Callable) -> dict:
     foot = (f"FG {cats['FGM']:,}-{cats['FGA']:,} ({_pct(cats['FGM'], cats['FGA'])}){DOT}"
             f"FT {cats['FTM']:,}-{cats['FTA']:,} ({_pct(cats['FTM'], cats['FTA'])}){DOT}"
             f"bench {_p1(c.bench_points)} (not in the score)")
-    return {"m": m, "team": team_of[m], "rows": rows, "total": tot, "foot": foot,
+    return {"m": m, "team": m, "rows": rows, "total": tot, "foot": foot,
             "starters": str(len(st))}
 
 
@@ -434,7 +434,7 @@ def view_part(x: dict, vw: Optional[dict], view_key: str, pid: str, *, team_of: 
     out["mvp"] = (None if mvp is None else
                   _star(vw, mvp["manager"], mvp["player"], card_of, team_of, ""))
     others = [m for m in (a, b) if mvp is not None and m != mvp["manager"] and m in vw["pog"]]
-    out["pog"] = [_star(vw, m, vw["pog"][m], card_of, team_of, f"Player of the game, {team_of[m]}")
+    out["pog"] = [_star(vw, m, vw["pog"][m], card_of, team_of, f"Player of the game, {m}")
                   for m in others]
     out["cmp"] = cmp_rows(vw, values)
     out["won"] = won_part(vw, team_of)
@@ -451,7 +451,8 @@ def view_part(x: dict, vw: Optional[dict], view_key: str, pid: str, *, team_of: 
 def matchup_parts(x: dict, mid: str, *, team_of: dict, card_of: Callable, values: dict,
                   today: Optional[str]) -> dict:
     """{"id", "a", "b", "head", "chips": [{"key", "label", "sub", "on"}], "views":
-    {view key: view part}} for one matchup (box_score.week_views' entry)."""
+    {view key: view part}} for one matchup (box_score.week_views' entry).
+    team_of: unused since R4 (rule A.2: the box names managers), kept for the callers."""
     chips = [{"key": "week", "label": "Week", "sub": "", "on": True}]
     off = set(x.get("no_games") or [])          # Nick 12-12: a day with no NBA game is never a night to open
     for d in x["all_days"]:

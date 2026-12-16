@@ -119,19 +119,19 @@ LAYOUT_CSS = """
 .v2-hm-mks{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-2)}
 .lh-mono.v2-hm-fa{background:var(--surface-sunken);color:var(--ink-2)}
 .v2-hm-fp{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700;white-space:nowrap}
-.v2-hm-fp small,.v2-hm-big small{font-family:var(--font-sans);font-size:var(--type-label-size);font-weight:700;color:var(--ink-3);margin-left:var(--space-2)}
+.v2-hm-big small{font-family:var(--font-sans);font-size:var(--type-label-size);font-weight:700;color:var(--ink-3);margin-left:var(--space-2)}
 .v2-hm-swing{display:flex;justify-content:space-between;align-items:center;gap:var(--space-8);min-height:var(--tap-min);padding:0 var(--space-10);background:var(--surface-subtle);border-radius:var(--radius-6);text-decoration:none;color:var(--ink);font-size:var(--type-body-size);font-weight:700}
 .v2-hm-ton{display:flex;flex-direction:column;gap:var(--space-2);border-bottom:var(--hairline) solid var(--line-soft);padding-bottom:var(--space-6)}
 .v2-hm-tlink{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:var(--space-8);min-height:var(--tap-min);text-decoration:none;color:var(--ink)}
 .v2-hm-big{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:700;white-space:nowrap}
 .v2-hm-tags{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center;padding-left:calc(var(--mono-36) + var(--space-8))}
-.v2-hm-word{font-size:var(--type-label-size);font-weight:800;border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);background:var(--dark);color:var(--ink-on-dark)}
-.v2-hm-word--over{background:var(--team-tint);color:var(--team-ink)}
+.v2-hm-word{font-size:var(--type-label-size);font-weight:800;border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);background:var(--surface-sunken);color:var(--ink-2)}
+.v2-hm-word--light{background:var(--status-q-tint);color:var(--status-q)}
 .v2-hm-out{font-size:var(--type-meta-size);font-weight:700;color:var(--down)}
-.v2-hm-win{display:flex;flex-direction:column;gap:var(--space-4);background:var(--dark);color:var(--ink-on-dark);border-radius:var(--radius-9);padding:var(--space-10) var(--space-12)}
+.v2-hm-win{display:flex;flex-direction:column;gap:var(--space-4);background:var(--surface-subtle);color:var(--ink);border-radius:var(--radius-9);padding:var(--space-10) var(--space-12)}
 .v2-hm-win b{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700}
-.v2-hm-win span{font-size:var(--type-meta-size);color:var(--ink-on-dark-2)}
-.v2-hm-win.v2-hm-open{background:var(--up)}
+.v2-hm-win span{font-size:var(--type-meta-size);color:var(--ink-2)}
+.v2-hm-open b{color:var(--up)}
 .v2-hm-adds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-6)}
 .v2-hm-ad{display:flex;flex-direction:column;align-items:center;gap:var(--space-2);background:var(--surface-subtle);border-radius:var(--radius-9);padding:var(--space-6);text-decoration:none;color:var(--ink);min-height:var(--tap-min)}
 .v2-hm-ad b{font-family:var(--font-display);font-size:var(--type-display-row-size)}
@@ -148,6 +148,7 @@ LAYOUT_CSS = """
 .v2-tap{position:relative;cursor:pointer}
 .v2-tap::after{content:"";position:absolute;left:0;right:0;top:50%;height:var(--tap-min);min-width:var(--tap-min);transform:translateY(-50%)}
 button.v2-pl{all:unset;position:relative;cursor:pointer;color:var(--ink);font-weight:var(--type-row-weight);text-decoration:underline dotted var(--axis-strong);text-underline-offset:var(--space-2)}
+a.v2-pl,a.lh-name{color:var(--ink);text-decoration:underline dotted var(--axis-strong);text-underline-offset:var(--space-2)}
 button.lh-name{all:unset;position:relative;cursor:pointer;font-size:var(--type-row-size);font-weight:var(--type-row-weight);display:block;max-width:100%;overflow-wrap:anywhere;white-space:normal;color:var(--ink)}
 .lh-name{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .v2-topbar{background:var(--surface);border-bottom:var(--hairline) solid var(--line);padding:0 var(--space-16);display:flex;align-items:center;justify-content:space-between;gap:var(--space-8)}
@@ -198,7 +199,7 @@ button.v2-nt-n:focus-visible{outline:var(--space-2) solid var(--accent);outline-
 .v2-mc-wlab{display:flex;justify-content:space-between;gap:var(--space-8);margin-top:calc(-1 * var(--space-6));font-size:var(--type-meta-size);font-weight:800}
 .v2-mc-day{text-align:center;margin-top:calc(-1 * var(--space-8));font-size:var(--type-meta-size);font-weight:700;color:var(--ink-3)}
 .v2-mpts{display:flex;flex-direction:column;align-items:flex-end}
-.v2-mcard .lh-mrow__name,.v2-mside .lh-mrow__name{white-space:normal;overflow-wrap:anywhere}
+.lh-mrow__name{white-space:normal;overflow-wrap:anywhere}
 .v2-banked{font-size:var(--type-display-sm-size);font-weight:600}
 .v2-mfoot{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);padding-top:var(--space-10)}
 .v2-note{font-size:var(--type-meta-size);color:var(--ink-2);min-width:0}
@@ -229,7 +230,7 @@ button.v2-nt-n:focus-visible{outline:var(--space-2) solid var(--accent);outline-
 .v2-heat--tot{grid-template-columns:minmax(0,2fr) repeat(var(--n),minmax(0,1fr)) minmax(0,1fr)}
 .v2-heat-h{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-transform:uppercase;letter-spacing:var(--type-label-ls)}
 .v2-heat-h span{text-align:center;display:flex;flex-direction:column}
-.v2-heat-lab{font-size:var(--type-meta-size);font-weight:800;display:flex;align-items:center;gap:var(--space-6);min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.v2-heat-lab{font-size:var(--type-meta-size);font-weight:800;display:flex;align-items:center;gap:var(--space-6);min-width:0;overflow-wrap:anywhere}
 .v2-heat-tot{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:700;text-align:right}
 .v2-heat-rows{display:flex;flex-direction:column;gap:var(--space-4)}
 .lh-heat__cell.v2-s0{background:var(--surface-sunken);color:var(--ink-3)}
@@ -276,11 +277,15 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-pad{padding:var(--space-12) var(--space-14)}
 .v2-fit{display:flex;flex-direction:column;margin:0 var(--space-14) var(--space-8);padding:0 var(--space-10);border-left:var(--space-2) solid var(--status-q)}
 .v2-fit-h{display:flex;align-items:center;gap:var(--space-4);min-height:var(--tap-min)}
-.v2-fit-h .v2-fit-a{display:flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-body-size);font-weight:700;color:var(--ink);text-decoration:none}
+.v2-fit-a{display:inline-flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-body-size);font-weight:700;color:var(--accent);text-decoration:none}
 .v2-fit-x{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-6);font-size:var(--type-meta-size);color:var(--ink-2)}
-.v2-fit-x .v2-fit-a{display:inline-flex;align-items:center;min-height:var(--tap-min);font-weight:700;color:var(--accent)}
+.v2-fit-x .v2-fit-a{font-size:inherit}
 .v2-keep{display:grid;grid-template-columns:var(--space-32) minmax(0,1fr) minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft)}
 .v2-keepv{font-size:var(--type-body-size);font-weight:700;text-align:right}
+.v2-keep--out .lh-bar-h>span{background:var(--seq-2)}
+.v2-keep-cut{display:flex;align-items:center;gap:var(--space-8);font-size:var(--type-label-size);font-weight:700;color:var(--ink-3)}
+.v2-keep-cut::before{content:"";flex:1;border-top:var(--hairline) dashed var(--ink-3)}
+.v2-keep-cut + .v2-keep{border-top:0}
 .v2-move{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);padding-top:var(--space-10);align-items:start}
 .v2-mvp{display:block;font-size:var(--type-body-size);line-height:var(--type-body-lh)}
 .v2-mk{font-weight:800;display:inline-block;min-width:var(--space-14)}
@@ -288,11 +293,16 @@ button.lh-issuebar{width:100%;border:0;border-bottom:var(--hairline) solid var(-
 .v2-hdr-team{display:flex;align-items:center;gap:var(--space-14);padding:var(--space-14) var(--space-16);background:var(--surface);border-bottom:var(--hairline) solid var(--line)}
 .v2-tstat{display:flex;flex-wrap:wrap;align-items:center;column-gap:var(--space-6);margin-top:var(--space-4)}
 .v2-hdr-name{margin:0;font-family:var(--font-display);font-size:var(--type-display-lg-size);line-height:var(--type-display-lg-lh);font-weight:700}
-.v2-kpi-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4)}
+.v2-kpi-head{display:flex;align-items:center;gap:var(--space-4)}
 .lh-kpi .lh-delta,.lh-kpi .lh-kpi__ctx{white-space:normal}
 .v2-readout-h{font-weight:800;color:var(--ink)}
 .v2-issue{position:fixed;inset:0;background:var(--surface);z-index:10;display:flex;flex-direction:column}
 .v2-issue iframe{flex:1;border:0;width:100%}
+.lh-sechead>.lh-info{flex:1;align-items:center}
+.lh-sechead .v2-info-meta{order:1;margin-left:auto;padding-left:var(--space-10)}
+.lh-sechead .lh-meta{text-align:right}
+.v2-dchips,.v2-ts-chips,.v2-lg-chips,.v2-bx-days{scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,var(--ink) 88%,transparent);mask-image:linear-gradient(90deg,var(--ink) 88%,transparent)}
+.v2-dchips::after,.v2-ts-chips::after,.v2-lg-chips::after,.v2-bx-days::after{content:"";flex:none;width:var(--space-32)}
 .v2-foot{padding:var(--space-16);font-size:var(--type-small-size);color:var(--ink-2);text-align:center}
 .v2-forget{all:unset;position:relative;cursor:pointer;color:var(--accent);font-weight:700}
 .v2-ask{position:fixed;left:0;right:0;bottom:var(--tabbar-height);z-index:12;display:flex;justify-content:center;padding:var(--space-16)}
@@ -515,7 +525,10 @@ def _lazy(html: str, vm: dict) -> str:
 
 
 def _topbar(href: str, label: str, age: str) -> str:
-    return (f'<div class="v2-topbar"><a class="lh-back" href="{href}">{BACK}{clean(label)}</a>'
+    """Every detail page's bar (rule A.7): "\u2039 where you came from" and the
+    hub's age. The label is the page's own way out until the script knows the
+    page before it (cameFrom); the button goes back there."""
+    return (f'<div class="v2-topbar"><button type="button" class="lh-back" data-back="{href}">{BACK}{clean(label)}</button>'
             f'<span class="lh-meta">Updated <span class="v2-age">{clean(age)}</span></span></div>')
 
 
@@ -974,14 +987,14 @@ def _ranking(vm: dict, ids: _Ids) -> str:
         d = r["dir"] if r["dir"] in ("up", "down") else "flat"
         # 5d1 s.4: the team (rank, mark, name) opens his page; the right side (the
         # sparkline, the %, the change) opens the title-odds chart with his line highlighted
-        o.append(f'<div class="v2-rankrow {t["cls"]}"><a class="v2-rank-team" href="{t["href"]}">'
+        o.append(f'<div class="v2-rankrow {t["cls"]}"><a class="v2-rank-team" href="{t["href"]}" title="{clean(t["team"])}">'
                  f'<span class="lh-rank__n">{clean(r["rank"])}</span>'
-                 f'{_mono(t, "28")}<span class="v2-minw"><span class="lh-mrow__name v2-name14">{clean(t["team"])}</span>'
+                 f'{_mono(t, "28")}<span class="v2-minw"><span class="lh-mrow__name v2-name14">{clean(t["manager"])}</span>'
                  f'<span class="lh-sub lh-num">{clean(r["record"])} &middot; {clean(r["pf"])} PF'
                  + (f' &middot; {clean(r["status"]["label"])}' if r["status"]["set"] else "")   # V5: once he set one
                  + '</span></span></a>'
                  f'<a class="v2-oddslink v2-rank-odds" href="{t["odds_href"]}" '
-                 f'aria-label="{clean(t["team"])}: title odds {clean(r["odds"])}, on the chart">'
+                 f'aria-label="{clean(t["manager"])}: title odds {clean(r["odds"])}, on the chart">'
                  f'{_spark(r["spark"], r["aria"])}<span class="lh-rank__right lh-num">'
                  f'<span class="lh-dsp v2-dsp-sm">{clean(r["odds"])}</span>'
                  f'<span class="lh-delta lh-delta--{d}">{clean(r["delta"])}</span></span></a></div>')
@@ -1010,13 +1023,13 @@ def _nightly(vm: dict, ids: _Ids) -> str:
         who = (f'<a class="lh-name v2-tap" href="{x["href"]}">{clean(x["name"])}</a>' if x["href"] else
                f'<b>{clean(x["name"])}</b>')
         o.append(f'<div class="v2-hm-best {t["cls"]}">{_mono(t)}<span class="v2-minw">{who}'
-                 f'<span class="lh-sub">{clean(t["team"])}' + (f' &middot; {clean(x["nba"])}' if x["nba"] else "")
+                 f'<span class="lh-sub">{clean(t["manager"] or t["team"])}' + (f' &middot; {clean(x["nba"])}' if x["nba"] else "")
                  + "</span></span>"
                  + '<span class="v2-hm-mks">'
                  + ('<span class="lh-status lh-status--neutral v2-hm-topmk">Top</span>' if x["top"] else "")
                  + ('<span class="lh-status lh-status--neutral v2-hm-bench">Bench</span>' if x.get("bench") else "")
                  + "</span>"
-                 + f'<span class="v2-hm-fp lh-num">{clean(x["fp_text"])}<small>FP</small></span></div>')
+                 + f'<span class="v2-hm-fp lh-num">{clean(x["fp_text"])}</span></div>')
     if n["swings"]:
         o.append(f'<div class="v2-hm-sub"><span>{clean(n["swing_head"])}</span><span></span></div>')
         for sw in n["swings"]:
@@ -1038,7 +1051,7 @@ def _nightly(vm: dict, ids: _Ids) -> str:
                 (f'<a class="v2-pl v2-tap" href="{x["href"]}">{clean(x["last"])}</a>' if x["href"] else clean(x["last"]))
                 for x in r["out"]) + "</span>")
         o.append(f'<div class="v2-hm-ton {tm["cls"]}"><a class="v2-hm-tlink v2-tap" href="{tm["href"]}">{_mono(tm)}'
-                 f'<span class="v2-minw"><span class="lh-mrow__name">{clean(tm["team"])}</span></span>'
+                 f'<span class="v2-minw"><span class="lh-mrow__name">{clean(tm["manager"])}</span></span>'
                  f'<span class="v2-hm-big lh-num">{clean(r["big"])}<small> {clean(r["of"])}</small></span></a>'
                  + (f'<span class="v2-hm-tags">{"".join(tags)}</span>' if tags else "") + "</div>")
     return "".join(o) + "</section>"
@@ -1053,12 +1066,12 @@ def _window(vm: dict, ids: _Ids) -> str:
         return "".join(o) + _cant("Moves window", w) + "</section>"
     o.append(f'<div class="v2-hm-win{" v2-hm-open" if w["open"] else ""}"><b>{clean(w["head"])}</b>'
              + (f'<span>{clean(w["sub"])}</span>' if w["sub"] else "") + "</div>")
-    o.append(f'<div class="v2-hm-sub"><span>Adds left &middot; week {clean(str(w["adds_week"]))}</span>'
+    o.append(f'<div class="v2-hm-sub"><span>Adds left &middot; Week {clean(str(w["adds_week"]))}</span>'
              f'<span>{clean(w["adds_of"])}</span></div><div class="v2-hm-adds">')
     for x in w["adds"]:
         t = x["team"]
         o.append(f'<a class="v2-hm-ad v2-tap {t["cls"]}{" v2-hm-zero" if x["zero"] else ""}" href="{t["href"]}" '
-                 f'aria-label="{clean(t["team"])}: {clean(x["left"])} {clean(w["adds_of"])} adds left">{_mono(t)}'
+                 f'aria-label="{clean(t["manager"])}: {clean(x["left"])} {clean(w["adds_of"])} adds left">{_mono(t)}'
                  f'<b class="lh-num">{clean(x["left"])}</b><span>left</span></a>')
     o.append("</div>")
     if w["moves"]:
@@ -1119,9 +1132,9 @@ def _fit(f, ids: _Ids) -> str:
         return ""
     x = f["fix"]
     return (f'<div class="v2-fit" data-fit-line><div class="v2-fit-h"><a class="v2-fit-a" href="{clean(f["href"])}">'
-            f'{clean(f["line"])}</a>{_info(ids, "pos_fit")}</div>'
+            f'{clean(f["line"])}&nbsp;&rsaquo;</a>{_info(ids, "pos_fit")}</div>'
             f'<div class="v2-fit-x"><span>{clean(x["text"])}.</span>'
-            f'<a class="v2-fit-a" href="{clean(x["href"])}">{clean(x["link"])}</a></div></div>')
+            f'<a class="v2-fit-a" href="{clean(x["href"])}">{clean(x["link"])}&nbsp;&rsaquo;</a></div></div>')
 
 
 def _roster(tp: dict, ids: _Ids) -> str:
@@ -1186,13 +1199,24 @@ def _keepers(tp: dict, ids: _Ids) -> str:
     t = tp["team"]
     o = ['<section class="lh-card v2-gap8" data-section="keepers"><div class="lh-sechead">'
          f'<h2 class="lh-eyebrow">Likely keepers</h2>{_info(ids, "keep", "Top " + tp["keep_line"] + " by keep chance")}</div>']
-    for k in tp["keepers"]:
-        o.append(f'<div class="v2-keep {t["cls"]}"><span class="lh-rank__n">{clean(k["rank"])}</span>'
+    o.append(_keep_bars(tp["keepers"], tp) + "</section>")
+    return "".join(o)
+
+
+def _keep_bars(rows: list, tp: dict) -> str:
+    """Keepers are bars with the cut line everywhere (rule A.13; Front
+    office's drawing): each player's keep chance in keep order, the line after
+    the last one who is kept."""
+    o = []
+    for k in rows:
+        o.append(f'<div class="v2-keep {tp["team"]["cls"]}{" v2-keep--out" if k["out"] else ""}">'
+                 f'<span class="lh-rank__n">{clean(k["rank"])}</span>'
                  f'<span class="v2-minw">{_pl(k["name"], k["card"])}<span class="lh-sub">{clean(k["meta"])}</span></span>'
                  f'<span class="lh-bar-h" role="img" aria-label="Keep chance {clean(k["keep"])}">'
                  f'<span style="width:{clean(k["w"])}"></span></span>'
                  f'<span class="lh-num v2-keepv">{clean(k["keep"])}</span></div>')
-    o.append("</section>")
+        if k["cut"]:
+            o.append(f'<div class="v2-keep-cut">{clean(tp["keep_cut"])}</div>')
     return "".join(o)
 
 
@@ -1245,7 +1269,7 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
         o.append('<p class="v2-p">No moves this season.</p>')
     for mv in tp["moves"]:
         o.append('<div class="lh-divider v2-move"><div class="v2-minw">'
-                 f'<span class="lh-sub">{clean(mv["week"])} &middot; {clean(mv["day"])} {clean(mv["date"])} &middot; '
+                 f'<span class="lh-sub">{clean(mv["week"])} &middot; {clean(mv["when"])} &middot; '
                  f'{clean(mv["time"])}</span>'
                  + "".join(f'<span class="v2-mvp"><span class="v2-mk v2-mk--{clean(x["kind"])}">{clean(x["marker"])}</span>'
                            f'{_segs(x["segs"]) if x.get("segs") else clean(x["text"])}</span>' for x in mv["parts"])
@@ -1253,17 +1277,11 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
                  + f'</div><span class="lh-status lh-status--neutral">{clean(mv["state"])}</span></div>')
     o.append("</section></div>")
     # keepers
-    o.append('<div class="v2-pane" data-pane-of="keepers" hidden><section class="lh-card lh-card--flush">'
-             f'<div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">Keep chance</h2>{_info(ids, "keep")}</div>'
-             '<table class="lh-table"><thead><tr>'
-             + "".join(f'<th>{colh_btn("keepers", k, lab)}</th>' for k, lab in (("player", "Player"), ("keep", "Keep"),
-                                                                                 ("rank", "Rank")))
-             + '</tr></thead><tbody>')
-    for kk in tp["keep_all"]:
-        o.append(f'<tr{" class=" + chr(34) + "lh-inactive" + chr(34) if kk["in_il"] else ""}><td>'
-                 f'{_pl(kk["name"], kk["card"], "lh-name v2-tap")}<span class="lh-sub">{clean(kk["meta"])}</span></td>'
-                 f'<td>{clean(kk["keep"])}</td><td>{clean(kk["rank"])}</td></tr>')
-    o.append('</tbody></table></section></div>')                        # HC1 T16: in the keep InfoTip
+    # R4 (rule A.13): bars with the cut line, the drawing Roster's Likely keepers and Front office use;
+    # the old table's column definitions are in the InfoTip
+    o.append('<div class="v2-pane" data-pane-of="keepers" hidden><section class="lh-card v2-gap8" data-section="keep-all">'
+             f'<div class="lh-sechead"><h2 class="lh-eyebrow">Keep chance</h2>{_info(ids, "keep_all")}</div>'
+             + _keep_bars(tp["keep_all"], tp) + '</section></div>')
     # stats (TS2): the frame's ref (published) or template (preview), opened on the tab's first show
     o.append(pst.pane(tp, vm["mode"]))
     o.append("</div></section>")
@@ -1303,7 +1321,7 @@ def _matchup_page(mu: dict, vm: dict, ids: _Ids) -> str:
     o.append("</section></div>")
     # win %
     o.append('<div class="v2-pane" data-pane-of="win" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
-             f'<h2 class="lh-eyebrow">Win chance this week</h2>{_info(ids, "win", a["team"]["team"])}</div>'
+             f'<h2 class="lh-eyebrow">Win chance this week</h2>{_info(ids, "win", a["team"]["manager"])}</div>'
              + _chart(mu["win"], ids.next("ch")) + "</section></div>")
     # game flow
     o.append('<div class="v2-pane" data-pane-of="flow" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
@@ -1349,7 +1367,7 @@ def _final_win(lc: dict, ids: _Ids, first: bool) -> str:
     a = lc["sides"][0]
     o = [f'<div class="v2-pane" data-pane-of="win"{"" if first else " hidden"}><section class="lh-card v2-gap8">'
          f'<div class="lh-sechead"><h2 class="lh-eyebrow">Win chance through the week</h2>'
-         f'{_info(ids, "win", a["team"]["team"])}</div>']
+         f'{_info(ids, "win", a["team"]["manager"])}</div>']
     o.append(_chart(lc["win"], ids.next("ch")) if lc["win"] is not None else f'<p class="v2-p">{clean(lc["win_note"])}</p>')
     o.append("</section></div>")
     return "".join(o)
@@ -1386,17 +1404,17 @@ def _past_page(lc: dict, vm: dict, ids) -> str:
     return "".join(o)
 
 
-def _last_week(lw: dict, heading: str = "Last week") -> str:
+def _last_week(lw: dict, ids, heading: str = "Last week", tipkey: str = "last_week") -> str:
     """Matchups' Last week (4b decision 11): final scores and how the closing
     line did; each opens the matchup as it stood at the end. BX1: the week
     picker's earlier weeks are drawn the same way, headed "Final scores"."""
     o = ['<section class="v2-sec" data-section="last"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">{clean(heading)}</h2>'
+         f'<h2 class="lh-eyebrow">{clean(heading)}</h2>{_info(ids, tipkey)}'
          f'<span class="lh-meta lh-meta--canvas">{clean(lw["title"])}</span></div>']
     # R1 (rule B.2): the live card's shape (final_mcard); the result and the closing line's
     # verdict live in the card's tiles and the page's Summary and Lines
     o += [final_mcard(lc, i) for i, lc in enumerate(lw["cards"])]
-    o.append(f'<span class="lh-sub">{clean(lw["note"])}</span></section>')
+    o.append("</section>")                           # R4 (rule A.6): the caption is the InfoTip's
     return "".join(o)
 
 
@@ -1551,9 +1569,9 @@ def render(vm: dict, *, cards: dict = None) -> str:
              + _info(ids, "games_grid", "starts per week") + '</div>'
              + _heat(g["rows"], g["cols"], total=bool(g.get("idle_label")), total_head=g.get("idle_label"),
                      label_of=lambda r: f'<a class="v2-heat-a v2-tap {r["team"]["cls"]}" href="{r["team"]["href"]}">'
-                                        f'<span class="lh-swatch"></span>{clean(r["team"]["team"])}</a>')
+                                        f'<span class="lh-swatch"></span>{clean(r["team"]["manager"])}</a>')
              + '</section>'
-             + (_last_week(vm["last"]) if vm["last"] else "")
+             + (_last_week(vm["last"], ids) if vm["last"] else "")
              # 5e (Nick's note 1): Next week at the bottom: This week, the grid, Last week, then Next week
              + (ps.next_week(vm["next_week"], {t["manager"]: t for t in vm["teams"]}, _mono,
                              _info(ids, "next_week")) if vm["next_week"] else "")
@@ -1600,15 +1618,17 @@ def render(vm: dict, *, cards: dict = None) -> str:
                  + "".join(f'<a class="lh-link" href="{clean(x["href"])}">{clean(x["t"])} on the current hub &rsaquo;</a>'
                            for x in ph["links"]) + "</section></div></section>")
     o.append("</main>")
-    o.append(f'<footer class="v2-foot">{clean(vm["footer"])}'
-             + (' &middot; <button type="button" class="v2-forget v2-tap" id="forget" aria-haspopup="dialog" '
+    # R4 (rule A.6): the engine's line is League > Archive's alone
+    o.append('<footer class="v2-foot">'
+             + ('<button type="button" class="v2-forget v2-tap" id="forget" aria-haspopup="dialog" '
                 'aria-controls="forget-ask">Forget this phone</button>'
-                if vm["mode"] == "publish" else " &middot; local preview, not published") + "</footer>")
+                if vm["mode"] == "publish" else "Local preview, not published") + "</footer>")
     if vm["mode"] == "publish":
         # 5c (Nick, 11-20): Forget asks first, in the page (no browser confirm())
         o.append(FORGET_ASK)
     o.append('<div class="v2-issue" id="issue-view" hidden><div class="v2-topbar"><button type="button" class="lh-back" '
-             f'id="issue-close">{BACK}Back to the hub</button></div><iframe id="issue-frame" title="Newsletter"></iframe></div>')
+             f'id="issue-close">{BACK}Archive</button><span class="lh-meta">Updated <span class="v2-age">{clean(vm["age"])}'
+             '</span></span></div><iframe id="issue-frame" title="Newsletter"></iframe></div>')
     o.append("</div>")
     if vm["mode"] == "preview":                    # 4c4: History's chips, plaintext, this machine only
         o.append(pl.templates(vm["league"], _mono))
@@ -1851,6 +1871,19 @@ function legacy(){                // 5a: the current hub's #v-... links land on 
     if(sg==='matchup'){seen['lastmu']=pn;}}
   try{history.replaceState(null,'','#/'+to);}catch(e){location.hash='#/'+to;}
 }
+// R4 (rule A.7): a detail page's back button says where it goes: the screen before it, kept with the
+// history entry (so it is still right after a back). HERE: the screen showing, as the tab bar names it
+// (a manager's page: his name).
+var HERE='Home',FROM='';
+function cameFrom(scr,parts){
+  var s=history.state,b=scr.querySelector('.v2-topbar [data-back]'),mg=parts[0]==='manager';
+  var a=document.querySelector('.lh-tabbar a[data-tab="'+parts[0]+'"] span');
+  var n=mg?decodeURIComponent(parts[1]||''):a?a.textContent:HERE;
+  if(!s||!s.from){s={from:depth>0?(mg&&n===HERE?FROM:HERE):''};try{history.replaceState(s,'');}catch(e){}}
+  if(b&&depth>0&&s.from){b.lastChild.nodeValue=s.from;}
+  HERE=n;FROM=s.from;
+  age();                                        // a lazy page's bar was written when the hub was built
+}
 function route(){
   legacy();
   closeTips(null);
@@ -1900,7 +1933,7 @@ function route(){
   var ts=document.querySelectorAll('.lh-tabbar a');
   for(var t=0;t<ts.length;t++){if(ts[t].getAttribute('data-tab')===tab){ts[t].setAttribute('aria-current','page');}
     else{ts[t].removeAttribute('aria-current');}}
-  hideTip();
+  hideTip();cameFrom(target,r.split('/'));
   if(lazyScreen(target)){window.scrollTo(0,0);return;}
   if(seen['dgroup']){dgroup(seen['dgroup']);}
   var segs=target.querySelectorAll('.lh-seg[data-seg]');
@@ -1935,10 +1968,14 @@ function age(){
   var dot=document.getElementById('fresh-dot');if(dot){dot.hidden=(ms>=lim);}
 }
 age();setInterval(age,60000);
+// R4 (rule A.12): the chosen pill of a scrolling row is never under its right-edge fade
+function mid(b){var r=b.parentNode;
+  if(r.scrollWidth>r.clientWidth){r.scrollLeft=b.offsetLeft-r.offsetLeft-(r.clientWidth-b.offsetWidth)/2;}}
 function pick(seg,key){
   if(!seg.querySelector('button[data-pane="'+key+'"]')){return;}   // BX1: a pane this screen lacks
   var bs=seg.querySelectorAll('button');
-  for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-selected',String(bs[i].getAttribute('data-pane')===key));}
+  for(var i=0;i<bs.length;i++){var on=bs[i].getAttribute('data-pane')===key;bs[i].setAttribute('aria-selected',String(on));
+    if(on){mid(bs[i]);}}
   var root=seg.parentNode,ps=root.querySelectorAll(':scope > [data-pane-of]');
   for(var j=0;j<ps.length;j++){ps[j].hidden=(ps[j].getAttribute('data-pane-of')!==key);}
 }
@@ -2117,13 +2154,11 @@ function showCard(key){
   var cur=body.querySelector('[data-card-key]');
   if(cur&&cur.getAttribute('data-card-key')===key){return;}
   shownKey=key;
-  var cmp=document.getElementById('card-cmp');if(cmp){cmp.hidden=true;}
   var wait=document.createElement('p');wait.className='v2-card-load';wait.textContent='Opening the card\u2026';
   body.textContent='';body.appendChild(wait);
   cardOf(key).then(function(c){
     if(shownKey!==key){return;}
     body.innerHTML=c.html;                         // the engine's HTML: every string through clean()
-    if(cmp){cmp.href='#/players/compare/'+key;cmp.hidden=false;}   // PC1: Compare, in the top bar
     var seg=body.querySelector('.lh-seg[data-seg]');if(seg&&seen.card){pick(seg,seen.card);}
     photoOf(c,key).then(function(u){putPhoto(body.querySelector('[data-photo-slot]'),u);},function(){});
   },function(err){if(shownKey===key){cardMessage(body,err);}});
@@ -2190,9 +2225,6 @@ function cmpReady(fn){
       var rs=document.getElementById('cmp-rows');if(rs){rs.innerHTML=m;}});
 }
 function mk(tag,cls,text){var e=document.createElement(tag);if(cls){e.className=cls;}if(text!==undefined){e.textContent=text;}return e;}
-var RING='<svg width="56" height="56" viewBox="0 0 56 56" role="img"><circle class="lh-ring__track" cx="28" cy="28" r="22" '+
-  'fill="none" stroke-width="5"/><circle class="lh-ring__arc" cx="28" cy="28" r="22" fill="none" stroke-width="5" '+
-  'stroke-linecap="round" transform="rotate(-90 28 28)"/></svg><div class="lh-ring__inner"><span class="lh-ring__value"></span></div>';
 function cmpSide(p,key,right){
   var s=mk('div','v2-cmp-side'+(right?' v2-right':''));
   var hs=mk('div','lh-headshot v2-hs v2-hs-cmp');hs.appendChild(mk('span','v2-ini',p.ini));s.appendChild(hs);
@@ -2201,11 +2233,9 @@ function cmpSide(p,key,right){
   var chip=mk('span',p.cls?('lh-chip v2-mini '+p.cls):'lh-chip lh-chip--fa v2-mini');
   if(p.cls){chip.appendChild(mk('span','lh-swatch'));}
   chip.appendChild(document.createTextNode(p.chip));s.appendChild(chip);
-  if(p.ring){
-    var ring=mk('div','lh-ring v2-ring-sm '+p.cls);ring.innerHTML=RING;
-    ring.querySelector('svg').setAttribute('aria-label','Overall rating '+p.ovr+' of 99');
-    ring.querySelector('.lh-ring__arc').setAttribute('stroke-dasharray',p.ring);
-    ring.querySelector('.lh-ring__value').textContent=p.ovr;s.appendChild(ring);
+  if(p.ovr!=='\u2014'){
+    var tile=mk('div','lh-kpi lh-kpi--nested v2-cmp-ovr');tile.appendChild(mk('span','lh-label','OVR'));
+    tile.appendChild(mk('span','lh-kpi__value',p.ovr));s.appendChild(tile);      // R4a (rule A.9): the tile, no ring
     if(p.prov){s.appendChild(mk('span','v2-prov','Prov.'));}
   }else{s.appendChild(mk('span','lh-sub',p.fa?'Free agent: no OVR':'No OVR on this run'));}
   if(p.arch){var a=mk('span','v2-chiprow');a.appendChild(mk('span','v2-arch-h',p.arch));
@@ -2289,7 +2319,7 @@ function askForget(on){
   var a=document.getElementById('forget-ask');if(!a){return;}
   a.hidden=!on;var f=document.getElementById(on?'forget-no':'forget');if(f){f.focus();}
 }
-function openFrame(url){document.getElementById('issue-frame').src=url;document.getElementById('issue-view').hidden=false;}
+function openFrame(url){document.getElementById('issue-close').lastChild.nodeValue=HERE==='League'?'Archive':HERE;document.getElementById('issue-frame').src=url;document.getElementById('issue-view').hidden=false;}
 document.addEventListener('click',function(e){
   var t=e.target.closest('[data-tip-h]');
   if(t){ptrFocus=false;if(tipFor===t){hideTip();}else{showTip(t);}return;}

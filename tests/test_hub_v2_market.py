@@ -135,7 +135,7 @@ def test_stash_and_block_come_from_the_payload_and_nothing_says_what_they_want()
     p = synth_payload()
     h = render(p)
     st = _pane(h, "stash")
-    assert "Stash Guy" in st and "O \u00b7 back 01-13" in visible_text(st) and "Open IL slots now: Dana 1." in st
+    assert "Stash Guy" in st and "O \u00b7 back Jan 13" in visible_text(st) and "Open IL slots now: Dana 1." in st
     bl = _pane(h, "block")
     assert "On the block:" in visible_text(bl) and "Jordan Bench" in bl and "Selling" in bl
     assert "want" not in visible_text(bl).lower()                     # 4b decision 6: no "what they want"
@@ -165,7 +165,7 @@ def _moves_payload():
 def test_the_moves_are_newest_first_with_markers_and_their_teams_for_the_chips():
     p = _moves_payload()
     items = p["v2"]["market"]["moves"]["items"]
-    assert [x["when"] for x in items] == ["Tue 12-01", "Mon 11-30", "Fri 11-27"]
+    assert [x["when"] for x in items] == ["Tue Dec 1", "Mon Nov 30", "Fri Nov 27"]
     assert [x["marker"] for x in items] == ["\u21c4", "+", "+"]
     assert items[0]["ms"] == ["Tyler", "Jordan"] and items[1]["ms"] == ["Marcus"]
     mv = _pane(render(p), "moves")

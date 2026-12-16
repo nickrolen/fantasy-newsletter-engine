@@ -360,7 +360,7 @@ def _tile_is_the_charts_latest_point(inp: dict, cards: dict):
         if inp["power"].get("kind", "title") != "title":
             continue                                  # from week 15 the tile is playoff or Cup odds; the chart is title odds
         v = float(last["title_odds"][m])
-        assert tile["v"] == f"{v:.1f}%", m
+        assert tile["v"] == f"{v:.0f}%", m
         assert f"{m} {tile['v']}" in season["chart"]["hits"][-1]["body"].split(" \u00b7 "), m
         assert next(e["t"] for e in season["chart"]["ends"] if e["m"] == m) == f"{m} {v:.0f}%"
 
@@ -386,8 +386,8 @@ def test_the_overview_tile_is_the_charts_latest_point_on_the_synthetic_league():
     cards = MG.build(old, L.week_results(old), LF.manager_extra())["cards"]
     with pytest.raises(AssertionError):
         _tile_is_the_charts_latest_point(old, cards)
-    assert cards["Marcus"]["overview"]["season"]["kpis"][0]["v"] == "40.0%"
-    assert "Marcus 70.0%" in cards["Marcus"]["overview"]["season"]["chart"]["hits"][-1]["body"]
+    assert cards["Marcus"]["overview"]["season"]["kpis"][0]["v"] == "40%"
+    assert "Marcus 70%" in cards["Marcus"]["overview"]["season"]["chart"]["hits"][-1]["body"]
 
 
 @pytest.mark.slow

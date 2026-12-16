@@ -5,8 +5,9 @@ redrawing it) and Team > Schedule's "Day by day" (one week's pane). page.py's
 rules carry over: every printed value is an engine string through clean();
 no arithmetic; no hex and no px in the CSS.
 
-    grid_html(weeks, key, *, legend)  the weeks, their cells (a tap opens the
-                                      day's detail under the grid) and the legend
+    grid_html(weeks, key, *, move)    the weeks, their cells (a tap opens the
+                                      day's detail under the grid). R4 (rule A.6): its legend is the
+                                      card's InfoTip (infotips "advice_grid"), not standing text
 """
 
 from __future__ import annotations
@@ -30,8 +31,8 @@ button.gd-c{all:unset;box-sizing:border-box;display:flex;flex-direction:column;a
 .gd-c.gd-light{background:var(--status-q-tint)}
 .gd-c.gd-over{background:var(--surface-sunken)}
 .gd-c.gd-off{background:transparent;border-style:dashed}
-.gd-c.gd-hole{border-color:var(--status-q);box-shadow:inset 0 0 0 var(--hairline) var(--status-q)}
-.gd-c.gd-hole em{color:var(--status-q)}
+.gd-c.gd-hole{border-color:var(--ink-2);box-shadow:inset 0 0 0 var(--hairline) var(--ink-2)}
+.gd-c.gd-hole em{color:var(--ink-2)}
 .gd-c.gd-mup{border-color:var(--up);box-shadow:inset 0 0 0 var(--hairline) var(--up)}
 .gd-c.gd-mdn{border-color:var(--down);box-shadow:inset 0 0 0 var(--hairline) var(--down)}
 .gd-c.gd-mbn{border-color:var(--accent);box-shadow:inset 0 0 0 var(--hairline) var(--accent)}
@@ -39,13 +40,6 @@ button.gd-c{all:unset;box-sizing:border-box;display:flex;flex-direction:column;a
 .gd-c[aria-pressed="true"]{outline:var(--space-2) solid var(--ink);outline-offset:calc(-1 * var(--space-2))}
 .gd-c .gd-b{display:inline-block;min-width:var(--space-12);border-radius:var(--radius-3);background:var(--accent);color:var(--ink-on-dark);font-size:var(--type-small-size);font-weight:800;line-height:1.3;margin-top:var(--space-2)}
 .gd-c .gd-b[hidden]{display:none}
-.gd-leg{display:flex;flex-wrap:wrap;gap:var(--space-10);font-size:var(--type-small-size);color:var(--ink-2);margin-top:var(--space-6)}
-.gd-leg i{display:inline-block;width:var(--space-10);height:var(--space-10);border-radius:var(--radius-3);margin-right:var(--space-4);vertical-align:middle;border:var(--hairline) solid var(--line)}
-.gd-leg .gd-k-light{background:var(--status-q-tint)} .gd-leg .gd-k-over{background:var(--surface-sunken)}
-.gd-leg .gd-k-hole{border-color:var(--status-q);box-shadow:inset 0 0 0 var(--hairline) var(--status-q)}
-.gd-leg .gd-k-up{border-color:var(--up);box-shadow:inset 0 0 0 var(--hairline) var(--up)}
-.gd-leg .gd-k-dn{border-color:var(--down);box-shadow:inset 0 0 0 var(--hairline) var(--down)}
-.gd-leg .gd-k-bn{border-color:var(--accent);box-shadow:inset 0 0 0 var(--hairline) var(--accent)}
 .gd-dd{background:var(--surface-subtle);border-radius:var(--radius-6);padding:var(--space-10);font-size:var(--type-body-size);margin-top:var(--space-6)}
 .gd-dd h4{margin:0 0 var(--space-4);font-size:var(--type-body-size)}
 .gd-dd p{margin:var(--space-2) 0;color:var(--ink-2)}
@@ -69,14 +63,7 @@ document.addEventListener('click',function(e){
 });
 """
 
-LEGEND_BASE = ('<div class="gd-leg"><span><i class="gd-k-light"></i>light (4 or fewer play)</span>'
-               '<span><i class="gd-k-over"></i>+2: two more with a game, on the bench</span>'
-               '<span><i class="gd-k-hole"></i>a seat empty (positions)</span></div>')
-# BN1 (Nick, 12-04; mock v4): the with-the-move grid's one line, the three borders
-LEGEND_MOVE = ('<div class="gd-leg"><span><i class="gd-k-up"></i>start gained</span>'
-               '<span><i class="gd-k-dn"></i>start lost</span>'
-               '<span><i class="gd-k-bn"></i>bench changed</span></div>')
-DOW1 = ("M", "T", "W", "T", "F", "S", "S")
+DOW1 = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")        # over each day's number (rule A.10)
 
 
 def _cls(c: dict) -> str:
@@ -116,7 +103,7 @@ def _dd(c: dict) -> str:
                       for a, n, t in dd["lines"]) + "</div>")
 
 
-def grid_html(weeks: list, key: str, *, legend: str = "base", attrs: str = "") -> str:
+def grid_html(weeks: list, key: str, *, move: bool = False, attrs: str = "") -> str:
     """The weeks (grid.week_view's, or moved_view's "weeks"), one block of
     seven columns per week (a 14-day week is two rows), each day a button;
     every day's detail after the grid (one open at a time)."""
@@ -130,11 +117,10 @@ def grid_html(weeks: list, key: str, *, legend: str = "base", attrs: str = "") -
                  + "".join(f'<span class="gd-dh">{d}</span>' for d in DOW1)
                  + '<span aria-hidden="true"></span>' * int(w.get("lead") or 0)
                  + "".join(_cell(c) for c in w["cells"]) + "</div>")
-    o.append({"base": LEGEND_BASE, "move": LEGEND_MOVE}.get(legend, ""))
     for w in weeks:
         for c in w["cells"]:
             o.append(_dd(c))
-    if legend == "move":
+    if move:                                      # a day whose detail is the base grid's own opens here
         o.append('<div class="gd-dd" data-gdd-x hidden></div>')
     o.append("</div>")
     return "".join(o)

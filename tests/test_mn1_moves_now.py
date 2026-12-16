@@ -251,15 +251,18 @@ def test_no_adds_text_comes_from_the_calendar():
 
 
 def test_out_of_adds_the_page_shows_the_line_and_the_il_decisions_still_show():
+    from modules.hub_v2.text import hub_words
+    shown = hub_words(NO_ADDS_LINE)                                          # R4a: the hub's date form
+    assert shown.endswith("Mon Dec 14’s window")
     tv = _ar1_view()["teams"]["Jordan"]
     for p in tv["panes"].values():
-        assert p["stop"] == NO_ADDS_LINE and not p["rows"] and not p.get("packs")
+        assert p["stop"] == shown and not p["rows"] and not p.get("packs")
 
     def act(adv):
         adv["managers"]["Jordan"]["activation"] = {"back": [], "drops": [], "text": "Activate Some Returner from IL."}
     tv = _ar1_view(act)["teams"]["Jordan"]
     for p in tv["panes"].values():                                          # the activation uses no add
-        assert p["pre"] == "First: Activate Some Returner from IL." and p["stop"] == NO_ADDS_LINE
+        assert p["pre"] == "First: Activate Some Returner from IL." and p["stop"] == shown
 
     def hold(adv):
         m = adv["managers"]["Jordan"]

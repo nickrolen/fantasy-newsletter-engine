@@ -20,6 +20,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from .text import hub_words
+
 TABS = [("home", "Home"), ("matchups", "Matchups"), ("teams", "My team"), ("players", "Players"),   # R2a: My team
         ("market", "Market"), ("league", "League")]
 PLACEHOLDER = "Coming in the new hub."
@@ -30,7 +32,7 @@ CURRENT_LINKS = {
 
 # chart frames (viewBox units; the design's 356-wide phone chart)
 W, H = 356, 190
-X0, X1 = 36, 272            # the plot; end labels ("GC 1,612 exp.") to the right of X1
+X0, X1 = 36, 272            # the plot; end labels ("Marcus 1,612") to the right of X1
 Y0, Y1 = 12, 160
 SPARK_W, SPARK_H, SPARK_PAD = 64, 24, 3
 
@@ -41,14 +43,14 @@ class ViewError(RuntimeError):
 
 def team_status_view(payload: dict, m: str) -> dict:
     """V5 (claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md): a team's status for the page: {"key", "label", "set",
-    "chip" ("Rebuild \u00b7 set 12-10", or "Balanced (not set)"), "tip" (what it does to Advice, the config's
+    "chip" ("Rebuild \u00b7 set Dec 10", or "Balanced (not set)"), "tip" (what it does to Advice, the config's
     words)}. A payload without it predates V5: rebuild it."""
     ts = payload.get("team_status")
     if not isinstance(ts, dict) or m not in (ts.get("teams") or {}):
         raise ViewError("the payload predates V5 (no team status): rebuild it with this engine "
                         "(python scripts/build_hub_state.py)")
     t = ts["teams"][m]
-    chip = f"{t['label']} \u00b7 set {t['day']}" if t["set"] else t["label"]
+    chip = f"{t['label']} \u00b7 " + hub_words(f"set {t['day']}") if t["set"] else t["label"]
     return {"key": t["status"], "label": t["label"], "set": bool(t["set"]), "chip": chip,
             "tip": f"{m} sets it himself in his GM chat; it's shown to everyone. {ts['advice'][t['status']]}"}
 
@@ -81,6 +83,26 @@ def spark(values: List[float], vmax: float) -> dict:
     ys = [SPARK_H - SPARK_PAD - (SPARK_H - 2 * SPARK_PAD) * (v / vmax) for v in values]
     return {"points": " ".join(f"{_f(x)},{_f(y)}" for x, y in zip(xs, ys)),
             "cx": _f(xs[-1]), "cy": _f(ys[-1]), "w": str(SPARK_W), "h": str(SPARK_H)}
+
+
+def week_axis(ticks: List[tuple]) -> List[tuple]:
+    """R4 (rule A.10: never "W8"): a chart's week ticks, [(x, week)] -> [(x,
+    text)]: "Wk 8" on each when there's room, else "Wk 1" on the first and the
+    number alone after it, a tick that would touch the one before left out
+    (layout only)."""
+    if not ticks:
+        return []
+    gaps = [b[0] - a[0] for a, b in zip(ticks, ticks[1:])]
+    if not gaps or min(gaps) >= 30:
+        return [(x, f"Wk {w}") for x, w in ticks]
+    out, end = [], -1e9
+    for i, (x, w) in enumerate(ticks):
+        t = f"Wk {w}" if i == 0 else str(w)
+        if x < end:
+            continue
+        out.append((x, t))
+        end = x + 6 * len(t) + 3
+    return out
 
 
 def _strips(xs: List[float]) -> List[tuple]:
@@ -126,7 +148,7 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
             "nights": c.get("nights") or [], "timeline": c.get("timeline") or [],
             "sides": sides, "result": c["result"], "line": c["line"], "verdict": c["verdict"],
             "bar_a": c["win_a"],
-            "bar_aria": f"Final: {teams[a]['team']} {c['score_a']}, {teams[b]['team']} {c['score_b']}",
+            "bar_aria": f"Final: {a} {c['score_a']}, {b} {c['score_b']}",
             "title": f"{teams[a]['team']} vs {teams[b]['team']}", "sub": sub,
             "paras": paras, "win": win_chart(c["win"], a, b, teams) if c.get("win") is not None else None,
             "win_note": c.get("win_note") or "", "flow": flow_chart(c["flow"], a, b, teams),
@@ -193,13 +215,13 @@ def win_chart(win: dict, a: str, b: str, teams: dict) -> dict:
     last = pts[-1]
     ya, yb = _spread([Y(last["a"]), Y(last["b"])])
     out["ends"] = [{"cls": team_cls(teams[a]["slot"]), "x": _f(xs[-1] + 6), "y": _f(ya + 4),
-                    "t": f"{teams[a]['mono']} {last['ta']}"},
+                    "t": f"{a} {last['ta']}"},
                    {"cls": team_cls(teams[b]["slot"]), "x": _f(xs[-1] + 6), "y": _f(yb + 4),
-                    "t": f"{teams[b]['mono']} {last['tb']}"}]
+                    "t": f"{b} {last['tb']}"}]
     out["dot"] = {"cls": team_cls(teams[a]["slot"]), "cx": _f(xs[-1]), "cy": _f(ys[-1])}
     for (lo, hi), p, x, y in zip(_strips(xs), pts, xs, ys):
         head = p["when"] + (f" \u00b7 {p['cause']}" if p["cause"] else "")
-        body = f"{teams[a]['team']} {p['ta']}, {teams[b]['team']} {p['tb']}"
+        body = f"{a} {p['ta']}, {b} {p['tb']}"
         out["hits"].append({"x": _f(lo), "y": _f(Y0 - 6), "w": _f(hi - lo), "h": _f(Y1 - Y0 + 12),
                             "cx": _f(x), "cy": _f(y), "head": head, "body": body,
                             "label": f"{head}: {body}"})
@@ -239,7 +261,7 @@ def flow_chart(flow: dict, a: str, b: str, teams: dict) -> dict:
     end_x = X(n)
     for m, y in zip((a, b), ys):
         s = flow["series"][m]
-        ends.append({"cls": team_cls(teams[m]["slot"]), "x": _f(end_x + 6), "y": _f(y + 4), "t": s["label"]})
+        ends.append({"cls": team_cls(teams[m]["slot"]), "x": _f(end_x + 6), "y": _f(y + 4), "t": s["label"]})          # no "exp.": dashed = projected (the card's meta), and the tap says it
     xs = [X(i + 1) for i in range(n)]
     hits = []
     for i, ((lo, hi), tip) in enumerate(zip(_strips_days(n, X), flow["tips"])):
@@ -342,7 +364,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "id": mv["id"], "route": f"matchups/{mv['id']}", "href": f"#/matchups/{mv['id']}",
             "mgrs": f"{a}|{b}", "nights": mv["nights"], "timeline": mv["timeline"],
             "sides": sides, "bar_a": c["bar_a"],
-            "bar_aria": f"Win chance: {c['a']['team']} {c['a']['win']}, {c['b']['team']} {c['b']['win']}",
+            "bar_aria": f"Win chance: {mv['wlab']['a']}, {mv['wlab']['b']}",
             "spread": c["spread"], "total": c["total"], "moneyline": c["moneyline"],
             "note": mv["note"], "note_src": mv["note_src"], "clock": payload["matchups"]["clock"],
             "day": mv["day"],                                 # MC1: "Day N of M" under the win bar
@@ -376,8 +398,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         ex = tv["roster"]["extra"]
         rows = []
         for i, p in enumerate(rb["players"]):
-            chips = [{"text": x["text"], "kind": x["kind"]} for x in p["tags"] if x["kind"] in ("out", "q", "il")]
-            notes = [x["text"] for x in p["tags"] if x["kind"] not in ("out", "q", "il")]
+            chips = [{"text": hub_words(x["text"]), "kind": x["kind"]} for x in p["tags"] if x["kind"] in ("out", "q", "il")]
+            notes = [hub_words(x["text"]) for x in p["tags"] if x["kind"] not in ("out", "q", "il")]
             rows.append({"i": i, "name": p["name"], "card": p.get("card"), "meta": f"{p['pos']} \u00b7 {p['nba']}",
                          "chips": chips, "notes": notes, "in_il": p["in_il"],
                          "cells": {"fppg": p["fppg"], "gp": ex[i]["gp"], "proj": p["proj"], "next": ex[i]["next"],
@@ -404,18 +426,22 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         active = [rows[i] for i in orders[default] if not rows[i]["in_il"]]
         il = [rows[i] for i in orders[default] if rows[i]["in_il"]]
         keepers = [{"rank": tv["roster"]["keep_rank"][i], "name": rows[i]["name"], "card": rows[i]["card"],
-                    "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i], "meta": rows[i]["meta"]}
-                   for i in tv["roster"]["keepers"]]
+                    "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i], "meta": rows[i]["meta"],
+                    "out": False, "cut": n == len(tv["roster"]["keepers"])}
+                   for n, i in enumerate(tv["roster"]["keepers"], 1)]
+        n_keep = int(tv["roster"]["keep_line"])
         keep_all = [{"rank": tv["roster"]["keep_rank"][i], "name": rows[i]["name"], "card": rows[i]["card"],
-                     "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i], "meta": rows[i]["meta"],
-                     "in_il": rows[i]["in_il"]} for i in orders["keep"]]
+                     "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i],
+                     "meta": rows[i]["meta"] + (" \u00b7 IL slot" if rows[i]["in_il"] else ""),
+                     "out": n > n_keep, "cut": n == n_keep} for n, i in enumerate(orders["keep"], 1)]
         mweeks = {w["key"]: w for w in payload["moves"]["weeks"]}
         moves = []
         for ref in tv["moves"]:
             w = mweeks[ref["w"]]
             it = w["items"][ref["j"]]
-            moves.append({"week": w["label"], "day": it["day"], "date": it["date"], "time": it["time"],
-                          "who": it["who"], "parts": it["parts"], "state": it["state"], "note": it["note"]})
+            moves.append({"week": w["label"], "when": hub_words(f"{it['day']} {it['date']}"), "time": it["time"],
+                          "who": it["who"], "parts": it["parts"], "state": it["state"],
+                          "note": hub_words(it["note"] or "")})
         kpi = tv["kpi"]
         team_pages.append({
             "m": m, "team": t, "route": f"teams/{m}", "sub": tv["sub"], "kpi": kpi, "spark": sp,
@@ -427,13 +453,14 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                        "groups": rc["groups"], "cols": rc["cols"], "keys": rc["keys"],
                        "gs": {k: [g["key"] for g in rc["groups"] if k in g["cols"]] for k in rc["keys"]},
                        "why": rc["why"], "notes": rc["notes"]},
-            "keepers": keepers, "keep_line": tv["roster"]["keep_line"], "keep_all": keep_all,
+            "keepers": keepers, "keep_line": tv["roster"]["keep_line"],
+            "keep_cut": f"{tv['roster']['keep_line']} keep next season", "keep_all": keep_all,
             "moves": moves, "note": rb["note"], "size": rb["size"], "stats": dict(ts_meta),
             "front": {"error": fo_meta["error"], "on": m in fo_meta["teams"]},        # FO1
             "sched2": {"weeks": v2["sched"]["weeks"], "open": v2["sched"]["open"], "note": v2["sched"]["note"],
                        "team": v2["sched"]["teams"][m]},
             "fit": v2["sched"]["teams"][m].get("fit"),                # PF1: Roster's positional-fit line
-            "pending": [j["text"] for j in rb["pending"]],
+            "pending": [hub_words(j["text"]) for j in rb["pending"]],
             "status": team_status_view(payload, m)})          # V5: the header's status and its info tip
 
     # ------------------------------------------------------------------ home extras
@@ -442,7 +469,9 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         r = power[m]
         sp = spark(teams_v2[m]["spark"]["values"], scale["max"])
         ranking.append({"rank": r["rank"], "team": teams[m], "record": r["record"], "pf": r["pf"],
-                        "odds": r["odds"], "delta": r["delta"], "dir": r["delta_dir"], "spark": sp,
+                        # R4: the odds and their change as every screen prints them (data.odds_view)
+                        "odds": teams_v2[m]["odds"], "delta": teams_v2[m]["odds_move"]["t"],
+                        "dir": teams_v2[m]["odds_move"]["dir"], "spark": sp,
                         "aria": teams_v2[m]["spark"]["aria"],
                         "status": team_status_view(payload, m)})     # V5: shown on Home once he set one
     # 5e (Nick, 11-22): the trade block left Home; Market > Block is its home
@@ -534,8 +563,9 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                      if m in teams_v2],
         "pictures_big": [{"slot": teams_v2[m]["slot"], "m": m, "uri": uri} for m, uri in sorted(big_pics.items())
                          if m in teams_v2],
-        "footer": (f"Engine {payload['engine']['key']} \u00b7 actual points through "
-                   f"{payload['sources']['actuals_through']}")}
+        # R4 (rule A.6): shown once, at the bottom of League > Archive
+        "engine_line": hub_words(f"Engine {payload['engine']['key']} \u00b7 actual points through "
+                                 f"{payload['sources']['actuals_through']}")}
 
 
 # =============================================================================
@@ -767,7 +797,7 @@ def players(payload: dict, teams: dict, cards: dict = None, base=None) -> dict:
         if r["key"] is None:
             continue
         cmp["rows"][r["key"]] = {"name": z["name"], "team": z["chip"]["team"], "chip": z["chip"]["text"],
-                                 "cls": r["chip"]["cls"], "ovr": z["ovr"], "ring": (z["ring"] or {}).get("cmp") or "",
+                                 "cls": r["chip"]["cls"], "ovr": z["ovr"],
                                  "ini": z["ini"], "cmp": z["cmp"], "fa": z["kind"] == "fa",
                                  "prov": bool(z.get("prov")),
                                  "arch": (z.get("arch") or {}).get("label") or "",
@@ -825,8 +855,8 @@ def title_chart(c: dict, teams: dict, order: list) -> dict:
         grid.append({"cls": cls, "x1": _f(X0), "y1": _f(Y(t["v"])), "x2": _f(X1), "y2": _f(Y(t["v"]))})
     ylab = [{"x": _f(X0 - 4), "y": _f(Y(t["v"]) + 3), "t": t["t"], "anchor": "end"} for t in c["yticks"]]
     # a week tick too close to the right edge would run into the end labels: left out (layout only)
-    xlab = [{"x": _f(X0 + (X1 - X0) * t["x"]), "y": _f(Y1 + 16), "t": t["t"], "anchor": "start"} for t in c["ticks"]
-            if X0 + (X1 - X0) * t["x"] <= X1 - 16]
+    xlab = [{"x": _f(x), "y": _f(Y1 + 16), "t": t, "anchor": "start"} for x, t in week_axis(
+        [(X0 + (X1 - X0) * t["x"], t["w"]) for t in c["ticks"] if X0 + (X1 - X0) * t["x"] <= X1 - 16])]
     out = {"vb": f"0 0 {W} {H}", "aria": c["aria"], "grid": grid, "labels": ylab + xlab, "lines": [],
            "events": [], "ends": [], "hits": [], "empty": c["empty"], "dot": None,
            "readout0": {"head": "Tap a point for its run.", "body": ""}}
@@ -844,7 +874,7 @@ def title_chart(c: dict, teams: dict, order: list) -> dict:
     last = pts[-1]
     ys = _spread_n([Y(last["vals"][m]) for m in order])
     out["ends"] = [{"cls": team_cls(teams[m]["slot"]), "x": _f(xs[-1] + 6), "y": _f(y + 4), "m": m,
-                    "t": f"{teams[m]['mono']} {last['texts'][m]}"} for m, y in zip(order, ys)]
+                    "t": f"{m} {last['texts'][m]}"} for m, y in zip(order, ys)]
     for (lo, hi), p, x in zip(_strips(xs), pts, xs):
         out["hits"].append({"x": _f(lo), "y": _f(Y0 - 6), "w": _f(hi - lo), "h": _f(Y1 - Y0 + 12),
                             "cx": _f(x), "cy": "", "head": p["head"], "body": p["body"],
@@ -882,8 +912,8 @@ def race_chart(c: dict, teams: dict, ytitle: str = "") -> dict:
     grid = [{"cls": "lh-c-base" if t["v"] == lo else "lh-c-grid", "x1": _f(X0), "y1": _f(Y(t["v"])), "x2": _f(X1),
              "y2": _f(Y(t["v"]))} for t in c["yticks"]]
     ylab = [{"x": _f(X0 - 4), "y": _f(Y(t["v"]) + 3), "t": t["t"], "anchor": "end"} for t in c["yticks"]]
-    xlab = [{"x": _f(x), "y": _f(Y1 + 16), "t": t["t"], "anchor": "middle" if 0 < i < n - 1 else
-             ("start" if i == 0 else "end")} for i, (x, t) in enumerate(zip(xs, c["ticks"]))]
+    xlab = [{"x": _f(x), "y": _f(Y1 + 16), "t": t, "anchor": "start" if x == xs[0] else "end" if x == xs[-1] else
+             "middle"} for x, t in week_axis(list(zip(xs, c["weeks"])))]
     out = {"vb": f"0 0 {W} {H}", "aria": c["aria"], "grid": grid, "labels": ylab + xlab, "lines": [],
            "events": [], "ends": [], "hits": [], "empty": "", "dot": None, "ytitle": ytitle,
            "readout0": {"head": (f"Tap a week for each player's {ytitle}." if ytitle

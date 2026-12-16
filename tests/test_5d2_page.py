@@ -191,7 +191,7 @@ def test_a_playoff_week_says_its_opponent_is_not_set():
         sched, nw = S.build(ctx)
     finally:
         al.bracket_opponents = orig
-    assert nw["week"] == 16 and nw["cards"] == [] and nw["unknown"]["text"] == "Opponent set after week 15."
+    assert nw["week"] == 16 and nw["cards"] == [] and nw["unknown"]["text"] == "Opponent set after Week 15."
     assert nw["unknown"]["poss"]["cols"] == ["#1", "#2", "#3", "#4"]
     assert any(r["opp"]["text"] == "Opponent set after Week 15" for r in sched["teams"]["Marcus"]["ov"])
 

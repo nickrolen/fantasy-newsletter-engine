@@ -466,7 +466,10 @@ def test_the_card_is_strings_only_and_reads_the_mock(world):
     assert "_passes" not in pub
     json.dumps(pub)
     c = pub["card"]
-    bad = [(p, v) for p, v in _leaves(c) if not isinstance(v, str)]
+    # R4a: a chance cell also carries its raw numbers, which the hub rounds once; every word stays a string
+    raw = [(p, v) for p, v in _leaves(c) if ".raw[" in p]
+    assert raw and all(isinstance(v, float) for _p, v in raw)
+    bad = [(p, v) for p, v in _leaves(c) if not isinstance(v, str) and ".raw[" not in p]
     assert not bad, bad
     assert c["head"] == "Trade priced" and c["from"] == "from Mon 12-14" and c["cols"] == ["Nick", "Benton"]
     assert c["sides"] == ["Nick gets Benton's 2027 1st + Benton1", "Benton gets Nick's 2027 1st + Nick1"]

@@ -68,7 +68,7 @@ CSS = """
 .v2-ts-chips .v2-fchip{flex:none}
 .v2-ts-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:var(--space-8)}
 .v2-ts-sw{display:inline-flex;border:var(--hairline) solid var(--line);border-radius:var(--radius-pill);overflow:hidden;background:var(--surface)}
-.v2-ts-swb{all:unset;cursor:pointer;min-height:var(--tap-min);padding:0 var(--space-12);font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);display:inline-flex;align-items:center;max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2-ts-swb{all:unset;cursor:pointer;min-height:var(--tap-min);padding:0 var(--space-12);font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);display:inline-flex;align-items:center;white-space:nowrap}
 .v2-ts-swb[aria-pressed="true"]{background:var(--dark);color:var(--ink-on-dark)}
 .v2-ts-body{display:flex;flex-direction:column;gap:var(--space-10);min-height:var(--tap-min)}
 .v2-ts-tiles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-8)}
@@ -257,7 +257,7 @@ def team_chip_html(part: dict, chip: str, team: dict, idp: str) -> str:
                 v = ln.get(k)
                 if not v:
                     return _mini(title, "none yet", "—")
-                return _mini(title, f"week {v['week']} · {what} {v.get('opp') or v.get('when') or ''}".strip(),
+                return _mini(title, f"Week {v['week']} · {what} {v.get('opp') or v.get('when') or ''}".strip(),
                              v["win_pct"])
             body = (ev("upset_won", "Biggest upset won", "vs") + ev("upset_lost", "Biggest upset lost", "vs"))
             body2 = (ev("comeback", "Biggest comeback (lowest win chance, won)", "at")
@@ -384,7 +384,7 @@ def frame_html(m: str, team: dict, meta: dict, ref_of) -> str:
     for s in seasons:
         o.append(f'<option value="{clean(s)}"{" selected" if s == meta["current"] else ""}>{clean(s)}</option>')
     o.append('</select></label><span class="v2-ts-sw" role="group" aria-label="Show">'
-             f'<button type="button" class="v2-ts-swb" data-tsall="0" aria-pressed="true">{clean(team["team"])}</button>'
+             f'<button type="button" class="v2-ts-swb" data-tsall="0" aria-pressed="true">{clean(team["manager"])}</button>'
              '<button type="button" class="v2-ts-swb" data-tsall="1" aria-pressed="false">All teams</button></span></div>')
     o.append(f"<div class=\"v2-ts-body\" data-ts-refs='{clean(json.dumps(refs, separators=(',', ':')))}'>"
              '<p class="v2-ts-load">Opening&hellip;</p></div>'

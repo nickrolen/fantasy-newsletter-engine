@@ -24,6 +24,7 @@ import json
 
 from .text import clean, colh, colh_btn
 from . import page_advice, page_grid, pager
+from .page_players import head_html
 _tagc = page_advice._tagc                     # (BX1's names-over-chips test reads it here)
 
 TAP_CLASSES = ("v2-mkcell", "v2-mvchip") + page_advice.TAP_CLASSES + page_grid.TAP_CLASSES + pager.TAP_CLASSES
@@ -63,6 +64,7 @@ CSS = """
 .v2-mk-block:first-of-type{padding-top:0}
 .v2-mk-tbl{font-size:var(--type-body-size);color:var(--ink-2);overflow-wrap:anywhere}
 .v2-mk-tbl b{color:var(--ink);font-weight:800}
+.v2-mk-tbl .lh-label{display:block}
 .v2-mk-sub{font-size:var(--type-small-size);color:var(--ink-3)}
 """
 
@@ -172,9 +174,10 @@ JS += page_grid.JS + page_advice.JS             # AR1
 JS += pager.JS                                  # HUB-B: the page buttons
 
 
-def _team_link(t: dict, cls: str = "") -> str:
-    return (f'<a class="lh-chip {t["cls"]} v2-tap{" " + cls if cls else ""}" href="{t["href"]}">'
-            f'<span class="lh-swatch"></span>{clean(t["team"])}</a>')
+def _team_link(t: dict) -> str:
+    """A team in a list (R4, rule A.2): its manager's first name in his colour; a tap opens the team."""
+    return (f'<a class="lh-chip {t["cls"]} v2-tap" href="{t["href"]}" aria-label="{clean(t["manager"])}, '
+            f'{clean(t["team"])}"><span class="lh-swatch"></span>{clean(t["manager"])}</a>')
 
 
 def _name(p: dict, bold: bool = False) -> str:
@@ -294,10 +297,9 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
                                                                          'class="v2-tap v2-colh v2-vu-chip"')
          + '</div>']
     o.append('<section class="lh-card lh-card--flush" data-section="available"><div class="lh-sechead v2-pad">'
-             f'<h2 class="lh-eyebrow">{clean(a["title"])}</h2><span class="lh-meta" data-mkr-sub>'
-             + "".join(f'<span data-mkrange="{clean(t["key"])}"{"" if t["key"] == rg["default"] else " hidden"}>'
-                       f'{clean(t["sub"])}</span>' for t in rg["tabs"]) + "</span>"
-             + info(ids, "best_available") + "</div>")                    # HC1 K2: the range notes' method
+             f'<h2 class="lh-eyebrow">{clean(a["title"])}</h2>{info(ids, "best_available")}'      # HC1 K2: the range notes' method
+             '<span class="lh-meta" data-mkr-sub>' + "".join(f'<span data-mkrange="{clean(t["key"])}"{"" if t["key"] == rg["default"] else " hidden"}>'
+                       f'{clean(t["sub"])}</span>' for t in rg["tabs"]) + "</span></div>")
     if not a["rows"] or not rg["tabs"]:
         o.append(f'<p class="v2-p v2-pad">{clean(a["empty"] or "No pickup joins a roster again this season.")}</p></section>')
         return "".join(o)
@@ -311,14 +313,14 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
         else:
             o.append(f'<div data-mkrange="{clean(t["key"])}"{"" if on else " hidden"}>{range_table(t, on)}</div>')
     o.append('<p class="v2-p v2-pad" id="mk-fa-none" hidden>No free agent on this list matches.</p>'
-             + (f'<div class="lh-table-note">{clean(a["note"])}</div>' if a.get("note") else "") + '</section>')   # HC1 K3
-    o.append(f'<span class="lh-sub">{clean(a["aside"])}</span>')
+             + (f'<div class="lh-table-note">{clean(a["note"])}</div>' if a.get("note") else "")                    # HC1 K3
+             # R4 (rule A.6): the card's last line (it stood under the card)
+             + (f'<div class="lh-table-note">Best available {clean(a["aside"])}.</div>' if a["aside"] else "") + "</section>")
     return "".join(o)
 
 
 def _stash(s: dict) -> str:
-    o = ['<section class="lh-card" data-section="stash"><div class="lh-sechead"><h2 class="lh-eyebrow">Stash</h2>'
-         f'<span class="lh-meta">{clean(s["aside"])}</span></div>']
+    o = ['<section class="lh-card" data-section="stash">' + head_html("Stash")]
     if not s["rows"]:
         o.append(f'<p class="v2-p">{clean(s["empty"])}</p>')
     o.append('<div class="v2-mk-list">')
@@ -335,14 +337,14 @@ def _stash(s: dict) -> str:
                  f'{" &middot; " + clean(r["note"]) if r["note"] else ""}</span></span>'
                  f'<span class="v2-mk-right">{_chips(r["chips"])}<span class="lh-sub">Proj {clean(r["proj"])}</span>'
                  f"{rr}</span></div>")
-    o.append(f'</div><span class="lh-sub">{clean(s["open_il"])}</span><span class="lh-sub">{clean(s["note"])}</span>'
-             "</section>")
+    # R4 (rule A.6): who is listed is the card's last lines, not its header
+    o.append(f'</div><span class="lh-sub">{clean(s["open_il"])}</span>'
+             f'<span class="lh-sub">{clean(s["note"])} {clean(s["aside"])}.</span></section>')
     return "".join(o)
 
 
 def _block(b: dict) -> str:
-    o = ['<section class="lh-card" data-section="block"><div class="lh-sechead"><h2 class="lh-eyebrow">Trade block</h2>'
-         "</div>"]
+    o = ['<section class="lh-card" data-section="block">' + head_html("Trade block")]
     for c in b["cards"]:
         o.append(f'<div class="lh-divider v2-mk-block"><div class="v2-tb-head">{_team_link(c["team"])}'
                  f'<span class="lh-status lh-status--neutral">{clean(c["stance"])}'
@@ -353,6 +355,9 @@ def _block(b: dict) -> str:
                                  for p in lst["players"]) + "</span>")
         if c["empty"]:
             o.append(f'<span class="v2-mk-tbl">{clean(c["empty"])}</span>')
+        if c["looking"]:                          # R4: as the Trade Center shows it (R2a)
+            o.append(f'<div class="v2-mk-tbl" data-mk-look><span class="lh-label">Looking for</span>{clean(c["looking"])}'
+                     + (f' <span class="v2-mk-sub">{clean(c["looking_since"])}</span>' if c["looking_since"] else "") + "</div>")
         o.append("</div>")
     o.append(f'<span class="lh-sub">{clean(b["foot"])}</span></section>')
     return "".join(o)
@@ -393,9 +398,8 @@ def _moves(mv: dict, parts: dict = None, mode: str = "preview") -> str:
          '<button type="button" class="v2-fchip v2-mvchip" data-mvf="" aria-pressed="true">All teams</button>']
     for t in mv["teams"]:
         o.append(f'<button type="button" class="v2-fchip v2-mvchip {t["cls"]}" data-mvf="{clean(t["manager"])}" '
-                 f'aria-pressed="false"><span class="lh-swatch"></span>{clean(t["team"])}</button>')
-    o.append('</div><section class="lh-card" data-section="moves" id="mk-moves"><div class="lh-sechead">'
-             '<h2 class="lh-eyebrow">Moves</h2></div>')
+                 f'aria-pressed="false"><span class="lh-swatch"></span>{clean(t["manager"])}</button>')
+    o.append('</div><section class="lh-card" data-section="moves" id="mk-moves">' + head_html("Moves"))
     if not mv["items"]:
         o.append(f'<p class="v2-p">{clean(mv["empty"])}</p>')
     weeks = mv.get("weeks") or []

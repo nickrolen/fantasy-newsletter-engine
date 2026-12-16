@@ -276,7 +276,7 @@ def test_a_planted_champion_who_is_the_brackets_winner_refuses_the_publish(tmp_p
         assert pc.champion_audit({"x": f"<p>{bad}</p>"}), bad
     # the whole check on the synthetic league refuses a planted line
     p = _v2_world(tmp_path)
-    p2 = json.loads(json.dumps(p).replace('"Through week', '"Champion: Garrett. Through week', 1))
+    p2 = json.loads(json.dumps(p).replace('"Through Week', '"Champion: Garrett. Through Week', 1))
     assert p2 != p
     rep = pc.check(tmp_path, p2, None, tmp_path / "_to_delete" / "g" / "publish", now=GEN, pictures=[],
                    terms=T2.TERMS)

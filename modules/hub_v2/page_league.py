@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 
 from . import page_money
+from .page_stats import _rk                          # rule A.8: the hub's one rank badge
 from .text import clean, colh_btn
 
 TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile",
@@ -38,17 +39,16 @@ CSS = """
 .lh-seg[data-seg="league"]{grid-auto-columns:auto}
 .lh-seg[data-seg="league"] button{padding:0 var(--space-4)}
 .v2-lg-team{display:flex;align-items:center;gap:var(--space-8);min-width:0;text-decoration:none;color:var(--ink)}
-.v2-lg-team b{font-size:var(--type-row-size);font-weight:800;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.v2-lg-rank{font-family:var(--font-display);font-size:var(--type-display-row-size);font-weight:700;min-width:var(--space-14);text-align:center}
-.v2-lg-tie{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);vertical-align:super}
+.v2-lg-team b{font-size:var(--type-row-size);font-weight:800;display:block;overflow-wrap:break-word}
+.v2-lg-rank{position:relative;flex:none;min-width:var(--space-32);white-space:nowrap}
+.v2-lg-rank .v2-ts-rk{margin-left:0}
+.v2-lg-tie{position:absolute;right:calc(-1 * var(--space-2));top:calc(-1 * var(--space-6));font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}
 .v2-lg-st td{vertical-align:middle;white-space:nowrap}
 .v2-lg-st td:first-child{text-align:left;white-space:normal}
 .v2-lg-st th:first-child,.v2-lg-st td:first-child{padding-left:var(--space-10)}
 .v2-lg-st .v2-lg-team{gap:var(--space-6)}
 .v2-lg-st .lh-sub{font-size:var(--type-small-size)}
 .v2-lg-blk{display:block}
-.v2-lg-st .v2-lg-team b{max-width:20vw}
-.v2-lg-st .v2-lg-rank{min-width:var(--space-10)}
 .v2-lg-odds{display:flex;flex-direction:column;align-items:flex-end;gap:var(--space-2)}
 .v2-lg-odds b{font-weight:800}
 .v2-lg-wk{display:flex;flex-direction:column;gap:var(--space-4);padding-top:var(--space-10)}
@@ -67,7 +67,8 @@ CSS = """
 .v2-lg-issue:focus-visible{outline:var(--hairline) solid var(--accent)}
 .v2-lg-issue:disabled{opacity:.6}
 .v2-lg-iwk{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:700;text-align:center}
-.v2-lg-chips{display:flex;flex-wrap:wrap;gap:var(--space-6)}
+.v2-lg-chips{display:flex;gap:var(--space-6);overflow-x:auto;scrollbar-width:none}
+.v2-lg-chips .v2-fchip{flex:none}
 .v2-lg-hist{display:flex;flex-direction:column;gap:var(--space-20)}
 .v2-lg-champ{display:grid;grid-template-columns:var(--space-32) minmax(0,1fr);column-gap:var(--space-10);align-items:start;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-8) 0}
 .v2-lg-champ:first-child{border-top:0}
@@ -133,16 +134,16 @@ CSS = """
 .v2-lg-sideh{display:flex;align-items:center;gap:var(--space-10)}
 .v2-lg-got{font-size:var(--type-row-size);font-weight:700;color:var(--ink);overflow-wrap:anywhere}
 .v2-lg-trades{display:flex;flex-direction:column;gap:var(--space-14)}
+.v2-lg-eng{margin:0;text-align:center}
 .v2-lg-load{font-size:var(--type-body-size);color:var(--ink-2)}
-.v2-aw-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8)}
-.v2-aw-st{display:flex;align-items:center;gap:var(--space-6)}
+.v2-aw-status{margin:0}
 .v2-aw-lead{font-size:var(--type-body-size);font-weight:800;color:var(--ink)}
 .v2-aw-shown{font-size:var(--type-meta-size);color:var(--ink-2);overflow-wrap:anywhere}
 .v2-aw-side{font-size:var(--type-meta-size);color:var(--ink-2);overflow-wrap:anywhere}
 .v2-aw-side b{color:var(--ink);font-weight:800}
 .v2-aw-err{font-size:var(--type-body-size);color:var(--ink-2)}
 .v2-aw-odds{font-size:var(--type-meta-size);font-weight:800;color:var(--ink)}
-.v2-aw-oddsh{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8);border-top:var(--hairline) solid var(--line-soft);padding-top:var(--space-8)}
+.v2-aw-oddsh{border-top:var(--hairline) solid var(--line-soft);padding-top:var(--space-8)}
 .v2-aw-oth{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6);font-size:var(--type-meta-size);color:var(--ink-2)}
 .v2-aw-oth b{color:var(--ink);font-weight:800}
 .v2-aw-past{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-6) 0}
@@ -177,7 +178,7 @@ function lgPart(pane){
 function lgChip(key){
   LG.chip=key;
   var bs=document.querySelectorAll('[data-lhchip]');
-  for(var i=0;i<bs.length;i++){bs[i].setAttribute('aria-pressed',String(bs[i].getAttribute('data-lhchip')===key));}
+  for(var i=0;i<bs.length;i++){var sel=bs[i].getAttribute('data-lhchip')===key;bs[i].setAttribute('aria-pressed',String(sel));if(sel){mid(bs[i]);}}
   var ps=document.querySelectorAll('[data-lhchip-of]'),want=null;
   for(var j=0;j<ps.length;j++){var on=ps[j].getAttribute('data-lhchip-of')===key;ps[j].hidden=!on;if(on){want=ps[j];}}
   return want?lgPart(want):Promise.resolve();
@@ -293,12 +294,6 @@ document.addEventListener('change',function(e){
 """
 
 
-def _team(t: dict, mono, sub: str = "", size: str = "28") -> str:
-    return (f'<a class="v2-lg-team v2-tap" href="{t["href"]}">{mono(t, size)}<span class="v2-minw">'
-            f'<b>{clean(t["team"])}</b>' + (f'<span class="lh-sub">{clean(sub)}</span>' if sub else "")
-            + "</span></a>")
-
-
 def _mgr(t: dict, mono, sub: str = "") -> str:
     """A table's team cell where width is short: the monogram and the manager's
     first name (the README's rule for people), the team's name in its label.
@@ -314,9 +309,10 @@ def _mgr(t: dict, mono, sub: str = "") -> str:
             + (f'<span class="lh-sub">{clean(sub)}</span>' if sub else "") + "</span></a>")
 
 
-def _chip(t: dict) -> str:
-    return (f'<a class="lh-chip {t["cls"]} v2-tap" href="{t["href"]}"><span class="lh-swatch"></span>'
-            f'{clean(t["team"])}</a>')
+def _chip(t: dict, then: str = "") -> str:
+    """A manager in a list (rule A.2: his first name, never his team's); then =
+    the name his team had that season, kept in the label when it differs."""
+    return _mgr_chip(t, t["manager"], then)
 
 
 def _name(p: str, href: str, bold: bool = False) -> str:
@@ -326,11 +322,11 @@ def _name(p: str, href: str, bold: bool = False) -> str:
     return f"<span>{inner}</span>"
 
 
-def _mgr_chip(t, m: str) -> str:
+def _mgr_chip(t, m: str, then: str = "") -> str:
     """R3: a manager by his first name in his team's colour (rule A.2), opening his team."""
     if not t:
         return f'<span class="lh-chip lh-chip--fa">{clean(m)}</span>'
-    return f'<a class="lh-chip {t["cls"]} v2-tap" href="{t["href"]}" aria-label="{clean(m)}, {clean(t["team"])}">{clean(m)}</a>'
+    return f'<a class="lh-chip {t["cls"]} v2-tap" href="{t["href"]}" aria-label="{clean(m)}, {clean(then or t["team"])}">{clean(m)}</a>'
 
 
 def _head(title: str, info: str = "", meta: str = "", pad: bool = False) -> str:
@@ -395,11 +391,11 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
         t = r["team"]
         d = r["dir"] if r["dir"] in ("up", "down") else "flat"
         tie = ('<span class="v2-lg-tie" aria-label="tie broken: see the note">*</span>' if r["tie"] else "")
-        o.append(f'<tr><td><span class="v2-lg-team"><span class="v2-lg-rank">{clean(r["rank"])}{tie}</span>'
+        o.append(f'<tr><td><span class="v2-lg-team"><span class="v2-lg-rank">{_rk(r["place"], r["tone"])}{tie}</span>'
                  + _mgr(t, mono) + "</span></td>"
                  f'<td class="lh-num">{clean(r["record"])}</td><td class="lh-num">{clean(r["pf"])}</td>'
                  f'<td class="lh-num">{clean(r["streak"])}</td><td class="lh-num"><a class="v2-lg-odds v2-oddslink" '
-                 f'href="{t["odds_href"]}" aria-label="{clean(t["team"])}: title odds {clean(r["odds"])}, on the chart">'
+                 f'href="{t["odds_href"]}" aria-label="{clean(t["manager"])}: title odds {clean(r["odds"])}, on the chart">'
                  f'<b>{clean(r["odds"])}</b>'
                  f'<span class="lh-delta lh-delta--{d}">{clean(r["delta"])}</span></a></td></tr>')
     o.append("</tbody></table></div>")
@@ -424,7 +420,7 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
     if not pw["weeks"]:
         o.append(f'<p class="v2-p">{clean(pw["empty"])}</p>')
     else:                                            # 12-02 (Nick): one week at a time, picked, newest first
-        o.append('<div class="v2-lg-dsel"><label class="v2-fchip v2-spick">Week<select data-pwk '
+        o.append('<div class="v2-lg-dsel"><label class="v2-fchip v2-spick"><select data-pwk '
                  'aria-label="Power rankings: pick a week">'
                  + "".join(f'<option value="{i}"{" selected" if i == 0 else ""}>{clean(w["label"])}</option>'
                            for i, w in enumerate(pw["weeks"])) + "</select></label></div>")
@@ -436,9 +432,9 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
             t = r["team"]
             d = r["dir"] if r["dir"] in ("up", "down") else "flat"
             o.append(f'<div class="v2-lg-row {t["cls"]}"><span class="lh-rank__n">{clean(r["rank"])}</span>'
-                     + _team(t, mono, r["record"], "28")
+                     + _mgr(t, mono, r["record"])
                      + f'<a class="v2-lg-right v2-oddslink" href="{t["odds_href"]}" '
-                       f'aria-label="{clean(t["team"])}: title odds {clean(r["odds"])} that week, on the chart">'
+                       f'aria-label="{clean(t["manager"])}: title odds {clean(r["odds"])} that week, on the chart">'
                        f'<span class="lh-dsp v2-dsp-sm lh-num">{clean(r["odds"])}</span>'
                        f'<span class="lh-delta lh-delta--{d}">{clean(r["move"])}</span></a></div>')
         o.append("</div>")
@@ -464,11 +460,25 @@ def part_info(key: str, icon: str = "", uid: str = "") -> str:
             f'role="note" hidden><b>{clean(title)}</b>{clean(body)}</span></span>')
 
 
-def _aw_info(a: dict, icon: str) -> str:
+def _aw_line(a: dict) -> str:
+    """"Live \u00b7 through Week 5 (in progress)": an award card's status."""
+    return " \u00b7 ".join(x for x in (a.get("status") or "", a.get("meta") or "") if x)
+
+
+def _aw_common(aw: dict) -> str:
+    """The status most award cards share, said once at the top (rule A.6); ""
+    with no card. A card that differs says its own."""
+    lines = [_aw_line(a) for a in (aw.get("races") or []) + (aw.get("managers") or [])]
+    lines = [x for x in lines if x]
+    return max(dict.fromkeys(lines), key=lines.count) if lines else ""
+
+
+def _aw_info(a: dict, icon: str, common: str = "") -> str:
     """The award's InfoTip (its one-line definition), ids unique in the part."""
     pid = f"awtip-{clean(a['key'])}"
-    return (f'<span class="lh-info"><span class="lh-meta v2-info-meta">{clean(a["meta"])}</span>'
-            f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(a["name"])} means">'
+    own = "" if _aw_line(a) == common else _aw_line(a)
+    return ('<span class="lh-info">' + (f'<span class="lh-meta v2-info-meta">{clean(own)}</span>' if own else "")
+            + f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What {clean(a["name"])} means">'
             f'{icon}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>{clean(a["name"])}</b>'
             f'{clean(a["info"])}</span></span>')
 
@@ -481,7 +491,7 @@ def _odds_block(a: dict, icon: str) -> str:
     if not od:
         return ""
     pid = f"awtip-{clean(a['key'])}-odds"
-    o = [f'<div class="v2-aw-oddsh"><span class="lh-label">Odds to win</span><span class="lh-info">'
+    o = [f'<div class="lh-sechead v2-aw-oddsh"><span class="lh-label">Odds to win</span><span class="lh-info">'
          f'<span class="lh-meta v2-info-meta">{clean(od["as_of"])}</span>'
          f'<button type="button" aria-expanded="false" aria-controls="{pid}" aria-label="What the MVP odds mean">'
          f'{icon}</button><span class="lh-info__pop" id="{pid}" role="note" hidden><b>MVP odds</b>'
@@ -533,10 +543,8 @@ def _past(a: dict) -> str:
             continue
         who = _name(r["label"], r["href"], True) if r["player"] else f'<b class="v2-name14">{clean(r["label"])}</b>'
         t = r["team"]
-        then = "" if t and r["team_name"] == t["team"] else r["team_name"]     # that season's name, when it differs
         o.append(f'<div class="v2-aw-past"><span class="v2-lg-wkn">{clean(r["season"])}</span>'
-                 f'<span class="v2-minw">{who}<span class="lh-sub">{(_chip(t) + " ") if t else ""}'
-                 + (f'then {clean(then)}' if then else "") + '</span>'
+                 f'<span class="v2-minw">{who}<span class="lh-sub">{_chip(t, r["team_name"]) if t else ""}</span>'
                  f'<span class="v2-aw-shown">{clean(r["shown"])}</span>'
                  + (f'<span class="lh-sub">{clean(r["sub"])}</span>' if r["sub"] else "") + "</span>"
                  f'<span class="v2-lg-right"><span class="v2-lg-val">{clean(r["value"])}</span>'
@@ -545,11 +553,9 @@ def _past(a: dict) -> str:
     return "".join(o)
 
 
-def _race(a: dict, mono, chart, icon: str) -> str:
-    st = "neutral"
+def _race(a: dict, mono, chart, icon: str, common: str = "") -> str:
     o = [f'<section class="lh-card v2-gap8" data-section="award" data-award="{clean(a["key"])}">'
-         f'<div class="v2-aw-head"><span class="v2-aw-st"><h2 class="lh-eyebrow">{clean(a["name"])}</h2>'
-         f'<span class="lh-status lh-status--{st}">{clean(a["status"])}</span></span>{_aw_info(a, icon)}</div>']
+         f'<div class="lh-sechead v2-aw-head"><h2 class="lh-eyebrow">{clean(a["name"])}</h2>{_aw_info(a, icon, common)}</div>']
     if a["error"]:
         o.append(f'<p class="v2-aw-err">{clean(a["error"])}</p></section>')
         return "".join(o)
@@ -588,13 +594,12 @@ def _race(a: dict, mono, chart, icon: str) -> str:
     return "".join(o)
 
 
-def _mgr_award(a: dict, icon: str) -> str:
+def _mgr_award(a: dict, icon: str, common: str = "") -> str:
     """4c7 C: one manager award: every manager this season (rank, team mark,
     the measure, what it's shown with), then its Past winners, collapsed."""
     o = [f'<section class="lh-card v2-gap8" data-section="mgr-award" data-mgr-award="{clean(a["key"])}">'
-         f'<div class="v2-aw-head"><span class="v2-aw-st"><h2 class="lh-eyebrow">{clean(a["name"])}</h2>'
-         + (f'<span class="lh-status lh-status--neutral">{clean(a["status"])}</span>' if a["status"] else "")
-         + f'</span>{_aw_info(a, icon) if a.get("info") else ""}</div>']
+         f'<div class="lh-sechead v2-aw-head"><h2 class="lh-eyebrow">{clean(a["name"])}</h2>'
+         + f'{_aw_info(a, icon, common) if a.get("info") else ""}</div>']
     if a["none"] and not a["rows"]:
         o.append(f'<p class="v2-p">{clean(a["none"])}</p>')
     for r in a["rows"]:
@@ -656,12 +661,13 @@ def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> s
     InfoTip; the top rows with the shown-with figures and the move; "new
     leader"; the race chart), then Player of the Week by season. Rendered at
     build time: a <template> in the preview, an encrypted part when published."""
-    o = []
+    common = _aw_common(aw)
+    o = [f'<p class="lh-meta v2-aw-status" data-aw-status>{clean(common)}</p>'] if common else []
     if aw.get("races_error"):
         o.append(f'<section class="lh-card"><h2 class="lh-eyebrow">Awards</h2>'
                  f'<p class="v2-aw-err">{clean(aw["races_error"])}</p></section>')
     for a in aw.get("races") or []:
-        o.append(_race(a, mono, chart, icon))
+        o.append(_race(a, mono, chart, icon, common))
     if aw.get("races") and (aw.get("par_note") or aw.get("races_note")):     # HC1 L24: none on the hub
         o.append(f'<span class="lh-sub">{clean(aw["par_note"])} {clean(aw["races_note"])}</span>')
     past = aw.get("past") or {}
@@ -672,7 +678,7 @@ def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> s
         if aw.get("managers_error"):
             o.append(f'<section class="lh-card"><p class="v2-aw-err">{clean(aw["managers_error"])}</p></section>')
         for a in aw.get("managers") or []:
-            o.append(_mgr_award(a, icon))
+            o.append(_mgr_award(a, icon, common))
         o.append(f'<span class="lh-sub">{clean(aw.get("managers_note") or "")}</span>')
     o.append('<section class="lh-card v2-gap8" data-section="potw"><div class="lh-sechead">'
              '<h2 class="lh-eyebrow">Player of the Week</h2>' + part_info("potw", icon) + '</div>')   # HC1 L31
@@ -715,7 +721,8 @@ def _awards_pane(lg: dict, mode: str) -> str:
     return f'<div class="v2-lg-hist" data-lhpart-of="awards"{attr}><p class="v2-lg-load">{msg}</p></div>'
 
 
-def _archive(ar: dict, doc: str, chev: str) -> str:
+def _archive(ar: dict, doc: str, chev: str, engine_line: str) -> str:
+    """The issues, then (rule A.6) the engine's line, the one place it shows."""
     o = ['<section class="lh-card v2-gap8" data-section="archive"><div class="lh-sechead">'
          '<h2 class="lh-eyebrow">Newsletter archive</h2></div>']
     if not ar["issues"]:
@@ -725,10 +732,11 @@ def _archive(ar: dict, doc: str, chev: str) -> str:
         k, v = i["attr"]
         head = f'<span class="lh-sub">{clean(i["headline"])}</span>' if i["headline"] else ""
         o.append(f'<button type="button" class="v2-lg-issue" {k}="{clean(v)}" '
-                 f'aria-label="Open the week {clean(i["week"])} issue"><span class="v2-lg-iwk">{clean(i["week"])}</span>'
+                 f'aria-label="Open the Week {clean(i["week"])} issue"><span class="v2-lg-iwk">{clean(i["week"])}</span>'
                  f'<span class="v2-minw"><b class="v2-name14">{clean(i["label"])}</b>{head}'
                  f'<span class="lh-sub">{clean(i["size"])}</span></span>{chev}</button>')
-    o.append(f'</div><span class="lh-sub">{clean(ar["note"])}</span></section>')
+    o.append(f'</div><span class="lh-sub">{clean(ar["note"])}</span></section>'
+             f'<p class="lh-meta v2-lg-eng" data-engine-line>{clean(engine_line)}</p>')
     return "".join(o)
 
 
@@ -759,13 +767,13 @@ def _champions(c: dict, mono) -> str:
 
 def _alltime(a: dict, mono) -> str:
     o = ['<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">All-time standings'
-         f'</h2><span class="lh-meta">{clean(a["meta"])}</span>{part_info("alltime")}</div>'      # HC1 L15
+         f'</h2>{part_info("alltime")}<span class="lh-meta">{clean(a["meta"])}</span></div>'      # HC1 L15
          '<div class="v2-scroll"><table class="lh-table v2-lg-st">'
          "<thead><tr>" + "".join(f'<th>{colh_btn("alltime", k, lab)}</th>' for k, lab in (
              ("team", "Team"), ("wl", "W-L"), ("pf", "PF"), ("titles", "Titles"), ("playoff", "Playoff")))
          + "</tr></thead><tbody>"]
     for r in a["rows"]:
-        o.append(f'<tr><td><span class="v2-lg-team"><span class="v2-lg-rank">{clean(r["rank"])}</span>'
+        o.append(f'<tr><td><span class="v2-lg-team"><span class="v2-lg-rank">{_rk(r["place"], r["tone"])}</span>'
                  + _mgr(r["team"], mono, "Playoffs " + r["post"]) + "</span></td>"
                  f'<td class="lh-num">{clean(r["record"])}<span class="lh-sub v2-lg-blk">{clean(r["pct"])}</span></td>'
                  f'<td class="lh-num">{clean(r["pf"])}</td><td class="lh-num">{clean(r["titles"])}</td>'
@@ -1199,7 +1207,7 @@ def league_screen(vm: dict, ids, info, mono, chart, doc: str, chev: str) -> str:
     o.append('<div class="v2-lg-pane" data-pane-of="money" hidden>' + page_money.money_pane(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="history" hidden>' + _history(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="awards" hidden>' + _awards_pane(lg, vm["mode"]) + "</div>")
-    o.append('<div class="v2-lg-pane" data-pane-of="archive" hidden>' + _archive(lg["archive"], doc, chev) + "</div>")
+    o.append('<div class="v2-lg-pane" data-pane-of="archive" hidden>' + _archive(lg["archive"], doc, chev, vm["engine_line"]) + "</div>")
     o.append("</div></div></section>")
     return "".join(o)
 

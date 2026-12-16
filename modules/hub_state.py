@@ -1187,8 +1187,8 @@ def trade_block_view(block: dict, power_rows: list, roster_blocks: dict, deadlin
                       "lists": lists, "empty": "" if lists else TRADE_BLOCK_EMPTY,
                       "looking": (t.get("looking_for") or {}).get("text") or "",
                       "looking_since": mon_day(t["looking_for"]["set"]) if t.get("looking_for") else ""})
-    dl = f"{deadline.month:02d}-{deadline.day:02d}"
-    foot = (f"Text Nick to change your block. Clears at the trade deadline ({dl})." if today <= deadline
+    dl = f"{deadline:%a} {deadline:%b} {deadline.day}"                      # R4a (rule A.10); no name in the words
+    foot = (f"Text the commissioner to change your block. Clears at the trade deadline ({dl})." if today <= deadline
             else f"The trade deadline ({dl}) has passed: the block was cleared and stays closed until "
                  "next season.")
     return {"title": "Trade block", "link": "Trade block", "cards": cards, "foot": foot}

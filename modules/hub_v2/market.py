@@ -26,7 +26,7 @@ view, the season's moves (hub_moves) and the advice file.
       "stash":     {"rows": [{"name", "card", "sub", "proj", "chips"}], "aside", "open_il", "note", "empty"},
       "advice":    None (switched off) | advice_page.build's view (one team per screen),
       "block":     {"cards": [{"m", "stance", "since", "lists": [{"label", "players": [{name, card}]}],
-                               "empty"}], "foot"},
+                               "empty", "looking", "looking_since"}], "foot"},
       "moves":     {"items": [{"ms": [manager], "when", "time", "week", "marker", "mkind",
                                "head", "parts": [{"marker", "kind", "segs"}], "note", "state"}],
                     "teams": [manager], "empty"},
@@ -52,6 +52,8 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
+from .text import day_text, hub_words
+
 MINUS = "\u2212"
 DASH = "\u2014"
 SWAP = "\u21c4"
@@ -68,6 +70,11 @@ def _num(s: str) -> Optional[float]:
         return float(str(s).replace(",", "").replace(MINUS, "-"))
     except (TypeError, ValueError):
         return None
+
+
+def _words(tags) -> list:
+    """The status chips with the engine's dates in the hub's form (R4, rule A.10)."""
+    return [dict(t, text=hub_words(t["text"])) for t in (tags or [])]
 
 
 def order_desc(values: list, names: list) -> list:
@@ -103,14 +110,15 @@ def available(free: dict, fa_av, col_specs: list, prow: dict) -> dict:
             games.append({"n": str(n), "b": bucket(int(n), WEEK_GAME_EDGES), "tip": tip})
         pos = [p for p in str(r["pos"]).replace(" ", "").split(",") if p]
         rows.append({"name": r["name"], "card": r.get("card") or z.get("key") or "", "sub": f"{r['pos']}{DOT}{r['nba']}",
-                     "chips": list(r.get("tags") or []), "fppg": z["fppg"], "l14": z["l14"], "proj": r["proj"],
+                     "chips": _words(r.get("tags")), "fppg": z["fppg"], "l14": z["l14"], "proj": r["proj"],
                      "pts": r["pts"], "games": games, "h": "" if r.get("tags") else "1", "pos": " ".join(pos)})
     names = [r["name"] for r in rows]
     orders = {"l14": order_desc([_num(r["l14"]) for r in rows], names),
               "fppg": order_desc([_num(r["fppg"]) for r in rows], names),
               "pts": list(range(len(rows)))}                      # the ranking itself
     weeks = [c["label"] for c in col_specs]
-    return {"title": "Best available", "meta": "games: " + DOT.join(weeks), "aside": free["aside"],
+    return {"title": "Best available", "meta": "games: " + DOT.join(weeks),
+            "aside": hub_words(free["aside"]),
             "cols": weeks, "rows": rows, "orders": orders, "default": "l14", "pos": list(POSITIONS),
             "note": "",                                   # HC1 K3: column definitions and the best_available InfoTip
             "empty": free["empty"] if not rows else ""}
@@ -203,7 +211,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
             cells = {k: gcells[k][i] for k in ("fppg", "l14", "l7", "l30", "ovr", "pot", "dur", "mind", "avail",
                                                  "status")}
             cells["age"] = pl["rows"][i]["age"]
-            cells["total"], cells["pts"] = str(tot), f"{pts:.1f}"
+            cells["total"], cells["pts"] = str(tot), f"{pts:,.0f}"        # R4 (rule A.10): whole points
             cells["pfppg"] = f"{float(pjv):.1f}"         # Nick 11-30: the rate beside the total
             fit = [m for m, ds in fit_days.items() if fa_av.playable(n, ds)]
             light = [m for m, ds in light_days.items() if ds and fa_av.playable(n, ds)]
@@ -217,7 +225,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                 row["games"] = [{"n": str(tot), "b": bucket(int(tot), ROS_GAME_EDGES),
                                  "tip": {"h": f"{n}: {r_.label}", "b": DOT.join(
                                      f"{x['label']} {g['n']}" for x, g in zip(weeks, games)),
-                                         "f": f"{tot} games {DOT.strip()} {pts:.1f} proj pts"}}]
+                                         "f": f"{tot} games {DOT.strip()} {pts:,.0f} proj pts"}}]
             rows.append(row)
             keys["pts"].append(pts)
             keys["pfppg"].append(float(pjv))
@@ -231,7 +239,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
         ros = r_.key == "ros"
         out_av[r_.key] = {"weeks": ([{"label": f"Games {DOT.strip()} {len(weeks)} wks"}] if ros else
                                     [{"label": x["label"]} for x in weeks]), "rows": rows, "orders": orders,
-                          "note": f"{r_.label}: {r_.sub}.",         # HC1 K2: the rest is the best_available InfoTip
+                          "note": f"{r_.label}: {hub_words(r_.sub)}.",         # HC1 K2: the rest is the best_available InfoTip
                           "vu_note": vu_note(fvb, r_.key, payload["v2"]["team_order"])}
         st = []
         for r in payload["stash"]["rows"]:
@@ -240,12 +248,12 @@ def range_tables(payload: dict, ctx: dict) -> dict:
             pjv = float((pj or {}).get("projectedFPPG") or 0.0)
             g = sum(len(fa_av.playable(n, x["days"])) for x in weeks) if n in fa_av.info else None
             st.append({"name": n, "games": DASH if g is None else str(g),
-                       "pts": DASH if g is None else f"{pjv * g:.1f}"})
+                       "pts": DASH if g is None else f"{pjv * g:,.0f}"})
         out_st[r_.key] = st
     keys_l = [r.key for r in rl]
     default = DEFAULT_RANGE if DEFAULT_RANGE in keys_l else (keys_l[0] if keys_l else None)
     # VTY1: the dash's line rides on the range's list entry (view.market joins it into the tab)
-    return {"list": [dict({"key": r.key, "label": r.label, "sub": r.sub},
+    return {"list": [dict({"key": r.key, "label": r.label, "sub": hub_words(r.sub)},
                           **({"vu_note": out_av[r.key]["vu_note"]} if out_av[r.key].get("vu_note") else {}))
                      for r in rl], "default": default,
             "avail": out_av, "stash": out_st,
@@ -277,7 +285,7 @@ def vu_note(fv: dict, key: str, managers: list) -> Optional[dict]:
 
 def stash(st: dict) -> dict:
     rows = [{"name": r["name"], "card": r.get("card") or "", "sub": f"{r['pos']}{DOT}{r['nba']}",
-             "proj": r["proj"], "chips": list(r.get("tags") or []),
+             "proj": r["proj"], "chips": _words(r.get("tags")),
              "note": r.get("season_note") or ""} for r in st["rows"]]
     return {"rows": rows, "aside": st["aside"], "open_il": st["open_il"], "note": st["note"],
             "empty": st["empty"] if not rows else ""}
@@ -297,9 +305,11 @@ def block(tb: dict, order: list) -> dict:
                                   "Untouchable are shown (4b decision 6)")
             lists.append({"label": lst["label"],
                           "players": [{"name": r["name"], "card": r.get("card") or "",
-                                       "sub": f"{r['pos']}{DOT}{r['nba']}{DOT}{r['since']}"} for r in lst["rows"]]})
-        cards.append({"m": m, "stance": c["mode"]["text"], "kind": c["mode"]["kind"], "since": c["mode_since"],
-                      "lists": lists, "empty": c["empty"]})
+                                       "sub": f"{r['pos']}{DOT}{r['nba']}{DOT}{r['since_day']}"} for r in lst["rows"]]})
+        cards.append({"m": m, "stance": c["mode"]["text"], "kind": c["mode"]["kind"], "since": hub_words(c["mode_since"]),
+                      "lists": lists, "empty": c["empty"],
+                      # R4: the "looking for" line, as the Trade Center shows it (R2a)
+                      "looking": c.get("looking") or "", "looking_since": c.get("looking_since") or ""})
     return {"cards": cards, "foot": tb["foot"]}
 
 
@@ -339,11 +349,12 @@ def moves(mv: dict, managers: list, first: date) -> dict:
             if not ms:
                 raise MarketError(f"a move on {it['date']} ({it.get('what')}) names no manager of the league")
             d = _season_date(it["date"], first)
-            items.append({"_k": (d, _minutes(it["time"])), "ms": ms, "when": f"{it['day']} {d:%m-%d}",
+            items.append({"_k": (d, _minutes(it["time"])), "ms": ms, "when": day_text(d),
                           "time": it["time"], "week": w["label"], "wk": str(w["key"]), "marker": marker, "mkind": mk, "head": head,
-                          "parts": [{"marker": p["marker"], "kind": p["kind"], "segs": p.get("segs") or [{"t": p["text"]}]}
+                          "parts": [{"marker": p["marker"], "kind": p["kind"], "segs": [dict(s, t=hub_words(s["t"]))
+                                                                                         for s in p.get("segs") or [{"t": p["text"]}]]}
                                     for p in it["parts"]],
-                          "note": it.get("note") or "", "state": it.get("state") or ""})
+                          "note": hub_words(it.get("note") or ""), "state": it.get("state") or ""})
     items.sort(key=lambda x: x["_k"], reverse=True)               # stable: the feed's own order breaks ties
     for x in items:
         del x["_k"]
@@ -392,6 +403,7 @@ def build(payload: dict, ctx: dict) -> dict:
     if ctx["advice_on"]:
         # AR1: one team around the 3-week grid (hub_v2/advice_page.py, the approved mock a1-a4)
         from . import advice_page
+        # beside a move's change ("title odds 24.0%. The closest move adds +0.1%"): the engine's one decimal
         odds = {r["manager"]: r.get("odds") for r in (payload.get("power") or {}).get("rows") or []}
         segs.append(["advice", "Advice"])
         adv = advice_page.build(ctx["advice"], ctx, order, team_of, key_of, _keep_fn(prow),

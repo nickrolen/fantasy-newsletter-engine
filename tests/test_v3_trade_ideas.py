@@ -448,7 +448,7 @@ def test_the_hub_card_and_its_page():
     iv = ti.team_view(cur, "Marcus")
     x = iv["ideas"][0]
     h = ic.idea_html(x, "Marcus", {}, "https://gm.example.dev/")
-    for s_ in ("Schedule fit", "Helps Dana: win % wk 9", "from Mon 12-14", "Marcus gets Abe Kerr", "Title odds",
+    for s_ in ("Schedule fit", "Helps Dana: win % Wk 9", "from Mon Dec 14", "Marcus gets Abe Kerr", "Title odds",
                "Keep chance: Leo Vance", "vs Tyler", "20,000 sims", "Price it in your GM"):
         assert s_.replace("'", "&#x27;") in h or s_ in h, s_
     assert "data-ti-idea" in h and ic.CSS.strip() and ic.CSS not in pa.CSS          # R2a: the CSS left Advice

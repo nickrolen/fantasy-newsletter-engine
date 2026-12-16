@@ -500,7 +500,7 @@ def test_the_race_chart_has_no_text_but_its_axes_and_end_labels():
     for svg in re.findall(r'<svg class="lh-chart".*?</svg>', h, re.S):
         for t in re.findall(r"<text[^>]*>([^<]*)</text>", svg):
             # 4c6: the MVP odds chart's axis reads 0%..100%
-            assert re.fullmatch(r"\u2212?[\d,]+(?:\.\d)?|W\d+|[A-Za-z' .\u21c4-]+|\d\d-\d\d|\d+%", t), t
+            assert re.fullmatch(r"\u2212?[\d,]+(?:\.\d)?|Wk \d+|[A-Za-z' .\u21c4-]+|[A-Z][a-z]{2} \d+|\d+%", t), t
         assert "<rect class=\"lh-c-hit\"" in svg and "legend" not in svg.lower()
 
 
@@ -584,10 +584,10 @@ def test_then_falls_back_to_the_week_2_point_labelled():
     i["draft_ovr"] = copy.deepcopy(i["draft_ovr"])
     i["draft_ovr"]["seasons"]["2025-26"]["picks"][1].update(then=70, then_reason=None, then_point="week2")
     rows = next(s for s in L.build(i)[1]["draft"]["seasons"] if s["season"] == "2025-26")["rows"]
-    assert rows[1]["then"] == "70 (wk 2)"
+    assert rows[1]["then"] == "70 (Wk 2)"
     i["live_then"]["players"]["Marcus Big"] = (64, None, "week2")
     cur = next(s for s in L.build(i)[1]["draft"]["seasons"] if s["season"] == "2026-27")["rows"]
-    assert next(r for r in cur if r["player"] == "Marcus Big")["then"] == "64 (wk 2)"
+    assert next(r for r in cur if r["player"] == "Marcus Big")["then"] == "64 (Wk 2)"
 
 
 @pytest.mark.skipif(not (ROOT / "data/historical/DRAFT_OVR.json").is_file(), reason="the cache is public history")

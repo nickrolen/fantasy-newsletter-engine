@@ -54,6 +54,8 @@ from datetime import date, datetime, time as _time, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .text import pct0, pct_move, day_text, md_text, stamp, span_text, hub_words, win_pct1     # R4: the hub's formats
+
 MINUS = "\u2212"
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -83,24 +85,27 @@ def _d1(x) -> str:
     return f"{float(x):,.1f}"
 
 
-def _pct1(x) -> str:
-    return f"{float(x):.1f}%"
-
-
 def _signed1(x) -> str:
     v = round(float(x), 1)
     s = f"{abs(v):,.1f}"
     return ("+" + s) if v > 0 else (MINUS + s) if v < 0 else s
 
 
-def _clock(dt: datetime) -> str:
-    from ..hub_charts import clock
-    return clock(dt)
-
-
 def _slug(name: str) -> str:
     from ..headshots import player_slug
     return player_slug(name)
+
+
+def _place(n: int) -> str:
+    """A team's rank, in words (rule A.8): "1st"."""
+    from .team_stats_parts import ORD
+    return ORD.get(int(n), f"{int(n)}th")
+
+
+def _place_tone(n: int, of: int) -> str:
+    """The one rank badge's colour rule (team_stats_parts._tone): green 1st, red last."""
+    from .team_stats_parts import _tone
+    return _tone(_place(n), of)
 
 
 def _rec(w: int, l: int, t: int = 0) -> str:
@@ -162,6 +167,12 @@ def check_picks(obj: dict, all_drafts: list) -> None:
     if wrong:
         raise LeagueError(f"GRADES.json and all_drafts.json differ on {len(wrong)} pick(s), first {wrong[0]}: "
                           "run python scripts/build_grades.py")
+
+
+def _odds_view(base, data, managers: list, power: dict) -> dict:
+    """R4: the odds and their change as every screen prints them (data.power_odds)."""
+    from .data import power_odds
+    return power_odds(base, data, managers, power)
 
 
 def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: dict, now: datetime,
@@ -239,7 +250,8 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         "season": CURRENT_SEASON, "now": now, "reg_weeks": int(regular_season_weeks_for(CURRENT_SEASON)),
         "weeks": data.schedule.get("weeks") or [], "weekly_scores": data.records.get("weekly_scores") or {},
         "records_week": data.records.get("last_updated_week"),
-        "power": power, "history_rows": toh.read(base), "reports": reports,
+        "power": power, "odds": _odds_view(base, data, managers, power),
+        "history_rows": toh.read(base), "reports": reports,
         "season_structure": SEASON_STRUCTURE, "pre_data_era": _LEAGUE_CONFIG.get("pre_data_era") or {},
         "base": base,
         "cup_winners": (keeper_rules_for() or {}).get("cup_winners") if callable(keeper_rules_for) else {},
@@ -359,6 +371,7 @@ def standings(inp: dict, results: dict) -> dict:
             notes.append(f"{', '.join(ms_o[:-1])} and {ms_o[-1]} are level at {rec[ms_o[0]]}: "
                          f"ordered on {how}.")
     power = {r["manager"]: r for r in inp["power"]["rows"]}
+    od = inp["odds"]
     st = streaks(results, managers)
     done = sorted(w for w in results if w <= reg)
     through = done[-1] if done else 0
@@ -367,10 +380,10 @@ def standings(inp: dict, results: dict) -> dict:
         pr = power.get(m)
         if pr is None:
             raise LeagueError(f"the power rows have no {m}")
-        rows.append({"rank": str(i), "m": m, "record": str(rec[m]), "pf": _int(pf.get(m, 0.0)),
-                     "streak": st[m], "odds": pr["odds"], "delta": pr["delta"], "dir": pr["delta_dir"],
+        rows.append({"rank": str(i), "place": _place(i), "tone": _place_tone(i, len(order)), "m": m, "record": str(rec[m]), "pf": _int(pf.get(m, 0.0)),
+                     "streak": st[m], "odds": od[m]["odds"], "delta": od[m]["delta"], "dir": od[m]["dir"],
                      "tie": m in tied})
-    note = (f"Through week {through}." if through else "No week recorded yet.")
+    note = (f"Through Week {through}." if through else "No week recorded yet.")
     # HC1 L1: the order and streak rules are the title_odds InfoTip's; L6: the banked week, short
     if banked:
         note += f" Week {', '.join(str(w) for w in banked)} is in the record; its points join PF on Monday."
@@ -420,7 +433,7 @@ def chart(inp: dict, results: dict, tz) -> dict:
         vals = {p["manager"]: float(p["title_odds"]) for p in rep.get("power_rankings") or []}
         if set(vals) != set(managers):
             raise LeagueError(f"stats_report_week{wk}.json's power rankings lack title odds for every manager")
-        pts.append({"at": at, "vals": vals, "src": f"the published week-{wk} report", "kind": "report",
+        pts.append({"at": at, "vals": vals, "src": f"the published Week {wk} report", "kind": "report",
                     "week": wk})
     for r in rows:
         vals = {m: float(v) for m, v in r["title_odds"].items()}
@@ -432,16 +445,15 @@ def chart(inp: dict, results: dict, tz) -> dict:
     now = inp["now"]
     end = max([now] + [p["at"] for p in pts])
     span = (end - start).total_seconds() or 1.0
-    teams = inp["teams"]
     out = []
     for p in pts:
         x = min(max((p["at"] - start).total_seconds() / span, 0.0), 1.0)
-        when = _clock(p["at"])
+        when = stamp(p["at"])
         order = sorted(managers, key=lambda m: (-p["vals"][m], m))
         out.append({"x": x, "vals": {m: p["vals"][m] for m in managers},
-                    "texts": {m: _pct1(p["vals"][m]) for m in managers},
+                    "texts": {m: pct0(p["vals"][m]) for m in managers},
                     "head": f"{when}{DOT}{p['src']}",
-                    "body": ", ".join(f"{teams[m]['mono']} {_pct1(p['vals'][m])}" for m in order)})
+                    "body": ", ".join(f"{m} {pct0(p['vals'][m])}" for m in order)})
     # --- events
     events = []
 
@@ -454,13 +466,13 @@ def chart(inp: dict, results: dict, tz) -> dict:
         m0 = top[0]
         if abs(sw[m0]) < EVENT_MOVE:
             return
-        f = DOT.join(f"{teams[m]['mono']} {_signed1(sw[m])}%" for m in top[:TOP_SWINGS])
+        f = DOT.join(f"{m} {t}" for m, t in ((m, pct_move(sw[m])[0]) for m in top[:TOP_SWINGS]) if t)
         if any(e["i"] == i for e in events):              # one marker per run: the causes join
             e = next(e for e in events if e["i"] == i)
             e["tip"]["b"] += "; " + b
             return
         events.append({"i": i, "m": m0, "dir": "up" if sw[m0] > 0 else "down",
-                       "tip": {"h": _clock(pts[i]["at"]), "b": b, "f": f}})
+                       "tip": {"h": stamp(pts[i]["at"]), "b": b, "f": f}})
     reg_end = {int(w["week"]): datetime.combine(date.fromisoformat(str(w["end_date"])[:10]) + timedelta(days=1),
                                                 _time(0), tzinfo=tz) for w in weeks}
     for w in sorted(results):
@@ -472,9 +484,7 @@ def chart(inp: dict, results: dict, tz) -> dict:
             continue
         won = []
         for a, b, sa, sb, o in results[w]:
-            won.append(f"{teams[a]['mono']} beat {teams[b]['mono']}" if o == "a" else
-                       f"{teams[b]['mono']} beat {teams[a]['mono']}" if o == "b" else
-                       f"{teams[a]['mono']} and {teams[b]['mono']} tied")
+            won.append(f"{a} beat {b}" if o == "a" else f"{b} beat {a}" if o == "b" else f"{a} and {b} tied")
         mark(i, f"Week {w} final: " + ", ".join(won))
     for i, p in enumerate(pts):
         if p["kind"] == "closing":
@@ -502,7 +512,7 @@ def chart(inp: dict, results: dict, tz) -> dict:
         d = datetime.combine(date.fromisoformat(str(w["start_date"])[:10]), _time(0), tzinfo=tz)
         if d > end:
             break
-        ticks.append({"x": (d - start).total_seconds() / span, "t": f"W{int(w['week'])}"})
+        ticks.append({"x": (d - start).total_seconds() / span, "w": int(w["week"])})
     last = out[-1] if out else None
     aria = ("Title odds by run, every manager on one 0-100% scale"
             + (": now " + last["body"] if last else ": no run yet")
@@ -546,10 +556,12 @@ def power_history(inp: dict) -> dict:
             else:
                 k = prev[m] - rank[m]
                 move, d = ((f"{UP} {k}", "up") if k > 0 else (f"{DOWN} {-k}", "down") if k < 0 else (NDASH, "flat"))
-            rows.append({"rank": str(rank[m]), "m": m, "odds": _pct1(p["title_odds"]), "record": str(p["record"]),
+            rows.append({"rank": str(rank[m]), "m": m, "odds": pct0(p["title_odds"]), "record": str(p["record"]),
                          "move": move, "dir": d})
         d0 = (rep.get("metadata") or {}).get("date_range") or {}
-        sub = (f"end of week {wk}" + (f", {d0['start'][5:]} to {d0['end'][5:]}" if d0.get("start") else ""))
+        # R4: the dates alone (the label beside them says the week)
+        sub = (span_text(date.fromisoformat(str(d0["start"])[:10]), date.fromisoformat(str(d0["end"])[:10]))
+               if d0.get("start") else "")
         weeks.append({"week": str(wk), "label": f"Week {wk}", "sub": sub, "rows": rows})
         prev = rank
     weeks.reverse()
@@ -653,6 +665,33 @@ def _past_sub(k: str, w: dict) -> str:
 PAR_TIP = "PAR: a started game's points minus that week's replacement level. Bench points never count."
 
 
+def _label(r: dict) -> str:
+    """A race row's name; a trade's carries its date ("Marcus \u21c4 Tyler, 10-19" ->
+    "Marcus \u21c4 Tyler, Oct 19"; the engine's label is MM-DD)."""
+    return str(r["label"]) if r.get("player") else _trade_label(r["label"])
+
+
+def _trade_label(t: str) -> str:
+    import re as _re
+    m = _re.fullmatch(r"(.*\u21c4.*), (\d\d)-(\d\d)", str(t))
+    return f"{m.group(1)}, {md_text(date(2000, int(m.group(2)), int(m.group(3))))}" if m else str(t)
+
+
+def _trade_chart(c: Optional[dict]) -> Optional[dict]:
+    """The trade race's chart: awards.race_chart names its lines by the trade's
+    day alone ("10-19"); here "Oct 19", on the line's end and in each week's tap."""
+    import re as _re
+    if not c:
+        return c
+    rx = _re.compile(r"(\d\d)-(\d\d)(?= |$)")
+
+    def day(t: str) -> str:
+        m = rx.match(t)
+        return md_text(date(2000, int(m.group(1)), int(m.group(2)))) + t[m.end():] if m else t
+    return dict(c, series=[dict(s, end=day(s["end"])) for s in c["series"]],
+                points=[dict(p, body=DOT.join(day(x) for x in p["body"].split(DOT))) for p in c["points"]])
+
+
 def hub_race(a: dict) -> dict:
     """HC1 (12-01): an award race as the hub shows it. L24: PAR's definition
     goes into the MVP InfoTip; L25: no "Not eligible" line (each award's
@@ -668,7 +707,16 @@ def hub_race(a: dict) -> dict:
         a["source"] = "Against Yahoo's preseason projection."
     if str(a.get("error") or "").startswith("Not computed:"):
         a["error"] = "Not computed on this run."
+    a["meta"] = hub_words(str(a.get("meta") or ""))
+    for k in ("leader", "empty", "source", "error", "info", "excluded"):
+        a[k] = hub_words(str(a.get(k) or ""))
+    a["rows"] = [dict(r, label=_label(r), shown=hub_words(r["shown"]), sub=hub_words(r.get("sub") or ""))
+                 for r in a.get("rows") or []]
+    if a.get("key") == "trade":
+        a["chart"] = _trade_chart(a.get("chart"))
     od = a.get("odds")
+    if od:
+        od = a["odds"] = dict(od, as_of=hub_words(str(od.get("as_of") or "")))
     if od and str(od.get("history") or "").startswith("Odds history: from week"):
         a["odds"] = dict(od, history="")
     return a
@@ -712,10 +760,10 @@ def awards_past(inp: dict) -> dict:
                 rows.append({"season": s, "none": plain_none(s, a["none"]), "label": "", "player": None, "card": "", "m": "",
                              "team_name": "", "value": "", "unit": "", "shown": "", "sub": ""})
                 continue
-            rows.append({"season": s, "none": "", "label": w["label"], "player": w.get("player"),
+            rows.append({"season": s, "none": "", "label": _label(w), "player": w.get("player"),
                          "card": _slug(w["player"]) if w.get("player") else "", "m": w["m"],
                          "team_name": _season_team(inp, s, w["m"]), "value": _past_value(k, w["value"]),
-                         "unit": PAST_UNITS[k], "shown": plain_sub(w["shown"]), "sub": _past_sub(k, w)})   # HC1 L29
+                         "unit": PAST_UNITS[k], "shown": hub_words(plain_sub(w["shown"])), "sub": hub_words(_past_sub(k, w))})   # HC1 L29
         by[k] = {"name": NAMES[k], "rows": rows}
     lens = sorted({v["regular_weeks"] for v in blob["seasons"].values()})
     # HC1 L28: the method is in claude/HUB_NOTES_REFERENCE.md
@@ -725,9 +773,21 @@ def awards_past(inp: dict) -> dict:
             "potw": _potw_past(inp, blob)}
 
 
+def _mvalue(k: str, v: float) -> str:
+    """A manager award's measure: the lineup's share of seats a whole percent
+    (rule A.1), the rest as the award prints it."""
+    from ..manager_awards import value_text
+    return pct0(100.0 * float(v)) if k == "lineup" else value_text(k, v)
+
+
+def _mshown(k: str, t: dict) -> str:
+    """Its shown-with line; the lineup's is the value again, so it says it the same way."""
+    return pct0(100.0 * float(t["value"])) if k == "lineup" and str(t["shown"]).endswith("%") else hub_words(t["shown"])
+
+
 def _managers_past(blob: dict) -> dict:
     """4c7: each manager award's past winners, newest first (co-winners joined)."""
-    from ..manager_awards import KEYS, NAMES, UNITS, value_text
+    from ..manager_awards import KEYS, NAMES, UNITS
     out = {}
     for k in KEYS:
         rows = []
@@ -738,8 +798,8 @@ def _managers_past(blob: dict) -> dict:
                              "shown": "", "sub": ""})                                  # HC1 L29
                 continue
             t = a["top"][0]
-            rows.append({"season": s, "none": "", "ms": list(a["winners"]), "value": value_text(k, t["value"]),
-                         "unit": UNITS[k], "shown": t["shown"], "sub": t["sub"]})
+            rows.append({"season": s, "none": "", "ms": list(a["winners"]), "value": _mvalue(k, t["value"]),
+                         "unit": UNITS[k], "shown": _mshown(k, t), "sub": hub_words(t["sub"])})
         out[k] = {"name": NAMES[k], "rows": rows}
     return out
 
@@ -754,7 +814,7 @@ def _potw_past(inp: dict, blob: dict) -> list:
                     "most": [{"player": x["player"], "card": _slug(x["player"]), "ms": list(x["ms"]),
                               "wins": f"{x['wins']} wins"} for x in v["most_wins"]],
                     "best": None if b is None else
-                    {"player": b["player"], "card": _slug(b["player"]), "m": b["m"], "pts": _d1(b["total_fp"]),
+                    {"player": b["player"], "card": _slug(b["player"]), "m": b["m"], "pts": _int(b["total_fp"]),
                      "sub": f"Wk {b['week']}{DOT}{b['games']} games{DOT}{_d1(b['fppg'])} FPPG"},   # HC1 L32
                     "unrecorded": ", ".join(str(w) for w in v["unrecorded"])})
     return out
@@ -766,22 +826,22 @@ def award_tiles(inp: dict) -> list:
     blob = inp.get("awards_past")
     if blob is None:
         return []
-    from ..manager_awards import UNITS as MUNITS, NAMES as MNAMES, value_text
+    from ..manager_awards import UNITS as MUNITS, NAMES as MNAMES
     n = len(blob["seasons"])
     out = []
     for k in blob["awards"]:
         b = blob["best"].get(k)
         if b is None:
             continue
-        who = (f"{b['label']}{DOT}{b['m']}" if b.get("player") else b["label"])
+        who = (f"{b['label']}{DOT}{b['m']}" if b.get("player") else _trade_label(b["label"]))
         pw = k in TILE_PER_WEEK
         out.append({"key": f"award_{k}", "label": PAST_TILES[k],
                     "value": (f"{_d1(b['per_week'])} PAR a week" if pw else
                               f"{_past_value(k, b['value'])} {PAST_UNITS[k]}"), "who": who,
                     "ctx": (f"{b['season']}{DOT}{_d1(b['value'])} PAR over {b['regular_weeks']} weeks" if pw
                             else f"{b['season']}{DOT}{b['regular_weeks']}-week season"),
-                    "tip": {"h": f"{PAST_TILES[k]}, {b['season']}", "b": f"{b['shown']}{DOT}{_past_sub(k, b)}"
-                            if _past_sub(k, b) else b["shown"],
+                    "tip": {"h": f"{PAST_TILES[k]}, {b['season']}", "b": hub_words(f"{b['shown']}{DOT}{_past_sub(k, b)}"
+                                           if _past_sub(k, b) else b["shown"]),
                             "f": f"{b['regular_weeks']}-week regular season; the best of {n} "
                                  f"past seasons by the award's own measure"
                                  + (" per regular-season week" if pw else "")}})
@@ -791,12 +851,12 @@ def award_tiles(inp: dict) -> list:
             continue
         pw = k in TILE_PER_WEEK
         out.append({"key": f"award_{k}", "label": PAST_TILES[k],
-                    "value": (f"{_d1(b['per_week'])} PAR a week" if pw else value_text(k, b["value"])
+                    "value": (f"{_d1(b['per_week'])} PAR a week" if pw else _mvalue(k, b["value"])
                               + ("" if k == "lineup" else f" {MUNITS[k]}")), "who": b["m"],
                     "ctx": (f"{b['season']}{DOT}{_d1(b['value'])} PAR over {b['regular_weeks']} weeks" if pw
                             else f"{b['season']}{DOT}{b['regular_weeks']}-week season"),
                     "tip": {"h": f"{MNAMES[k]}, {b['season']}: {b['m']}",
-                            "b": b["shown"] + (f"{DOT}{b['sub']}" if b.get("sub") else ""),
+                            "b": _mshown(k, b) + (f"{DOT}{hub_words(b['sub'])}" if b.get("sub") else ""),
                             "f": f"{b['regular_weeks']}-week regular season; the best of {n} past seasons"
                                  + (" per regular-season week" if pw else "")}})
     b = blob["best"].get("potw_wins")
@@ -809,13 +869,48 @@ def award_tiles(inp: dict) -> list:
                             "f": "Player of the Week history starts in 2025-26"}})
     b = blob["best"].get("potw_week")
     if b is not None:
-        out.append({"key": "award_potw_week", "label": PAST_TILES["potw_week"], "value": f"{_d1(b['total_fp'])} pts",
+        out.append({"key": "award_potw_week", "label": PAST_TILES["potw_week"], "value": f"{_int(b['total_fp'])} pts",
                     "who": f"{b['player']}{DOT}{b['m']}", "ctx": f"{b['season']}{DOT}Wk {b['week']}",
-                    "tip": {"h": f"{PAST_TILES['potw_week']}, {b['season']} week {b['week']}",
+                    "tip": {"h": f"{PAST_TILES['potw_week']}, {b['season']} Week {b['week']}",
                             "b": f"{b['games']} games{DOT}{_d1(b['fppg'])} FPPG"
                                  + (f"{DOT}from the league log" if b["from_log"] else ""),
                             "f": "The winning week with the most points; history starts in 2025-26"}})
     return out
+
+
+def hub_mgr_award(a: dict) -> dict:
+    """A manager award's card (manager_awards.view's strings) with its weeks and
+    dates in the hub's forms. The lineup's share is a whole percent (rule
+    A.1), worked out from the card's own two counts ("96 of 320 slots
+    filled"), never from the award's one-decimal text."""
+    rows = []
+    for r in a["rows"]:
+        r = dict(r, shown=hub_words(str(r["shown"])), sub=hub_words(str(r.get("sub") or "")))
+        if a["key"] == "lineup":
+            r["value"] = r["shown"] = _seat_share(r["sub"])
+        rows.append(r)
+    return dict(a, meta=hub_words(str(a.get("meta") or "")), info=hub_words(str(a.get("info") or "")), rows=rows)
+
+
+def _seat_share(sub: str) -> str:
+    """"96 of 320 slots filled ..." -> "30%"."""
+    import re as _re
+    m = _re.match(r"([\d,]+) of ([\d,]+) slots filled", sub)
+    if not m:
+        raise LeagueError(f"the lineup award's row has no seat counts: {sub[:60]!r}")
+    n, of = (int(x.replace(",", "")) for x in m.groups())
+    return pct0(100.0 * n / of)
+
+
+def trophy_what(inp: dict, k: str, x: dict) -> str:
+    """One trophy's figure (trophy_case's "what") in the hub's forms: a trade's
+    date, a week, the lineup's share whole from the award file's own value."""
+    t = str(x["what"])
+    if k == "trade":
+        return _trade_label(t)
+    if k == "lineup":
+        return _mshown(k, inp["awards_past"]["seasons"][x["season"]]["managers"][k]["top"][0])
+    return hub_words(t)
 
 
 def awards(inp: dict) -> dict:
@@ -831,7 +926,7 @@ def awards(inp: dict) -> dict:
             f = None if have else fill.get((s, int(e["week"])))
             src = e if have else f
             rows.append({"week": f"Wk {int(e['week'])}", "player": e["player"], "card": _slug(e["player"]),
-                         "m": e["manager"], "pts": _d1(src["total_fp"]) if src else DASH,
+                         "m": e["manager"], "pts": _int(src["total_fp"]) if src else DASH,
                          "sub": (f"{int(src['games'])} games{DOT}{_d1(src['fppg'])} FPPG"
                                  + ("" if have else f"{DOT}from the league log") if src else
                                  "points not recorded for this week")})
@@ -843,7 +938,7 @@ def awards(inp: dict) -> dict:
     elif mrec.get("error") or not mrec.get("view"):
         mgr, mgr_err = [], f"The manager awards could not be computed: {mrec.get('error') or rec.get('error') or ''}"
     else:
-        mgr, mgr_err = mrec["view"], ""
+        mgr, mgr_err = [hub_mgr_award(a) for a in mrec["view"]], ""
     if rec is None:
         races, err, par_note, note = [], "The awards were not computed in this build.", "", ""
     elif rec.get("error") or not rec.get("races"):
@@ -916,7 +1011,7 @@ def _match(x, where: str, managers) -> dict:
         raise LeagueError(f"{where}: {a} and {b} tie at {pa:,.2f}; no rule on file settles it here")
     w, l = (a, b) if pa > pb else (b, a)
     return {"a": a, "a_pts": pa, "b": b, "b_pts": pb, "winner": w, "loser": l,
-            "score": f"{max(pa, pb):,.2f}" + NDASH + f"{min(pa, pb):,.2f}"}
+            "score": _int(max(pa, pb)) + NDASH + _int(min(pa, pb))}                # R4 (rule A.10): whole points
 
 
 def _pre_era_one(season: str, v: dict) -> dict:
@@ -1100,11 +1195,12 @@ def champions(inp: dict) -> dict:
         f1, f2 = league_champion(rs), second[0]["manager"]
         if f1 != first[0]["manager"]:
             raise LeagueError(f"all_standings {s}: season_outcomes' League Champion {f1} is not rank 1")
-        lines = [{"k": "Runner-up", "t": f"{f2} ({_season_team(inp, s, f2)})"}]
+        # R4 (rule A.2): a line names the manager; each season's team name is his card's Career table
+        lines = [{"k": "Runner-up", "t": f2}]
         bracket = (ss.get(s) or {}).get("bracket")
         if bracket is False:
             note = (ss.get(s) or {}).get("note") or "no bracket played"
-            lines.append({"k": "Playoffs", "t": f"not played: {note}"})
+            lines.append({"k": "Playoffs", "t": f"not played: {hub_words(str(note))}"})
             kind = "nobracket"
         else:
             champ = [r for r in rs if r.get("playoff_rank") == 1]
@@ -1112,7 +1208,7 @@ def champions(inp: dict) -> dict:
             if len(champ) != 1 or len(ru) != 1:
                 raise LeagueError(f"all_standings {s}: {len(champ)} playoff champions and {len(ru)} runners-up")
             c, r2 = playoff_champion(rs), ru[0]["manager"]
-            lines.append({"k": "Playoff champion", "t": f"{c} ({_season_team(inp, s, c)}), over {r2}"})
+            lines.append({"k": "Playoff champion", "t": f"{c}, over {r2}"})
             kind = "played"
         rows.append({"season": s, "kind": kind, "m": f1, "team": _season_team(inp, s, f1), "who": f1,
                      "lines": lines})
@@ -1132,10 +1228,9 @@ def champions(inp: dict) -> dict:
         fin, t = v["bracket"]["final"], v["teams"]
         pre_rows[s_] = {"season": s_, "kind": "records", "m": v["league_champion"],
                         "team": t[v["league_champion"]], "who": v["league_champion"],
-                        "lines": [{"k": "Runner-up", "t": f"{v['league_runner_up']} ({t[v['league_runner_up']]})"},
+                        "lines": [{"k": "Runner-up", "t": v["league_runner_up"]},
                                   {"k": "Playoff champion",
-                                   "t": f"{v['playoff_champion']} ({t[v['playoff_champion']]}), over "
-                                        f"{v['playoff_runner_up']}, {fin['score']}"},
+                                   "t": f"{v['playoff_champion']}, over {v['playoff_runner_up']}, {fin['score']}"},
                                   {"k": "Standings and brackets only", "t": "no weekly scores or stats"}]}
     # newest first: the pre-data-era seasons that were played. A season the league
     # did not play (2015-16) gets NO row (Nick, 11-23: "just get rid of 2015-16
@@ -1197,21 +1292,21 @@ def alltime(inp: dict, results: dict) -> dict:
         pf = done_pts + live_pts[m]
         g = W + L + T
         pct = (W + 0.5 * T) / g if g else 0.0
-        rows.append({"m": m, "record": _rec(W, L, T), "pct": f"{pct * 100:.1f}%", "_pct": pct,
+        rows.append({"m": m, "record": _rec(W, L, T), "pct": win_pct1(pct), "_pct": pct,
                      "pf": _int(pf), "titles": str(tcounts[m]["league"]) if tcounts else DASH,
                      "playoff_titles": str(tcounts[m]["playoff"]) if tcounts else DASH, "post": _rec(PW, PL, PT),
                      "seasons": str(int(r["seasons_completed"]) + 1)})
     rows.sort(key=lambda x: (-x["_pct"], x["m"]))
     order = {}
     for i, x in enumerate(rows):
-        x["rank"] = str(i + 1)
+        x["rank"], x["place"], x["tone"] = str(i + 1), _place(i + 1), _place_tone(i + 1, len(rows))
         order[x["m"]] = i
         x.pop("_pct")
     cur_through = max([w for w in results if w <= reg], default=0)
     return {"rows": rows,
             "meta": "every season with records",
             # HC1 L15: the rest is the alltime InfoTip's
-            "note": (f"Every season with records, this one through week {cur_through}. The second line is the "
+            "note": (f"Every season with records, this one through Week {cur_through}. The second line is the "
                      "playoffs."),
             "seasons_note": "12 seasons", "trophy": trophy(inp)}
 
@@ -1260,7 +1355,7 @@ def trophy(inp: dict) -> dict:
             cells.append({"k": k, "n": str(len(its)), "apart": k in tc["apart"],
                           "tip": None if not its else
                           {"h": f"{r['m']}: {tc['labels'][k]}",
-                           "b": "; ".join(f"{x['season']} {x['what']}".strip() for x in its)[:400],
+                           "b": "; ".join(f"{x['season']} {trophy_what(inp, k, x)}".strip() for x in its)[:400],
                            "f": f"{len(its)} in all"}})
         rows.append({"m": r["m"], "cells": cells})
     return {"error": "" if inp.get("awards_past") is not None else (inp.get("awards_past_error") or ""),
@@ -1431,7 +1526,7 @@ def _game_tip(e: dict, idx: dict) -> Optional[dict]:
     else:
         win, lose = (a, b) if sa > sb else (b, a)
         res = f"{win} won by {_d1(abs(sa - sb))}"
-    head = f"{s}{DOT}Week {int(w)}" + (f"{DOT}{e['date']}" if e.get("date") else "")
+    head = f"{s}{DOT}Week {int(w)}" + (f"{DOT}{day_text(date.fromisoformat(str(e['date'])[:10]))}" if e.get("date") else "")
     return {"h": head, "b": f"{a} {_d1(sa)}{DOT}{b} {_d1(sb)}", "f": res}
 
 
@@ -1446,16 +1541,16 @@ def alltime_lists(inp: dict) -> list:
     rows = []
     for i, r in enumerate(blob["alltime"]["pickup"], 1):
         rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR", "who": f"{r['label']}{DOT}{r['m']}",
-                     "ctx": f"{r['season']}{DOT}added {r['add_day'][5:]}", "card": _slug(r["player"]),
-                     "player": r["player"], "tip": {"h": f"{r['label']}, {r['season']}", "b": r["shown"],
-                                                    "f": r["sub"]}})
+                     "ctx": f"{r['season']}{DOT}added {md_text(date.fromisoformat(str(r['add_day'])[:10]))}", "card": _slug(r["player"]),
+                     "player": r["player"], "tip": {"h": f"{r['label']}, {r['season']}", "b": hub_words(r["shown"]),
+                                                    "f": hub_words(r["sub"])}})
     if rows:
         out.append({"key": "best_pickup", "label": "Best pickup", "rows": rows})
     rows = []
     for i, r in enumerate(blob["alltime"]["trade"], 1):
-        rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR gap", "who": r["label"],
-                     "ctx": f"{r['season']}{DOT}{r['shown']}", "card": None, "player": "",
-                     "tip": {"h": f"{r['label']}, {r['season']}", "b": _past_sub("trade", r),
+        rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR gap", "who": _trade_label(r["label"]),
+                     "ctx": f"{r['season']}{DOT}{hub_words(r['shown'])}", "card": None, "player": "",
+                     "tip": {"h": f"{_trade_label(r['label'])}, {r['season']}", "b": _past_sub("trade", r),
                              "f": "Each side's PAR in its own starts after the trade, plus its picks (est.)"}})
     if rows:
         out.append({"key": "lopsided_trade", "label": "Most lopsided trade", "rows": rows})
@@ -1508,7 +1603,7 @@ def records(inp: dict, results: dict) -> dict:
             "award_note": ("The awards' best seasons, 2017-18 to 2025-26. Tap a tile."      # HC1 L18
                            if inp.get("awards_past") is not None else (inp.get("awards_past_error") or "")),
             # HC1 L14
-            "note": (f"The top ten of each record, 2017-18 on, through week {wk}." if wk else
+            "note": (f"The top ten of each record, 2017-18 on, through Week {wk}." if wk else
                      "The top ten of each record, 2017-18 on.")}
 
 
@@ -1655,7 +1750,7 @@ def draft(inp: dict) -> dict:
             built.append({"pick": slots[id(p)] if trusted else "",
                           "overall": str(int(p["pick_number"])) if trusted else "",
                           "m": p["manager"], "player": name, "card": _slug(name), "keeper": bool(p.get("is_keeper")),
-                          "then": (str(t) + (" (wk 2)" if tp == "week2" else "")) if t is not None else DASH,
+                          "then": (str(t) + (" (Wk 2)" if tp == "week2" else "")) if t is not None else DASH,
                           "then_why": tr or "",
                           "later": str(n) if n is not None else DASH, "later_why": nr or "",
                           "chg": chg, "dir": d, "_t": t})
@@ -1700,9 +1795,8 @@ def draft(inp: dict) -> dict:
 # =============================================================================
 
 def _day(iso: str) -> str:
-    """A day in text: 'Mon Dec 14' (the hub's one date form)."""
-    d = date.fromisoformat(iso)
-    return f"{d:%a} {d:%b} {d.day}"
+    """A day in text: 'Mon Dec 14' (text.day_text, the hub's one date form)."""
+    return day_text(date.fromisoformat(iso))
 
 
 def _trade_date(t: dict, season: str) -> tuple:
@@ -1713,8 +1807,7 @@ def _trade_date(t: dict, season: str) -> tuple:
     if first == last:
         return first, f"{_day(first)}, {a.year}"
     b = date.fromisoformat(last)
-    return first, f"{a:%b} {a.day}{NDASH}{b.day}, {b.year}" if a.month == b.month else \
-        f"{a:%b} {a.day}{NDASH}{b:%b} {b.day}, {b.year}"
+    return first, f"{span_text(a, b)}, {b.year}"
 
 
 def _became(inp: dict):

@@ -323,8 +323,8 @@ def test_formats():
     from modules.hub_v2 import team_stats_parts as P
     assert P.fmt("record", {"w": 3, "l": 2, "t": 0, "wins": 3}) == "3-2"
     assert P.fmt("record", {"w": 3, "l": 1, "t": 1, "wins": 3.5}) == "3-1-1"
-    assert P.fmt("signed", -0.0123) == "\u22121.2%" and P.fmt("signed", 0.033) == "+3.3%"
-    assert P.fmt("pts", 1234.56) == "1,234.6" and P.fmt("n", 12) == "12" and P.fmt("rate", 0.5) == "50.0%"
+    assert P.fmt("signed", -0.0123) == "\u22121%" and P.fmt("signed", 0.0041) == "+0.4%"
+    assert P.fmt("pts", 1234.56) == "1,234.6" and P.fmt("n", 12) == "12" and P.fmt("rate", 0.5) == "50%"
     assert P.fmt("wins_signed", -0.6667) == "\u22120.67" and P.fmt("pts", None) == ""
 
 

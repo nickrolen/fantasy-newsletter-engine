@@ -97,7 +97,7 @@ def test_published_the_first_load_carries_neither_block(published):
     assert "data-cmp>" not in pg
     assert pg.count("<div data-cmppick data-parts='") == 1 and pg.count("<div data-coldefs data-part='") == 1
     # the compare screen's rows say Opening... until the data is in; the pick list too
-    assert '<section class="lh-card" id="cmp-rows"><p class="v2-part-load">Opening&hellip;</p></section>' in pg
+    assert '<div id="cmp-rows"><p class="v2-part-load">Opening&hellip;</p></div>' in pg
     assert re.search(r"<div data-cmppick data-parts='[^']*'><p class=\"v2-part-load\">Opening&hellip;</p></div>", pg)
     assert set(rep["compare_parts"]) == {"compare"} and rep["coldefs_part"] > 0
 
@@ -135,7 +135,7 @@ def test_the_preview_keeps_both_inline(tmp_path):
     assert '<script type="application/json" data-cmp>' not in h
     assert h.count('id="v2-cmp"') == 1 and h.count(page.coldefs_html()) == 1
     assert PP.pick_html(vm["players"]["pick"]) in h
-    assert '<section class="lh-card" id="cmp-rows"></section>' in h        # no Opening... in the preview
+    assert '<div id="cmp-rows"></div>' in h        # no Opening... in the preview
     blob = re.search(r'<script type="application/json" id="v2-cmp">(.*?)</script>', h, re.S).group(1)
     assert json.loads(blob.replace("<\\/", "</")) == json.loads(vm["players"]["cmp_json"])
 
@@ -152,7 +152,7 @@ def _made_up(n):
         x = (x * 1103515245 + 12345) % (1 << 31)
         k = f"made-up-{i}-{x:08x}"
         rows.append({"key": k, "name": f"Made Up {i}", "ovr": str(x % 99), "meta": f"PG {x:08x}",
-                     "chip": {"team": "Free agent"}, "data": {"q": f"made up {i} {x:x}"}})
+                     "chip": {"m": "", "team": "Free agent"}, "data": {"q": f"made up {i} {x:x}"}})
         cmp["rows"][k] = {"name": f"Made Up {i}", "cmp": [{"t": f"{x % 97}", "k": x % 97},
                                                           {"t": f"{x:08x}", "k": None}], "ini": "MU"}
     return rows, cmp

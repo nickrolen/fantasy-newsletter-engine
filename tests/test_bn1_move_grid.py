@@ -394,17 +394,18 @@ def test_the_base_cell_is_day_cell_on_the_sources_day(w):
 
 
 def test_the_page_legend_borders_and_no_arrows(w):
-    from modules.hub_v2 import page_grid as pg
+    from modules.hub_v2 import infotips, page_grid as pg, page_players  # noqa: F401  (page_players: the tip's words)
     label, m, earlier, mv, joins, eff = _moves(w)[0]
     b, base, mvw = _grid(w, m, earlier, mv, joins, eff)
-    h = pg.grid_html(mvw["weeks"], "Marcus-mv1", legend="move")
-    assert pg.LEGEND_MOVE in h
-    assert ">start gained<" in h and ">start lost<" in h and ">bench changed<" in h
-    assert "a seat empty" not in pg.LEGEND_MOVE and "→" not in h
+    h = pg.grid_html(mvw["weeks"], "Marcus-mv1", move=True)
+    assert "→" not in h and "start gained" not in h                          # R4a (rules A.6): no legend on the card ...
+    tip = infotips.TIPS["advice_grid"][1]                                    # ... its words are the card's InfoTip
+    for s in ("green, a start gained", "red, a start lost", "blue, the bench changed", "a light day", "a seat empty"):
+        assert s in tip, s
     for k in ("up", "dn", "bn"):
         n = sum(1 for wk in mvw["weeks"] for c in wk["cells"] if c.get("mv") == k)
         assert h.count({"up": "gd-mup", "dn": "gd-mdn", "bn": "gd-mbn"}[k]) == n
     assert ".gd-c.gd-mbn{border-color:var(--accent)" in pg.CSS
     hb = pg.grid_html(base, "Marcus-base")
-    assert pg.LEGEND_BASE in hb and "gd-mbn" not in hb and 'data-gdd-x' not in hb
+    assert "gd-mbn" not in hb and 'data-gdd-x' not in hb
     assert 'data-gdd-x hidden' in h                                         # the base detail, shown in place

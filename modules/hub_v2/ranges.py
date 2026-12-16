@@ -273,7 +273,7 @@ def _sub(weeks: Sequence[int], wk_dates: dict, partial: bool) -> str:
     if partial:
         s += " (rest)"
     if long:
-        s += " \u00b7 " + ", ".join(f"wk {w} is {len(wk_dates[w])} days" for w in long)
+        s += " \u00b7 " + ", ".join(f"Week {w} is {len(wk_dates[w])} days" for w in long)
     return s
 
 

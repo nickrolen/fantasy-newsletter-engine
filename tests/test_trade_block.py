@@ -584,10 +584,10 @@ def test_the_view_follows_power_rankings_with_chips_dates_and_the_empty_text(tmp
     assert h["mode"] == {"text": "Buying", "kind": "buy"} and h["lists"] == [] and h["empty"] == "Nothing listed."
     n = v["cards"][2]
     assert n["mode"] == {"text": "Neutral", "kind": "neu"} and n["mode_since"] == "" and n["empty"] == "Nothing listed."
-    assert v["foot"] == "Text Nick to change your block. Clears at the trade deadline (03-04)."
+    assert v["foot"] == "Text the commissioner to change your block. Clears at the trade deadline (Thu Mar 4)."
     after = hs.trade_block_view(tb.current(base, ROSTERS), _power(MANAGERS), _roster_blocks(),
                                 date(2027, 3, 4), date(2027, 3, 5))
-    assert after["foot"].startswith("The trade deadline (03-04) has passed")
+    assert after["foot"].startswith("The trade deadline (Thu Mar 4) has passed")
     assert all(isinstance(val, str) for c in v["cards"] for val in (c["manager"], c["team"], c["empty"],
                                                                      c["mode_since"], *c["mode"].values()))
 
@@ -629,7 +629,7 @@ def test_the_power_card_links_to_the_view_and_the_view_links_back():
     assert '<span class="chip neu">Neutral</span></span>' in view
     assert '<div class="tb-k">Untouchable</div>' in view and "Zed Alpha" in view and "since 11-01" in view
     assert '<div class="empty">Nothing listed.</div>' in view
-    assert "Text Nick to change your block. Clears at the trade deadline (03-04)." in view
+    assert "Text the commissioner to change your block. Clears at the trade deadline (Thu Mar 4)." in view
 
 
 def test_every_number_on_the_view_is_a_payload_string():

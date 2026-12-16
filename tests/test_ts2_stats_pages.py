@@ -98,7 +98,7 @@ def test_this_season_carries_todays_roster_rows_and_title_odds(syn):
     assert rows["team_ovr"]["value"] and rows["team_ovr"]["rank"] and not rows["team_ovr"]["why_not"]
     assert rows["avg_age"]["value"] and rows["avg_age"]["rank"] is None        # age has no direction
     odds = next(r for r in cur["chips"]["summary"] if r["key"] == "title_odds")
-    assert odds["value"] == "51.4%" and odds["rank"] == "1st" and odds["tone"] == "top" and odds["spark"]
+    assert odds["value"] == "51%" and odds["rank"] == "1st" and odds["tone"] == "top" and odds["spark"]
     h = parts[f"teams:{TF.CUR}|Tyler|summary"]
     assert 'class="lh-spark"' in h and "#/league/standings?hl=Tyler" in h
 

@@ -179,7 +179,7 @@ def test_the_12_14_case_is_light_at_c_and_a_c_wins_it_back():
     from modules.hub_v2 import fit
     src, days = team([(n, p, [0]) for n, p in ELEVEN_ONE_C])
     f = check_team(src, "Marcus", days)
-    assert f["line"] == "Light at C: 1 start lost over the next 3 weeks (Mon 12-14)"
+    assert f["line"] == "Light at C: 1 start lost over the next 3 weeks (Mon Dec 14)"
     assert f["seats"] == [["C", 1]] and f["lost"] == 1
     assert f["href"] == "#/teams/Marcus/schedule/2026-12-14"
     assert f["fix"]["text"] == "A C-eligible player would win it back"
@@ -205,7 +205,7 @@ def test_two_seats_are_ordered_by_cost_and_their_counts_sum_to_the_line():
     src, days = team(sched)
     f = check_team(src, "Marcus", days)
     assert f["seats"] == [["C", 2], ["F", 1]]
-    assert f["line"] == "Light at C: 2 starts lost and F: 1 over the next 3 weeks (Mon 12-14, Tue 12-15, Wed 12-16)"
+    assert f["line"] == "Light at C: 2 starts lost and F: 1 over the next 3 weeks (Mon Dec 14, Tue Dec 15, Wed Dec 16)"
     assert f["fix"]["pos"] == ["C"] and f["fix"]["n"] == 2
     assert f["fix"]["text"] == "A C-eligible player would win back 2 of them"
 
@@ -213,7 +213,7 @@ def test_two_seats_are_ordered_by_cost_and_their_counts_sum_to_the_line():
 def test_the_dates_are_capped_at_three_then_an_ellipsis():
     src, days = team([(n, p, [0, 1, 2, 3]) for n, p in ELEVEN_ONE_C])
     f = check_team(src, "Marcus", days)
-    assert f["line"] == "Light at C: 4 starts lost over the next 3 weeks (Mon 12-14, Tue 12-15, Wed 12-16, …)"
+    assert f["line"] == "Light at C: 4 starts lost over the next 3 weeks (Mon Dec 14, Tue Dec 15, Wed Dec 16, …)"
     assert f["fix"]["text"] == "A C-eligible player would win back all 4"
 
 
@@ -225,7 +225,7 @@ def test_a_guard_hole_names_every_position_that_wins_it_back_and_the_market_link
              ("Big2", ["C"], [0]), ("S Wing", ["SF"], [0]), ("T Four", ["PF"], [0])]
     src, days = team(sched)
     f = check_team(src, "Marcus", days)
-    assert f["line"] == "Light at SG: 1 start lost and G: 1 over the next 3 weeks (Mon 12-14)"
+    assert f["line"] == "Light at SG: 1 start lost and G: 1 over the next 3 weeks (Mon Dec 14)"
     assert f["fix"]["pos"] == ["PG", "SG"] and f["fix"]["n"] == 1
     assert f["fix"]["text"] == "A PG- or SG-eligible player would win back 1 of them"
     assert f["fix"]["href"] == "#/market?r=next3&pos=PG,SG" and f["fix"]["link"] == "Free agents at PG or SG"
@@ -302,7 +302,7 @@ def test_positional_days_is_reused_never_recounted():
 
 def test_the_page_draws_the_line_above_the_roster_table_and_routes_its_taps():
     from modules.hub_v2 import page
-    f = {"line": "Light at C: 1 start lost over the next 3 weeks (Mon 12-14)", "lost": 1, "seats": [["C", 1]],
+    f = {"line": "Light at C: 1 start lost over the next 3 weeks (Mon Dec 14)", "lost": 1, "seats": [["C", 1]],
          "days": ["2026-12-14"], "href": "#/teams/Marcus/schedule/2026-12-14",
          "fix": {"pos": ["C"], "n": 1, "text": "A C-eligible player would win it back", "link": "Free agents at C",
                  "href": "#/market?r=next3&pos=C"}}

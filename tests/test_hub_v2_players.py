@@ -33,7 +33,12 @@ DASH = "\u2014"
 def synth_cards(p: dict) -> dict:
     from modules.data_loader import CURRENT_SEASON
     cards = {}
-    for z in p["v2"]["players"]["rows"]:
+    rows = p["v2"]["players"]["rows"]
+    # #099: the line's number and rank are the row's own (the engine builds both from one projection)
+    rank = {z["key"]: 1 + sum(1 for y in rows if y["kind"] == "rostered" and y["m"] == z["m"]
+                              and float(y["keep"].rstrip("%")) > float(z["keep"].rstrip("%")))
+            for z in rows if z["kind"] == "rostered" and z["keep"] != DASH}
+    for z in rows:
         fppg = float(z["fppg"]) if z["fppg"] != DASH else None
         games = [{"date": (GEN.date() - timedelta(days=10 - i)).isoformat(), "fp": 30.0 + i, "injured": i == 3,
                   "season": CURRENT_SEASON} for i in range(6)]
@@ -41,7 +46,7 @@ def synth_cards(p: dict) -> dict:
             "player_name": z["name"], "positions": z["pos"], "nba_team": "AAA",
             "age": None if z["age"] == DASH else int(z["age"]), "manager": z["m"],
             "keep_k5_pct": z["keep"] if z["kind"] == "rostered" else None,
-            "keep_text": "70% to be kept \u2014 2nd on the roster" if z["kind"] == "rostered" else None,
+            "keep_text": f"{z['keep']} to be kept \u2014 {P.ordinal(rank[z['key']])} on the roster" if z["key"] in rank else None,
             "current_season": None if fppg is None else {"fppg": fppg, "gp": int(z["gp"]), "total_fp": 404.0,
                                                          "proj_fppg": 30.0, "vs_projection_pct": 100.0, "source": "nba"},
             "season_comps": {"previous_fppg": 28.5},
@@ -434,7 +439,7 @@ def test_the_free_agent_card_shows_his_ovr_ring_and_grades_5b(syn):
     t = visible_text(h)
     assert "No OVR or POT for free agents." not in t and "percentile of rostered players" not in t
     # PC1: the OVR ring became the hero's OVR tile (the number, its change and its InfoTip)
-    assert re.search(r'<div class="pc-tile pc-main">.*?<span class="pc-tv">71</span>', h) and "lh-grades" in h
+    assert re.search(r'<div class="lh-kpi pc-tile">.*?<span class="pc-tv">71</span>', h) and "lh-grades" in h
     assert "Free agents have no keep chance." in t
     assert "On a league roster: 27.5 FPPG in 8 games" in t                     # the secondary line
 

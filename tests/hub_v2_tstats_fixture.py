@@ -61,8 +61,8 @@ def season_stats(season: str, current: bool) -> dict:
             "best_game": {"player": a, "points": 71.5, "date": "2026-11-09"},
             "opponents": [{"week": w, "opp": opp, "score": 1300.0 + 10 * w, "vs_avg": 12.5 - w}
                           for w in fin[:5]],
-            "lines": ({"upset_won": (3, 0.31, opp), "upset_lost": None, "comeback": (4, 0.12, "Fri 11:04 PM"),
-                       "collapse": (2, 0.81, "Thu 10:10 PM")} if current else None),
+            "lines": ({"upset_won": (3, 0.31, opp), "upset_lost": None, "comeback": (4, 0.12, "2026-11-13T23:04:00-08:00"),
+                       "collapse": (2, 0.81, "2026-10-29T22:10:00-07:00")} if current else None),
             "unvalued_missed": 0}
         weekly[m] = [{"week": w, "points": 1250.0 + 40.0 * ((w + k) % 5), "partial": current and w == weeks[-1],
                       "starts": 40 + (w + k) % 4} for w in weeks]
@@ -84,7 +84,9 @@ def season_stats(season: str, current: bool) -> dict:
 
 def title_odds() -> dict:
     v = {"Marcus": 22.1, "Tyler": 51.4, "Dana": 18.0, "Jordan": 8.5}
-    return {m: {"pct": f"{x:.1f}%", "v": x, "spark": [x - 4, x - 1, x + 2, x - 3, x]} for m, x in v.items()}
+    from modules.hub_v2.text import pct0
+    return {m: {"pct": pct0(x), "v": x, "spark": s, "spark_t": [pct0(y) for y in s]}
+            for m, x in v.items() for s in [[x - 4, x - 1, x + 2, x - 3, x]]}
 
 
 def add_tstats(p: dict) -> dict:

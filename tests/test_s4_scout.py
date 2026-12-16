@@ -62,7 +62,7 @@ def test_each_scout_line_is_formatted_as_team_stats_shows_it(scout_stats):
     lines = gs.summary_text({**_minimal(), "stats": by["Marcus"]}).splitlines()
     want = ["  Points for: 5,012.4 (1st)", "  Points lost: 120.5 (3rd)", "  Starts lost: 6 (3rd)",
             "  Blunders: 3 (3rd)", "  Blunder points: 41.0 (3rd)", "  Bench points: 312.5 (2nd most)",
-            "  Seats filled: 70.0% (3rd)", "  Start rate: 80.0% (2nd)", "  Out rate: 20.0% (3rd)",
+            "  Seats filled: 70% (3rd)", "  Start rate: 80% (2nd)", "  Out rate: 20% (3rd)",
             f"  Vs projection: {MINUS}0.4% (4th)", "  Luck (wins): +0.52 (1st)", "  Pickups: 9 (T-2nd most)"]
     i = lines.index("Team › Stats (rank of 4):")
     assert lines[i + 1:i + 1 + len(want)] == want
@@ -71,10 +71,10 @@ def test_each_scout_line_is_formatted_as_team_stats_shows_it(scout_stats):
 def test_a_zero_vs_projection_and_the_neutral_ends(scout_stats):
     _, by = scout_stats
     dana = {x["key"]: x for x in by["Dana"]["lines"]}
-    assert dana["vs_projection"]["text"] == "0.0%"                 # never "-0.0%"
+    assert dana["vs_projection"]["text"] == "0%"                   # never "-0%"
     assert dana["bench_points"]["rank_text"] == "least"
     assert {x["key"]: x for x in by["Tyler"]["lines"]}["bench_points"]["rank_text"] == "most"
-    assert {x["key"]: x for x in by["Tyler"]["lines"]}["vs_projection"]["text"] == "+3.1%"
+    assert {x["key"]: x for x in by["Tyler"]["lines"]}["vs_projection"]["text"] == "+3%"
 
 
 def test_the_numbers_stay_numbers_in_the_json(scout_stats):

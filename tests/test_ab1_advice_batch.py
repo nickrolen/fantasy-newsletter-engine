@@ -562,7 +562,7 @@ def test_the_postseason_switch_is_required_and_ships_off():
 def test_the_hub_labels_a_postseason_goal_by_its_race():
     from modules.hub_v2 import advice_page as ap
     v, lab = ap._value({"key": "semis", "target": "semifinal", "weeks": [16, 17, 18]}, {"target": 0.031}, False)
-    assert (v, lab) == ("+3.1%", "semifinal win %")
+    assert (v, lab) == ("▲ 3.1%", "semifinal win %")
     b = ap.Builder.__new__(ap.Builder)
     assert b._sub({"target": "cup", "weeks": [22, 23]}) == "Ranked by your Cup chance"       # MN1: moves now
     assert al.bracket_intro(ag.Goal("semis", "Semifinals", "", (16, 17, 18), ag.NIGHTLY, "semifinal"),

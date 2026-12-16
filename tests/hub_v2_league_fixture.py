@@ -346,6 +346,9 @@ def inputs(p: dict) -> dict:
                          "total_fp": 210.5 + w, "games": 4, "fppg": 52.6} for w in range(1, 9)],
             "2025-26": [{"week": 1, "player": "Marcus Big", "manager": "Marcus"},
                         {"week": 2, "player": "Tyler Big", "manager": "Tyler"}]}
+    # R4: the odds as data.build hands them to every screen (data.power_odds)
+    odds = {m: {"odds": t["odds"], "delta": t["odds_move"]["t"], "dir": t["odds_move"]["dir"]}
+            for m, t in p["v2"]["teams"].items()}
     nl = p["newsletter"]
     files = ([nl["current"]] if nl.get("current") else []) + list(nl.get("archive") or [])
     plain = {i["file"]: i["file"].replace(".enc", ".html") for i in files}
@@ -388,7 +391,7 @@ def inputs(p: dict) -> dict:
     out = {
         "managers": list(MGRS), "teams": teams, "season": "2026-27",
         "now": datetime.fromisoformat(p["generated_at"]), "reg_weeks": 15, "weeks": weeks(),
-        "weekly_scores": _scores_by_manager(), "records_week": 8, "power": power,
+        "weekly_scores": _scores_by_manager(), "records_week": 8, "power": power, "odds": odds,
         "history_rows": history_rows(power), "reports": reports(),
         "season_structure": {s: ({"regular_through": REG_THROUGH[s], "bracket": False, "note": NO_BRACKET[s]}
                                  if s in NO_BRACKET else {"regular_through": REG_THROUGH[s], "bracket": True})

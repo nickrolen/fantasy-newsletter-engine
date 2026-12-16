@@ -217,7 +217,7 @@ def test_the_frame_has_a_chip_per_day_and_the_unbanked_ones_are_off(syn):
     assert [d for d, _r in on] == ["2026-11-30", "2026-12-01", "2026-12-02"]
     assert [d for d, _r, fut in refs if fut] == ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]
     assert fr.count('aria-disabled="true"') == 0
-    assert "Through Wed 12-02" in fr and "Thursday" in fr
+    assert "Through Wed Dec 2" in fr and "Thursday" in fr
     for d, r in on:                                          # each night opens, and is one night
         assert f'data-bx-view="{d}"' in T[r] and "one night" in T[r]
     # the week view carries every card of the mock
@@ -295,7 +295,7 @@ def test_an_earlier_weeks_part_holds_its_cards_and_matchup_pages(syn):
         scr = _screen(part, f'matchups/{mid}')
         seg = re.search(r'data-seg="pastmu">(.*?)</div>', scr).group(1)
         assert re.findall(r'data-pane="(\w+)"', seg) == ["win", "flow", "lines", "box"]
-        assert "No Win % chart that week (they start in week 4)." in scr      # HC1 M15
+        assert "No Win % chart that week (they start in Week 4)." in scr      # HC1 M15
         assert "No closing line that week." in scr
         assert re.search(r"class=\"v2-bx\" data-part='&quot;v2-bx-t\d+&quot;'", scr)
     lw = T[re.search(r"data-mw=\"8\"[^>]*data-part='&quot;(v2-bx-t\d+)&quot;'", h).group(1)]

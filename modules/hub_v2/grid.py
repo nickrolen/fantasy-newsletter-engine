@@ -40,25 +40,15 @@ from datetime import date
 from typing import Callable, Dict, List, Optional, Sequence
 
 from .ranges import rng, SEATS
+from .text import day_text as dmd, span_text as _span          # R4 (rule A.10): "Mon Dec 14", "Nov 30–Dec 13"
 
 DOT = "·"
 MINUS = "−"
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 class GridError(RuntimeError):
     """A grid input is missing or inconsistent; named."""
-
-
-def dmd(d: date) -> str:
-    return f"{DOW[d.weekday()]} {d.month:02d}-{d.day:02d}"
-
-
-def _span(a: date, b: date) -> str:
-    if a.month == b.month:
-        return f"{MON[a.month - 1]} {a.day}–{b.day}"
-    return f"{MON[a.month - 1]} {a.day}–{MON[b.month - 1]} {b.day}"
 
 
 def _signed(n: int) -> str:
@@ -232,7 +222,7 @@ def _explain_reason(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
 
 def explain(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
     """The one-line explanation of a positional day the move changes (AR1 s.2):
-    "Mon 12-14: 11 play, but only Towns can fill a C seat, so 9 start. Duren
+    "Mon Dec 14: 11 play, but only Towns can fill a C seat, so 9 start. Duren
     fills it: 10." From the fill's own seats; "" when the day isn't one."""
     r = _explain_reason(x, positions)
     return f"{dmd(x['d'])}: {r}" if r else ""
@@ -241,8 +231,8 @@ def explain(x: dict, positions: Callable[[str], Sequence[str]]) -> str:
 def merged_notes(xs: Sequence[dict], positions: Callable[[str], Sequence[str]]) -> List[str]:
     """explain()'s lines for a move's changed days, one line per REASON (K15,
     HC1 decision 4, folded into AR2): days whose explanation is the same after
-    the day share one line, their days joined in order ("Mon 12-14 and Sun
-    12-27: 11 play, but only Towns can fill a C seat, so 9 start. Duren fills
+    the day share one line, their days joined in order ("Mon Dec 14 and Sun
+    Dec 27: 11 play, but only Towns can fill a C seat, so 9 start. Duren fills
     it: 10."); a reason on one day reads exactly as explain()."""
     order, days = [], {}
     for x in xs:
@@ -366,8 +356,8 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None,
     goal's weeks (move_days rows): within the noise of standing pat (the
     goal's own number is under advice_v2.FLAT_WIN) first; else the seat it
     fills on positional days and how many ("fills the empty C seat 2 times");
-    else the net starts and the first day gained ("+1 start Thu 12-17", "+3
-    starts from Wed 12-02"); else the starters' projected points ("same
+    else the net starts and the first day gained ("+1 start Thu Dec 17", "+3
+    starts from Wed Dec 2"); else the starters' projected points ("same
     starts, +12 proj points"); else "". pts: the engine's points change over
     the same weeks (the move's dpts_grid or the goal's target_pts), used for the
     points clause when given, so the line agrees with the tiles (Nick, 11-30);

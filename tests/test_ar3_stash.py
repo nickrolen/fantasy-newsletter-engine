@@ -131,7 +131,7 @@ def test_the_drop_paired_stashs_row_names_the_later_pickup():
     assert "uses an add" in note
     s = av.price(inp, "Nick", [STASH], ST)[0]
     ds = al._move_dict(s, 0.0, inp, NS(weeks=inp.horizon), inp.drop_config)
-    assert ap.stash_note(ds) == "to IL · no drop · back week 3"
+    assert ap.stash_note(ds) == "to IL · no drop · back Week 3"
     assert al.move_text(ds) == "Add Hurt Star straight into an open IL slot (no drop)"
     assert ap._mv(ds) == {"add": "Hurt Star", "drop": None, "to_il": "Hurt Star"}     # the grid: in, then IL
     # any other move: no note
@@ -264,11 +264,11 @@ def test_the_hub_rows_say_what_each_stash_is():
         opts[1].update(standin_week=8)
     tv = AR1._view(mutate)["teams"]["Marcus"]
     rows = tv["panes"]["ros"]["rows"]
-    assert "to IL · no drop · back week 12" in rows[0]["why"]
+    assert "to IL · no drop · back Week 12" in rows[0]["why"]
     assert not any(x["sign"] == ap.MINUS for x in rows[0]["lines"])           # no drop line
     assert tv["moves"][rows[0]["id"]]["head"].split(" · ")[0].endswith("(to IL)")
     drop = rows[1]["lines"][-1]["name"]
-    assert f"drops {drop}; a free agent fills his spot (week 8, uses an add)" in rows[1]["why"]
+    assert f"drops {drop}; a free agent fills his spot (Week 8, uses an add)" in rows[1]["why"]
     plain = AR1._view()["teams"]["Marcus"]["panes"]["ros"]["rows"]
     assert all("replacement-level" not in r["why"] and "no drop" not in r["why"] for r in plain)
 

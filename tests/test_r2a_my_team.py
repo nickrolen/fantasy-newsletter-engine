@@ -35,6 +35,7 @@ from modules import hub_state as hs                      # noqa: E402
 from modules import phone_entries as pe                  # noqa: E402
 from modules import trade_block as tb                    # noqa: E402
 from modules import trade_ideas as ti                    # noqa: E402
+from modules.hub_v2.text import hub_words                # noqa: E402
 from modules.hub_v2 import (data as v2data, fonts, front_office as fo, ideas_card as ic, page,  # noqa: E402
                             page_advice as pa, publish, publish_check as PC, trade_center as tc, view)
 
@@ -241,7 +242,7 @@ def test_the_idea_rows_are_the_ideas_file(syn):
                 assert f'{sd["m"]} gets ' + (" + ".join(sd["items"]) or "nothing") == line   # split, then joined back
             o = x["b"] if x["a"] == m else x["a"]
             for w in (x["why"][m], x["why"][o]):
-                assert _html.escape(w, quote=False) in c
+                assert _html.escape(hub_words(w), quote=False) in c              # R4a: "wk 8" is "Wk 8" (rule A.10)
         if not cur["teams"][m]["ideas"]:
             assert _html.escape(cur["teams"][m]["note"], quote=False) in c
 
@@ -457,5 +458,5 @@ def test_the_first_load_carries_none_of_it_and_the_parts_stay_under_the_cap(tmp_
     inner = publish.open_inner(H.PASS, json.loads(re.search(r'id="hub-bundle">(.*?)</script>',
                                                              (tmp_path / "pub" / "index.html").read_text(encoding="utf-8"),
                                                              re.S).group(1)))
-    for x in ("data-fo-card", "tc-blocks", "data-ti-idea", "Looking for", "Scouting"):
+    for x in ("data-fo-card", "tc-blocks", "data-ti-idea", "Scouting"):      # R4a: Market > Block says "Looking for" too
         assert x not in inner["page"], x

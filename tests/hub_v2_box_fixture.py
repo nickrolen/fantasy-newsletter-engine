@@ -132,7 +132,7 @@ def lines_pane(i: int) -> dict:
                      {"label": "Total", "value": "3,160", "ctx": "Final total 3,246", "close": "3,160"},
                      {"label": "Moneyline", "value": "−178 / +178", "ctx": "At the close",
                       "close": "−178 / +178"},
-                     {"label": "Win %", "value": "61.0%", "ctx": "Marcus at the close", "close": "61.0%"}],
+                     {"label": "Win %", "value": "61%", "ctx": "Marcus at the close", "close": "61%"}],
             "note": "The close is the official line."}                      # HC1 M14: the engine's own
 
 
@@ -177,7 +177,7 @@ def add_box(p: dict) -> dict:
         past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
                            "result": f"Final: {a} by 49", "line": "No closing line that week", "verdict": "",
                            "win_a": "100.0%", "win_b": "0.0%", "won": "a", "win": None,
-                           "win_note": "No Win % chart that week (they start in week 4).",     # HC1 M15
+                           "win_note": "No Win % chart that week (they start in Week 4).",     # HC1 M15
                            "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."},
                            # R1: the card family's strings (data.final_r1, the real path)
                            **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "")})

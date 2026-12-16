@@ -408,7 +408,7 @@ def next_week(nw: dict, teams: dict, mono, info: str = "") -> str:
                      f'<th>{colh_btn("nextwk", "team", "Team")}</th>'
                      + "".join(f'<th>{colh_btn("nextwk", "seed", clean(c))}</th>' for c in ps["cols"])
                      + "</tr></thead><tbody>"
-                     + "".join(f'<tr><td>{clean(r["team"])}</td>' + "".join(f"<td>{clean(c)}</td>" for c in r["cells"])
+                     + "".join(f'<tr><td>{clean(r["m"])}</td>' + "".join(f"<td>{clean(c)}</td>" for c in r["cells"])
                                + "</tr>" for r in ps["rows"]) + "</tbody></table>")
         o.append(f'<span class="lh-sub">{clean(nw["note"])}</span></div></section>')
         return "".join(o)
@@ -445,7 +445,7 @@ def next_mcard(c: dict, teams: dict, mono, i: int = 0) -> str:
     lk = c["look"]
     if lk:
         o.append(f'<span class="lh-winbar" role="img" aria-label="Early look: {clean(a["m"])} {clean(lk["win_a"])}, '
-                 f'{clean(b["m"])} {clean(lk["win_b"])}"><span class="{ta["cls"]}" style="width:{clean(lk["win_a"])}"></span>'
+                 f'{clean(b["m"])} {clean(lk["win_b"])}"><span class="{ta["cls"]}" style="width:{clean(lk["bar_a"])}"></span>'
                  f'<span class="{tb["cls"]}"></span></span>'
                  f'<span class="v2-mc-wlab"><span class="lh-team-text {ta["cls"]}">{clean(a["m"])} {clean(lk["win_a"])}</span>'
                  f'<span class="lh-team-text {tb["cls"]}">{clean(b["m"])} {clean(lk["win_b"])}</span></span>'

@@ -55,12 +55,12 @@ def _win():
     for i, (a, cause, ev) in enumerate([(55.0, "nightly", ""), (57.2, "Monday pre-tip", ""),
                                         (48.1, "tag update: Marcus Wing healthy\u2192Q", "Marcus Wing healthy\u2192Q"),
                                         (61.4, "nightly", ""), (64.0, "nightly", "")]):
-        pts.append({"x": 0.05 + i * 0.12, "a": a, "b": 100 - a, "ta": f"{a:.1f}%", "tb": f"{100 - a:.1f}%",
-                    "when": f"Tue 12-0{i + 1}, 12:06 AM", "cause": cause, "event": ev})
+        pts.append({"x": 0.05 + i * 0.12, "a": a, "b": 100 - a, "ta": v2data.pct0(a), "tb": v2data.pct0(100 - a),
+                    "when": f"Tue Dec {i + 1}, 12:06 AM", "cause": cause, "event": ev})
     return {"points": pts, "ticks": [{"x": (i + 0.5) / 7, "t": d} for i, d in
                                      enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])],
             "yticks": [{"v": 0.0, "t": "0%"}, {"v": 50.0, "t": "50%"}, {"v": 100.0, "t": "100%"}],
-            "aria": "Glass Cannons' chance to beat Zone Defense through the week: 64.0% now.", "empty": ""}
+            "aria": "Marcus's chance to beat Tyler through the week: 64% now.", "empty": ""}
 
 
 def _flow(a, b):
@@ -68,11 +68,11 @@ def _flow(a, b):
                                             enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])],
             "ymax": 2000.0, "yticks": [{"v": 0.0, "t": "0"}, {"v": 1000.0, "t": "1,000"}, {"v": 2000.0, "t": "2,000"}],
             "series": {a: {"banked": [0, 250, 500, 760], "exp": [760, 1000, 1200, 1400, 1612], "end": 1612,
-                           "label": "GC 1,612 exp.", "kind": "exp."},
+                           "label": f"{a} 1,612", "kind": "exp."},
                        b: {"banked": [0, 240, 470, 700], "exp": [700, 950, 1150, 1350, 1548], "end": 1548,
-                           "label": "ZD 1,548 exp.", "kind": "exp."}},
-            "tips": [f"Through Mon 11-3{i}: Glass Cannons 250, Zone Defense 240" for i in range(7)],
-            "aria": "Points added up by day: Glass Cannons 760, Zone Defense 700 banked."}
+                           "label": f"{b} 1,548", "kind": "exp."}},
+            "tips": [f"Through Mon Nov {i + 23}: {a} 250, {b} 240" for i in range(7)],
+            "aria": f"Points added up by day: {a} 760, {b} 700 banked."}
 
 
 # S3 (11-30): the payload is built once per test process and every call gets
@@ -177,7 +177,7 @@ def _synth_payload_4b() -> dict:
                       "title": f"{c['a']['team']} vs {c['b']['team']}", "sub": "Week 9 \u00b7 Summary \u00b7 3 of 7 days banked",
                       "kind": "summary", "paras": [
                           {"head": "Tonight's update \u00b7 Wed 12-02",
-                           "text": f"{c['a']['manager']} leads by 60, 760 to 700. The line gives 64.0%."},
+                           "text": f"{c['a']['manager']} leads by 60, 760 to 700. The line gives 64%."},
                           {"head": "Monday's preview", "text": "A close one on paper."}]})
     teams = {}
     for i, m in enumerate(MGRS):
@@ -185,16 +185,17 @@ def _synth_payload_4b() -> dict:
         teams[m] = {
             "slot": SLOTS[m], "mono": v2data.monogram(TEAMS[m]), "team": TEAMS[m], "manager": m,
             "sub": f"{m} \u00b7 {power_rows[i]['record']} \u00b7 Power #{i + 1} \u00b7 {power_rows[i]['pf']} PF",
-            "record": power_rows[i]["record"], "odds": power_rows[i]["odds"], "injured": "2", "adds_left": "2",
-            "kpi": {"odds": {"label": "Title odds", "value": power_rows[i]["odds"], "ctx": "\u25b2 6.0 pts since the last run",
+            "record": power_rows[i]["record"], "odds": f"{40 - i * 8}%",
+            "odds_move": {"t": ["\u25b2 6", "\u25bc 2", "\u2013", DASH][i], "dir": power_rows[i]["delta_dir"]}, "injured": "2", "adds_left": "2",
+            "kpi": {"odds": {"label": "Title odds", "value": f"{40 - i * 8}%", "ctx": "\u25b2 6 pts since the last run",
                              "dir": "up"},
-                    "win": {"label": "This week", "value": "64.0%", "ctx": "to beat Zone Defense", "dir": ""},
-                    "pf": {"label": "Points for", "value": power_rows[i]["pf"], "ctx": "#1 of 4 \u00b7 +276 vs league avg",
+                    "win": {"label": "This week", "value": "64%", "ctx": "to beat Tyler", "dir": ""},
+                    "pf": {"label": "Points for", "value": power_rows[i]["pf"], "ctx": "1st of 4 \u00b7 +276 vs league avg",
                            "dir": ""},
-                    "adds": {"label": "Adds left", "value": "2", "ctx": "of 3 \u00b7 resets Mon 12-07", "dir": ""}},
-            "spark": {"values": [22.0, 27.0, 32.0, 40.0 - i * 8], "texts": ["22.0%", "27.0%", "32.0%", power_rows[i]["odds"]],
+                    "adds": {"label": "Adds left", "value": "2", "ctx": "of 3 \u00b7 resets Mon Dec 7", "dir": ""}},
+            "spark": {"values": [22.0, 27.0, 32.0, 40.0 - i * 8], "texts": ["22%", "27%", "32%", f"{40 - i * 8}%"],
                       "labels": ["Wk 6", "Wk 7", "Wk 8", "Wk 9"],
-                      "aria": "Title odds at the end of each week: week 6 22.0%, week 7 27.0%, week 8 32.0%"},
+                      "aria": "Title odds at the end of each week: Week 6 22%, Week 7 27%, Week 8 32%"},
             "roster": {"extra": [{"gp": str(p["gp"]), "next": DASH if p["in_il"] else "3"} for p in ps],
                        "orders": {"gp": list(range(len(ps))), "next": list(range(len(ps)))},
                        "keepers": [0, 1, 2], "keep_line": "3", "keep_rank": [f"#{j + 1}" for j in range(len(ps))],
@@ -212,10 +213,10 @@ def _synth_payload_4b() -> dict:
                                "rows": [{"m": a, "total": "17", "cells": [{"n": "8", "b": 4}, {"n": "9", "b": 4}]},
                                         {"m": b, "total": "11", "cells": [{"n": "5", "b": 2}, {"n": "6", "b": 3}]}],
                                "note": "Darker = more starts. Tap a day for who starts."},     # HC1 M12
-                    "missing": [{"m": a, "i": 4, "chip": {"text": "IL \u00b7 back 12-14", "kind": "il"},
-                                 "sub": f"{TEAMS[a]} \u00b7 IL slot"},
+                    "missing": [{"m": a, "i": 4, "chip": {"text": "IL \u00b7 back Dec 14", "kind": "il"},
+                                 "sub": f"{a} \u00b7 IL slot"},
                                 {"m": a, "i": 1, "chip": {"text": "Q", "kind": "q"},
-                                 "sub": f"{TEAMS[a]} \u00b7 Q tag, expected to miss ~0.6 of 3 games"}],
+                                 "sub": f"{a} \u00b7 Q tag, expected to miss ~0.6 of 3 games"}],
                     "lines": {"rows": [{"label": "Spread", "value": c["spread"], "ctx": "Was Marcus \u221250 at the close",
                                         "close": "Marcus \u221250"},
                                        {"label": "Total", "value": c["total"], "ctx": "\u25b2 40 since the close",
@@ -957,7 +958,7 @@ def test_flow_series_ends_at_banked_plus_expected():
     exp = {"A": {d: 50.0 for d in days[3:]}, "B": {d: 60.0 for d in days[3:]}}
     fs = v2data.flow_series(entry, "A", "B", banked, exp, {"A": "Team A", "B": "Team B"}, {"A": "TA", "B": "TB"})
     assert fs["series"]["A"]["end"] == 500.0 and fs["series"]["B"]["end"] == 510.0
-    assert fs["series"]["A"]["label"] == "TA 500 exp." and fs["nb"] == 3
+    assert fs["series"]["A"]["label"] == "A 500" and fs["nb"] == 3
     with pytest.raises(v2data.V2Error):
         v2data.flow_series(entry, "A", "B", banked, {"A": {}, "B": {}}, {"A": "a", "B": "b"}, {"A": "a", "B": "b"})
 

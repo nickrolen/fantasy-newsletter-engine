@@ -229,7 +229,7 @@ def _lines(tabs: list, teams: dict) -> str:
                  + "</tr></thead><tbody>")
         for r in t["rows"]:
             tm = teams[r["m"]]
-            o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>{clean(tm["mono"])}</td>')
+            o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>{clean(r["m"])}</td>')
             for c in r["cells"]:
                 t_ = clean(c["t"])
                 o.append(f'<td class="v2-bx-dim">{t_}</td>' if c["dim"] else
@@ -277,7 +277,7 @@ def _abs(ab: dict, teams: dict, ids) -> str:
     o.append("</tr></thead><tbody>")
     for r in ab["rows"]:
         tm = teams[r["m"]]
-        o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>{clean(tm["mono"])}</td>')
+        o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>{clean(r["m"])}</td>')
         for i, c in enumerate(r["cells"]):
             o.append(f'<td class="v2-bx-hot">{clean(c)}</td>' if i == r["hot"] else f"<td>{clean(c)}</td>")
         o.append("</tr>")
@@ -355,7 +355,7 @@ def view_html(vp: dict, teams: dict, ids, rule: str) -> str:
         o.append(_card("Matchup MVP" if vp["view"] == "week" else "Player of the night", "".join(stars),
                        "the top fantasy line" + (" this week" if vp["view"] == "week" else " of the night")))
     o.append(_card("Team comparison", _cmp(vp["cmp"], a, b, ids),
-                   f'{a["mono"]} left, {b["mono"]} right · the better side bold'))
+                   f'{a["manager"]} left, {b["manager"]} right · the better side bold'))
     o.append(_card("Where it’s being won", _won(vp["won"], (a, b)), "fantasy points by category",
                    _info(ids, "bx_won")))
     o.append(_card("Absences", _abs(vp["abs"], teams, ids), "who sat, and what it cost", _info(ids, "bx_abs")))
@@ -363,7 +363,7 @@ def view_html(vp: dict, teams: dict, ids, rule: str) -> str:
     sw = ['<div class="v2-bx-sw" role="group" aria-label="Team">']
     for i, m in enumerate((vp["a"], vp["b"])):
         sw.append(f'<button type="button" class="v2-fchip v2-bx-tm" data-bx-team="{i}" '
-                  f'aria-pressed="{"true" if i == 0 else "false"}">{clean(teams[m]["team"])}</button>')
+                  f'aria-pressed="{"true" if i == 0 else "false"}">{clean(m)}</button>')
     sw.append("</div>")
     boxes = []
     for i, m in enumerate((vp["a"], vp["b"])):
@@ -394,7 +394,7 @@ def _swing(sw: dict, teams: dict, ids) -> str:
             + ('<span class="v2-pv-tag">The week&rsquo;s swing night: the biggest gap left</span>' if sw["tag"] else "")
             + f'<p class="v2-bx-note">{clean(sw["note"])}</p>')
     from .preview_parts import possessive
-    return _card("How this night changes the week", body, f'{possessive(t["team"])} week win chance', tip)
+    return _card("How this night changes the week", body, f'{possessive(t["manager"])} week win chance', tip)
 
 
 def _watch(items: list, teams: dict) -> str:
@@ -443,12 +443,12 @@ def preview_html(vp: dict, teams: dict, ids) -> str:
     o = [f'<div class="v2-bx-view v2-pv" data-bx-view="{clean(vp["view"])}" data-bx-pv="1">'
          f'<div class="v2-pv-day"><span>{clean(vp["head"])}</span>{PILL}</div>']
     o.append(_swing(vp["swing"], teams, ids))
-    o.append(_card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["mono"]} left, {b["mono"]} right'))
+    o.append(_card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["manager"]} left, {b["manager"]} right'))
     o.append(_card("What to watch", _watch(vp["watch"], teams), "only what applies tonight"))
     sw = ['<div class="v2-bx-sw" role="group" aria-label="Team">']
     for i, m in enumerate((vp["a"], vp["b"])):
         sw.append(f'<button type="button" class="v2-fchip v2-bx-tm" data-bx-team="{i}" '
-                  f'aria-pressed="{"true" if i == 0 else "false"}">{clean(teams[m]["team"])}</button>')
+                  f'aria-pressed="{"true" if i == 0 else "false"}">{clean(m)}</button>')
     sw.append("</div>")
     lus = [f'<div data-bx-box="{i}"{"" if i == 0 else " hidden"}>' + _pv_lineup(vp["lineups"][m]) + "</div>"
            for i, m in enumerate((vp["a"], vp["b"]))]
@@ -463,7 +463,7 @@ def preview_week_html(vp: dict, teams: dict, ids) -> str:
     a, b = teams[vp["a"]], teams[vp["b"]]
     return (f'<div class="v2-bx-view v2-pv" data-bx-view="week" data-bx-pv="week">'
             f'<div class="v2-pv-day"><span>{clean(vp["head"])}</span>{PILL}</div>'
-            + _card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["mono"]} left, {b["mono"]} right')
+            + _card("Team comparison", _cmp(vp["cmp"], a, b, ids), f'projected · {a["manager"]} left, {b["manager"]} right')
             + f'<p class="v2-bx-note">{clean(vp["note"])}</p></div>')
 
 
@@ -611,7 +611,7 @@ def build_weeks(vm: dict, put) -> dict:
             for fc in blk.get("pages") or []:
                 html += page._future_page(fc, vm)
         else:
-            html = page._last_week(blk["list"], heading="Final scores")
+            html = page._last_week(blk["list"], ids, heading="Final scores", tipkey="past_week")
             for lc in blk.get("pages") or []:
                 html += page._past_page(lc, vm, _PartIds(f"mwp{lc['id']}"))
         out[w] = put(f"week:{w}", html)

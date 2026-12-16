@@ -345,7 +345,7 @@ def test_the_stop_lines_and_no_adds(payload):
     assert "within the noise" in teams["Tyler"]["panes"]["ros"]["stop"]
     assert teams["Dana"]["panes"]["balanced"]["stop"].startswith("Your roster as it is")
     # MN1: out of adds, no chip advises a move; the next window from the calendar
-    assert all(p["stop"] == "No adds left this week · your next adds come with Mon 12-14’s window"
+    assert all(p["stop"] == "No adds left this week · your next adds come with Mon Dec 14’s window"
                and not p["rows"] and not p.get("packs") for p in teams["Jordan"]["panes"].values())
     for tv in teams.values():                                               # never an empty card
         for p in tv["panes"].values():
@@ -405,11 +405,11 @@ def test_a_hold_says_so_in_balanceds_place_and_an_activation_comes_first():
 def test_the_window_line_and_the_adds_line():
     import hub_ar1_fixture as AR
     tv = _view(today=AR.MONDAY)["teams"]["Marcus"]
-    assert tv["head"]["window"].startswith("Window open") and tv["head"]["adds"] == "2 adds left · week 7"
+    assert tv["head"]["window"].startswith("Window open") and tv["head"]["adds"] == "2 adds left · Wk 7"
     tv = _view()["teams"]["Marcus"]
-    assert tv["head"]["window"] == "Next window Mon 12-14"
+    assert tv["head"]["window"] == "Next window Mon Dec 14"
     cl = tv["panes"]["week:9"]                               # MN1: this week's adds, as every chip
-    assert cl["adds"] == "" and cl["rows"][0]["why"].startswith("1 add · week 7")
+    assert cl["adds"] == "" and cl["rows"][0]["why"].startswith("1 add · Week 7")
 
 
 def test_after_the_window_closes_every_chip_gives_way_to_one_line_and_the_grid_moves_on():
@@ -420,7 +420,7 @@ def test_after_the_window_closes_every_chip_gives_way_to_one_line_and_the_grid_m
     before = _view(today=AR.MONDAY, now=datetime(2026, 11, 30, 19, 0, tzinfo=tz))["teams"]["Marcus"]
     assert before["head"]["window"].startswith("Window open") and before["panes"]["balanced"]["rows"]
     tv = _view(today=AR.MONDAY, now=datetime(2026, 11, 30, 19, 30, tzinfo=tz))["teams"]["Marcus"]
-    assert tv["head"]["window"] == "Window closed · next window Mon 12-14"
+    assert tv["head"]["window"] == "Window closed · next window Mon Dec 14"
     for k, p in tv["panes"].items():                     # MN1: no claim chip stays open
         assert not p["rows"] and p["stop"] == ap.CLOSED_TEXT
     assert not tv["moves"]
@@ -429,14 +429,14 @@ def test_after_the_window_closes_every_chip_gives_way_to_one_line_and_the_grid_m
     assert [int(w["w"]) for w in tv["grid"]] == [8, 9, 10]
     # a chat-horizon build (after the nightly) is never "closed"
     assert _view(now=datetime(2026, 12, 2, 9, 0, tzinfo=tz))["teams"]["Marcus"]["head"]["window"] \
-        == "Next window Mon 12-14"
+        == "Next window Mon Dec 14"
 
 
 def test_chip_order_and_a_later_weeks_row():
     tv = _view()["teams"]["Marcus"]
     assert [c["chip"] for c in tv["chips"]] == ["Balanced", "Wk 8", "Wk 9", "Wks 8–10", "Rest of season"]
     r = tv["panes"]["week:9"]["rows"][0]
-    assert r["why"].startswith("1 add · week 7") and r["risk"] == ""        # MN1: a move made now
+    assert r["why"].startswith("1 add · Week 7") and r["risk"] == ""        # MN1: a move made now
     mv = tv["moves"][r["id"]]
     assert mv["roster"] == "now" and not any("week-8 add" in c for c in mv["cost"])
     assert [int(w["w"]) for w in mv["grid"]] == [8, 9, 10]                   # the grid covers Wk 9 and before

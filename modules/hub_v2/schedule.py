@@ -43,6 +43,7 @@ from typing import Dict, List, Optional
 from .ranges import rng, SEATS
 from . import grid as gd
 from . import tones
+from .text import pct0, day_text, span_text, hub_words                     # R4: the hub's formats
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -50,20 +51,15 @@ DOT = "\u00b7"
 DAGGER = "\u2020"
 MINUS = "\u2212"
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-MON = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 class ScheduleError(RuntimeError):
     """A schedule input is missing or inconsistent; named."""
 
 
-def md(d: date) -> str:
-    return f"{d.month:02d}-{d.day:02d}"
-
-
 def dmd(d: date) -> str:
     """A day in text (rule A.10, R2b): "Mon Dec 14"."""
-    return f"{DOW[d.weekday()]} {MON[d.month - 1]} {d.day}"
+    return day_text(d)
 
 
 def date_range(d0: date, d1: date) -> str:
@@ -154,7 +150,7 @@ def opponents_for(data, w: int, managers) -> Dict[str, Optional[str]]:
 # =============================================================================
 
 def _tags(p: dict) -> str:
-    return f" {DOT} ".join(str(t["text"]) for t in p.get("tags") or [] if t.get("kind") in ("out", "q", "il"))
+    return f" {DOT} ".join(hub_words(str(t["text"])) for t in p.get("tags") or [] if t.get("kind") in ("out", "q", "il"))
 
 
 def strip_day(src, m: str, d: date, today: date, standins: dict) -> dict:
@@ -396,15 +392,15 @@ def build(ctx: dict) -> tuple:
                 fits.append((g_e, float(r["_proj"]), n, r))
             fits.sort(key=lambda z: (-z[0], -z[1], z[2]))
             left = ctx["adds_left"][m]
-            when = ctx["window_text"]
+            when = hub_words(str(ctx["window_text"] or ""))
             teams[m]["pickups"] = {
                 "w": J, "head": f"Week {J}",
                 # R2b (Fill the gaps): the lead's date as a chip; a light gap day's chip is amber
                 "join": "Pickups play from today" if J == week else f"Claims join {dmd(wk[J][0])}",
                 "now": J == week,                    # the window is open: its closing time shows too
                 "chip_light": [src.day(m, d).kind == "light" for d in ed],
-                "lead": (f"A pickup now plays from today: these are week {J}'s empty slots." if J == week else
-                         f"A pickup claimed now joins {dmd(wk[J][0])}: these are week {J}'s empty slots."),   # HC1 T9
+                "lead": (f"A pickup now plays from today: these are Week {J}'s empty slots." if J == week else
+                         f"A pickup claimed now joins {dmd(wk[J][0])}: these are Week {J}'s empty slots."),   # HC1 T9
                 "total": rng(*tot), "ndays": str(len(ed)), "chips": chips,
                 "adds": f"{left} of {ctx['budget']} adds left this week",          # HC1 T10
                 "window": when,
@@ -490,12 +486,12 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
         if fd and sw["semis"][0] <= w <= sw["semis"][1]:
             poss = {"text": "Semifinals: 1 v 4 and 2 v 3, seeded by the regular-season standings. Each team's "
                             "chance of each seed, from the title-odds simulation:",
-                    "rows": [{"m": m, "team": team_of.get(m, m),
-                              "cells": [f"{float(fd[m][str(k)]):.1f}%" for k in range(1, len(managers) + 1)]}
+                    "rows": [{"m": m,
+                              "cells": [pct0(fd[m][str(k)]) for k in range(1, len(managers) + 1)]}
                              for m in managers],
                     "cols": [f"#{k}" for k in range(1, len(managers) + 1)]}
         return {"week": w, "label": label, "sub": sub, "cards": [],
-                "unknown": {"text": f"Opponent set after week {after}.", "poss": poss},
+                "unknown": {"text": f"Opponent set after Week {after}.", "poss": poss},
                 "note": "Next week's matchups are set by the results still to come."}
     cards, done = [], set()
     # S7 (hub_v2/tones): every card's numbers against the four teams' mean for next week
@@ -557,12 +553,12 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 from ..simulator_betting import probability_to_american_odds as _ml
                 from ..hub_state import _odds
                 mg = round(abs(mm))
-                look = {"win_a": f"{pa:.0f}%", "win_b": f"{pb_:.0f}%",
+                look = {"win_a": pct0(pa), "win_b": pct0(pb_), "bar_a": f"{pa:.1f}%",
                         "spread": f"{fav} {MINUS}{mg:.0f}" if mg else "Pick\u2019em",
                         "ml": f"{_odds(_ml(pa / 100.0))} / {_odds(_ml(pb_ / 100.0))}",
-                        "margin": f"{team_of.get(fav, fav)} by {abs(mm):.0f}",
+                        "margin": f"{fav} by {abs(mm):.0f}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
-                        "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {(pa if fav == m else pb_):.0f}%",
+                        "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {pct0(pa if fav == m else pb_)}",
                         "run": _clock(stakes["as_of"])}                 # HC1 M6: no method line
         cards.append({"id": f"n{w}-{len(cards)}", "route": f"matchups/next/{len(cards)}",
                       "a": sides[0], "b": sides[1], "look": look, "pane": pane_i})
@@ -606,11 +602,11 @@ def _last(name: str) -> str:
 
 
 def _back(p: Optional[dict]) -> str:
-    """ " . back MM-DD" from his status chips (the injury entry's date), or ""."""
+    """ " . back Dec 14" from his status chips (the injury entry's date), or ""."""
     for t in (p or {}).get("tags") or []:
         x = str(t.get("text") or "")
         if t.get("kind") in ("out", "il") and "back " in x:
-            return f" {DOT} back " + x.split("back ", 1)[1]
+            return f" {DOT} " + hub_words("back " + x.split("back ", 1)[1])
     return ""
 
 
