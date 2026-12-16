@@ -67,6 +67,9 @@ PER_SEASON_CONFIG = {
     # Which lore entries ran, by week (modules/lore_usage): per-season (Nick,
     # 11-17, STATUS item 17): archived, then emptied.
     "config/LORE_USAGE.json",
+    # V5: each manager's team status for THIS season (start_new_season moves it;
+    # the new season starts with none set).
+    "config/TEAM_STATUS.json",
     # The GM agent's strategy journal (modules/gm_journal): Nick's decisions
     # this season (Nick, 12-03: "archive and reset it each season"): archived,
     # then reset to its header.

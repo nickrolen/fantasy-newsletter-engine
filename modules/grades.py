@@ -65,7 +65,16 @@ VS PROJECTION (2026-27 on; grades.preseason_projection names each season's
 opening-day PLAYERLIST snapshot): the player's actual points over the
 fantasy regular season (data/player_actuals.json, every game) against
 Yahoo's preseason total pro-rated to his NBA team's games in that span. A
-season with no snapshot named returns None (a dash).
+season with no snapshot named returns None (a dash). WHILE THE SEASON RUNS
+the span ends at the last day the actuals hold (R3), so points so far meet
+the projection for his team's games so far, never the whole season's.
+
+THE STORED FILE (R3): data/historical/GRADES.json, public history like
+DRAFT_ROUND_VALUES.json. build() grades everything once, at the season reset
+(scripts/build_grades.py; modules/season_reset's "grades" step, and again
+when the new draft's keepers are recorded), and the hub reads the file through load(): it
+never grades. A finished season's Vs projection is carried over from the
+file it was first stored in (its daily points leave data/ at the reset).
 
 A missing config key RAISES (GradesConfigError); nothing is defaulted.
 """
@@ -74,11 +83,12 @@ from __future__ import annotations
 import json
 import math
 import re
-from datetime import date
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[1]
+FILE = Path("data") / "historical" / "GRADES.json"
+SCHEMA = 1
 MINUS = "−"
 ARROW = "→"
 MANAGER_DRAFT_METHODS = ("mean_z",)
@@ -366,8 +376,7 @@ def trade_side(t: dict, me: str, other: str, *, got: Dict[str, set], points: Dic
         est = any("(est.)" in tx for _v, tx, _ok in picks[me])
         bits.append(f"picks {signed(dv)}" + (" (est.)" if est else ""))
     if mc is not None and mc["key"] == "money" and not mc["text"].startswith("Money"):
-        bits.append({"League and Playoff Champion": "won both titles"}.get(
-            mc["text"].rsplit(" ", 1)[0], mc["text"].rsplit(" ", 1)[0] + " that season"))
+        bits.append(mc["text"].rsplit(" ", 1)[0] + " that season")
     line = "; ".join(bits)
     return {"manager": me, "other": other, "got": got_players, "picks_got": [tx for _v, tx, _ok in picks[me]],
             "kept": None if keepers is None else list(keepers[me]), "points_in": points[me], "points_out": points[other],
@@ -476,9 +485,10 @@ class Context:
         label = TP.pick_label(p)
         if not DH.keeper_era(p["draft"]):
             return 0.0, f"{label} (not valued)", False
-        hit = self.became.of(p)
-        if hit:
-            name, slot = hit.rsplit(", ", 1)
+        hit = self.became.row(p)
+        if hit is not None:
+            name, rnd, j = hit["player_name"], int(p["round"]), hit["in_round"]
+            slot = TP.slot_text(rnd, j)
             row = graded.get((p["draft"], slot))
             if row is not None:
                 if row["player"] != name:
@@ -486,7 +496,6 @@ class Context:
                 v = row["points"] + row["keeper_credit"]
                 kept = " (kept)" if row["kept"] else ""
                 return v, f"{label} {ARROW} {name}{kept}", True
-            rnd, j = (int(x) for x in slot.split("."))
             v = expected(self.table, rnd, j, self.slots_per_round(p["draft"], rnd))
             return v, f"{label} {ARROW} {name} (est.)", True
         return expected(self.table, int(p["round"])), f"{label} (est.)", True
@@ -495,17 +504,17 @@ class Context:
     def money(self, season: str) -> tuple:
         """({manager: net dollars}, {manager: (League Champion, Playoff Champion)})."""
         from . import money as MO
-        from .season_outcomes import league_champion, playoff_champion
+        from .season_outcomes import bracket as bracket_of, league_champion, playoff_champion
         rows = [r for r in self.standings if r["season"] == season]
         if len(rows) != self.teams:
             raise GradesError(f"{season}: all_standings has {len(rows)} rows, not {self.teams}")
         order = [r["manager"] for r in sorted(rows, key=lambda r: int(r["regular_season_rank"]))]
         bracket = None
         if (self.cfg["season_structure"].get(season) or {}).get("bracket") is not False:
-            by = {int(r["playoff_rank"]): r["manager"] for r in rows}
-            if sorted(by) != [1, 2, 3, 4]:
-                raise GradesError(f"{season}: playoff ranks {sorted(by)} are not 1-4")
-            bracket = {"champion": by[1], "runner_up": by[2], "semifinal_losers": [by[3], by[4]]}
+            try:
+                bracket = bracket_of({r["manager"]: r["playoff_rank"] for r in rows})
+            except ValueError as e:
+                raise GradesError(f"{season}: {e}") from None
         nets = MO.nets(season, order, bracket, self.cfg)
         lc, pc = league_champion(rows), playoff_champion(rows)
         return ({m: float(v["regular"] or 0) + float(v["playoffs"] or 0) for m, v in nets.items()},
@@ -544,47 +553,245 @@ class Context:
             sides = {m: trade_side(t, m, o, got=got, points=pts, keepers=keepers, picks=pk, money=money,
                                    titles=titles, rules_=self.rules)
                      for m, o in ((ma, mb), (mb, ma))}
-            out.append({"season": s, "date": str(t.get("date")), "first": first, "a": ma, "b": mb, "sides": sides})
+            out.append({"key": trade_key(t), "season": s, "date": str(t.get("date")), "first": first, "a": ma, "b": mb,
+                        "sides": sides})
         return grade_sides(out, self.rules)
 
     # ---- vs projection
-    def projection(self, season: str) -> Optional[Callable]:
-        """name -> vs_projection() or None, for a season whose opening-day
-        PLAYERLIST snapshot is named in grades.preseason_projection; None
-        (a dash) for a season with none. Reads data/player_actuals.json, the
-        CURRENT season's cache: run it before the season reset rolls it."""
-        rel = self.rules["preseason_projection"].get(season)
-        if rel is None:
-            return None
-        import pandas as pd
-        from . import nba_schedule as NS
-        from .data_loader import PlayerIndex
-        snap = pd.read_excel(self.root / rel)
-        for col in ("player_name", "player_nba_team", "player_total_proj_FP"):
-            if col not in snap.columns:
-                raise GradesError(f"{rel} has no {col} column")
-        proj = PlayerIndex()
-        for n, tm, tot in zip(snap["player_name"], snap["player_nba_team"], snap["player_total_proj_FP"]):
-            if isinstance(n, str) and tot == tot:
-                proj[n] = (str(tm), float(tot))
-        act = json.loads((self.root / "data" / "player_actuals.json").read_text(encoding="utf-8"))
-        if act.get("season") != season:
-            raise GradesError(f"player_actuals.json is {act.get('season')}, not {season}")
-        days = PlayerIndex()
-        for rec in act["players"].values():
-            days[rec["name"]] = rec["days"]
-        sched = json.loads((self.root / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
-        reg = int(self.cfg["season_structure"][season]["regular_through"])
-        wk = {int(w["week"]): w for w in sched["weeks"]}
-        span = (str(wk[1]["start_date"])[:10], str(wk[reg]["end_date"])[:10])
-        games = NS.read_raw(NS.schedule_path(self.root, self.cfg))["games"]
-        season_n = NS.team_counts(games)
-        span_n = NS.team_counts([g for g in games if span[0] <= str(g["date"])[:10] <= span[1]])
+    def projection(self, season: str) -> Optional["Projection"]:
+        """projection_for() on this context's folder, config and rules."""
+        return projection_for(season, self.root, self.cfg, self.rules)
 
-        def one(name: str) -> Optional[dict]:
-            p, d = proj.get(name), days.get(name)
-            if p is None or d is None:
-                return None
-            tm, tot = p
-            return vs_projection(d, tot, span, span_n[tm], season_n[tm])
-        return one
+
+# =============================================================================
+# vs projection: the season's files (no Context: the hub build needs only this)
+# =============================================================================
+
+class Projection:
+    """One season's Vs projection: call it with a name -> vs_projection()'s
+    dict, or None (a dash: no preseason projection or no daily points for
+    him). `through`: the last day counted; `so_far`: the season still runs."""
+
+    def __init__(self, season: str, proj, days, span: tuple, through: str, span_n, season_n):
+        self.season, self.span, self.through = season, span, through
+        self.so_far = through < span[1]
+        self._proj, self._days, self._span_n, self._season_n = proj, days, span_n, season_n
+
+    def __call__(self, name: str) -> Optional[dict]:
+        p, d = self._proj.get(name), self._days.get(name)
+        if p is None or d is None:
+            return None
+        tm, tot = p
+        return vs_projection(d, tot, (self.span[0], self.through), self._span_n[tm], self._season_n[tm])
+
+
+def _season_json(root: Path, season: str, rel: str, season_of: Callable) -> dict:
+    """A season's own copy of a per-season file: the live one while it is
+    still that season's, else the reset's archive/<season>/ copy."""
+    for p in (root / rel, root / "archive" / season / rel):
+        if p.is_file():
+            blob = json.loads(p.read_text(encoding="utf-8"))
+            if season_of(blob) == season:
+                return blob
+    raise GradesError(f"no {season} copy of {rel}, live or in archive/{season}/")
+
+
+def projection_for(season: str, root=ROOT, cfg: Optional[dict] = None, rules_: Optional[dict] = None
+                   ) -> Optional[Projection]:
+    """The season's Projection, or None for a season with no preseason
+    PLAYERLIST snapshot named in grades.preseason_projection, or with no day
+    played yet. Reads the snapshot, that season's daily points, its fantasy
+    calendar and its NBA schedule (real games only); the closed season's from
+    archive/<season>/ once the reset has moved them."""
+    root = Path(root)
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    rules_ = rules(cfg) if rules_ is None else rules_
+    rel = rules_["preseason_projection"].get(season)
+    if rel is None:
+        return None
+    import pandas as pd
+    from . import nba_schedule as NS
+    from .data_loader import PlayerIndex
+    path = next((p for p in (root / rel, root / "archive" / season / rel) if p.is_file()), None)
+    if path is None:
+        raise GradesError(f"grades.preseason_projection names {rel} for {season}: no such file")
+    snap = pd.read_excel(path)
+    for col in ("player_name", "player_nba_team", "player_total_proj_FP"):
+        if col not in snap.columns:
+            raise GradesError(f"{rel} has no {col} column")
+    proj = PlayerIndex()
+    for n, tm, tot in zip(snap["player_name"], snap["player_nba_team"], snap["player_total_proj_FP"]):
+        if isinstance(n, str) and tot == tot:
+            proj[n] = (str(tm), float(tot))
+    act = _season_json(root, season, "data/player_actuals.json", lambda b: b.get("season"))
+    days, last = PlayerIndex(), ""
+    for rec in act["players"].values():
+        days[rec["name"]] = rec["days"]
+        last = max([last, *rec["days"]])
+    sched = _season_json(root, season, "config/SCHEDULE.json", lambda b: short_season(b.get("season_year")))
+    reg = int(cfg["season_structure"][season]["regular_through"])
+    wk = {int(w["week"]): w for w in sched["weeks"]}
+    span = (str(wk[1]["start_date"])[:10], str(wk[reg]["end_date"])[:10])
+    through = min(last, span[1])
+    if through < span[0]:
+        return None
+    games = NS.read_raw(NS.schedule_path(root, {"season": {"nba_schedule_file": f"data/nba_schedule_{season}.json"}}))["games"]
+    return Projection(season, proj, days, span, through,
+                      NS.team_counts([g for g in games if span[0] <= str(g["date"])[:10] <= through]),
+                      NS.team_counts(games))
+
+
+def short_season(label) -> str:
+    """'2026-2027' or '2026-27' -> '2026-27' (SCHEDULE.json's season_year)."""
+    m = re.fullmatch(r"(\d{4})-(?:\d{2})?(\d{2})", str(label))
+    return f"{m.group(1)}-{m.group(2)}" if m else str(label)
+
+
+# =============================================================================
+# the stored file (R3)
+# =============================================================================
+
+PICK_FIELDS = ("season", "pick_number", "round", "slot", "manager", "player", "letter", "pct", "value", "points",
+               "games", "expected", "vs_slot", "kept", "kept_by", "keeper_round", "keeper_credit")
+MANAGER_FIELDS = ("season", "manager", "letter", "pct", "line", "chips", "picks", "mean", "z")
+TRADE_FIELDS = ("key", "season", "date", "first", "a", "b", "sides")
+SIDE_FIELDS = ("manager", "other", "letter", "pct", "value", "line", "chips", "got", "picks_got", "kept",
+               "points_in", "points_out")
+CONFIG_KEYS = ("keeper_credit_points", "trade_weights", "letters", "manager_draft", "preseason_projection")
+
+
+def trade_key(t: dict) -> str:
+    """One trade of all_trades.json: its season, date, managers and the
+    players moved (two trades can share a day and both managers)."""
+    moved = sorted(f"{p['player_name']}>{p['to_manager']}" for p in t.get("players") or [])
+    return "|".join([str(t["season"]), str(t.get("date")), t["trader_manager"], t["tradee_manager"], *moved])
+
+
+def _rounded(x):
+    """Floats at 6 decimals: the file is the same on every Python and OS."""
+    if isinstance(x, bool) or x is None or isinstance(x, (int, str)):
+        return x
+    if isinstance(x, float):
+        return round(x, 6) + 0.0
+    if isinstance(x, dict):
+        return {k: _rounded(v) for k, v in x.items()}
+    return [_rounded(v) for v in x]
+
+
+def _vs_projection_rows(ctx: "Context", season: str, previous: Optional[dict]) -> dict:
+    """{player: vs_projection()} for everyone in a finished draft, keepers
+    too; {} for a season before the preseason projections were kept."""
+    if season not in ctx.rules["preseason_projection"]:
+        return {}
+    had = ((previous or {}).get("vs_projection") or {}).get(season)
+    if had:
+        return had                           # final since the reset that closed the season
+    fn = ctx.projection(season)
+    if fn is None or fn.so_far:
+        raise GradesError(f"{season} is graded, but its daily points don't cover its regular season: "
+                          "its Vs projection would not be final")
+    out = {p["player_name"]: fn(p["player_name"]) for p in ctx.inputs.picks[season]}
+    return {n: v for n, v in out.items() if v is not None}
+
+
+def build(root=ROOT, cfg: Optional[dict] = None, *, built_at: str, previous: Optional[dict] = None) -> dict:
+    """GRADES.json's object. previous: the file as it stands (load()), for a
+    finished season's Vs projection."""
+    ctx = Context(root, cfg)
+    picks, managers = ctx.draft_grades()
+    trades = ctx.trade_grades(picks)
+    drafts = sorted({p["season"] for p in picks})
+    obj = {"schema": SCHEMA, "built_at": built_at,
+           "note": ("Trade and draft grades (modules/grades.py says how). Built by scripts/build_grades.py at the "
+                    "season reset; the hub reads it and grades nothing."),
+           "config": {k: ctx.rules[k] for k in CONFIG_KEYS}, "drafts": drafts,
+           "picks": [{k: p[k] for k in PICK_FIELDS} for p in picks],
+           "managers": [{k: m[k] for k in MANAGER_FIELDS} for m in managers],
+           "trades": [dict({k: t[k] for k in TRADE_FIELDS},
+                           sides={m: {k: s[k] for k in SIDE_FIELDS} for m, s in t["sides"].items()}) for t in trades],
+           "vs_projection": {s: _vs_projection_rows(ctx, s, previous) for s in drafts}}
+    return check(_rounded(obj))
+
+
+def same_grades(a: Optional[dict], b: Optional[dict]) -> bool:
+    """Equal but for when they were built."""
+    def strip(o):
+        return None if o is None else {k: v for k, v in o.items() if k != "built_at"}
+    return strip(a) == strip(b)
+
+
+def dumps(obj: dict) -> str:
+    return json.dumps(obj, indent=1, ensure_ascii=False) + "\n"
+
+
+def _need(row, fields, what: str) -> None:
+    missing = [k for k in fields if not isinstance(row, dict) or k not in row]
+    if missing:
+        raise GradesError(f"{FILE.name}: {what} lacks {', '.join(missing)}")
+
+
+def check(obj) -> dict:
+    """The file's object, checked. RAISES GradesError: another schema, a
+    field missing, a letter off its own scale, a draft whose managers and
+    picks differ, a trade not two-sided, or chips that don't sum to the
+    side's value."""
+    _need(obj, ("schema", "built_at", "config", "drafts", "picks", "managers", "trades", "vs_projection"), "the file")
+    if obj["schema"] != SCHEMA:
+        raise GradesError(f"{FILE.name} is schema {obj['schema']}, not {SCHEMA}")
+    _need(obj["config"], CONFIG_KEYS, "config")
+    scale = {c[0] for c in obj["config"]["letters"]}
+
+    def lettered(row, what):
+        if row["letter"] not in scale:
+            raise GradesError(f"{FILE.name}: {what} has the letter {row['letter']!r}, not one of its scale's")
+
+    for p in obj["picks"]:
+        _need(p, PICK_FIELDS, "a pick")
+        lettered(p, f"{p['season']} {p['slot']}")
+    for m in obj["managers"]:
+        _need(m, MANAGER_FIELDS, "a manager's draft")
+        lettered(m, f"{m['manager']}'s {m['season']} draft")
+    by_pick = {(p["season"], p["manager"]) for p in obj["picks"]}
+    if by_pick != {(m["season"], m["manager"]) for m in obj["managers"]} or {s for s, _m in by_pick} != set(obj["drafts"]):
+        raise GradesError(f"{FILE.name}: the managers' drafts are not the graded picks' managers and drafts")
+    if len({(p["season"], p["pick_number"]) for p in obj["picks"]}) != len(obj["picks"]):
+        raise GradesError(f"{FILE.name} grades one pick twice")
+    if len({t.get("key") for t in obj["trades"]}) != len(obj["trades"]):
+        raise GradesError(f"{FILE.name}: two trades share a key")
+    for t in obj["trades"]:
+        _need(t, TRADE_FIELDS, "a trade")
+        if set(t["sides"]) != {t["a"], t["b"]}:
+            raise GradesError(f"{FILE.name}: {t['key']} has the sides {sorted(t['sides'])}")
+        for s in t["sides"].values():
+            _need(s, SIDE_FIELDS, f"a side of {t['key']}")
+            lettered(s, t["key"])
+            if abs(math.fsum(c["value"] for c in s["chips"]) - s["value"]) > 0.001:
+                raise GradesError(f"{FILE.name}: {t['key']}: {s['manager']}'s chips don't sum to his value")
+    if set(obj["vs_projection"]) != set(obj["drafts"]):
+        raise GradesError(f"{FILE.name}: vs_projection is for {sorted(obj['vs_projection'])}, not {obj['drafts']}")
+    return obj
+
+
+def load(root=ROOT) -> Optional[dict]:
+    """The stored grades, checked; None when there is no file. A file that
+    isn't JSON or fails check() RAISES GradesError."""
+    p = Path(root) / FILE
+    if not p.is_file():
+        return None
+    try:
+        obj = json.loads(p.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise GradesError(f"{FILE.name} is not JSON: {e}") from None
+    return check(obj)
+
+
+def write(root=ROOT, cfg: Optional[dict] = None, *, built_at: str) -> tuple:
+    """(object, changed): build and store the file. When only built_at would
+    change, the file stays as it is."""
+    old = load(root)
+    obj = build(root, cfg, built_at=built_at, previous=old)
+    if same_grades(old, obj):
+        return old, False
+    (Path(root) / FILE).write_text(dumps(obj), encoding="utf-8", newline="\n")
+    return obj, True

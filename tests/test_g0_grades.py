@@ -259,7 +259,7 @@ def test_a_trade_side_by_hand_with_every_part():
                                                            "picks": -1500.0, "money": -75.0}
     assert "Marcus kept Ezra Quill" in o["line"] and "Kept: none " + M + "500" in [c["text"] for c in o["chips"]]
     assert s["line"].startswith("Ezra Quill: +32 season points against what he gave up; kept Ezra Quill; picks +1,500")
-    assert s["line"].endswith("won both titles.")
+    assert s["line"].endswith("League and Playoff Champion that season.")
 
 
 def test_weights_multiply_their_parts():

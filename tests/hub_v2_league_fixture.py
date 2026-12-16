@@ -385,7 +385,7 @@ def inputs(p: dict) -> dict:
                               "average") for m in MGRS}, "Free Guy": (61, None)}}
     games = world_matchups()
     standings_rows = world_standings(games)
-    return {
+    out = {
         "managers": list(MGRS), "teams": teams, "season": "2026-27",
         "now": datetime.fromisoformat(p["generated_at"]), "reg_weeks": 15, "weeks": weeks(),
         "weekly_scores": _scores_by_manager(), "records_week": 8, "power": power,
@@ -432,6 +432,9 @@ def inputs(p: dict) -> dict:
         "live_then": live_then, "live_error": None, "now_ovr": now_ovr, "ratings_error": None,
         "newsletter": nl, "issue_plain": plain, "issue_heads": {f: "A made-up headline" for f in plain},
     }
+    import r3_grades_fixture                     # R3: the made-up GRADES.json and Vs projection
+    out.update(r3_grades_fixture.graded(out))
+    return out
 
 
 def sync_power(inp: dict) -> dict:

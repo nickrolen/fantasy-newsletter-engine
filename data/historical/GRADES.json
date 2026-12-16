@@ -1,0 +1,4275 @@
+{
+ "schema": 1,
+ "built_at": "2026-12-16T07:08:04-08:00",
+ "note": "Trade and draft grades (modules/grades.py says how). Built by scripts/build_grades.py at the season reset; the hub reads it and grades nothing.",
+ "config": {
+  "keeper_credit_points": 500,
+  "trade_weights": {
+   "season_points": 1.0,
+   "picks": 1.0,
+   "money_points_per_dollar": 1.0
+  },
+  "letters": [
+   [
+    "A+",
+    95
+   ],
+   [
+    "A",
+    88
+   ],
+   [
+    "A−",
+    80
+   ],
+   [
+    "B+",
+    70
+   ],
+   [
+    "B",
+    58
+   ],
+   [
+    "B−",
+    46
+   ],
+   [
+    "C+",
+    36
+   ],
+   [
+    "C",
+    26
+   ],
+   [
+    "C−",
+    18
+   ],
+   [
+    "D+",
+    12
+   ],
+   [
+    "D",
+    7
+   ],
+   [
+    "D−",
+    3
+   ],
+   [
+    "F",
+    0
+   ]
+  ],
+  "manager_draft": "mean_z",
+  "preseason_projection": {
+   "2026-27": "config/snapshots/PLAYERLIST_2026-10-13.xlsx"
+  }
+ },
+ "drafts": [
+  "2024-25",
+  "2025-26"
+ ],
+ "picks": [
+  {
+   "season": "2024-25",
+   "pick_number": 1,
+   "round": 1,
+   "slot": "1.01",
+   "manager": "Benton",
+   "player": "James Harden",
+   "letter": "C",
+   "pct": 34.821429,
+   "value": -447.551728,
+   "points": 1993.05,
+   "games": 48,
+   "expected": 2440.601728,
+   "vs_slot": -0.183378,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 2,
+   "round": 1,
+   "slot": "1.02",
+   "manager": "Garrett",
+   "player": "Karl-Anthony Towns",
+   "letter": "A",
+   "pct": 88.392857,
+   "value": 1160.358507,
+   "points": 2886.0,
+   "games": 64,
+   "expected": 2225.641493,
+   "vs_slot": 0.296705,
+   "kept": true,
+   "kept_by": "Garrett",
+   "keeper_round": 10,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 3,
+   "round": 1,
+   "slot": "1.03",
+   "manager": "Hayden",
+   "player": "Paolo Banchero",
+   "letter": "C+",
+   "pct": 45.535714,
+   "value": -75.735576,
+   "points": 1489.35,
+   "games": 40,
+   "expected": 2065.085576,
+   "vs_slot": -0.278795,
+   "kept": true,
+   "kept_by": "Hayden",
+   "keeper_round": 13,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 4,
+   "round": 1,
+   "slot": "1.04",
+   "manager": "Benton",
+   "player": "Kevin Durant",
+   "letter": "B",
+   "pct": 63.392857,
+   "value": 524.215847,
+   "points": 2461.1,
+   "games": 61,
+   "expected": 1936.884153,
+   "vs_slot": 0.270649,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 5,
+   "round": 2,
+   "slot": "2.01",
+   "manager": "Benton",
+   "player": "Cade Cunningham",
+   "letter": "A+",
+   "pct": 95.535714,
+   "value": 1488.140805,
+   "points": 2818.3,
+   "games": 64,
+   "expected": 1830.159195,
+   "vs_slot": 0.539921,
+   "kept": true,
+   "kept_by": "Benton",
+   "keeper_round": 8,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 6,
+   "round": 2,
+   "slot": "2.02",
+   "manager": "Garrett",
+   "player": "LeBron James",
+   "letter": "F",
+   "pct": 0.892857,
+   "value": -1581.237117,
+   "points": 157.5,
+   "games": 4,
+   "expected": 1738.737117,
+   "vs_slot": -0.909417,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 7,
+   "round": 2,
+   "slot": "2.03",
+   "manager": "Hayden",
+   "player": "Jalen Williams",
+   "letter": "A−",
+   "pct": 84.821429,
+   "value": 1017.475196,
+   "points": 2176.25,
+   "games": 57,
+   "expected": 1658.774804,
+   "vs_slot": 0.311962,
+   "kept": true,
+   "kept_by": "Hayden",
+   "keeper_round": 11,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 8,
+   "round": 2,
+   "slot": "2.04",
+   "manager": "Nick",
+   "player": "Damian Lillard",
+   "letter": "A−",
+   "pct": 83.035714,
+   "value": 935.633328,
+   "points": 2523.35,
+   "games": 58,
+   "expected": 1587.716672,
+   "vs_slot": 0.589295,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 9,
+   "round": 3,
+   "slot": "3.01",
+   "manager": "Nick",
+   "player": "Fred VanVleet",
+   "letter": "D−",
+   "pct": 4.464286,
+   "value": -1374.126883,
+   "points": 149.65,
+   "games": 4,
+   "expected": 1523.776883,
+   "vs_slot": -0.90179,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 10,
+   "round": 3,
+   "slot": "3.02",
+   "manager": "Garrett",
+   "player": "Ja Morant",
+   "letter": "C+",
+   "pct": 40.178571,
+   "value": -199.558225,
+   "points": 1266.1,
+   "games": 36,
+   "expected": 1465.658225,
+   "vs_slot": -0.136156,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 11,
+   "round": 3,
+   "slot": "3.03",
+   "manager": "Hayden",
+   "player": "Kyrie Irving",
+   "letter": "B",
+   "pct": 58.035714,
+   "value": 499.011341,
+   "points": 1911.4,
+   "games": 48,
+   "expected": 1412.388659,
+   "vs_slot": 0.35331,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 12,
+   "round": 3,
+   "slot": "3.04",
+   "manager": "Nick",
+   "player": "Nikola Vucevic",
+   "letter": "B+",
+   "pct": 79.464286,
+   "value": 853.779034,
+   "points": 2217.0,
+   "games": 56,
+   "expected": 1363.220966,
+   "vs_slot": 0.626295,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 13,
+   "round": 4,
+   "slot": "4.01",
+   "manager": "Benton",
+   "player": "Desmond Bane",
+   "letter": "D",
+   "pct": 8.035714,
+   "value": -1012.018356,
+   "points": 305.55,
+   "games": 11,
+   "expected": 1317.568356,
+   "vs_slot": -0.768096,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 14,
+   "round": 4,
+   "slot": "4.02",
+   "manager": "Garrett",
+   "player": "Paul George",
+   "letter": "B−",
+   "pct": 47.321429,
+   "value": -8.611591,
+   "points": 1266.35,
+   "games": 37,
+   "expected": 1274.961591,
+   "vs_slot": -0.006754,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 15,
+   "round": 4,
+   "slot": "4.03",
+   "manager": "Hayden",
+   "player": "Jalen Johnson",
+   "letter": "B+",
+   "pct": 72.321429,
+   "value": 685.280458,
+   "points": 1420.3,
+   "games": 35,
+   "expected": 1235.019542,
+   "vs_slot": 0.150022,
+   "kept": true,
+   "kept_by": "Nick",
+   "keeper_round": 12,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 16,
+   "round": 4,
+   "slot": "4.04",
+   "manager": "Nick",
+   "player": "Mikal Bridges",
+   "letter": "D−",
+   "pct": 6.25,
+   "value": -1114.678424,
+   "points": 82.75,
+   "games": 3,
+   "expected": 1197.428424,
+   "vs_slot": -0.930894,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 17,
+   "round": 5,
+   "slot": "5.01",
+   "manager": "Benton",
+   "player": "Evan Mobley",
+   "letter": "A+",
+   "pct": 97.321429,
+   "value": 1571.223192,
+   "points": 2233.15,
+   "games": 60,
+   "expected": 1161.926808,
+   "vs_slot": 0.921937,
+   "kept": true,
+   "kept_by": "Benton",
+   "keeper_round": 12,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 18,
+   "round": 5,
+   "slot": "5.02",
+   "manager": "Garrett",
+   "player": "Jamal Murray",
+   "letter": "A−",
+   "pct": 81.25,
+   "value": 913.955415,
+   "points": 2042.25,
+   "games": 53,
+   "expected": 1128.294585,
+   "vs_slot": 0.810033,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 19,
+   "round": 5,
+   "slot": "5.03",
+   "manager": "Hayden",
+   "player": "Franz Wagner",
+   "letter": "B+",
+   "pct": 77.678571,
+   "value": 847.855308,
+   "points": 1944.2,
+   "games": 53,
+   "expected": 1096.344692,
+   "vs_slot": 0.773347,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 20,
+   "round": 5,
+   "slot": "5.04",
+   "manager": "Nick",
+   "player": "Michael Porter Jr.",
+   "letter": "C+",
+   "pct": 36.607143,
+   "value": -436.816813,
+   "points": 629.1,
+   "games": 21,
+   "expected": 1065.916813,
+   "vs_slot": -0.409804,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 21,
+   "round": 6,
+   "slot": "6.01",
+   "manager": "Benton",
+   "player": "Bam Adebayo",
+   "letter": "A",
+   "pct": 93.75,
+   "value": 1431.677493,
+   "points": 2468.55,
+   "games": 68,
+   "expected": 1036.872507,
+   "vs_slot": 1.380765,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 22,
+   "round": 6,
+   "slot": "6.02",
+   "manager": "Garrett",
+   "player": "Miles Bridges",
+   "letter": "D",
+   "pct": 9.821429,
+   "value": -923.991404,
+   "points": 85.1,
+   "games": 3,
+   "expected": 1009.091404,
+   "vs_slot": -0.915667,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 23,
+   "round": 6,
+   "slot": "6.03",
+   "manager": "Hayden",
+   "player": "Jaren Jackson Jr.",
+   "letter": "A−",
+   "pct": 86.607143,
+   "value": 1153.931811,
+   "points": 2136.4,
+   "games": 59,
+   "expected": 982.468189,
+   "vs_slot": 1.174523,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 24,
+   "round": 6,
+   "slot": "6.04",
+   "manager": "Nick",
+   "player": "Rudy Gobert",
+   "letter": "C−",
+   "pct": 24.107143,
+   "value": -691.110193,
+   "points": 265.8,
+   "games": 9,
+   "expected": 956.910193,
+   "vs_slot": -0.722231,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 25,
+   "round": 7,
+   "slot": "7.01",
+   "manager": "Benton",
+   "player": "Jaylen Brown",
+   "letter": "B−",
+   "pct": 50.892857,
+   "value": 93.414556,
+   "points": 1025.75,
+   "games": 28,
+   "expected": 932.335444,
+   "vs_slot": 0.100194,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 26,
+   "round": 7,
+   "slot": "7.02",
+   "manager": "Garrett",
+   "player": "Anfernee Simons",
+   "letter": "C−",
+   "pct": 25.892857,
+   "value": -661.371084,
+   "points": 247.3,
+   "games": 11,
+   "expected": 908.671084,
+   "vs_slot": -0.727844,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 27,
+   "round": 7,
+   "slot": "7.03",
+   "manager": "Hayden",
+   "player": "Immanuel Quickley",
+   "letter": "D+",
+   "pct": 13.392857,
+   "value": -863.402061,
+   "points": 22.45,
+   "games": 1,
+   "expected": 885.852061,
+   "vs_slot": -0.974657,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2024-25",
+   "pick_number": 28,
+   "round": 7,
+   "slot": "7.04",
+   "manager": "Nick",
+   "player": "Jabari Smith Jr.",
+   "letter": "C−",
+   "pct": 18.75,
+   "value": -785.070061,
+   "points": 78.75,
+   "games": 3,
+   "expected": 863.820061,
+   "vs_slot": -0.908835,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 1,
+   "round": 1,
+   "slot": "1.01",
+   "manager": "Garrett",
+   "player": "Cooper Flagg",
+   "letter": "B−",
+   "pct": 49.107143,
+   "value": 3.848272,
+   "points": 1944.45,
+   "games": 57,
+   "expected": 2440.601728,
+   "vs_slot": -0.203291,
+   "kept": true,
+   "kept_by": "Garrett",
+   "keeper_round": 12,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 2,
+   "round": 1,
+   "slot": "1.02",
+   "manager": "Benton",
+   "player": "Devin Booker",
+   "letter": "F",
+   "pct": 2.678571,
+   "value": -1546.491493,
+   "points": 679.15,
+   "games": 20,
+   "expected": 2225.641493,
+   "vs_slot": -0.694852,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 3,
+   "round": 1,
+   "slot": "1.03",
+   "manager": "Hayden",
+   "player": "Stephen Curry",
+   "letter": "C",
+   "pct": 29.464286,
+   "value": -555.485576,
+   "points": 1509.6,
+   "games": 35,
+   "expected": 2065.085576,
+   "vs_slot": -0.268989,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 4,
+   "round": 1,
+   "slot": "1.04",
+   "manager": "Benton",
+   "player": "James Harden",
+   "letter": "B",
+   "pct": 65.178571,
+   "value": 535.865847,
+   "points": 2472.75,
+   "games": 57,
+   "expected": 1936.884153,
+   "vs_slot": 0.276664,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 5,
+   "round": 2,
+   "slot": "2.01",
+   "manager": "Garrett",
+   "player": "Kevin Durant",
+   "letter": "B+",
+   "pct": 74.107143,
+   "value": 695.940805,
+   "points": 2526.1,
+   "games": 67,
+   "expected": 1830.159195,
+   "vs_slot": 0.380262,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 6,
+   "round": 2,
+   "slot": "2.02",
+   "manager": "Benton",
+   "player": "Josh Giddey",
+   "letter": "B",
+   "pct": 61.607143,
+   "value": 519.262883,
+   "points": 1758.0,
+   "games": 40,
+   "expected": 1738.737117,
+   "vs_slot": 0.011079,
+   "kept": true,
+   "kept_by": "Benton",
+   "keeper_round": 14,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 7,
+   "round": 2,
+   "slot": "2.03",
+   "manager": "Hayden",
+   "player": "Alperen Sengun",
+   "letter": "B",
+   "pct": 59.821429,
+   "value": 499.975196,
+   "points": 1658.75,
+   "games": 42,
+   "expected": 1658.774804,
+   "vs_slot": -1.5e-05,
+   "kept": true,
+   "kept_by": "Garrett",
+   "keeper_round": 15,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 8,
+   "round": 2,
+   "slot": "2.04",
+   "manager": "Benton",
+   "player": "Jaylen Brown",
+   "letter": "B",
+   "pct": 66.964286,
+   "value": 565.233328,
+   "points": 2152.95,
+   "games": 55,
+   "expected": 1587.716672,
+   "vs_slot": 0.356004,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 9,
+   "round": 3,
+   "slot": "3.01",
+   "manager": "Garrett",
+   "player": "Tyler Herro",
+   "letter": "C−",
+   "pct": 22.321429,
+   "value": -710.026883,
+   "points": 813.75,
+   "games": 24,
+   "expected": 1523.776883,
+   "vs_slot": -0.465965,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 10,
+   "round": 3,
+   "slot": "3.02",
+   "manager": "Benton",
+   "player": "LeBron James",
+   "letter": "B−",
+   "pct": 54.464286,
+   "value": 284.941775,
+   "points": 1750.6,
+   "games": 47,
+   "expected": 1465.658225,
+   "vs_slot": 0.194412,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 11,
+   "round": 3,
+   "slot": "3.03",
+   "manager": "Hayden",
+   "player": "Pascal Siakam",
+   "letter": "B−",
+   "pct": 56.25,
+   "value": 450.111341,
+   "points": 1862.5,
+   "games": 53,
+   "expected": 1412.388659,
+   "vs_slot": 0.318688,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 12,
+   "round": 3,
+   "slot": "3.04",
+   "manager": "Garrett",
+   "player": "Josh Hart",
+   "letter": "D+",
+   "pct": 15.178571,
+   "value": -848.520966,
+   "points": 514.7,
+   "games": 19,
+   "expected": 1363.220966,
+   "vs_slot": -0.622438,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 13,
+   "round": 4,
+   "slot": "4.01",
+   "manager": "Garrett",
+   "player": "Jamal Murray",
+   "letter": "A+",
+   "pct": 99.107143,
+   "value": 1951.181644,
+   "points": 2768.75,
+   "games": 64,
+   "expected": 1317.568356,
+   "vs_slot": 1.101409,
+   "kept": true,
+   "kept_by": "Garrett",
+   "keeper_round": 13,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 14,
+   "round": 4,
+   "slot": "4.02",
+   "manager": "Benton",
+   "player": "Bam Adebayo",
+   "letter": "B+",
+   "pct": 70.535714,
+   "value": 614.738409,
+   "points": 1889.7,
+   "games": 49,
+   "expected": 1274.961591,
+   "vs_slot": 0.482162,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 15,
+   "round": 4,
+   "slot": "4.03",
+   "manager": "Hayden",
+   "player": "De'Aaron Fox",
+   "letter": "B+",
+   "pct": 75.892857,
+   "value": 816.580458,
+   "points": 2051.6,
+   "games": 60,
+   "expected": 1235.019542,
+   "vs_slot": 0.661188,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 16,
+   "round": 4,
+   "slot": "4.04",
+   "manager": "Nick",
+   "player": "Trey Murphy III",
+   "letter": "B−",
+   "pct": 52.678571,
+   "value": 256.821576,
+   "points": 954.25,
+   "games": 25,
+   "expected": 1197.428424,
+   "vs_slot": -0.203084,
+   "kept": true,
+   "kept_by": "Benton",
+   "keeper_round": 15,
+   "keeper_credit": 500.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 17,
+   "round": 5,
+   "slot": "5.01",
+   "manager": "Nick",
+   "player": "Brandon Miller",
+   "letter": "B",
+   "pct": 68.75,
+   "value": 598.223192,
+   "points": 1760.15,
+   "games": 50,
+   "expected": 1161.926808,
+   "vs_slot": 0.514854,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 18,
+   "round": 5,
+   "slot": "5.02",
+   "manager": "Benton",
+   "player": "Derrick White",
+   "letter": "A",
+   "pct": 91.964286,
+   "value": 1380.105415,
+   "points": 2508.4,
+   "games": 65,
+   "expected": 1128.294585,
+   "vs_slot": 1.223178,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 19,
+   "round": 5,
+   "slot": "5.03",
+   "manager": "Hayden",
+   "player": "Ja Morant",
+   "letter": "C−",
+   "pct": 20.535714,
+   "value": -769.344692,
+   "points": 327.0,
+   "games": 12,
+   "expected": 1096.344692,
+   "vs_slot": -0.701736,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 20,
+   "round": 5,
+   "slot": "5.04",
+   "manager": "Nick",
+   "player": "Ivica Zubac",
+   "letter": "C",
+   "pct": 31.25,
+   "value": -489.316813,
+   "points": 576.6,
+   "games": 18,
+   "expected": 1065.916813,
+   "vs_slot": -0.459057,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 21,
+   "round": 6,
+   "slot": "6.01",
+   "manager": "Garrett",
+   "player": "Desmond Bane",
+   "letter": "C",
+   "pct": 27.678571,
+   "value": -578.972507,
+   "points": 457.9,
+   "games": 15,
+   "expected": 1036.872507,
+   "vs_slot": -0.558384,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 22,
+   "round": 6,
+   "slot": "6.02",
+   "manager": "Nick",
+   "player": "Joel Embiid",
+   "letter": "C",
+   "pct": 33.035714,
+   "value": -458.691404,
+   "points": 550.4,
+   "games": 15,
+   "expected": 1009.091404,
+   "vs_slot": -0.454559,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 23,
+   "round": 6,
+   "slot": "6.03",
+   "manager": "Hayden",
+   "player": "Franz Wagner",
+   "letter": "C+",
+   "pct": 41.964286,
+   "value": -110.218189,
+   "points": 872.25,
+   "games": 26,
+   "expected": 982.468189,
+   "vs_slot": -0.112185,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 24,
+   "round": 6,
+   "slot": "6.04",
+   "manager": "Nick",
+   "player": "Austin Reaves",
+   "letter": "C+",
+   "pct": 43.75,
+   "value": -85.760193,
+   "points": 871.15,
+   "games": 20,
+   "expected": 956.910193,
+   "vs_slot": -0.089622,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 25,
+   "round": 7,
+   "slot": "7.01",
+   "manager": "Garrett",
+   "player": "Darius Garland",
+   "letter": "D",
+   "pct": 11.607143,
+   "value": -890.035444,
+   "points": 42.3,
+   "games": 1,
+   "expected": 932.335444,
+   "vs_slot": -0.95463,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 26,
+   "round": 7,
+   "slot": "7.02",
+   "manager": "Nick",
+   "player": "Walker Kessler",
+   "letter": "D+",
+   "pct": 16.964286,
+   "value": -793.721084,
+   "points": 114.95,
+   "games": 3,
+   "expected": 908.671084,
+   "vs_slot": -0.873497,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 27,
+   "round": 7,
+   "slot": "7.03",
+   "manager": "Hayden",
+   "player": "Zion Williamson",
+   "letter": "C+",
+   "pct": 38.392857,
+   "value": -409.252061,
+   "points": 476.6,
+   "games": 16,
+   "expected": 885.852061,
+   "vs_slot": -0.461987,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  },
+  {
+   "season": "2025-26",
+   "pick_number": 28,
+   "round": 7,
+   "slot": "7.04",
+   "manager": "Nick",
+   "player": "Deni Avdija",
+   "letter": "A",
+   "pct": 90.178571,
+   "value": 1255.329939,
+   "points": 2119.15,
+   "games": 53,
+   "expected": 863.820061,
+   "vs_slot": 1.453231,
+   "kept": false,
+   "kept_by": null,
+   "keeper_round": null,
+   "keeper_credit": 0.0
+  }
+ ],
+ "managers": [
+  {
+   "season": "2024-25",
+   "manager": "Benton",
+   "letter": "A",
+   "pct": 90.310975,
+   "line": "5 of 7 picks beat their slot; 2 kept (Cade Cunningham, Evan Mobley); best Evan Mobley (5.01, +92%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": 521.300258,
+     "text": "Per pick +521 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 5,
+     "text": "Beat slot: 5 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 2,
+     "text": "Kept: 2"
+    },
+    {
+     "key": "best",
+     "value": 0.921937,
+     "text": "Best: Evan Mobley 5.01 +92%"
+    }
+   ],
+   "picks": 7,
+   "mean": 521.300258,
+   "z": 1.299476
+  },
+  {
+   "season": "2024-25",
+   "manager": "Garrett",
+   "letter": "C−",
+   "pct": 19.944897,
+   "line": "2 of 7 picks beat their slot; 1 kept (Karl-Anthony Towns); best Karl-Anthony Towns (1.02, +30%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": -185.779357,
+     "text": "Per pick −186 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 2,
+     "text": "Beat slot: 2 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 1,
+     "text": "Kept: 1"
+    },
+    {
+     "key": "best",
+     "value": 0.296705,
+     "text": "Best: Karl-Anthony Towns 1.02 +30%"
+    }
+   ],
+   "picks": 7,
+   "mean": -185.779357,
+   "z": -0.843591
+  },
+  {
+   "season": "2024-25",
+   "manager": "Hayden",
+   "letter": "A−",
+   "pct": 87.137496,
+   "line": "5 of 7 picks beat their slot; 3 kept (Paolo Banchero, Jalen Williams, Jalen Johnson); best Jaren Jackson Jr. (6.03, +117%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": 466.345211,
+     "text": "Per pick +466 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 5,
+     "text": "Beat slot: 5 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 3,
+     "text": "Kept: 3"
+    },
+    {
+     "key": "best",
+     "value": 1.174523,
+     "text": "Best: Jaren Jackson Jr. 6.03 +117%"
+    }
+   ],
+   "picks": 7,
+   "mean": 466.345211,
+   "z": 1.132915
+  },
+  {
+   "season": "2024-25",
+   "manager": "Nick",
+   "letter": "D",
+   "pct": 7.902878,
+   "line": "2 of 7 picks beat their slot; none kept; best Damian Lillard (2.04, +59%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": -373.198573,
+     "text": "Per pick −373 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 2,
+     "text": "Beat slot: 2 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 0,
+     "text": "Kept: 0"
+    },
+    {
+     "key": "best",
+     "value": 0.589295,
+     "text": "Best: Damian Lillard 2.04 +59%"
+    }
+   ],
+   "picks": 7,
+   "mean": -373.198573,
+   "z": -1.411635
+  },
+  {
+   "season": "2025-26",
+   "manager": "Benton",
+   "letter": "B+",
+   "pct": 76.991659,
+   "line": "6 of 7 picks beat their slot; 1 kept (Josh Giddey); best Derrick White (5.02, +122%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": 336.236595,
+     "text": "Per pick +336 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 6,
+     "text": "Beat slot: 6 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 1,
+     "text": "Kept: 1"
+    },
+    {
+     "key": "best",
+     "value": 1.223178,
+     "text": "Best: Derrick White 5.02 +122%"
+    }
+   ],
+   "picks": 7,
+   "mean": 336.236595,
+   "z": 0.738572
+  },
+  {
+   "season": "2025-26",
+   "manager": "Garrett",
+   "letter": "C",
+   "pct": 32.867597,
+   "line": "2 of 7 picks beat their slot; 2 kept (Cooper Flagg, Jamal Murray); best Jamal Murray (4.01, +110%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": -53.797868,
+     "text": "Per pick −54 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 2,
+     "text": "Beat slot: 2 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 2,
+     "text": "Kept: 2"
+    },
+    {
+     "key": "best",
+     "value": 1.101409,
+     "text": "Best: Jamal Murray 4.01 +110%"
+    }
+   ],
+   "picks": 7,
+   "mean": -53.797868,
+   "z": -0.443572
+  },
+  {
+   "season": "2025-26",
+   "manager": "Hayden",
+   "letter": "C+",
+   "pct": 37.671053,
+   "line": "2 of 7 picks beat their slot; 1 kept (Alperen Sengun); best De'Aaron Fox (4.03, +66%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": -11.090503,
+     "text": "Per pick −11 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 2,
+     "text": "Beat slot: 2 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 1,
+     "text": "Kept: 1"
+    },
+    {
+     "key": "best",
+     "value": 0.661188,
+     "text": "Best: De'Aaron Fox 4.03 +66%"
+    }
+   ],
+   "picks": 7,
+   "mean": -11.090503,
+   "z": -0.314132
+  },
+  {
+   "season": "2025-26",
+   "manager": "Nick",
+   "letter": "C+",
+   "pct": 43.721515,
+   "line": "2 of 7 picks beat their slot; 1 kept (Trey Murphy III); best Deni Avdija (7.04, +145%).",
+   "chips": [
+    {
+     "key": "per_pick",
+     "value": 40.412173,
+     "text": "Per pick +40 vs slot"
+    },
+    {
+     "key": "beat",
+     "value": 2,
+     "text": "Beat slot: 2 of 7"
+    },
+    {
+     "key": "kept",
+     "value": 1,
+     "text": "Kept: 1"
+    },
+    {
+     "key": "best",
+     "value": 1.453231,
+     "text": "Best: Deni Avdija 7.04 +145%"
+    }
+   ],
+   "picks": 7,
+   "mean": 40.412173,
+   "z": -0.158034
+  }
+ ],
+ "trades": [
+  {
+   "key": "2017-18|2018-02-27|Nick|Hayden|Hassan Whiteside>Hayden|Rudy Gobert>Nick",
+   "season": "2017-18",
+   "date": "2018-02-27",
+   "first": "2018-02-27",
+   "a": "Nick",
+   "b": "Hayden",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "B−",
+     "pct": 54.861111,
+     "value": 110.05,
+     "line": "Rudy Gobert: +185 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 185.05,
+       "text": "Season points +185"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Rudy Gobert"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 352.6,
+     "points_out": 167.55
+    },
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "C+",
+     "pct": 36.805556,
+     "value": -260.05,
+     "line": "Hassan Whiteside: −185 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -185.05,
+       "text": "Season points −185"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Hassan Whiteside"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 167.55,
+     "points_out": 352.6
+    }
+   }
+  },
+  {
+   "key": "2017-18|2017-10-31|Nick|Garrett|Draymond Green>Nick|Kevin Love>Garrett|LaMarcus Aldridge>Garrett|Trevor Ariza>Nick",
+   "season": "2017-18",
+   "date": "2017-10-31",
+   "first": "2017-10-31",
+   "a": "Nick",
+   "b": "Garrett",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "C",
+     "pct": 34.027778,
+     "value": -412.6,
+     "line": "Draymond Green, Trevor Ariza: −338 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -337.6,
+       "text": "Season points −338"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2018 4th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Draymond Green",
+      "Trevor Ariza"
+     ],
+     "picks_got": [
+      "Garrett's 2018 4th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2328.75,
+     "points_out": 2666.35
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "B",
+     "pct": 60.416667,
+     "value": 262.6,
+     "line": "Kevin Love, LaMarcus Aldridge: +338 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 337.6,
+       "text": "Season points +338"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2018 6th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Kevin Love",
+      "LaMarcus Aldridge"
+     ],
+     "picks_got": [
+      "Nick's 2018 6th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2666.35,
+     "points_out": 2328.75
+    }
+   }
+  },
+  {
+   "key": "2017-18|2017-10-31|Nick|Benton|John Wall>Benton|Kyrie Irving>Nick",
+   "season": "2017-18",
+   "date": "2017-10-31",
+   "first": "2017-10-31",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "B+",
+     "pct": 75.694444,
+     "value": 783.9,
+     "line": "Kyrie Irving: +859 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 858.9,
+       "text": "Season points +859"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Kyrie Irving"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 1863.6,
+     "points_out": 1004.7
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "C−",
+     "pct": 25.694444,
+     "value": -633.9,
+     "line": "John Wall: −859 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -858.9,
+       "text": "Season points −859"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "John Wall"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 1004.7,
+     "points_out": 1863.6
+    }
+   }
+  },
+  {
+   "key": "2018-19|2019-02-23|Hayden|Benton|Clint Capela>Benton|Devin Booker>Hayden",
+   "season": "2018-19",
+   "date": "2019-02-23",
+   "first": "2019-02-23",
+   "a": "Hayden",
+   "b": "Benton",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Benton",
+     "letter": "C+",
+     "pct": 42.361111,
+     "value": -141.6,
+     "line": "Devin Booker: −67 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -66.6,
+       "text": "Season points −67"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 11th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Devin Booker"
+     ],
+     "picks_got": [
+      "Benton's 2019 11th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 323.0,
+     "points_out": 389.6
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Hayden",
+     "letter": "B−",
+     "pct": 52.083333,
+     "value": -8.4,
+     "line": "Clint Capela: +67 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 66.6,
+       "text": "Season points +67"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 13th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Clint Capela"
+     ],
+     "picks_got": [
+      "Garrett's 2019 13th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 389.6,
+     "points_out": 323.0
+    }
+   }
+  },
+  {
+   "key": "2018-19|2019-01-16|Hayden|Nick|Damian Lillard>Hayden|Karl-Anthony Towns>Nick",
+   "season": "2018-19",
+   "date": "2019-01-16",
+   "first": "2019-01-16",
+   "a": "Hayden",
+   "b": "Nick",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "C+",
+     "pct": 38.194444,
+     "value": -226.5,
+     "line": "Damian Lillard: −152 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -151.5,
+       "text": "Season points −152"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 5th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Damian Lillard"
+     ],
+     "picks_got": [
+      "Garrett's 2019 5th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1034.1,
+     "points_out": 1185.6
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "B",
+     "pct": 64.583333,
+     "value": 376.5,
+     "line": "Karl-Anthony Towns: +152 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 151.5,
+       "text": "Season points +152"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Karl-Anthony Towns"
+     ],
+     "picks_got": [
+      "Benton's 2019 7th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1185.6,
+     "points_out": 1034.1
+    }
+   }
+  },
+  {
+   "key": "2018-19|2019-01-15|Benton|Hayden|Kawhi Leonard>Benton|Nikola Vucevic>Hayden",
+   "season": "2018-19",
+   "date": "2019-01-15",
+   "first": "2019-01-15",
+   "a": "Benton",
+   "b": "Hayden",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Hayden",
+     "letter": "C−",
+     "pct": 20.138889,
+     "value": -689.65,
+     "line": "Kawhi Leonard: −615 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -614.65,
+       "text": "Season points −615"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Kawhi Leonard"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 613.05,
+     "points_out": 1227.7
+    },
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Benton",
+     "letter": "B+",
+     "pct": 71.527778,
+     "value": 539.65,
+     "line": "Nikola Vucevic: +615 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 614.65,
+       "text": "Season points +615"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Nikola Vucevic"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 1227.7,
+     "points_out": 613.05
+    }
+   }
+  },
+  {
+   "key": "2018-19|2019-01-15|Garrett|Nick|James Harden>Nick|Mike Conley>Garrett",
+   "season": "2018-19",
+   "date": "2019-01-15",
+   "first": "2019-01-15",
+   "a": "Garrett",
+   "b": "Nick",
+   "sides": {
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "C−",
+     "pct": 24.305556,
+     "value": -653.5,
+     "line": "Mike Conley: −578 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -578.5,
+       "text": "Season points −578"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2019 1st (not valued); Nick's 2019 9th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Mike Conley"
+     ],
+     "picks_got": [
+      "Nick's 2019 1st (not valued)",
+      "Nick's 2019 9th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 917.7,
+     "points_out": 1496.2
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "B+",
+     "pct": 77.083333,
+     "value": 803.5,
+     "line": "James Harden: +578 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 578.5,
+       "text": "Season points +578"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 10th (not valued); Garrett's 2019 11th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "James Harden"
+     ],
+     "picks_got": [
+      "Garrett's 2019 10th (not valued)",
+      "Garrett's 2019 11th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1496.2,
+     "points_out": 917.7
+    }
+   }
+  },
+  {
+   "key": "2018-19|2019-01-06|Nick|Hayden|Jusuf Nurkic>Hayden|Kevin Durant>Hayden|Kyrie Irving>Nick|Mike Conley>Nick",
+   "season": "2018-19",
+   "date": "2019-01-06",
+   "first": "2019-01-06",
+   "a": "Nick",
+   "b": "Hayden",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "C",
+     "pct": 31.25,
+     "value": -503.75,
+     "line": "Kyrie Irving, Mike Conley: −729 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -728.75,
+       "text": "Season points −729"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Hayden's 2019 2nd (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Kyrie Irving",
+      "Mike Conley"
+     ],
+     "picks_got": [
+      "Hayden's 2019 2nd (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1230.0,
+     "points_out": 1958.75
+    },
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "B+",
+     "pct": 72.916667,
+     "value": 653.75,
+     "line": "Jusuf Nurkic, Kevin Durant: +729 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 728.75,
+       "text": "Season points +729"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2019 4th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Jusuf Nurkic",
+      "Kevin Durant"
+     ],
+     "picks_got": [
+      "Nick's 2019 4th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1958.75,
+     "points_out": 1230.0
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-12-24|Benton|Garrett|Jimmy Butler III>Garrett|Nikola Vucevic>Benton|Rudy Gobert>Garrett",
+   "season": "2018-19",
+   "date": "2018-12-24",
+   "first": "2018-12-24",
+   "a": "Benton",
+   "b": "Garrett",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Garrett",
+     "letter": "D",
+     "pct": 9.027778,
+     "value": -1905.2,
+     "line": "Nikola Vucevic: −1,830 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1830.2,
+       "text": "Season points −1,830"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 12th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Nikola Vucevic"
+     ],
+     "picks_got": [
+      "Garrett's 2019 12th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 481.9,
+     "points_out": 2312.1
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Benton",
+     "letter": "A",
+     "pct": 90.972222,
+     "value": 1755.2,
+     "line": "Jimmy Butler III, Rudy Gobert: +1,830 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1830.2,
+       "text": "Season points +1,830"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 9th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Jimmy Butler III",
+      "Rudy Gobert"
+     ],
+     "picks_got": [
+      "Benton's 2019 9th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2312.1,
+     "points_out": 481.9
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-12-17|Hayden|Garrett|Aaron Gordon>Hayden|Otto Porter Jr.>Garrett",
+   "season": "2018-19",
+   "date": "2018-12-17",
+   "first": "2018-12-17",
+   "a": "Hayden",
+   "b": "Garrett",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Garrett",
+     "letter": "A−",
+     "pct": 81.25,
+     "value": 999.1,
+     "line": "Aaron Gordon: +1,074 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1074.1,
+       "text": "Season points +1,074"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 13th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Aaron Gordon"
+     ],
+     "picks_got": [
+      "Garrett's 2019 13th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1074.1,
+     "points_out": 0.0
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Hayden",
+     "letter": "D+",
+     "pct": 15.972222,
+     "value": -1149.1,
+     "line": "Otto Porter Jr.: −1,074 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1074.1,
+       "text": "Season points −1,074"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Hayden's 2019 10th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Otto Porter Jr."
+     ],
+     "picks_got": [
+      "Hayden's 2019 10th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 0.0,
+     "points_out": 1074.1
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-12-16|Nick|Benton|Devin Booker>Benton|Nikola Mirotic>Nick",
+   "season": "2018-19",
+   "date": "2018-12-16",
+   "first": "2018-12-16",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "C−",
+     "pct": 22.916667,
+     "value": -664.35,
+     "line": "Nikola Mirotic: −889 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -889.35,
+       "text": "Season points −889"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Nikola Mirotic"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 1.65,
+     "points_out": 891.0
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B+",
+     "pct": 78.472222,
+     "value": 814.35,
+     "line": "Devin Booker: +889 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 889.35,
+       "text": "Season points +889"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Devin Booker"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 891.0,
+     "points_out": 1.65
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-12-14|Nick|Hayden|DeMar DeRozan>Nick|Hassan Whiteside>Hayden|Jrue Holiday>Nick|Kyle Lowry>Hayden",
+   "season": "2018-19",
+   "date": "2018-12-14",
+   "first": "2018-12-14",
+   "a": "Nick",
+   "b": "Hayden",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "A−",
+     "pct": 84.027778,
+     "value": 1168.45,
+     "line": "DeMar DeRozan, Jrue Holiday: +943 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 943.45,
+       "text": "Season points +943"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Hayden's 2019 6th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "DeMar DeRozan",
+      "Jrue Holiday"
+     ],
+     "picks_got": [
+      "Hayden's 2019 6th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2381.8,
+     "points_out": 1438.35
+    },
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "D+",
+     "pct": 17.361111,
+     "value": -1018.45,
+     "line": "Hassan Whiteside, Kyle Lowry: −943 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -943.45,
+       "text": "Season points −943"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Hassan Whiteside",
+      "Kyle Lowry"
+     ],
+     "picks_got": [
+      "Benton's 2019 7th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1438.35,
+     "points_out": 2381.8
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-12-11|Benton|Nick|Devin Booker>Nick|Nikola Mirotic>Benton",
+   "season": "2018-19",
+   "date": "2018-12-11",
+   "first": "2018-12-11",
+   "a": "Benton",
+   "b": "Nick",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B−",
+     "pct": 47.916667,
+     "value": -95.2,
+     "line": "Nikola Mirotic: −20 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -20.2,
+       "text": "Season points −20"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Nikola Mirotic"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 26.6,
+     "points_out": 46.8
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "B",
+     "pct": 59.027778,
+     "value": 245.2,
+     "line": "Devin Booker: +20 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 20.2,
+       "text": "Season points +20"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Devin Booker"
+     ],
+     "picks_got": [],
+     "kept": null,
+     "points_in": 46.8,
+     "points_out": 26.6
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-11-15|Benton|Nick|De'Aaron Fox>Benton|Nikola Mirotic>Nick",
+   "season": "2018-19",
+   "date": "2018-11-15",
+   "first": "2018-11-15",
+   "a": "Benton",
+   "b": "Nick",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B+",
+     "pct": 74.305556,
+     "value": 697.55,
+     "line": "De'Aaron Fox: +773 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 772.55,
+       "text": "Season points +773"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2019 5th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "De'Aaron Fox"
+     ],
+     "picks_got": [
+      "Nick's 2019 5th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1167.05,
+     "points_out": 394.5
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "C",
+     "pct": 29.861111,
+     "value": -547.55,
+     "line": "Nikola Mirotic: −773 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -772.55,
+       "text": "Season points −773"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Nikola Mirotic"
+     ],
+     "picks_got": [
+      "Benton's 2019 7th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 394.5,
+     "points_out": 1167.05
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-11-12|Nick|Hayden|DeMar DeRozan>Hayden|Draymond Green>Nick",
+   "season": "2018-19",
+   "date": "2018-11-12",
+   "first": "2018-11-12",
+   "a": "Nick",
+   "b": "Hayden",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "A−",
+     "pct": 82.638889,
+     "value": 1078.15,
+     "line": "Draymond Green: +853 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 853.15,
+       "text": "Season points +853"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Hayden's 2019 3rd (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Draymond Green"
+     ],
+     "picks_got": [
+      "Hayden's 2019 3rd (not valued)"
+     ],
+     "kept": null,
+     "points_in": 1434.4,
+     "points_out": 581.25
+    },
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "C−",
+     "pct": 18.75,
+     "value": -928.15,
+     "line": "DeMar DeRozan: −853 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -853.15,
+       "text": "Season points −853"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 4th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "DeMar DeRozan"
+     ],
+     "picks_got": [
+      "Garrett's 2019 4th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 581.25,
+     "points_out": 1434.4
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-11-12|Nick|Garrett|Damian Lillard>Nick|DeMar DeRozan>Nick|Marc Gasol>Garrett|Nikola Vucevic>Garrett",
+   "season": "2018-19",
+   "date": "2018-11-12",
+   "first": "2018-11-12",
+   "a": "Nick",
+   "b": "Garrett",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "C+",
+     "pct": 39.583333,
+     "value": -215.85,
+     "line": "Damian Lillard, DeMar DeRozan: −441 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -440.85,
+       "text": "Season points −441"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Garrett's 2019 4th (not valued); Garrett's 2019 5th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Damian Lillard",
+      "DeMar DeRozan"
+     ],
+     "picks_got": [
+      "Garrett's 2019 4th (not valued)",
+      "Garrett's 2019 5th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2177.85,
+     "points_out": 2618.7
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "B",
+     "pct": 63.194444,
+     "value": 365.85,
+     "line": "Marc Gasol, Nikola Vucevic: +441 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 440.85,
+       "text": "Season points +441"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2019 3rd (not valued); Benton's 2019 3rd (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Marc Gasol",
+      "Nikola Vucevic"
+     ],
+     "picks_got": [
+      "Nick's 2019 3rd (not valued)",
+      "Benton's 2019 3rd (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2618.7,
+     "points_out": 2177.85
+    }
+   }
+  },
+  {
+   "key": "2018-19|2018-10-26|Nick|Benton|Eric Bledsoe>Nick|Kyle Lowry>Nick|Paul George>Benton|Victor Oladipo>Benton",
+   "season": "2018-19",
+   "date": "2018-10-26",
+   "first": "2018-10-26",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "D+",
+     "pct": 13.194444,
+     "value": -1298.25,
+     "line": "Eric Bledsoe, Kyle Lowry: −1,523 season points against what he gave up; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1523.25,
+       "text": "Season points −1,523"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Benton's 2019 3rd (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Eric Bledsoe",
+      "Kyle Lowry"
+     ],
+     "picks_got": [
+      "Benton's 2019 3rd (not valued)"
+     ],
+     "kept": null,
+     "points_in": 2536.2,
+     "points_out": 4059.45
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "A−",
+     "pct": 86.805556,
+     "value": 1448.25,
+     "line": "Paul George, Victor Oladipo: +1,523 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1523.25,
+       "text": "Season points +1,523"
+      },
+      {
+       "key": "picks",
+       "value": 0.0,
+       "text": "Picks: Nick's 2019 6th (not valued) ±0"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Paul George",
+      "Victor Oladipo"
+     ],
+     "picks_got": [
+      "Nick's 2019 6th (not valued)"
+     ],
+     "kept": null,
+     "points_in": 4059.45,
+     "points_out": 2536.2
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-03-19|Nick|Benton|Bam Adebayo>Nick|Jerami Grant>Benton|Pascal Siakam>Nick|Terry Rozier>Benton|Zion Williamson>Benton",
+   "season": "2020-21",
+   "date": "2021-03-19",
+   "first": "2021-03-19",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "C",
+     "pct": 35.416667,
+     "value": -335.427266,
+     "line": "Bam Adebayo, Pascal Siakam: +482 season points against what he gave up; Benton kept Zion Williamson; picks −443 (est.); League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 482.4,
+       "text": "Season points +482"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": -442.827266,
+       "text": "Picks: Nick's 2021 2nd (est.) −443"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Bam Adebayo",
+      "Pascal Siakam"
+     ],
+     "picks_got": [
+      "Nick's 2021 2nd (est.)"
+     ],
+     "kept": [],
+     "points_in": 936.45,
+     "points_out": 454.05
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B",
+     "pct": 65.972222,
+     "value": 385.427266,
+     "line": "Jerami Grant, Terry Rozier, Zion Williamson: −482 season points against what he gave up; kept Zion Williamson; picks +443 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -482.4,
+       "text": "Season points −482"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Zion Williamson +500"
+      },
+      {
+       "key": "picks",
+       "value": 442.827266,
+       "text": "Picks: Nick's 2021 1st (est.) +443"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Jerami Grant",
+      "Terry Rozier",
+      "Zion Williamson"
+     ],
+     "picks_got": [
+      "Nick's 2021 1st (est.)"
+     ],
+     "kept": [
+      "Zion Williamson"
+     ],
+     "points_in": 454.05,
+     "points_out": 936.45
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-03-02|Benton|Garrett|Jamal Murray>Garrett|Pascal Siakam>Benton",
+   "season": "2020-21",
+   "date": "2021-03-02",
+   "first": "2021-03-02",
+   "a": "Benton",
+   "b": "Garrett",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Garrett",
+     "letter": "C",
+     "pct": 28.472222,
+     "value": -574.5,
+     "line": "Pascal Siakam: −500 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -499.5,
+       "text": "Season points −500"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Pascal Siakam"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 0.0,
+     "points_out": 499.5
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Benton",
+     "letter": "B",
+     "pct": 68.75,
+     "value": 424.5,
+     "line": "Jamal Murray: +500 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 499.5,
+       "text": "Season points +500"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Jamal Murray"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 499.5,
+     "points_out": 0.0
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-02-26|Benton|Garrett|Christian Wood>Benton|Paul George>Garrett",
+   "season": "2020-21",
+   "date": "2021-02-26",
+   "first": "2021-02-26",
+   "a": "Benton",
+   "b": "Garrett",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Garrett",
+     "letter": "B−",
+     "pct": 49.305556,
+     "value": -52.610079,
+     "line": "Christian Wood: −161 season points against what he gave up; picks +184 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -161.4,
+       "text": "Season points −161"
+      },
+      {
+       "key": "picks",
+       "value": 183.789921,
+       "text": "Picks: Benton's 2021 3rd (est.) +184"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Christian Wood"
+     ],
+     "picks_got": [
+      "Benton's 2021 3rd (est.)"
+     ],
+     "kept": [],
+     "points_in": 566.85,
+     "points_out": 728.25
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Benton",
+     "letter": "C+",
+     "pct": 45.138889,
+     "value": -97.389921,
+     "line": "Paul George: +161 season points against what he gave up; picks −184 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 161.4,
+       "text": "Season points +161"
+      },
+      {
+       "key": "picks",
+       "value": -183.789921,
+       "text": "Picks: Hayden's 2021 4th (est.) −184"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Paul George"
+     ],
+     "picks_got": [
+      "Hayden's 2021 4th (est.)"
+     ],
+     "kept": [],
+     "points_in": 728.25,
+     "points_out": 566.85
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-02-22|Benton|Nick|John Collins>Benton|Malcolm Brogdon>Nick",
+   "season": "2020-21",
+   "date": "2021-02-22",
+   "first": "2021-02-22",
+   "a": "Benton",
+   "b": "Nick",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B",
+     "pct": 61.805556,
+     "value": 262.835804,
+     "line": "John Collins: −248 season points against what he gave up; picks +585 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -247.55,
+       "text": "Season points −248"
+      },
+      {
+       "key": "picks",
+       "value": 585.385804,
+       "text": "Picks: Nick's 2021 2nd (est.) +585"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "John Collins"
+     ],
+     "picks_got": [
+      "Nick's 2021 2nd (est.)"
+     ],
+     "kept": [],
+     "points_in": 477.05,
+     "points_out": 724.6
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "C+",
+     "pct": 40.972222,
+     "value": -212.835804,
+     "line": "Malcolm Brogdon: +248 season points against what he gave up; picks −585 (est.); League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 247.55,
+       "text": "Season points +248"
+      },
+      {
+       "key": "picks",
+       "value": -585.385804,
+       "text": "Picks: Benton's 2021 5th (est.) −585"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Malcolm Brogdon"
+     ],
+     "picks_got": [
+      "Benton's 2021 5th (est.)"
+     ],
+     "kept": [],
+     "points_in": 724.6,
+     "points_out": 477.05
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-01-20|Hayden|Benton|Kyrie Irving>Hayden|Shai Gilgeous-Alexander>Hayden|Trae Young>Benton",
+   "season": "2020-21",
+   "date": "2021-01-20",
+   "first": "2021-01-20",
+   "a": "Hayden",
+   "b": "Benton",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Benton",
+     "letter": "B",
+     "pct": 67.361111,
+     "value": 390.162655,
+     "line": "Kyrie Irving, Shai Gilgeous-Alexander: +624 season points against what he gave up; kept Shai Gilgeous-Alexander; picks −259 (est.); Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 624.2,
+       "text": "Season points +624"
+      },
+      {
+       "key": "keepers",
+       "value": 0.0,
+       "text": "Kept: Shai Gilgeous-Alexander ±0"
+      },
+      {
+       "key": "picks",
+       "value": -259.037345,
+       "text": "Picks: Benton's 2021 6th (est.) −259"
+      },
+      {
+       "key": "money",
+       "value": 25.0,
+       "text": "Playoff Champion +25"
+      }
+     ],
+     "got": [
+      "Kyrie Irving",
+      "Shai Gilgeous-Alexander"
+     ],
+     "picks_got": [
+      "Benton's 2021 6th (est.)"
+     ],
+     "kept": [
+      "Shai Gilgeous-Alexander"
+     ],
+     "points_in": 2244.65,
+     "points_out": 1620.45
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Hayden",
+     "letter": "C",
+     "pct": 32.638889,
+     "value": -440.162655,
+     "line": "Trae Young: −624 season points against what he gave up; kept Trae Young; picks +259 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -624.2,
+       "text": "Season points −624"
+      },
+      {
+       "key": "keepers",
+       "value": 0.0,
+       "text": "Kept: Trae Young ±0"
+      },
+      {
+       "key": "picks",
+       "value": 259.037345,
+       "text": "Picks: Hayden's 2021 4th (est.) +259"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Trae Young"
+     ],
+     "picks_got": [
+      "Hayden's 2021 4th (est.)"
+     ],
+     "kept": [
+      "Trae Young"
+     ],
+     "points_in": 1620.45,
+     "points_out": 2244.65
+    }
+   }
+  },
+  {
+   "key": "2020-21|2021-01-05|Garrett|Benton|De'Aaron Fox>Garrett|Deandre Ayton>Benton|Julius Randle>Garrett|Malcolm Brogdon>Benton",
+   "season": "2020-21",
+   "date": "2021-01-05",
+   "first": "2021-01-05",
+   "a": "Garrett",
+   "b": "Benton",
+   "sides": {
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Benton",
+     "letter": "A+",
+     "pct": 96.527778,
+     "value": 2448.148459,
+     "line": "De'Aaron Fox, Julius Randle: +1,697 season points against what he gave up; kept Julius Randle; picks +326 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1696.8,
+       "text": "Season points +1,697"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Julius Randle +500"
+      },
+      {
+       "key": "picks",
+       "value": 326.348459,
+       "text": "Picks: Benton's 2021 3rd (est.) +326"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "De'Aaron Fox",
+      "Julius Randle"
+     ],
+     "picks_got": [
+      "Benton's 2021 3rd (est.)"
+     ],
+     "kept": [
+      "Julius Randle"
+     ],
+     "points_in": 3981.6,
+     "points_out": 2284.8
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Garrett",
+     "letter": "D−",
+     "pct": 3.472222,
+     "value": -2598.148459,
+     "line": "Deandre Ayton, Malcolm Brogdon: −1,697 season points against what he gave up; Garrett kept Julius Randle; picks −326 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1696.8,
+       "text": "Season points −1,697"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": -326.348459,
+       "text": "Picks: Garrett's 2021 5th (est.) −326"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Deandre Ayton",
+      "Malcolm Brogdon"
+     ],
+     "picks_got": [
+      "Garrett's 2021 5th (est.)"
+     ],
+     "kept": [],
+     "points_in": 2284.8,
+     "points_out": 3981.6
+    }
+   }
+  },
+  {
+   "key": "2021-22|2021-12-07|Hayden|Benton|Evan Mobley>Hayden|Pascal Siakam>Hayden|Russell Westbrook>Benton|Zion Williamson>Hayden",
+   "season": "2021-22",
+   "date": "2021-12-07",
+   "first": "2021-12-07",
+   "a": "Hayden",
+   "b": "Benton",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Benton",
+     "letter": "A+",
+     "pct": 95.138889,
+     "value": 2442.0,
+     "line": "Evan Mobley, Pascal Siakam, Zion Williamson: +1,517 season points against what he gave up; kept Evan Mobley, Zion Williamson.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1517.0,
+       "text": "Season points +1,517"
+      },
+      {
+       "key": "keepers",
+       "value": 1000.0,
+       "text": "Kept: Evan Mobley, Zion Williamson +1,000"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Evan Mobley",
+      "Pascal Siakam",
+      "Zion Williamson"
+     ],
+     "picks_got": [],
+     "kept": [
+      "Evan Mobley",
+      "Zion Williamson"
+     ],
+     "points_in": 2642.3,
+     "points_out": 1125.3
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Hayden",
+     "letter": "D−",
+     "pct": 4.861111,
+     "value": -2292.0,
+     "line": "Russell Westbrook: −1,517 season points against what he gave up; Hayden kept Evan Mobley, Zion Williamson; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1517.0,
+       "text": "Season points −1,517"
+      },
+      {
+       "key": "keepers",
+       "value": -1000.0,
+       "text": "Kept: none −1,000"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Russell Westbrook"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 1125.3,
+     "points_out": 2642.3
+    }
+   }
+  },
+  {
+   "key": "2021-22|2021-11-20|Hayden|Nick|Cole Anthony>Hayden|Damian Lillard>Nick|Jerami Grant>Hayden",
+   "season": "2021-22",
+   "date": "2021-11-20",
+   "first": "2021-11-20",
+   "a": "Hayden",
+   "b": "Nick",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Nick",
+     "letter": "B+",
+     "pct": 70.138889,
+     "value": 455.510235,
+     "line": "Cole Anthony, Jerami Grant: +816 season points against what he gave up; Nick kept Damian Lillard; picks +215 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 815.55,
+       "text": "Season points +816"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": 214.960235,
+       "text": "Picks: Nick's 2022 5th (est.) +215"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Cole Anthony",
+      "Jerami Grant"
+     ],
+     "picks_got": [
+      "Nick's 2022 5th (est.)"
+     ],
+     "kept": [],
+     "points_in": 1391.95,
+     "points_out": 576.4
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Hayden",
+     "letter": "C",
+     "pct": 27.083333,
+     "value": -605.510235,
+     "line": "Damian Lillard: −816 season points against what he gave up; kept Damian Lillard; picks −215 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -815.55,
+       "text": "Season points −816"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Damian Lillard +500"
+      },
+      {
+       "key": "picks",
+       "value": -214.960235,
+       "text": "Picks: Hayden's 2022 7th (est.) −215"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Damian Lillard"
+     ],
+     "picks_got": [
+      "Hayden's 2022 7th (est.)"
+     ],
+     "kept": [
+      "Damian Lillard"
+     ],
+     "points_in": 576.4,
+     "points_out": 1391.95
+    }
+   }
+  },
+  {
+   "key": "2021-22|2021-11-05|Nick|Benton|Anthony Davis>Nick|CJ McCollum>Nick|Dejounte Murray>Benton|Jayson Tatum>Benton",
+   "season": "2021-22",
+   "date": "2021-11-05",
+   "first": "2021-11-05",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "F",
+     "pct": 2.083333,
+     "value": -2922.1,
+     "line": "Anthony Davis, CJ McCollum: −2,347 season points against what he gave up; kept Anthony Davis.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -2347.1,
+       "text": "Season points −2,347"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: Anthony Davis −500"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Anthony Davis",
+      "CJ McCollum"
+     ],
+     "picks_got": [],
+     "kept": [
+      "Anthony Davis"
+     ],
+     "points_in": 2476.65,
+     "points_out": 4823.75
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "A+",
+     "pct": 97.916667,
+     "value": 3072.1,
+     "line": "Dejounte Murray, Jayson Tatum: +2,347 season points against what he gave up; kept Dejounte Murray, Jayson Tatum; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 2347.1,
+       "text": "Season points +2,347"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Dejounte Murray, Jayson Tatum +500"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Dejounte Murray",
+      "Jayson Tatum"
+     ],
+     "picks_got": [],
+     "kept": [
+      "Dejounte Murray",
+      "Jayson Tatum"
+     ],
+     "points_in": 4823.75,
+     "points_out": 2476.65
+    }
+   }
+  },
+  {
+   "key": "2023-24|2024-03-07|Nick|Garrett|CJ McCollum>Garrett|Miles Bridges>Nick",
+   "season": "2023-24",
+   "date": "2024-03-07",
+   "first": "2024-03-07",
+   "a": "Nick",
+   "b": "Garrett",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "B−",
+     "pct": 56.25,
+     "value": 124.0,
+     "line": "Miles Bridges: −1 season points against what he gave up; League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1.0,
+       "text": "Season points −1"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Miles Bridges"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 281.95,
+     "points_out": 282.95
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "B−",
+     "pct": 53.472222,
+     "value": 26.0,
+     "line": "CJ McCollum: +1 season points against what he gave up; Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1.0,
+       "text": "Season points +1"
+      },
+      {
+       "key": "money",
+       "value": 25.0,
+       "text": "Playoff Champion +25"
+      }
+     ],
+     "got": [
+      "CJ McCollum"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 282.95,
+     "points_out": 281.95
+    }
+   }
+  },
+  {
+   "key": "2023-24|2024-02-26|Benton|Nick|Brandon Ingram>Benton|Jarrett Allen>Nick",
+   "season": "2023-24",
+   "date": "2024-02-26",
+   "first": "2024-02-26",
+   "a": "Benton",
+   "b": "Nick",
+   "sides": {
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "B−",
+     "pct": 46.527778,
+     "value": -97.2,
+     "line": "Brandon Ingram: −22 season points against what he gave up.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -22.2,
+       "text": "Season points −22"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Brandon Ingram"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 354.3,
+     "points_out": 376.5
+    },
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "B−",
+     "pct": 57.638889,
+     "value": 147.2,
+     "line": "Jarrett Allen: +22 season points against what he gave up; League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 22.2,
+       "text": "Season points +22"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Jarrett Allen"
+     ],
+     "picks_got": [],
+     "kept": [],
+     "points_in": 376.5,
+     "points_out": 354.3
+    }
+   }
+  },
+  {
+   "key": "2023-24|2024-01-15|Nick|Benton|CJ McCollum>Nick|Kawhi Leonard>Nick|Stephen Curry>Benton",
+   "season": "2023-24",
+   "date": "2024-01-15",
+   "first": "2024-01-15",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "D−",
+     "pct": 6.25,
+     "value": -2163.95,
+     "line": "CJ McCollum, Kawhi Leonard: +522 season points against what he gave up; Benton kept Stephen Curry; picks −2,311; League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 522.5,
+       "text": "Season points +522"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": -2311.45,
+       "text": "Picks: Benton's 2024 3rd → Fred VanVleet −2,311"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "CJ McCollum",
+      "Kawhi Leonard"
+     ],
+     "picks_got": [
+      "Benton's 2024 3rd → Fred VanVleet"
+     ],
+     "kept": [],
+     "points_in": 1765.75,
+     "points_out": 1243.25
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "A",
+     "pct": 93.75,
+     "value": 2213.95,
+     "line": "Stephen Curry: −522 season points against what he gave up; kept Stephen Curry; picks +2,311.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -522.5,
+       "text": "Season points −522"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Stephen Curry +500"
+      },
+      {
+       "key": "picks",
+       "value": 2311.45,
+       "text": "Picks: Nick's 2024 1st → Kevin Durant +2,311"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Stephen Curry"
+     ],
+     "picks_got": [
+      "Nick's 2024 1st → Kevin Durant"
+     ],
+     "kept": [
+      "Stephen Curry"
+     ],
+     "points_in": 1243.25,
+     "points_out": 1765.75
+    }
+   }
+  },
+  {
+   "key": "2024-25|2025-02-12|Nick|Benton|Donovan Mitchell>Benton|James Harden>Nick|Stephen Curry>Nick",
+   "season": "2024-25",
+   "date": "2025-02-12",
+   "first": "2025-02-12",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "F",
+     "pct": 0.694444,
+     "value": -3030.45,
+     "line": "James Harden, Stephen Curry: +1,205 season points against what he gave up; Benton kept Donovan Mitchell; picks −3,960; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 1204.9,
+       "text": "Season points +1,205"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": -3960.35,
+       "text": "Picks: Benton's 2025 6th → Joel Embiid; Benton's 2025 7th → Walker Kessler −3,960"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "James Harden",
+      "Stephen Curry"
+     ],
+     "picks_got": [
+      "Benton's 2025 6th → Joel Embiid",
+      "Benton's 2025 7th → Walker Kessler"
+     ],
+     "kept": [],
+     "points_in": 1851.95,
+     "points_out": 647.05
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "A+",
+     "pct": 99.305556,
+     "value": 3180.45,
+     "line": "Donovan Mitchell: −1,205 season points against what he gave up; kept Donovan Mitchell; picks +3,960.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -1204.9,
+       "text": "Season points −1,205"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Donovan Mitchell +500"
+      },
+      {
+       "key": "picks",
+       "value": 3960.35,
+       "text": "Picks: Nick's 2025 1st → James Harden; Nick's 2025 2nd → Jaylen Brown +3,960"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Donovan Mitchell"
+     ],
+     "picks_got": [
+      "Nick's 2025 1st → James Harden",
+      "Nick's 2025 2nd → Jaylen Brown"
+     ],
+     "kept": [
+      "Donovan Mitchell"
+     ],
+     "points_in": 647.05,
+     "points_out": 1851.95
+    }
+   }
+  },
+  {
+   "key": "2024-25|2024-10-30|Nick|Garrett|Donovan Mitchell>Nick|Fred VanVleet>Garrett|LeBron James>Nick|Scottie Barnes>Garrett",
+   "season": "2024-25",
+   "date": "2024-10-30",
+   "first": "2024-10-30",
+   "a": "Nick",
+   "b": "Garrett",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "A",
+     "pct": 89.583333,
+     "value": 1658.05,
+     "line": "Donovan Mitchell, LeBron James: +688 season points against what he gave up; Garrett kept Scottie Barnes; picks +1,245; League and Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 687.6,
+       "text": "Season points +688"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": 1245.45,
+       "text": "Picks: Garrett's 2025 5th → Brandon Miller +1,245"
+      },
+      {
+       "key": "money",
+       "value": 225.0,
+       "text": "League and Playoff Champion +225"
+      }
+     ],
+     "got": [
+      "Donovan Mitchell",
+      "LeBron James"
+     ],
+     "picks_got": [
+      "Garrett's 2025 5th → Brandon Miller"
+     ],
+     "kept": [],
+     "points_in": 4583.5,
+     "points_out": 3895.9
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "D",
+     "pct": 11.805556,
+     "value": -1508.05,
+     "line": "Fred VanVleet, Scottie Barnes: −688 season points against what he gave up; kept Scottie Barnes; picks −1,245.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -687.6,
+       "text": "Season points −688"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Scottie Barnes +500"
+      },
+      {
+       "key": "picks",
+       "value": -1245.45,
+       "text": "Picks: Nick's 2025 3rd → Josh Hart −1,245"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Fred VanVleet",
+      "Scottie Barnes"
+     ],
+     "picks_got": [
+      "Nick's 2025 3rd → Josh Hart"
+     ],
+     "kept": [
+      "Scottie Barnes"
+     ],
+     "points_in": 3895.9,
+     "points_out": 4583.5
+    }
+   }
+  },
+  {
+   "key": "2025-26|2025-12-08|Nick|Garrett|Austin Reaves>Garrett|Karl-Anthony Towns>Nick",
+   "season": "2025-26",
+   "date": "2025-12-08",
+   "first": "2025-12-08",
+   "a": "Nick",
+   "b": "Garrett",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Garrett",
+     "letter": "B+",
+     "pct": 79.861111,
+     "value": 828.054412,
+     "line": "Karl-Anthony Towns: +882 season points against what he gave up; kept Karl-Anthony Towns; picks −679 (est.); League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 882.1,
+       "text": "Season points +882"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Karl-Anthony Towns +500"
+      },
+      {
+       "key": "picks",
+       "value": -679.045588,
+       "text": "Picks: Garrett's 2026 7th → Jaylen Brown (est.) −679"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Karl-Anthony Towns"
+     ],
+     "picks_got": [
+      "Garrett's 2026 7th → Jaylen Brown (est.)"
+     ],
+     "kept": [
+      "Karl-Anthony Towns"
+     ],
+     "points_in": 1690.05,
+     "points_out": 807.95
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Nick",
+     "letter": "C−",
+     "pct": 21.527778,
+     "value": -678.054412,
+     "line": "Austin Reaves: −882 season points against what he gave up; Nick kept Karl-Anthony Towns; picks +679 (est.); Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -882.1,
+       "text": "Season points −882"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": 679.045588,
+       "text": "Picks: Nick's 2026 2nd → Bam Adebayo (est.) +679"
+      },
+      {
+       "key": "money",
+       "value": 25.0,
+       "text": "Playoff Champion +25"
+      }
+     ],
+     "got": [
+      "Austin Reaves"
+     ],
+     "picks_got": [
+      "Nick's 2026 2nd → Bam Adebayo (est.)"
+     ],
+     "kept": [],
+     "points_in": 807.95,
+     "points_out": 1690.05
+    }
+   }
+  },
+  {
+   "key": "2025-26|2025-12-15|Nick|Benton|Devin Booker>Nick|Trey Murphy III>Benton",
+   "season": "2025-26",
+   "date": "2025-12-15",
+   "first": "2025-12-15",
+   "a": "Nick",
+   "b": "Benton",
+   "sides": {
+    "Nick": {
+     "manager": "Nick",
+     "other": "Benton",
+     "letter": "D",
+     "pct": 10.416667,
+     "value": -1538.259349,
+     "line": "Devin Booker: −885 season points against what he gave up; Benton kept Trey Murphy III; picks −278 (est.); League Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -885.15,
+       "text": "Season points −885"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": -278.109349,
+       "text": "Picks: Benton's 2026 2nd → Trae Young (est.) −278"
+      },
+      {
+       "key": "money",
+       "value": 125.0,
+       "text": "League Champion +125"
+      }
+     ],
+     "got": [
+      "Devin Booker"
+     ],
+     "picks_got": [
+      "Benton's 2026 2nd → Trae Young (est.)"
+     ],
+     "kept": [],
+     "points_in": 627.35,
+     "points_out": 1512.5
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Nick",
+     "letter": "A",
+     "pct": 88.194444,
+     "value": 1588.259349,
+     "line": "Trey Murphy III: +885 season points against what he gave up; kept Trey Murphy III; picks +278 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 885.15,
+       "text": "Season points +885"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Trey Murphy III +500"
+      },
+      {
+       "key": "picks",
+       "value": 278.109349,
+       "text": "Picks: Nick's 2026 1st → Kevin Durant (est.) +278"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Trey Murphy III"
+     ],
+     "picks_got": [
+      "Nick's 2026 1st → Kevin Durant (est.)"
+     ],
+     "kept": [
+      "Trey Murphy III"
+     ],
+     "points_in": 1512.5,
+     "points_out": 627.35
+    }
+   }
+  },
+  {
+   "key": "2025-26|2026-01-23|Hayden|Garrett|Stephen Curry>Garrett|VJ Edgecombe>Hayden",
+   "season": "2025-26",
+   "date": "2026-01-23",
+   "first": "2026-01-23",
+   "a": "Hayden",
+   "b": "Garrett",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Garrett",
+     "letter": "A",
+     "pct": 92.361111,
+     "value": 1858.728035,
+     "line": "VJ Edgecombe: +355 season points against what he gave up; picks +1,579 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 354.65,
+       "text": "Season points +355"
+      },
+      {
+       "key": "picks",
+       "value": 1579.078035,
+       "text": "Picks: Garrett's 2026 1st → Stephen Curry (est.); Garrett's 2026 5th → Stephon Castle (est.) +1,579"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "VJ Edgecombe"
+     ],
+     "picks_got": [
+      "Garrett's 2026 1st → Stephen Curry (est.)",
+      "Garrett's 2026 5th → Stephon Castle (est.)"
+     ],
+     "kept": [],
+     "points_in": 457.05,
+     "points_out": 102.4
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Hayden",
+     "letter": "D",
+     "pct": 7.638889,
+     "value": -1908.728035,
+     "line": "Stephen Curry: −355 season points against what he gave up; picks −1,579 (est.); Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": -354.65,
+       "text": "Season points −355"
+      },
+      {
+       "key": "picks",
+       "value": -1579.078035,
+       "text": "Picks: Hayden's 2026 7th → VJ Edgecombe (est.); Hayden's 2026 8th → Jalen Williams (est.) −1,579"
+      },
+      {
+       "key": "money",
+       "value": 25.0,
+       "text": "Playoff Champion +25"
+      }
+     ],
+     "got": [
+      "Stephen Curry"
+     ],
+     "picks_got": [
+      "Hayden's 2026 7th → VJ Edgecombe (est.)",
+      "Hayden's 2026 8th → Jalen Williams (est.)"
+     ],
+     "kept": [],
+     "points_in": 102.4,
+     "points_out": 457.05
+    }
+   }
+  },
+  {
+   "key": "2025-26|2026-01-27|Hayden|Benton|Lauri Markkanen>Hayden|Michael Porter Jr.>Benton",
+   "season": "2025-26",
+   "date": "2026-01-27",
+   "first": "2026-01-27",
+   "a": "Hayden",
+   "b": "Benton",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Benton",
+     "letter": "C+",
+     "pct": 43.75,
+     "value": -100.284726,
+     "line": "Lauri Markkanen: −272 season points against what he gave up; kept Lauri Markkanen; picks −253 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -272.45,
+       "text": "Season points −272"
+      },
+      {
+       "key": "keepers",
+       "value": 500.0,
+       "text": "Kept: Lauri Markkanen +500"
+      },
+      {
+       "key": "picks",
+       "value": -252.834726,
+       "text": "Picks: Benton's 2026 5th → Matas Buzelis (est.); Benton's 2027 5th (est.) −253"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Lauri Markkanen"
+     ],
+     "picks_got": [
+      "Benton's 2026 5th → Matas Buzelis (est.)",
+      "Benton's 2027 5th (est.)"
+     ],
+     "kept": [
+      "Lauri Markkanen"
+     ],
+     "points_in": 297.75,
+     "points_out": 570.2
+    },
+    "Benton": {
+     "manager": "Benton",
+     "other": "Hayden",
+     "letter": "B−",
+     "pct": 50.694444,
+     "value": -49.715274,
+     "line": "Michael Porter Jr.: +272 season points against what he gave up; Hayden kept Lauri Markkanen; picks +253 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": 272.45,
+       "text": "Season points +272"
+      },
+      {
+       "key": "keepers",
+       "value": -500.0,
+       "text": "Kept: none −500"
+      },
+      {
+       "key": "picks",
+       "value": 252.834726,
+       "text": "Picks: Hayden's 2026 9th → Pascal Siakam (est.); Hayden's 2027 2nd (est.) +253"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Michael Porter Jr."
+     ],
+     "picks_got": [
+      "Hayden's 2026 9th → Pascal Siakam (est.)",
+      "Hayden's 2027 2nd (est.)"
+     ],
+     "kept": [],
+     "points_in": 570.2,
+     "points_out": 297.75
+    }
+   }
+  },
+  {
+   "key": "2025-26|Feb 2 - Feb 8|Hayden|Garrett|Alperen Sengun>Garrett|Scottie Barnes>Hayden",
+   "season": "2025-26",
+   "date": "Feb 2 - Feb 8",
+   "first": "2026-02-02",
+   "a": "Hayden",
+   "b": "Garrett",
+   "sides": {
+    "Hayden": {
+     "manager": "Hayden",
+     "other": "Garrett",
+     "letter": "D+",
+     "pct": 14.583333,
+     "value": -1286.12327,
+     "line": "Scottie Barnes: −89 season points against what he gave up; kept Scottie Barnes; picks −1,122 (est.).",
+     "chips": [
+      {
+       "key": "points",
+       "value": -88.85,
+       "text": "Season points −89"
+      },
+      {
+       "key": "keepers",
+       "value": 0.0,
+       "text": "Kept: Scottie Barnes ±0"
+      },
+      {
+       "key": "picks",
+       "value": -1122.27327,
+       "text": "Picks: Garrett's 2026 8th → Cameron Boozer (est.); Garrett's 2027 8th (est.) −1,122"
+      },
+      {
+       "key": "money",
+       "value": -75.0,
+       "text": "Money −75"
+      }
+     ],
+     "got": [
+      "Scottie Barnes"
+     ],
+     "picks_got": [
+      "Garrett's 2026 8th → Cameron Boozer (est.)",
+      "Garrett's 2027 8th (est.)"
+     ],
+     "kept": [
+      "Scottie Barnes"
+     ],
+     "points_in": 521.55,
+     "points_out": 610.4
+    },
+    "Garrett": {
+     "manager": "Garrett",
+     "other": "Hayden",
+     "letter": "A−",
+     "pct": 85.416667,
+     "value": 1236.12327,
+     "line": "Alperen Sengun: +89 season points against what he gave up; kept Alperen Sengun; picks +1,122 (est.); Playoff Champion that season.",
+     "chips": [
+      {
+       "key": "points",
+       "value": 88.85,
+       "text": "Season points +89"
+      },
+      {
+       "key": "keepers",
+       "value": 0.0,
+       "text": "Kept: Alperen Sengun ±0"
+      },
+      {
+       "key": "picks",
+       "value": 1122.27327,
+       "text": "Picks: Hayden's 2026 4th → Payton Pritchard (est.); Hayden's 2027 3rd (est.) +1,122"
+      },
+      {
+       "key": "money",
+       "value": 25.0,
+       "text": "Playoff Champion +25"
+      }
+     ],
+     "got": [
+      "Alperen Sengun"
+     ],
+     "picks_got": [
+      "Hayden's 2026 4th → Payton Pritchard (est.)",
+      "Hayden's 2027 3rd (est.)"
+     ],
+     "kept": [
+      "Alperen Sengun"
+     ],
+     "points_in": 610.4,
+     "points_out": 521.55
+    }
+   }
+  }
+ ],
+ "vs_projection": {
+  "2024-25": {},
+  "2025-26": {}
+ }
+}

@@ -526,13 +526,11 @@ def _money(inp: dict, srows: dict, done: List[str], extra: dict) -> dict:
         order = sorted(rows, key=lambda m: rows[m]["finish"])
         any_r = next(iter(rows.values()))
         if any_r["bracket"]:
-            ch = [m for m, r in rows.items() if r["po"] == "won"]
-            ru = [m for m, r in rows.items() if r["po"] == "final"]
-            sl = [m for m, r in rows.items() if r["po"] == "semi"]
-            if len(ch) != 1 or len(ru) != 1 or len(sl) != 2:
-                raise ManagerError(f"{s}: the bracket's places are not one champion, one runner-up and two "
-                                   "semifinal losers")
-            br = {"champion": ch[0], "runner_up": ru[0], "semifinal_losers": sl}
+            from ..season_outcomes import bracket
+            try:
+                br = bracket({m: {"won": 1, "final": 2, "semi": 3}.get(r["po"]) for m, r in rows.items()})
+            except ValueError as e:
+                raise ManagerError(f"{s}: {e}") from None
         else:
             br = None
             why[s] = (inp["season_structure"].get(s) or {}).get("note") or "no bracket was played"

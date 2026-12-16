@@ -17,10 +17,10 @@ check are on the Step itself and printed by --plan):
   next_config .. post_reset_checks                          next season's config; nothing week-keyed left
   draft_shape .. draft_order                                2027-28's draft (10 live rounds, the 10th with 3)
   nba_seasons_fetch .. age_curve_refit .. gates             the ratings refit (4A4_RESULT s.10)
-  round_values .. draft_ovr                                 DRAFT_ROUND_VALUES / DRAFT_OVR rebuilt
+  round_values .. grades .. draft_ovr                       DRAFT_ROUND_VALUES / GRADES / DRAFT_OVR rebuilt
   yahoo_league_key .. nba_drafts_fetch .. schedule ..       the summer's steps, each when its input exists
     nba_window .. fantasy_calendar .. durability_snapshot ..
-    draft_pull .. keepability_refit
+    draft_pull .. grades_kept .. keepability_refit
   cloud_resume                                              the hub's season switch: the first nightly
 
 A step is one of four kinds: "check" (reads and checks), "auto" (does the
@@ -1032,6 +1032,34 @@ def _round_values(ctx: Ctx):
     return {"drafts": obj["drafts"], "picks": obj["picks"], "before": (old or {}).get("drafts")}
 
 
+def _write_grades(ctx: Ctx) -> dict:
+    from modules import grades as G
+    from modules.league_clock import league_now
+    obj, changed = G.write(ctx.root, built_at=league_now().isoformat(timespec="seconds"))
+    return {"changed": changed, "drafts": obj["drafts"], "picks": len(obj["picks"]),
+            "sides": 2 * len(obj["trades"]), "trade_seasons": sorted({t["season"] for t in obj["trades"]}),
+            "vs_projection": {s: len(v) for s, v in obj["vs_projection"].items()},
+            "pending": sum(1 for p in obj["picks"] if p["kept"] is None)}
+
+
+@step("grades", "GRADES.json: the closed season's draft and trades graded, every letter against the longer "
+      "history", "auto", ("round_values",),
+      reads="data/historical/ (the log, all_drafts, all_trades, all_standings, DRAFT_ROUND_VALUES, GRADES); the "
+      "closed season's Vs projection from its snapshot and archive/<season>/ (player_actuals, SCHEDULE: the "
+      "archive step moved them)",
+      writes="data/historical/GRADES.json (engine: commit it)",
+      check="the closed season's draft and trades are in it, with a final Vs projection; grades.check (chips sum "
+      "to each side's value); its picks' Kept is pending until grades_kept",
+      when="after round_values")
+def _grades(ctx: Ctx):
+    d = _write_grades(ctx)
+    if ctx.season not in d["drafts"]:
+        raise ResetError(f"GRADES.json would not include {ctx.season}'s draft: {d['drafts']}")
+    if ctx.new in d["drafts"] or ctx.new in d["trade_seasons"]:
+        raise ResetError(f"GRADES.json would grade the season in progress {ctx.new}")
+    return d
+
+
 @step("draft_ovr", "DRAFT_OVR.json rebuilt with the finished season", "auto",
       ("age_curve_refit", "rollup_history", "next_config"),
       reads="the league log, NBA_SEASONS, NBA_DRAFTS, data/.cache (basketball-reference's month pages)",
@@ -1189,6 +1217,21 @@ def _draft_pull(ctx: Ctx):
                       when="after the draft")
 
 
+@step("grades_kept", "GRADES.json again, now that the closed draft's keepers are known", "auto",
+      ("draft_pull", "grades"),
+      reads="as grades, and config/DRAFT_PICKS_CURRENT.json (is_keeper)",
+      writes="data/historical/GRADES.json (engine: commit it)",
+      check="no pick's Kept is pending", when="after draft_pull")
+def _grades_kept(ctx: Ctx):
+    d = _write_grades(ctx)
+    if d["pending"]:
+        raise StepStopped(f"{d['pending']} graded picks still don't know whether they were kept: "
+                          f"config/DRAFT_PICKS_CURRENT.json has no {ctx.new} keepers flagged",
+                          commands=["flag is_keeper in config\\DRAFT_PICKS_CURRENT.json (the draft_pull step)"],
+                          when="after the draft")
+    return d
+
+
 @step("keepability_refit", "keepability v3 refit on the new keeper decisions (with math.fsum)", "gate",
       ("draft_pull", "rollup_history"),
       reads="HISTORICAL_PLAYERLOG, all_drafts (is_keeper), keeper_history.DECISIONS",
@@ -1214,7 +1257,8 @@ def _keepability_refit(ctx: Ctx):
 
 @step("cloud_resume", "the cloud back on: the hub's season switch", "gate",
       ("post_reset_checks", "yahoo_league_key", "schedule", "nba_window", "fantasy_calendar",
-       "durability_snapshot", "draft_pull", "keepability_refit", "draft_ovr", "round_values", "gates"),
+       "durability_snapshot", "draft_pull", "grades_kept", "keepability_refit", "draft_ovr", "round_values",
+       "gates"),
       reads="decisions.json", writes="nothing (Nick's commands)", cloud="paused",
       check="Nick's confirmation; the first forced Nightly builds the new season's hub and GM snapshot",
       when="before opening night")

@@ -144,6 +144,20 @@ TIPS = {
                     "are his own. Bust and Unluckiest are kept apart, not honours."),
     "draft": ("Draft",
               "OVR then: his OVR on opening day. Later: at the trade deadline (past seasons) or today."),
+    # R3 (12-16): League > History's grades (modules/grades; the numbers here are league_config grades', pinned
+    # by tests/test_r3_history_grades.py)
+    "grades_draft": ("How draft grades work",
+                     "Each pick (2024-25 on): his points in his drafter's starts that regular season, against what a "
+                     "pick at that slot usually gives (one smooth curve through every graded pick, not that slot's "
+                     "own average). 500 points of credit if anyone kept him the next season. Keepers aren't graded. "
+                     "A manager's letter: his average pick, against how much an average of that many picks varies. "
+                     "A+ to F is against the league's own graded picks."),
+    "grades_trades": ("How trade grades work",
+                      "Past seasons, each side on its own, in points: what the players he got scored in his starts "
+                      "for the rest of that regular season, minus what the players he gave up scored in the other "
+                      "side's starts; 500 for each of them he kept the next season, and what his picks became (est.: a "
+                      "pick's usual points, when its draft can't be graded), both minus the other side's; and 1 point "
+                      "per dollar he won or lost that season. A+ to F is against every past trade side."),
     "potw": ("Player of the Week",
              "The week's best player by fantasy points in his starts, among rostered players (the newsletter's "
              "pick)."),
@@ -710,6 +724,18 @@ COLUMNS = {
         "pick": ("Pick", "Round and pick, as Yahoo recorded the draft (2024-25 on: earlier pick orders aren't "
                          "reliable)."),
         "player": ("Player", "Who was drafted, and by which team; keepers sit in the last rounds."),
+        "pick_player": ("Pick and player", "Round and pick, as Yahoo recorded the draft, then who was drafted and by "
+                                           "whom. K: a keeper; keepers sit in the last rounds."),
+        "grade": ("Grade", "The pick's points against what its slot usually gives, plus credit if he was kept the next "
+                           "season, as a letter against every graded pick. Keepers aren't graded."),
+        "points": ("Points", "His points that regular season in the starts he made for the manager who drafted him."),
+        "games": ("Games", "The games those points came from: his starts for the manager who drafted him."),
+        "vs_slot": ("Vs slot", "His points above or below what a pick at that slot usually gives."),
+        "proj": ("Vs projection", "His points in every NBA game over the fantasy regular season, against Yahoo's "
+                                  "preseason projection for his team's games in the same days (so far, while the "
+                                  "season runs). Missed games count against him. 2026-27 on."),
+        "kept": ("Kept next season", "Whether anyone kept him for the next season, and the round he cost to keep. "
+                                     "Pending until those keepers are chosen."),
         "then": ("Then", "His OVR when that season started, on the fixed 40-99 scale (\"wk 2\" when he was first "
                          "rated a week in)."),
         "now": ("Now", "His OVR today."),

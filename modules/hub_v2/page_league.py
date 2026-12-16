@@ -27,7 +27,8 @@ import json
 from . import page_money
 from .text import clean, colh_btn
 
-TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile") \
+TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile",
+               "v2-gr-sum", "v2-gr-nums") \
     + page_money.TAP_CLASSES
 PARTS = ("awards", "money")             # League's lazy segments beside History's chips (4c5; MV1)
 DOT = " &middot; "
@@ -107,11 +108,31 @@ CSS = """
 .v2-lg-why[aria-expanded="true"]{color:var(--ink)}
 .v2-lg-chg{font-size:var(--type-small-size);font-weight:700;margin-left:var(--space-2)}
 .v2-lg-chg--up{color:var(--up)}.v2-lg-chg--down{color:var(--down)}.v2-lg-chg--flat{color:var(--ink-3)}
-.v2-lg-trade{display:flex;flex-direction:column;gap:var(--space-4);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-10) 0}
-.v2-lg-trade:first-child{border-top:0;padding-top:0}
-.v2-lg-th{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-6)}
-.v2-lg-side{font-size:var(--type-body-size);color:var(--ink-2);overflow-wrap:anywhere}
-.v2-lg-side b{color:var(--ink);font-weight:800}
+.v2-lg-ti{display:inline-flex;align-items:center;gap:var(--space-4);min-width:0}
+.v2-lg-dg .v2-sticky{position:sticky;left:0;z-index:1;background:var(--surface);text-align:left;white-space:normal;min-width:calc(var(--tap-min) * 3);max-width:calc(var(--tap-min) * 3.5);overflow-wrap:break-word}
+.v2-lg-dg th.v2-sticky{background:var(--surface-subtle)}
+.v2-lg-dg td,.v2-lg-dg th{padding-left:var(--space-8);padding-right:var(--space-8);white-space:nowrap}
+.v2-lg-dg .v2-sticky{padding-left:var(--space-14)}
+.v2-lg-dg td{vertical-align:middle}
+.v2-lg-dg th small{display:block;font-weight:600;letter-spacing:0;text-transform:none}
+.v2-lg-pk{display:block;font-size:var(--type-small-size);font-weight:800;color:var(--ink-3)}
+.v2-lg-dg .v2-sticky .lh-chip{margin-top:var(--space-2)}
+.v2-bx-gr.v2-gr{min-width:var(--space-32);padding:var(--space-4) var(--space-6);font-size:var(--type-body-size)}
+.v2-bx-gr.v2-gr--big{min-width:var(--tap-min);padding:var(--space-8) var(--space-6);font-size:var(--type-display-sm-size);line-height:1.1}
+.v2-gr-row{border-top:var(--hairline) solid var(--line-soft)}
+.v2-gr-sum{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-10);align-items:center;min-height:var(--tap-min);padding:var(--space-8) 0}
+.v2-gr-sum::-webkit-details-marker,.v2-gr-nums::-webkit-details-marker{display:none}
+.v2-gr-who{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-4);min-width:0}
+.v2-gr-go{font-size:var(--type-display-sm-size);color:var(--accent)}
+[open]>.v2-gr-sum .v2-gr-go{transform:rotate(90deg)}
+.v2-gr-why{margin:0;font-size:var(--type-body-size);color:var(--ink-2);line-height:var(--type-body-lh);overflow-wrap:anywhere}
+.v2-gr-chips{display:flex;flex-wrap:wrap;gap:var(--space-6);padding-bottom:var(--space-10)}
+.v2-gr-chip{background:var(--surface-sunken);border-radius:var(--radius-pill);padding:var(--space-4) var(--space-10);font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);overflow-wrap:anywhere}
+.v2-gr-nums{list-style:none;display:inline-flex;align-items:center;min-height:var(--tap-min);font-size:var(--type-meta-size);font-weight:700;color:var(--accent);cursor:pointer}
+.v2-lg-side{display:flex;flex-direction:column;gap:var(--space-6);border-top:var(--hairline) solid var(--line-soft);padding-top:var(--space-10)}
+.v2-lg-sideh{display:flex;align-items:center;gap:var(--space-10)}
+.v2-lg-got{font-size:var(--type-row-size);font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.v2-lg-trades{display:flex;flex-direction:column;gap:var(--space-14)}
 .v2-lg-load{font-size:var(--type-body-size);color:var(--ink-2)}
 .v2-aw-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-8)}
 .v2-aw-st{display:flex;align-items:center;gap:var(--space-6)}
@@ -303,6 +324,28 @@ def _name(p: str, href: str, bold: bool = False) -> str:
     if href:
         return f'<a class="v2-pl v2-tap" href="{clean(href)}">{inner}</a>'
     return f"<span>{inner}</span>"
+
+
+def _mgr_chip(t, m: str) -> str:
+    """R3: a manager by his first name in his team's colour (rule A.2), opening his team."""
+    if not t:
+        return f'<span class="lh-chip lh-chip--fa">{clean(m)}</span>'
+    return f'<a class="lh-chip {t["cls"]} v2-tap" href="{t["href"]}" aria-label="{clean(m)}, {clean(t["team"])}">{clean(m)}</a>'
+
+
+def _head(title: str, info: str = "", meta: str = "", pad: bool = False) -> str:
+    """A card's header (rule A.3): the title, its InfoTip right after it, one short meta at the right."""
+    return (f'<div class="lh-sechead{" v2-pad" if pad else ""}"><span class="v2-lg-ti"><h2 class="lh-eyebrow">'
+            f'{clean(title)}</h2>{info}</span>' + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
+
+
+def _grade(g: dict, big: bool = False) -> str:
+    """A letter, in the box score's letter badge (one badge, one colour rule: box_parts.grade_cls)."""
+    return f'<span class="v2-bx-gr {clean(g["cls"])} v2-gr{" v2-gr--big" if big else ""}">{clean(g["letter"])}</span>'
+
+
+def _chips(chips: list) -> str:
+    return '<div class="v2-gr-chips">' + "".join(f'<span class="v2-gr-chip">{clean(c)}</span>' for c in chips) + "</div>"
 
 
 def _tip(tip: dict) -> str:
@@ -851,20 +894,89 @@ def _draft(d: dict, refs: dict = None) -> str:
     refs {season: part ref}: published, a past season is its own part."""
     by = {x["season"]: x for x in d["seasons"]}
     o = [_spick("draft", list(by), d["default"], "", "Draft season")]
+    if d["grades_error"]:
+        o.append(f'<p class="v2-aw-err" data-grades-error>{clean(d["grades_error"])}</p>')
     for x in d["seasons"]:
         o.append(_spane("draft", x["season"], d["default"], (refs or {}).get(x["season"]),
                         lambda x=x: draft_season_html(x)))
-    o.append(f'<span class="lh-sub">{clean(d["note"])}</span>')
+    return "".join(o)
+
+
+def _drafted(s: dict) -> str:
+    """The draft card's last line (rule A.6: no caption outside a card)."""
+    return clean(s["drafted"]) + (f"{DOT}K = a keeper" if any(r["keeper"] for r in s["rows"]) else "")
+
+
+def draft_cards_html(s: dict) -> str:
+    """R3: a graded draft's card: each manager's letter and line, best first;
+    a tap opens the chips the letter is made of. Stored strings only."""
+    team = {r["m"]: r["team"] for r in s["rows"]}
+    o = ['<section class="lh-card v2-gap8" data-section="draft-grades">'
+         + _head(f'Draft grades \u00b7 {s["season"]}', part_info("grades_draft", uid=s["season"])) + "<div>"]
+    for c in s["cards"]:
+        t = team.get(c["m"])
+        o.append(f'<details class="v2-gr-row" data-grade-m="{clean(c["m"])}"><summary class="v2-gr-sum">{_grade(c, True)}'
+                 f'<span class="v2-gr-who"><span class="lh-chip {t["cls"] if t else "lh-chip--fa"}">{clean(c["m"])}</span>'
+                 f'<span class="v2-gr-why">{clean(c["line"])}</span></span>'
+                 f'<span class="v2-gr-go" aria-hidden="true">&rsaquo;</span></summary>{_chips(c["chips"])}</details>')
+    o.append('</div><span class="lh-sub">Each pick against what its slot usually gives, plus credit for keepers.</span>'
+             "</section>")
+    return "".join(o)
+
+
+def _wide_draft_table(s: dict) -> str:
+    """R3: a numbered draft with grades or Vs projection: pick and player
+    pinned, the rest scrolls sideways. A keeper has no grade."""
+    graded, proj = s["graded"], s["proj"]
+    later = s["later_label"]
+    th = [f'<th class="v2-sticky">{colh_btn("draft", "pick_player", "Pick &middot; Player")}</th>']
+    if graded:
+        th.append(f'<th>{colh_btn("draft", "grade", "Grade")}</th>')
+    th += [f'<th>{colh_btn("draft", "then", "Then")}</th>', f'<th>{colh_btn("draft", later.lower(), clean(later))}</th>']
+    if graded:
+        th += [f'<th>{colh_btn("draft", k, lab)}</th>' for k, lab in
+               (("points", "Points"), ("games", "Games"), ("vs_slot", "Vs slot"))]
+    if proj is not None:
+        sub = f"<small>{clean(proj)}</small>" if proj else ""
+        th.append(f'<th>{colh_btn("draft", "proj", "Vs projection")}{sub}</th>')
+    if graded:
+        th.append(f'<th>{colh_btn("draft", "kept", "Kept next season")}</th>')
+    o = ['<div class="v2-scroll"><table class="lh-table v2-lg-dg"><thead><tr>' + "".join(th) + "</tr></thead><tbody>"]
+
+    def pct(x):
+        return f'<td class="lh-num"><span class="v2-lg-chg--{clean(x["dir"] or "flat")}">{clean(x["t"])}</span></td>'
+    for r in s["rows"]:
+        g = r.get("g")
+        k = '<span class="v2-lg-k">K</span>' if r["keeper"] else ""
+        chg = (f'<span class="v2-lg-chg v2-lg-chg--{r["dir"]}">{clean(r["chg"])}</span>' if r["chg"] else "")
+        td = [f'<td class="v2-sticky"><span class="v2-lg-pk lh-num">{clean(r["pick"])}{k}</span>'
+              f'{_name(r["player"], r["href"], True)}<div>{_mgr_chip(r["team"], r["m"])}</div></td>']
+        dash = '<td class="lh-num">&mdash;</td>'
+        if graded:
+            td.append(f"<td>{_grade(g)}</td>" if g else dash)
+        td += [f'<td class="lh-num">{_why(r["then"], r["player"], r["then_why"])}</td>',
+               f'<td class="lh-num">{_why(r["later"], r["player"], r["later_why"])}{chg}</td>']
+        if graded:
+            td += ([f'<td class="lh-num">{clean(g["points"])}</td>', f'<td class="lh-num">{clean(g["games"])}</td>',
+                    pct(g["vs_slot"])] if g else [dash] * 3)
+        if proj is not None:
+            td.append(pct(r["proj"]))
+        if graded:
+            td.append(f'<td>{clean(g["kept"])}</td>' if g else dash)
+        o.append("<tr>" + "".join(td) + "</tr>")
+    o.append("</tbody></table></div>")
     return "".join(o)
 
 
 def draft_season_html(s: dict) -> str:
-    """One draft's section (H56: numbered, by team, or dropped)."""
+    """One draft's section (H56: numbered, by team, or dropped); R3: a graded
+    draft's grade card above it."""
     mode = s.get("mode", "order")
     o = []
-    o.append(f'<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad">'
-             f'<h2 class="lh-eyebrow">{clean(s["season"])} draft</h2><span class="lh-meta">{clean(s["meta"])}</span>'
-             + part_info("draft", uid=s["season"]) + '</div>')                                   # HC1 L19
+    if s.get("graded"):
+        o.append('<div class="v2-lg-trades">' + draft_cards_html(s))
+    o.append('<section class="lh-card lh-card--flush">'
+             + _head(f'{s["season"]} draft', part_info("draft", uid=s["season"]), s["meta"], pad=True))     # HC1 L19
     if mode == "dropped":                         # H56: 2018-19's list doesn't match the rosters
         o.append(f'<p class="v2-p v2-pad">{clean(s["order_note"])}</p></section>')
         return "".join(o)
@@ -885,7 +997,11 @@ def draft_season_html(s: dict) -> str:
             o.append(f'<tr><td>{_name(r["player"], r["href"], True)}{k}</td>'
                      f'<td class="lh-num">{_why(r["then"], r["player"], r["then_why"])}</td>'
                      f'<td class="lh-num">{_why(r["later"], r["player"], r["later_why"])}{chg}</td></tr>')
-        o.append(f'</tbody></table></div><div class="lh-table-note">{clean(s["drafted"])}</div></section>')
+        o.append(f'</tbody></table></div><div class="lh-table-note">{_drafted(s)}</div></section>')
+        return "".join(o)
+    if s.get("graded") or s.get("proj") is not None:
+        o.append(_wide_draft_table(s) + f'<div class="lh-table-note">{_drafted(s)}</div></section>'
+                 + ("</div>" if s.get("graded") else ""))
         return "".join(o)
     o.append('<div class="v2-scroll"><table class="lh-table v2-lg-dr"><thead><tr>'
              f'<th>{colh_btn("draft", "pick", "Pick")}</th>'
@@ -900,7 +1016,7 @@ def draft_season_html(s: dict) -> str:
                  f'<span class="lh-sub">{team}</span></td>'
                  f'<td class="lh-num">{_why(r["then"], r["player"], r["then_why"])}</td>'
                  f'<td class="lh-num">{_why(r["later"], r["player"], r["later_why"])}{chg}</td></tr>')
-    o.append(f'</tbody></table></div><div class="lh-table-note">{clean(s["drafted"])}</div></section>')
+    o.append(f'</tbody></table></div><div class="lh-table-note">{_drafted(s)}</div></section>')
     return "".join(o)
 
 
@@ -912,33 +1028,47 @@ def _trades(tr: dict, refs: dict = None) -> str:
     for it in tr["items"]:                           # newest first already
         if it["season"] not in seasons:
             seasons.append(it["season"])
-    o = ['<section class="lh-card v2-gap8"><div class="lh-sechead"><h2 class="lh-eyebrow">Trades</h2>'
-         f'<span class="lh-meta">{clean(tr["count"])}</span></div>']
+    o = ['<section class="lh-card v2-gap8">'
+         + _head("Trades", part_info("grades_trades") if tr["graded"] else "", tr["count"])]
     if not tr["items"]:
         o.append(f'<p class="v2-p">{clean(tr["empty"])}</p>')
     else:
         default, note = spick_default(seasons, tr.get("current") or "", "trade")
         o.append(_spick("trades", seasons, default, note, "Trades season"))
-        for se in seasons:
-            o.append(_spane("trades", se, default, (refs or {}).get(se), lambda se=se: trades_season_html(tr, se)))
+    if tr["grades_error"]:
+        o.append(f'<p class="v2-aw-err" data-grades-error>{clean(tr["grades_error"])}</p>')
     o.append(f'<span class="lh-sub">{clean(tr["note"])}</span></section>')
+    for se in seasons:
+        o.append(_spane("trades", se, default, (refs or {}).get(se), lambda se=se: trades_season_html(tr, se)))
+    return "".join(o)
+
+
+def _side_html(sd: dict) -> str:
+    """One side of a trade: who, what he got, and (R3, past seasons) his
+    letter, its line, and its chips behind a tap."""
+    g = sd["grade"]
+    gets = " + ".join(_name(x["t"], x["href"]) for x in sd["gets"]) or "nothing recorded"
+    o = [f'<div class="v2-lg-side" data-side="{clean(sd["m"])}"><div class="v2-lg-sideh">'
+         + (_grade(g, True) if g else "")
+         + f'<div class="v2-gr-who">{_mgr_chip(sd["team"], sd["m"])}<span class="v2-lg-got">got {gets}</span></div></div>']
+    if g:
+        o.append(f'<p class="v2-gr-why">{clean(g["line"])}</p><details><summary class="v2-gr-nums">The numbers</summary>'
+                 f'{_chips(g["chips"])}</details>')
+    o.append("</div>")
     return "".join(o)
 
 
 def trades_season_html(tr: dict, season: str) -> str:
-    """One season's trades, newest first."""
-    o = ['<div class="v2-mk-list">']
+    """One season's trades, newest first, a card each."""
+    o = ['<div class="v2-lg-trades">']
     for it in tr["items"]:
         if it["season"] != season:
             continue
-        o.append(f'<div class="v2-lg-trade"><span class="lh-sub">{clean(it["date"])} &middot; {clean(it["season"])}</span>'
-                 f'<span class="v2-lg-th">{_chip(it["teams"][0])} &#8644; {_chip(it["teams"][1])}</span>')
-        for sd in it["sides"]:
-            gets = ", ".join(_name(g["t"], g["href"]) for g in sd["gets"]) or "nothing recorded"
-            o.append(f'<span class="v2-lg-side"><b>{clean(sd["m"])} gets:</b> {gets}</span>')
+        o.append(f'<section class="lh-card v2-lg-trade">{_head(it["date"], meta=it["status"])}'
+                 + "".join(_side_html(sd) for sd in it["sides"]))
         if it.get("ruling"):
             o.append(f'<span class="lh-sub">{clean(it["ruling"])}</span>')
-        o.append("</div>")
+        o.append("</section>")
     o.append("</div>")
     return "".join(o)
 

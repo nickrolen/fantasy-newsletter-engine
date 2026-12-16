@@ -467,6 +467,11 @@ def pick_label(p: dict) -> str:
     return f"{p['original_manager']}'s {p['draft'][:4]} {ordinal(p['round'])}"
 
 
+def slot_text(rnd, i) -> str:
+    """Round and place in it: '3.02'."""
+    return f"{int(rnd)}.{int(i):02d}"
+
+
 class Became:
     """What a traded pick became, for drafts whose order is trusted: the pick
     in its round at the ORIGINAL owner's slot (a straight draft: each team's
@@ -500,7 +505,9 @@ class Became:
             self.slots[s] = slot
             self.rows[s] = by_round
 
-    def of(self, p: dict) -> Optional[str]:
+    def row(self, p: dict) -> Optional[dict]:
+        """The draft row the pick became, with "in_round" (its place in the
+        round, 1 = first), or None when it can't be read."""
         s = p["draft"]
         if s not in self.slots:
             return None
@@ -511,7 +518,12 @@ class Became:
         hit = ps[i - 1]
         if hit["manager"] != p["to_manager"] and hit["manager"] != p.get("final_owner"):
             return None
-        return f"{hit['player_name']}, {int(p['round'])}.{i:02d}"
+        return dict(hit, in_round=i)
+
+    def of(self, p: dict) -> Optional[str]:
+        """row() as shown: 'Jalen Duren, 3.02'."""
+        r = self.row(p)
+        return None if r is None else f"{r['player_name']}, {slot_text(p['round'], r['in_round'])}"
 
 
 def show(p: dict, became: Optional["Became"] = None) -> str:

@@ -242,6 +242,19 @@ def playoff_champion(standings):
     return None
 
 
+def bracket(places):
+    """{"champion", "runner_up", "semifinal_losers": [two]} (modules/money.nets'
+    shape) from {manager: playoff place}, 1 to 4; the two semifinal losers may
+    share 3. Anything but one 1, one 2 and two lower places RAISES ValueError."""
+    by = {}
+    for m, p in places.items():
+        by.setdefault({1: "champion", 2: "runner_up", 3: "semifinal_losers", 4: "semifinal_losers"}.get(p), []).append(m)
+    if {k: len(v) for k, v in by.items()} != {"champion": 1, "runner_up": 1, "semifinal_losers": 2}:
+        raise ValueError(f"the bracket's places {sorted(places.values(), key=str)} are not one champion, one runner-up "
+                         "and two semifinal losers")
+    return {"champion": by["champion"][0], "runner_up": by["runner_up"][0], "semifinal_losers": by["semifinal_losers"]}
+
+
 def cup_champion(season, rows=None):
     """The Cup winner.
 

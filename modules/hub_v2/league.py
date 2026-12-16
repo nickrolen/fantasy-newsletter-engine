@@ -40,6 +40,9 @@ league (payload v2.league, the first load):
 
 history (its own lazy files, 4c4 s.2; v2.league_history in the side file):
   champions, alltime, h2h, records, draft, trades -- see each builder.
+  R3 (12-16): draft and trades carry the grades in data/historical/
+  GRADES.json (modules/grades, built at the season reset; nothing is graded
+  here): stored_grades() reads it softly and graded() joins it.
 
 RAISE RATHER THAN DEFAULT: a missing input raises LeagueError naming it.
 """
@@ -124,6 +127,43 @@ def _drafts(base) -> list:
         raise LeagueError(str(e)) from None
 
 
+def stored_grades(base, season: str, all_drafts: list, echo=print) -> dict:
+    """R3: the two grade inputs, each soft on its own. {"grades": GRADES.json's
+    object or None, "grades_error": None or why it couldn't be read,
+    "projection": this season's grades.Projection or None}. A missing file is
+    a log line (History shows no grades); a malformed one, or one whose picks
+    are not all_drafts' (check_picks), is an error the page states."""
+    from .. import grades as G
+    out = {"grades": None, "grades_error": None, "projection": None}
+    try:
+        out["grades"] = G.load(base)
+        if out["grades"] is None:
+            echo(f"HISTORY GRADES: no {G.FILE.as_posix()}, so History shows none (python scripts/build_grades.py)")
+        else:
+            check_picks(out["grades"], all_drafts)
+    except Exception as e:                       # noqa: BLE001 -- the page says they couldn't load
+        out["grades"] = None
+        out["grades_error"] = f"{type(e).__name__}: {e}".splitlines()[0][:300]
+        echo(f"HISTORY GRADES FAILED (the hub goes on without them): {out['grades_error']}")
+    try:
+        out["projection"] = G.projection_for(season, base)
+    except Exception as e:                       # noqa: BLE001 -- the column is a dash
+        echo(f"VS PROJECTION FAILED (the draft goes on without it): {type(e).__name__}: {e}".splitlines()[0][:300])
+    return out
+
+
+def check_picks(obj: dict, all_drafts: list) -> None:
+    """Every live pick of a graded draft is graded, under its own player and
+    manager, and no other: else LeagueError (a stale file)."""
+    stored = {(p["season"], int(p["pick_number"])): (p["player"], p["manager"]) for p in obj["picks"]}
+    live = {(r["season"], int(r["pick_number"])): (r["player_name"], r["manager"]) for r in all_drafts
+            if r["season"] in obj["drafts"] and not r.get("is_keeper")}
+    wrong = sorted(k for k in set(stored) | set(live) if stored.get(k) != live.get(k))
+    if wrong:
+        raise LeagueError(f"GRADES.json and all_drafts.json differ on {len(wrong)} pick(s), first {wrong[0]}: "
+                          "run python scripts/build_grades.py")
+
+
 def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: dict, now: datetime,
            ratings: Optional[dict] = None, ratings_error: Optional[str] = None, live=None,
            awards: Optional[dict] = None) -> dict:
@@ -150,6 +190,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
     lh = pd.read_excel(base / "data" / "LEAGUEHISTORY.xlsx")
     lh_rows = [{k: (None if (isinstance(v, float) and v != v) else v) for k, v in r.items()}
                for r in lh.to_dict("records")]
+    drafts = _drafts(base)
     trades_cfg = _json(base / "config" / "TRADES.json")
     if not isinstance(trades_cfg.get("trades"), list):
         raise LeagueError("config/TRADES.json has no trades list")
@@ -204,7 +245,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         "cup_winners": (keeper_rules_for() or {}).get("cup_winners") if callable(keeper_rules_for) else {},
         "leaguehistory": lh_rows,
         "all_standings": _json(hist / "all_standings.json"), "all_matchups": _json(hist / "all_matchups.json"),
-        "all_drafts": _drafts(base), "all_trades": _json(hist / "all_trades.json"),
+        "all_drafts": drafts, "all_trades": _json(hist / "all_trades.json"),
         "all_teams": _json(hist / "all_teams.json"),
         "season_teams": (data.records.get("team_name_history") or {}).get(CURRENT_SEASON) or {},
         "trades_now": trades_cfg["trades"], "potw": potw_seasons,
@@ -213,6 +254,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         "latest": latest,                        # MV1: League > Money reads the run's ledger
         "awards_rec": awards,
         **_awards_past_input(base),
+        **stored_grades(base, CURRENT_SEASON, drafts),   # R3: History's grades and the draft's Vs projection
         "records_alltime": data.records.get("all_time") or {},
         "draft_current": cur_draft, "draft_ovr": draft_ovr.load(base),
         "live_then": live_then, "live_error": live_error, "now_ovr": now_ovr, "ratings_error": ratings_error,
@@ -1471,6 +1513,60 @@ def records(inp: dict, results: dict) -> dict:
 
 
 # =============================================================================
+# History: the stored grades (R3), formatted only
+# =============================================================================
+
+GRADES_ERROR = "Grades couldn\u2019t load."
+PENDING = "Graded after the season"
+
+
+def _letter(x: str) -> dict:
+    from .box_parts import grade_cls
+    return {"letter": x, "cls": grade_cls(x)}
+
+
+def _pct(x: Optional[float]) -> dict:
+    """{"t", "dir"}: a signed whole percent, its colour by the printed value."""
+    from ..grades import pct_text
+    if x is None:
+        return {"t": DASH, "dir": ""}
+    t = pct_text(x)
+    return {"t": t, "dir": "up" if t[0] == "+" else "down" if t[0] == MINUS else "flat"}
+
+
+def _kept(p: dict) -> str:
+    if p["kept"] is None:
+        return "Pending"
+    if not p["kept"]:
+        return "No"
+    by = "" if p["kept_by"] == p["manager"] else f" by {p['kept_by']}"
+    return f"Kept{by}{DOT}R{p['keeper_round']}"
+
+
+def graded(inp: dict) -> tuple:
+    """({"picks": {(season, pick number): pick}, "drafts": {season: [manager
+    drafts, best first]}, "trades": {key: trade}, "proj": {season: {player:
+    row}}} or None, the page's error line or "")."""
+    obj = inp.get("grades")
+    if inp.get("grades_error"):
+        return None, GRADES_ERROR
+    if obj is None:
+        return None, ""
+    picks = {(p["season"], int(p["pick_number"])): p for p in obj["picks"]}
+    drafts: dict = {}
+    for m in sorted(obj["managers"], key=lambda m: (-m["pct"], m["manager"])):
+        drafts.setdefault(m["season"], []).append(m)
+    return {"picks": picks, "drafts": drafts, "trades": {t["key"]: t for t in obj["trades"]},
+            "proj": obj["vs_projection"]}, ""
+
+
+def _grade_cells(p: dict) -> dict:
+    """One graded pick's cells."""
+    return {**_letter(p["letter"]), "points": _int(p["points"]), "games": str(int(p["games"])),
+            "vs_slot": _pct(p["vs_slot"]), "kept": _kept(p)}
+
+
+# =============================================================================
 # History: the draft, OVR then and later
 # =============================================================================
 
@@ -1479,8 +1575,13 @@ def draft(inp: dict) -> dict:
     trusted (2024-25 on, and this season) keeps its numbered picks; a punted
     season shows each team's draft class, keepers apart, by OVR then (best
     first, ties by name), with no pick numbers or rounds; a dropped season
-    (2018-19) shows only its note."""
+    (2018-19) shows only its note. R3: a graded draft's picks carry their
+    grade cells ("g"; a keeper's is None) and the season its managers' cards;
+    "proj" is Vs projection, this season's from its daily points so far, a
+    graded one's as stored (a dash before 2026-27)."""
     from .. import draft_history as DH
+    grades, grades_error = graded(inp)
+    so_far = inp.get("projection")
     cur = inp["season"]
     cache = inp["draft_ovr"]
     seasons = []
@@ -1518,7 +1619,7 @@ def draft(inp: dict) -> dict:
                     v = now[name]
                     return v, None if v is not None else "no OVR today"
                 return None, "not rated today: on no roster and not on the Players tab"
-            later_label, later_note = "Now", "today"
+            later_label = "Now"
             open_day = lt["open"] if lt else None
         else:
             ent = ((cache or {}).get("seasons") or {}).get(s)
@@ -1538,7 +1639,7 @@ def draft(inp: dict) -> dict:
                 def later_of(name, m=None, look=look):
                     x = look.get((m, name))
                     return (x["later"], x["later_reason"]) if x else (None, "not in the cache")
-            later_label, later_note = "Deadline", "at the trade-deadline point"
+            later_label = "Deadline"
             open_day = ent["open"] if ent else None
         built = []
         slots = {id(p): q["slot"] for p, q in zip(picks, DH.with_slots(picks))} if trusted else {}
@@ -1562,34 +1663,55 @@ def draft(inp: dict) -> dict:
             # each team's class: drafted first, then keepers; best OVR then first, ties by name
             built.sort(key=lambda r: (r["m"], r["keeper"], r["_t"] is None, -(r["_t"] or 0), r["player"]))
         rows = [{k: v for k, v in r.items() if k != "_t"} for r in built]
+        is_graded = bool(grades) and s in grades["drafts"]
+        proj_of = None
+        if s == cur and so_far is not None:
+            proj_of = so_far
+        elif is_graded:
+            proj_of = grades["proj"][s].get
+        if is_graded:
+            for p, r in zip(picks, rows):
+                g = grades["picks"].get((s, int(p["pick_number"])))
+                r["g"] = _grade_cells(g) if g else None
+        if proj_of is not None:
+            for r in rows:
+                r["proj"] = _pct((proj_of(r["player"]) or {}).get("pct"))
         counts: dict = {}
         for p in picks:
             if not p.get("is_keeper"):
                 counts[p["manager"]] = counts.get(p["manager"], 0) + 1
         seasons.append({"season": s, "later_label": later_label,
-                        "meta": (f"opening day {open_day[5:]}" if open_day else "opening day not computed")
-                        + f"{DOT}{later_label.lower()} {later_note}" if s != cur else
-                        (f"opening day {open_day[5:]}" if open_day else "opening day not computed") + f"{DOT}now today",
+                        "meta": f"opening day {_day(open_day)}" if open_day else "opening day not computed",
+                        "graded": is_graded,
+                        "cards": [{"m": m["manager"], **_letter(m["letter"]), "line": m["line"],
+                                   "chips": [c["text"] for c in m["chips"]]}
+                                  for m in (grades["drafts"][s] if is_graded else [])],
+                        "proj": None if proj_of is None else ("so far" if s == cur and so_far.so_far else ""),
                         "picks": str(len(picks)),
                         "drafted": DOT.join(f"{m} {counts[m]}" for m in sorted(counts)), "rows": rows,
                         "mode": "order" if trusted else "by_team",
                         "order_note": "" if trusted else DH.PUNTED_NOTE})
-    return {"seasons": seasons, "default": cur,
-            # HC1 L19: OVR then and Later are the draft InfoTip's
-            "note": "K = a keeper. Before 2024-25, drafts are shown by team (the pick order isn't reliable)."}
+    # HC1 L19: OVR then and Later are the draft InfoTip's; R3: "K = a keeper" is each card's last line
+    return {"seasons": seasons, "default": cur, "grades_error": grades_error}
 
 
 # =============================================================================
 # History: trades
 # =============================================================================
 
+def _day(iso: str) -> str:
+    """A day in text: 'Mon Dec 14' (the hub's one date form)."""
+    d = date.fromisoformat(iso)
+    return f"{d:%a} {d:%b} {d.day}"
+
+
 def _trade_date(t: dict, season: str) -> tuple:
-    """(sort key ISO, the label)."""
+    """(sort key ISO, the label): 'Wed Jan 14, 2026', or a range's days."""
     from ..keeper_history import trade_dates
     first, last = trade_dates(t.get("date"), season)
     a = date.fromisoformat(first)
     if first == last:
-        return first, f"{a:%b} {a.day}, {a.year}"
+        return first, f"{_day(first)}, {a.year}"
     b = date.fromisoformat(last)
     return first, f"{a:%b} {a.day}{NDASH}{b.day}, {b.year}" if a.month == b.month else \
         f"{a:%b} {a.day}{NDASH}{b:%b} {b.day}, {b.year}"
@@ -1607,9 +1729,13 @@ def _became(inp: dict):
 
 
 def trades(inp: dict) -> dict:
+    """History > Trades. R3: a past trade's sides carry their stored grade
+    (letter, line, chips); this season's say they are graded after it."""
     from .. import trade_picks as TP
+    from ..grades import trade_key
     became = _became(inp)
-    items = []
+    grades, grades_error = graded(inp)
+    items, missing = [], 0
     for t in list(inp["all_trades"]) + list(inp["trades_now"]):
         for k in ("season", "date", "trader_manager", "tradee_manager", "players"):
             if t.get(k) is None:
@@ -1633,16 +1759,30 @@ def trades(inp: dict) -> dict:
                 got[other] += [{"t": str(x), "card": None} for x in lst]
         key, label = _trade_date(t, t["season"])
         it = {"key": key, "date": label, "season": t["season"], "ms": [a, b],
-              "sides": [{"m": m, "gets": got[m]} for m in (a, b)]}
+              "sides": [{"m": m, "gets": got[m], "grade": None} for m in (a, b)], "status": ""}
+        if grades and t["season"] == inp.get("season"):
+            it["status"] = PENDING
+        elif grades:
+            g = grades["trades"].get(trade_key(t))
+            if g is None:
+                it["status"] = "Not graded"
+                missing += 1
+            else:
+                for sd in it["sides"]:
+                    x = g["sides"][sd["m"]]
+                    sd["grade"] = {**_letter(x["letter"]), "line": x["line"], "chips": [c["text"] for c in x["chips"]]}
         rev = t.get("draft_picks_reversed") or []
         if rev:                                      # a ruling took picks Yahoo records off this trade
             it["ruling"] = (f"{' and '.join(TP.pick_label(p) for p in rev)} "                    # HC1 L21
                             f"{'were' if len(rev) > 1 else 'was'} reversed outside Yahoo.")
         items.append(it)
+    if missing:
+        print(f"HISTORY GRADES: {missing} past trade(s) not in GRADES.json (python scripts/build_grades.py)")
     items.sort(key=lambda x: x["key"], reverse=True)
     for x in items:
         x.pop("key")
     return {"items": items, "count": str(len(items)), "current": inp.get("season") or "",
+            "graded": bool(grades), "grades_error": grades_error,
             # HC1 L20
             "note": ("Every trade, newest first. A pick is named by its original owner, year and round; \u2192 "
                      "shows the player it became."),
