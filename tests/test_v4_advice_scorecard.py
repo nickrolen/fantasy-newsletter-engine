@@ -415,8 +415,85 @@ def test_the_season_line():
     assert v["head"] == "Followed 1 of 2"
     assert [t["label"] for t in v["tiles"]] == ["Followed picks", "Every pick"]
     none = sc.season_view({"picks": 1, "followed": 0, "partly": 0, "followed_points": 0.0,
-                           "every_pick_points": 0.0, "finished": 0, "followed_finished": 0})
+                           "every_pick_points": 0.0, "finished": 0, "followed_finished": 0,
+                           "followed_so_far": 0.0, "followed_started": 0})
     assert [t["value"] for t in none["tiles"]] == ["—", "—"]
+
+
+# --- AF1 (Nick 12-14): the backup followed partly, and the followed picks still in progress
+
+def _p(week, kind, role, status, real, finished, *, add="Zed Free", drop="Bo Bench", detail=None, days=5, m="Marcus"):
+    p = sc.Pick(week=week, kind=kind, role=role, manager=m, run_id="x", as_of="2026-11-16T00:05:00-08:00",
+                horizon=[week, week + 1], first_day="2026-11-16", move=mv(add, drop))
+    p.status, p.real, p.finished, p.status_detail, p.days_scored = status, real, finished, detail or {}, days
+    return p
+
+
+def nicks_shape():
+    """Two followed picks in progress, one finished taken pick whose backup he followed partly."""
+    return [_p(7, sc.MONDAY, sc.TOP, sc.FOLLOWED, 120.5, False), _p(7, sc.CHAT, sc.TOP, sc.FOLLOWED, 52.2, False),
+            _p(6, sc.MONDAY, sc.TOP, sc.TAKEN, 31.0, True, detail={"by": "Tyler"}),
+            _p(6, sc.MONDAY, sc.BACKUP, sc.PARTLY, 8.0, True, add="Yu Free")]
+
+
+def _card(picks):
+    return sc.Card(picks, [], "2026-12-14", ["Marcus", "Tyler"], [6, 7])
+
+
+def test_nicks_row_says_both_and_the_followed_tile_shows_the_points_so_far():
+    from modules.hub_v2 import page_advice as pa
+    c = _card(nicks_shape())
+    v = sc.hub_view(c, {"Marcus": "Glass Cannons"}, ["Marcus", "Tyler"])
+    s = v["teams"]["Marcus"]
+    assert s["season"]["head"] == "Followed 2 of 3 · 1 partly"              # the count is as before
+    assert [r["status"] for r in s["rows"] if r["week"] == 6] == ["Taken by Tyler · backup partly"]
+    assert sum("artly" in r["status"] for r in s["rows"]) == 1              # ... and one row says it
+    assert s["season"]["tiles"] == [
+        {"label": "Followed picks", "value": "+172.7", "sub": "so far", "dir": "up"},
+        {"label": "Every pick", "value": "+31.0 pts", "sub": "", "dir": "up"}]        # finished picks only
+    me, tyler = v["league"]
+    assert (me["pts"], me["pts_sub"], me["every"]) == ("+172.7", "so far", "+31.0")
+    assert (tyler["pts"], tyler["pts_sub"]) == ("—", "")
+    h = pa.scorecard_html(sc.team_card(v, "Marcus"), "Marcus")
+    assert '+172.7 <em class="ar-sf">so far</em></b>' in h and '<td>+172.7 <em class="ar-sf">so far</em></td>' in h
+    assert "Taken by Tyler · backup partly" in h.replace("&middot;", "·")
+
+
+def test_not_followed_backup_partly_and_the_words_that_stay():
+    def st(top, back=None, **k):
+        return sc._status(_p(6, sc.MONDAY, sc.TOP, top, 1.0, True, **k),
+                          None if back is None else _p(6, sc.MONDAY, sc.BACKUP, back, 1.0, True))[0]
+    assert st(sc.NOT, sc.PARTLY) == "Not followed · backup partly"
+    assert st(sc.NOT, sc.NOT) == st(sc.NOT) == "Not followed"
+    assert st(sc.TAKEN, sc.NOT, detail={"by": "Tyler"}) == "Taken by Tyler"
+    assert st(sc.PARTLY, sc.PARTLY) == "Partly" and st(sc.TAKEN, sc.FOLLOWED, detail={"by": "Tyler"}) == "Followed backup"
+
+
+def test_once_a_followed_pick_finishes_the_tile_is_the_finished_points_and_no_followed_pick_is_a_dash():
+    ps = nicks_shape()
+    ps[0].finished = True
+    t = sc.season_view(_card(ps).season("Marcus"))["tiles"][0]
+    assert t == {"label": "Followed picks", "value": "+120.5 pts", "sub": "", "dir": "up"}
+    none = sc.season_view(_card(nicks_shape()[2:]).season("Marcus"))["tiles"][0]
+    assert none["value"] == "—" and none["sub"] == ""
+    soon = _card([_p(7, sc.CHAT, sc.TOP, sc.FOLLOWED, 0.0, False, days=0)])           # joins next Monday: no day yet
+    assert sc.season_view(soon.season("Marcus"))["tiles"][0]["value"] == "—"
+    lost = _card([_p(7, sc.MONDAY, sc.TOP, sc.FOLLOWED, -12.3, False)])
+    assert sc.season_view(lost.season("Marcus"))["tiles"][0] == {"label": "Followed picks", "value": "−12.3",
+                                                                "sub": "so far", "dir": "down"}
+
+
+def test_a_manager_whose_advice_failed_in_the_frozen_row_is_read_from_his_next_run():
+    h = history()
+    h[2]["managers"]["Marcus"] = {"error": "ValueError: x", "top": None, "backup": None}
+    c, _w = card(hist=h)
+    p = pick(c, 5, sc.MONDAY, "Marcus")
+    assert p.as_of == "2026-11-16T09:00:00-08:00" and p.move["add"] == "Xi Free"       # his first run with advice
+    t = pick(c, 5, sc.MONDAY, "Tyler")
+    assert t.as_of == "2026-11-16T00:05:00-08:00"                                      # the others' frozen row stands
+    h[3]["managers"]["Marcus"] = {"error": "ValueError: x", "top": None, "backup": None}
+    c, _w = card(hist=h)
+    assert not [p for p in c.picks if p.key[:3] == (5, sc.MONDAY, "Marcus")]
 
 
 def test_the_page_strings_and_the_text_rule():

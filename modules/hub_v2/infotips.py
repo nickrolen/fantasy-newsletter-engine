@@ -416,7 +416,8 @@ TIPS["advice_scorecard"] = ("Scorecard",
                             "Each week's Advice pick as it stood when the window opened (Monday) and when the chat "
                             "window opened. Followed: he made that add and drop. Points: the added player's real "
                             "points in games he'd have started on this roster, minus the dropped player's, over the "
-                            "weeks Advice priced. Pred: what Advice predicted. Every pick: all of them, followed or not.")
+                            "weeks Advice priced. Pred: what Advice predicted. Followed picks: finished ones, "
+                            "or the points so far until one is. Every pick: finished only, followed or not.")
 # V3 (12-11): Advice's Trade ideas card (modules/trade_ideas.py, hub_v2/ideas_card.py)
 TIPS["trade_ideas"] = ("Trade ideas",
                        "Trades the engine found that help both teams on at least one line: a week's win %, title "

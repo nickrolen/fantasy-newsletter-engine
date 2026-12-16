@@ -14,7 +14,8 @@
 //               run.yml -> apply_entry.py apply --gm -> gm_moves.apply_injury: the same path and checks as a phone
 //               issue). The callback (/move_applied) is "applied" or "refused" ("Not saved: <the reason>").
 //   CANCEL      /move_cancel (his own row, while the card waits). The engine reads it back the next night
-//               (GET /injury_drafts) and doesn't draft him again until his Yahoo tag changes.
+//               (GET /injury_drafts); AF1: a cancel only clears the card, and his news is still checked again on
+//               the engine's schedule -- a new card comes only when the news differs from this one.
 //   EXPIRY      the card's valid_until (the engine's injury_drafts.valid_days, at most DRAFT_MAX_DAYS): moveSweep
 //               expires it; the engine redrafts only if something changed.
 //   HIS GM      draftsText() lists the open drafts in HIS manager block (never cached, never another manager's), so his

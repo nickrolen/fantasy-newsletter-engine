@@ -437,7 +437,7 @@ def test_the_run_log_records_the_holds_seconds(monkeypatch, tmp_path):
     def fake_build(base, now, data=None):
         return types.SimpleNamespace(), hz, {"week_first_day": S.day(1, 0).isoformat()}
 
-    def fake_advise(inp, settings, weighting, max_steps=None, timings=None):
+    def fake_advise(inp, settings, weighting, max_steps=None, timings=None, errors=None):
         timings["Nick"] = {"steps": [2.5], "total": 0.1, "activation": 1.2, "hold": 0.4}
         return {}
 

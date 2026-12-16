@@ -92,6 +92,8 @@ VS_TEXT = {"same": "Same top move as Balanced",
 HIDDEN_TEXT = "No matchup in these weeks."
 GOALS_PENDING_TEXT = "Priced in the next nightly run (12:01 AM)."
 HOLD_TEXT = "Balanced keeps a returner in IL this week, which blocks every move."
+# the whole run's failure (view "error") or, AF1 (12-16), one team's (its Balanced pane's line)
+FAILED_TEXT = "Advice could not be updated. The last pick is not shown: it may no longer stand."
 # Nick, 11-30: after the window closes, the hub (the closing run's) reuses the
 # 4 PM pricing until the nightly; its Monday moves can't be made any more
 CLOSED_TEXT = "This week’s window closed. New advice after tonight’s 12:01 AM run."
@@ -131,7 +133,8 @@ def il_lines(x: dict) -> list:
     fu = x.get("followup_drop")
     if fu:
         who = x.get("to_il") or x.get("add")
-        out.append(f"{fu} dropped when {who} returns")
+        out.append(f"{fu} dropped when {who} returns" if fu != who else        # AF1: for another returner
+                   f"{fu} dropped from IL at the next window")
     return out
 
 
@@ -169,7 +172,8 @@ def early_line(d: dict) -> str:
     add), dropping Pascal Siakam." """
     s = f"activate {d['player']} now (no add)"
     if d.get("drops"):
-        s += ", dropping " + " and ".join(d["drops"])
+        il = set(d.get("il_drops") or ())                # AF1: a returner the plan drops for him
+        s += ", dropping " + " and ".join(f"{n} from IL" if n in il else n for n in d["drops"])
     return s + "."
 
 
@@ -494,6 +498,13 @@ class Builder:
                 "priced": (e.get("team_status") or {}).get("priced_for")}
         view = {"m": m, "head": head, "grid": self.base(m), "chips": [], "panes": {}, "moves": {},
                 "default": "balanced", "team": self.team_of.get(m, m)}
+        if e.get("error"):
+            # AF1: his advice failed this run: his page says so (his grid still shows), the others' stand
+            view["chips"] = [{"key": "balanced", "chip": "Balanced"}]
+            view["panes"]["balanced"] = {
+                "key": "balanced", "title": "Best moves (Balanced)", "sub": "", "vs": "", "rows": [],
+                "stop": FAILED_TEXT, "asof": "", "adds": "", "near": True, "pre": "", "packs": None}
+            return view
         picker = [x for x in (g.get("goals") or []) if x.get("public")] if (g and not g.get("error")) else []
         picker = [x for x in picker if not x.get("claim")]       # (an AG3a claim chip from before MN1)
         if not picker or picker[0]["key"] != "balanced":
@@ -506,7 +517,9 @@ class Builder:
         kept = (e.get("il_choice") or {}).get("choice") == "keep"       # H55: in IL, moves still open
         earlier0 = []
         if act and not held and not kept:
-            earlier0.append({"activate": list(act.get("back") or []), "drop": None})
+            # AF1: a returner the same step drops is never on the active roster (advice_v2.step_stays)
+            gone = set(act.get("drops") or [])
+            earlier0.append({"activate": [n for n in act.get("back") or [] if n not in gone], "drop": None})
             earlier0 += [{"drop": n} for n in act.get("drops") or []]
         for x in chips:
             if self.closed:
@@ -779,7 +792,7 @@ def build(latest: Optional[dict], ctx: dict, order: list, team_of: dict, key_of,
         return view
     view["foot"] = updated_short(latest.get("updated_text"))        # HC1 K13
     if latest.get("error"):
-        view["error"] = "Advice could not be updated. The last pick is not shown: it may no longer stand."
+        view["error"] = FAILED_TEXT
         return view
     if latest.get("season_over"):
         view["empty"] = latest["season_over"]

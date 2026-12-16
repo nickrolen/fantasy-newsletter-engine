@@ -14,7 +14,8 @@ The engine spots the player, Claude reads the news, Nick saves.
 WHO (the engine's rule, every night after the tags and the NBA report; Nick, 12-08 answers 1, 2, 4):
   THE POOL: every rostered player, and the free agents a stash row could show -- projected FPPG at or
   above live_refresh.o_nudge.free_agent_min_projected_fppg, the O-past-3-games nudge's own threshold
-  (modules/o_nudge.config: one definition of "the top free agents" for injury entries).
+  (modules/o_nudge.config: one definition of "the top free agents" for injury entries); and (AF1) every free agent
+  with an injury entry, whatever his projection: an entry is checked as long as it stands.
   A NEW ENTRY: a player in the pool with NO injury entry, and either
     - Yahoo's tag O or OFS (the raw tag in tonight's tag record), except an O that TO1 holds as
       unconfirmed (an overnight O after a late scratch: modules/unconfirmed_o), or
@@ -27,22 +28,39 @@ WHO (the engine's rule, every night after the tags and the NBA report; Nick, 12-
     - "tag-plays": Yahoo has him healthy or P while his entry keeps him out today (or, for an
       out-for-season entry, any tag but O or OFS);
     - "due": his return date is within injury_drafts.due_days of today (or has passed) and Yahoo
-      still has him O or OFS.
-  NOT DRAFTED:
-    - a player whose last draft's card is open (on the Worker: waiting, or being saved);
-    - a player whose last draft Nick CANCELLED, until his Yahoo tag differs from the tag at that draft;
-    - a player whose last draft ended any other way (expired, saved, refused, nothing to change, no
-      date in the news) until his SIGNATURE changes: (new or update, which trigger, his raw tag, the
-      report's status, his entry's return date). So a draft is redrafted only when something changed;
-    - a rest: a report Out whose reason isn't an injury (Rest, G League, Personal, ...) is no trigger.
-  THE CAP: injury_drafts.per_night a night, rostered before free agents, newest tag first (the start of
-  his current unbroken tag streak in the tag records), then the name.
+      still has him O or OFS;
+    - "recheck-entry" (AF1): his return date is further off than that and he is still out (Yahoo's O or
+      OFS, or the report's injury Out): his news is looked at again on a schedule (below).
+  NOT A CANDIDATE: a rest (a report Out whose reason isn't an injury: Rest, G League, Personal, ...).
+
+WHEN HE IS CHECKED AGAIN (AF1, 12-16: check_due. Nick, 12-15: "make sure that this change makes that system
+foolproof"; Jalen Johnson's 10-14 days news came the day after his cancelled "no date" card, and nothing looked
+again). A card's state -- open, cancelled, expired, ignored, not sent -- never stops a re-check:
+    - the FIRST TIME: never checked in this absence (an episode: no other Yahoo tag since);
+    - CHANGED: something the engine tracks is new in it (his SIGNATURE: new or update, the trigger, his tag, the
+      report, his entry's return date): at once;
+    - NO DATE yet (the last check found no timeline, no source for one, or an unreadable answer): after
+      recheck_no_date_days league days;
+    - A DATE not saved (a new player): after recheck_dated_days;
+    - AN ENTRY: after recheck_entry_days, counted from the last check or the entry's own last change; and at
+      once when its return date has passed since the last check;
+    - A RE-EVALUATION (the last check was "reeval"): on the first league day after the window's end
+      (reeval_end), whatever the schedule says.
+  Only a saved entry ends the first three (the entry's own schedule starts), or him no longer being a
+  candidate. 0 turns a schedule off. Nobody is held back silently: every one is in "blocked_list", the run's
+  line ("held back: ...") and the record's "last_run", with his reason or the day he is due.
+  NO NAGGING (news_key, is_news): a check whose news is what he last saw -- the same return date, or the same
+  "no date", or the date his entry already has -- sends no card: the draft is recorded with status "same", and
+  its day starts the next interval.
+  THE ORDER: the first-time checks, then the re-checks; rostered before free agents in each; then newest tag
+  first (the re-checks: the longest unchecked first, so a full night never starves one), then the name.
+  THE CAP: injury_drafts.per_night model calls a night; the rest are named and wait for the next one.
 
 THE DRAFT (one call per player, on the newsletter's key and workspace: modules/auto_newsletter_api's
 Conversation, so the usage log data/newsletter_usage.jsonl and the newsletter's monthly cap apply; plus
 this step's own share, injury_drafts.monthly_cap_usd, counted from the same log's "injury draft" rows).
 The model searches (web_search, max_uses injury_drafts.web_search_max_uses) and answers ONE JSON object:
-    {"injury", "return": {"kind": date|range|season|unknown, "date", "low", "high", "unit", "from",
+    {"injury", "return": {"kind": date|range|season|reeval|unknown, "date", "low", "high", "unit", "from",
      "source", "quote"}, "reason", "sources": [{"n", "title", "outlet", "date", "url"}], "confidence"}
 THE ACCURACY RULES (check_answer):
   - a source counts only if its URL is one the search returned in this call (the API's own results);
@@ -53,6 +71,10 @@ THE ACCURACY RULES (check_answer):
   - the MODEL NEVER COMPUTES A DATE from a duration: a range comes back as {low, high, unit, from} and
     the ENGINE makes the date: `from` + the LATER end ("2 to 3 weeks" from 12-05 = 12-26), marked
     "estimate" in the entry's notes and on the card; "at least N" uses N, marked "at least";
+  - "reeval" (AF1 Part 4, Nick 12-16): a source gives only when he is RE-EVALUATED ("re-evaluated in 10-14
+    days"). The engine's return date is the window's later end (or the stated day; kept as "reeval_end") plus
+    injury_drafts.reeval_buffer_days ("a week AFTER the window ends, so we are erring on the conservative
+    side"), marked "re-eval". A stated return date always beats it;
   - the quote is cut to QUOTE_WORDS words.
 THE LINE (entry_line), in the phone grammar (modules/phone_entries):
     new, a date or range   Injury: <player> <injury>, back MM/DD
@@ -61,6 +83,8 @@ THE LINE (entry_line), in the phone grammar (modules/phone_entries):
   An update whose news date equals his entry's is "unchanged" (no card); an update with no date is
   "no date" (no card); an update to "out for season" is a card that can't be saved (no phone form turns
   a dated entry into a season one: remove it and add it).
+  A saved update moves the date only (the phone grammar's set-return carries no notes): "re-eval" and "est." are
+  then on the card, not in the entry's notes.
   Then PRE-CHECKED by overrides.py's own functions (precheck: scripts/apply_entry.injury_change, the same
   path a phone issue and the Save take; it writes nothing): a line that fails shows the reason and can't
   be saved.
@@ -88,7 +112,9 @@ below the stash threshold are added to the pool for it (facts(also=...)) -- but 
 flag's card (no separate draft card for him). Cards that need no call (inert, rest, keep) are outside the cap: the
 cap (per_night) counts model calls only. With no key, the calls are skipped and the flag cards still go. The push
 also renews the open flag cards (renew: their valid_until) and closes the cards whose flag closed (closed).
-THE RECORD gains "flag_cards" (every flag card, its key, its flag's key, its choices, its state on the Worker,
+A flag "Keep it as is" quieted keeps its player in the pool, so his re-checks go on (AF1); news of a new date is
+then an ordinary drafted card.
+THE RECORD gains "last_run" (AF1: the night's counts and who was held back, and why), "flag_cards" (every flag card, its key, its flag's key, its choices, its state on the Worker,
 which choice was saved) and "acks" (each "Keep it as is" saved: record_ack, from gm_moves.apply_injury).
 """
 
@@ -112,13 +138,15 @@ INJURY_CHARS = 48
 REASON_CHARS = 300
 MAX_SOURCES = 5
 LINE_CHARS = 256                          # a phone entry's limit (a GitHub issue title)
-KINDS = ("date", "range", "season", "unknown")
+KINDS = ("date", "range", "season", "reeval", "unknown")
 OUT_TAGS = ("O", "OFS")
 PLAYS_STATUSES = ("Available", "Probable")
 INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
 REQUIRED = ("mode", "per_night", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
-            "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days")
+            "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days",
+            "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days")
+EPISODE_GAP_DAYS = 7                      # a player Yahoo doesn't have O: checks further apart are two absences
 ID1_FORMS = ("add", "season", "set-return")                       # a drafted entry (ID1)
 CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry")   # a flag card's choices (ID2)
 
@@ -158,7 +186,8 @@ def config(cfg: dict = None) -> dict:
         raise InjuryDraftsConfigError(f"injury_drafts.effort must be one of {EFFORTS}, not {out['effort']!r}")
     for k, lo, hi in (("per_night", 1, 20), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
                       ("web_search_max_uses", 1, 10), ("step_budget_s", 30, 840), ("keep_days", 7, 365),
-                      ("recheck_no_date_days", 0, 14)):
+                      ("recheck_no_date_days", 0, 14), ("recheck_dated_days", 0, 30), ("recheck_entry_days", 0, 30),
+                      ("reeval_buffer_days", 0, 60)):
         v = out[k]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise InjuryDraftsConfigError(f"injury_drafts.{k} must be an integer {lo}-{hi}, not {v!r}")
@@ -211,7 +240,8 @@ def write_record(base, rec: dict, now: datetime, keep_days: int) -> None:
     cards = [c for c in rec.get("flag_cards") or [] if is_open(c, now)
              or datetime.fromisoformat(c["drafted_at"]) >= cut]
     atomic_write_json(Path(base) / RECORD_REL, {"schema": SCHEMA, "drafts": keep, "flag_cards": cards,
-                                                "acks": list(rec.get("acks") or [])})
+                                                "acks": list(rec.get("acks") or []),
+                                                **({"last_run": rec["last_run"]} if rec.get("last_run") else {})})
 
 
 def record_ack(base, key: str, code: str, at: datetime) -> dict:
@@ -236,11 +266,13 @@ def _fold(name) -> str:
     return f(str(name))
 
 
-def latest_by_player(rec: dict) -> dict:
-    """{folded name: his newest draft}."""
+def checks_by_player(rec: dict) -> dict:
+    """{folded name: [his drafts that got an answer, oldest first]}: a failed call or a refused one (the cap) is
+    no check -- nothing came back, so he is tried again the next night (AF1)."""
     out = {}
     for d in sorted(rec["drafts"], key=lambda d: d["drafted_at"]):
-        out[_fold(d["player"])] = d
+        if d.get("status") not in ("failed", "cap"):
+            out.setdefault(_fold(d["player"]), []).append(d)
     return out
 
 
@@ -278,20 +310,48 @@ def _date(text) -> Optional[date]:
         return None
 
 
-def tag_since(records: list, name: str, tag: str) -> Optional[str]:
-    """The league day of the earliest record of his unbroken streak of `tag` ending with the latest record
-    (o_nudge.o_since's rule, for any tag), or None."""
+def tag_index(records: list) -> list:
+    """[(taken_at, league_day, the rostered tags, the free agents')], newest first, the tags as PlayerIndexes: built
+    once a night (AF1: tag_since rebuilt them for every player, 22 s on 12-16's records)."""
     from .data_loader import PlayerIndex
-    start = None
+    out = []
     for r in sorted(records, key=lambda r: r["taken_at"], reverse=True):
         t = r.get("tags") or {}
-        got = PlayerIndex(dict(t.get("rostered") or {})).get(name)
-        if got is None:
-            got = PlayerIndex(dict(t.get("free_agents") or {})).get(name)
+        out.append((r["taken_at"], r["league_day"], PlayerIndex(dict(t.get("rostered") or {})),
+                    PlayerIndex(dict(t.get("free_agents") or {}))))
+    return out
+
+
+def _tag_in(ros, fas, name: str):
+    got = ros.get(name)
+    return fas.get(name) if got is None else got
+
+
+def tag_since(index: list, name: str, tag: str) -> Optional[str]:
+    """The league day of the earliest record of his unbroken streak of `tag` ending with the latest record
+    (o_nudge.o_since's rule, for any tag), or None. index: tag_index's."""
+    start = None
+    for _at, day, ros, fas in index:
+        got = _tag_in(ros, fas, name)
         if got is None or _tag(got) != tag:
             break
-        start = r["league_day"]
+        start = day
     return start
+
+
+def episode_start(index: list, name: str, tag: str) -> Optional[str]:
+    """AF1: when his absence as Yahoo has it now began: the taken_at of the first record after the latest one with
+    ANOTHER tag (a record that doesn't list him says nothing), or None when no record has another. His drafts
+    from before it are another absence's. index: tag_index's."""
+    start = None
+    for at, _day, ros, fas in index:
+        got = _tag_in(ros, fas, name)
+        if got is None:
+            continue
+        if _tag(got) != tag:
+            return start
+        start = at
+    return None
 
 
 def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg_full: dict = None,
@@ -344,7 +404,8 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
         row_ = pl.get(p) if p else None
         fppg = float(row_["projectedFPPG"]) if row_ is not None and row_.get("projectedFPPG") == row_.get(
             "projectedFPPG") else None
-        if scope == "free agent" and (fppg is None or fppg < fa_min) and also_x.get(name) is None:
+        if scope == "free agent" and (fppg is None or fppg < fa_min) and also_x.get(name) is None \
+                and entries.get(name) is None:
             return
         nt = notes.get(name) or {}
         pool[name] = {"player": name, "scope": scope, "owner": owner.get(name) if scope == "rostered" else None,
@@ -359,8 +420,10 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
     for n, tg in raw_fa.items():
         if n not in pool:
             add(n, tg, "free agent")
+    index = tag_index(records)
     for n, v in pool.items():
-        v["since"] = tag_since(records, n, v["tag"]) or row["league_day"]
+        v["since"] = tag_since(index, n, v["tag"]) or row["league_day"]
+        v["episode"] = episode_start(index, n, v["tag"]) if v["tag"] in OUT_TAGS or v["report"] else None
     return {"today": today, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
             "report_ok": rep is not None, "raw_rostered": list(raw_r),
             "raw_free_agents": list(raw_fa) if "free_agents" in t else None}
@@ -427,6 +490,9 @@ def trigger_of(c: dict, today: date, due_days: int):
     if c["tag"] in OUT_TAGS and (rd - today).days <= due_days:
         what = "passed" if rd < today else "is due"
         return "update", "due", f"his entry's return {_md(rd)} {what} and Yahoo still has him {c['tag']}"
+    if (rd - today).days > due_days and (c["tag"] in OUT_TAGS or _report_first(c, ("Out",), injury_only=True)):
+        return "update", "recheck-entry", (f"his entry has him back {_md(rd)}: the news is checked again while "
+                                           "he's out")                       # AF1 (check_due says which night)
     return None
 
 
@@ -437,53 +503,148 @@ def signature(c: dict, kind: str, code: str) -> dict:
             "entry_return": e.get("return_date") if c["entry"] is not None else None}
 
 
-def no_date_due(last: dict, now: datetime, recheck_days: int) -> bool:
-    """Nick 12-14 (Franz Wagner: a "no return date" card on 12-13, the 7-10 days news later that day, no
-    card 12-14): a draft whose news had NO timeline (checked.kind "unknown") is asked again once
-    recheck_no_date_days league days have passed since it was drafted, even if nothing the engine tracks
-    changed and even while that card is still open (a newer draft supersedes it on the Worker). 0: never."""
-    if not recheck_days or (last.get("checked") or {}).get("kind") != "unknown":
-        return False
-    at = datetime.fromisoformat(last["drafted_at"])
-    return (now.date() - at.astimezone(now.tzinfo).date()).days >= recheck_days
+def _sig_key(s: Optional[dict]) -> dict:
+    """A signature as "changed" compares it: the report listing a player Out whom Yahoo already has O says nothing
+    new (its games come and go from night to night); any other status does."""
+    s = dict(s or {})
+    if s.get("report") == "Out" and s.get("tag") in OUT_TAGS:
+        s["report"] = None
+    return s
 
 
-def blocked_by(last: Optional[dict], c: dict, sig: dict, now: datetime, recheck_days: int = 0) -> Optional[str]:
-    """Why his newest draft keeps him from a new one tonight, or None."""
-    if last is None:
+def _league_day(text, now: datetime) -> Optional[date]:
+    """The league day of an ISO time (a record's, an entry's updated_at), or None."""
+    try:
+        at = datetime.fromisoformat(str(text))
+    except (TypeError, ValueError):
         return None
-    st = last.get("worker_state")
-    if st != "cancelled" and st != "confirmed" and no_date_due(last, now, recheck_days):
-        return None                                      # no date last time: look again (Nick 12-14)
-    live = datetime.fromisoformat(last["valid_until"]) > now if last.get("valid_until") else False
-    if last.get("status") == "card" and (st in OPEN_STATES or (st is None and last.get("pushed") and live)):
-        return "his card is open"
-    if last.get("status") == "card" and not last.get("pushed") and live:
-        return "his card waits to be sent" if last.get("signature") == sig else None
-    if st == "cancelled":
-        return "you cancelled his last draft (until his tag changes)" if last.get("tag") == c["tag"] else None
-    if last.get("status") in ("failed", "cap"):
-        return None                                      # nothing came back: try again
-    return "nothing changed since his last draft" if last.get("signature") == sig else None
+    return (at.astimezone(now.tzinfo) if at.tzinfo is not None else at).date()
+
+
+def no_timeline(d: dict) -> bool:
+    """Whether a check found nothing to date him by: no timeline in the news, none with a source, or an answer
+    that couldn't be read."""
+    ck = d.get("checked") or {}
+    return not ck or ck.get("kind") == "unknown" or bool(ck.get("no_source"))
+
+
+def news_key(ck: Optional[dict]) -> Optional[tuple]:
+    """What a check's news says, as no-nagging compares it (AF1 rule 4: "a different return date or kind", never
+    the text): ("season",), ("date", ISO) for any dated kind, None for no timeline."""
+    ck = ck or {}
+    if ck.get("no_source"):
+        return None
+    if ck.get("kind") == "season":
+        return ("season",)
+    return ("date", ck["date"]) if ck.get("date") else None
+
+
+def _kind(d: dict) -> Optional[str]:
+    return d.get("kind") or (d.get("signature") or {}).get("kind")
+
+
+def context(c: dict, kind: str, hist: list, now: datetime) -> list:
+    """His earlier checks about the same question, oldest first: a new player's in this absence (episode_start;
+    without Yahoo's O, no gap over EPISODE_GAP_DAYS), an update's about the entry's return date as it stands."""
+    if kind == "update":
+        want = str((c["entry"] or {}).get("return_date") or "")[:10]
+        return [d for d in hist if _kind(d) == "update"
+                and str((d.get("signature") or {}).get("entry_return") or "")[:10] == want]
+    ep = datetime.fromisoformat(c["episode"]) if c.get("episode") else None
+    out = [d for d in hist if _kind(d) == "new" and (ep is None or datetime.fromisoformat(d["drafted_at"]) >= ep)]
+    if c["tag"] not in OUT_TAGS and out \
+            and (now.date() - _league_day(out[-1]["drafted_at"], now)).days > EPISODE_GAP_DAYS:
+        return []
+    return out
+
+
+def check_due(c: dict, kind: str, code: str, sig: dict, hist: list, cfg: dict, now: datetime) -> dict:
+    """Is he checked tonight? (AF1: the docstring's WHEN HE IS CHECKED AGAIN; the one rule.) {"due", "first" (a
+    first-time check), "rule" ("first" | "changed" | "no-date" | "dated" | "entry" | "passed" | "reeval"),
+    "last" (the league day of his last check, or None), "on" (the day he is due, or None: never), "why" (the
+    words for a player held back), "context"}. hist: checks_by_player's, his."""
+    today = now.date()
+    ctx = context(c, kind, hist, now)
+    out = {"due": True, "first": True, "rule": "first", "last": None, "on": today, "why": None, "context": ctx}
+    if code == "recheck-entry":
+        # the entry's own schedule: from the last news check of any kind, or the entry's last change
+        last = hist[-1] if hist else None
+        days, rule = cfg["recheck_entry_days"], "entry"
+        seen = [x for x in (_league_day(last["drafted_at"], now) if last else None,
+                            _league_day((c["entry"] or {}).get("updated_at"), now)) if x is not None]
+        base = max(seen) if seen else None
+        checked = _league_day(last["drafted_at"], now) if last else None
+    else:
+        if not ctx:
+            return out
+        if _sig_key(sig) not in [_sig_key(d.get("signature")) for d in ctx]:
+            return {**out, "first": False, "rule": "changed", "last": _league_day(ctx[-1]["drafted_at"], now)}
+        last = ctx[-1]
+        base = checked = _league_day(last["drafted_at"], now)
+        days, rule = ((cfg["recheck_no_date_days"], "no-date") if no_timeline(last) else
+                      (cfg["recheck_entry_days"], "entry") if kind == "update" else
+                      (cfg["recheck_dated_days"], "dated"))
+    on = None if not days else today if base is None else base + timedelta(days=days)
+    end = _date(((last or {}).get("checked") or {}).get("reeval_end"))
+    if end is not None and checked <= end and (on is None or end + timedelta(days=1) < on):
+        on, rule = end + timedelta(days=1), "reeval"     # the window's end: look again, whatever the schedule
+    rd = _date((c["entry"] or {}).get("return_date")) if kind == "update" else None
+    if rd is not None and rd < today and checked is not None and checked <= rd:
+        on, rule = today, "passed"                       # his return came and went since the last check
+    due = on is not None and on <= today
+    why = None
+    if not due:
+        st, card = (last or {}).get("worker_state"), (last or {}).get("status") == "card"
+        live = bool((last or {}).get("valid_until")) and datetime.fromisoformat(last["valid_until"]) > now
+        head = ("his card is being saved; " if st == "confirmed" else
+                "his card waits to be sent; " if card and not last.get("pushed") and live and not last.get("folded")
+                else "his card is open; " if card and live and st in (None, "checked") and last.get("pushed") else "")
+        why = head + (f"re-check due {_md(on)}" if on is not None else "re-checks are off in the config")
+    return {"due": due, "first": False, "rule": rule, "last": checked, "on": on, "why": why, "context": ctx}
+
+
+def last_seen(ctx: list) -> Optional[dict]:
+    """The last of these checks he was shown: a card that reached his GM, or news folded into a flag's card."""
+    return next((d for d in reversed(ctx) if d.get("folded") or (d.get("status") == "card" and d.get("pushed"))), None)
+
+
+def is_news(c: dict, ck: dict) -> bool:
+    """AF1 rule 4: whether tonight's answer is news to him: only a date or a kind other than what he last saw, and
+    (an update) other than his entry's. A question he has seen no card about: a new player's answer is news
+    whatever it says (the "no date yet" card too), an update's when it has a date. The first check of an update
+    keeps ID1's own words for no change ("unchanged", "no-date": no card either way)."""
+    k, seen = news_key(ck), last_seen(c.get("context") or [])
+    first = not c.get("context") and c.get("trigger") != "recheck-entry"
+    if c["kind"] == "update" and k == ("date", str(c["entry"].get("return_date") or "")[:10]):
+        return first
+    if seen is not None:
+        return k is not None and news_key(seen.get("checked")) != k
+    return k is not None or c["kind"] == "new" or first
 
 
 def candidates(fx: dict, rec: dict, cfg: dict, now: datetime) -> tuple:
-    """([candidate], [(player, why blocked)]), candidates in order: rostered before free agents, newest
-    tag streak first, then the name. Not capped here (run() takes per_night)."""
-    last = latest_by_player(rec)
+    """([candidate], [(player, why held back)]), candidates in the docstring's order. Not capped here (run()
+    takes per_night and names the rest)."""
+    hist = checks_by_player(rec)
     out, blocked = [], []
     for name, c in fx["pool"].items():
         t = trigger_of(c, fx["today"], cfg["due_days"])
         if t is None:
+            if c["entry"] is None and c["tag"] in OUT_TAGS:            # nobody out is passed over in silence
+                blocked.append((name, "you ruled he plays" if c["plays"] else
+                                "his O isn't confirmed yet (a late scratch)"))
             continue
         kind, code, why = t
         sig = signature(c, kind, code)
-        b = blocked_by(last.get(_fold(name)), c, sig, now, cfg["recheck_no_date_days"])
-        if b:
-            blocked.append((name, b))
+        due = check_due(c, kind, code, sig, hist.get(_fold(name)) or [], cfg, now)
+        if not due["due"]:
+            blocked.append((name, due["why"]))
             continue
-        out.append({**c, "kind": kind, "trigger": code, "why": why, "signature": sig})
-    out.sort(key=lambda c: (c["scope"] != "rostered", -date.fromisoformat(c["since"]).toordinal(), c["player"]))
+        out.append({**c, "kind": kind, "trigger": code, "why": why, "signature": sig, "first": due["first"],
+                    "rule": due["rule"], "last_check": due["last"], "context": due["context"]})
+    out.sort(key=lambda c: (not c["first"], c["scope"] != "rostered",
+                            0 if c["first"] else (c["last_check"] or date.min).toordinal(),
+                            -date.fromisoformat(c["since"]).toordinal(), c["player"]))
     return out, sorted(blocked)
 
 
@@ -497,14 +658,20 @@ SYSTEM = ("You check NBA injury news for the commissioner of a small fantasy bas
 
 RULES = """Rules:
 1. Use only what your search results say. Every source you list must be a page your search returned; number them 1, 2, ...
-2. return.kind:
-   - "date": a source states a specific return date or game. Give "date" as YYYY-MM-DD.
-   - "range": a source states a duration ("two to three weeks", "at least a month"). Give "low" and "high" as numbers
-     (high null for "at least"), "unit" ("days" or "weeks") and "from" (YYYY-MM-DD: the date the source counts from, usually
-     its own date or the injury's). Do NOT turn a duration into a date yourself.
+2. return.kind: the first of these that a source gives, from the newest reporting:
+   - "date": a source states a specific return date, or the game he returns in or is probable for. Give "date" as
+     YYYY-MM-DD. A stated return date always beats a re-evaluation, whether it is sooner or later.
+   - "range": a source states how long he will be out ("two to three weeks", "at least a month"). Give "low" and "high" as
+     numbers (high null for "at least"; both the same for a single figure), "unit" ("days" or "weeks") and "from"
+     (YYYY-MM-DD: the date the source counts from, usually its own date or the injury's).
+     Do NOT turn a duration into a date yourself.
    - "season": a source says he is out for the rest of the season.
-   - "unknown": no timeline in the sources ("day-to-day", "no timetable"). A re-evaluation date is NOT a return date: answer
-     unknown and say so in the reason.
+   - "reeval": a source says only when he will be re-evaluated, re-examined or next checked ("will be re-evaluated in 10-14
+     days", "re-evaluated Dec. 24", "his next check is in two weeks"). Give the window as a range's "low", "high", "unit" and
+     "from", or the stated day as "date". It is NOT a return date: do not add time to it or turn it into one; say in the
+     reason that it is a re-evaluation.
+   - "unknown": only when no source gives any timeline at all: "day-to-day", "no timetable" or "out indefinitely", with no
+     date, duration or re-evaluation anywhere.
 3. return.source: the number of the source the timeline comes from; return.quote: its exact words giving the timeline (at most
    25 words). Both empty for "unknown".
 4. Prefer the newest reporting. When sources disagree, follow the newest team announcement or national reporter and say so in
@@ -513,7 +680,7 @@ RULES = """Rules:
 6. reason: one short sentence for the commissioner. confidence: "high", "medium" or "low".
 
 The JSON object:
-{"injury": "...", "return": {"kind": "date|range|season|unknown", "date": null, "low": null, "high": null, "unit": null,
+{"injury": "...", "return": {"kind": "date|range|season|reeval|unknown", "date": null, "low": null, "high": null, "unit": null,
  "from": null, "source": null, "quote": ""}, "reason": "...", "sources": [{"n": 1, "title": "...", "outlet": "...",
  "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium"}"""
 
@@ -586,10 +753,12 @@ def _num(v):
     return v
 
 
-def check_answer(ans: dict, searched: dict, today: date) -> dict:
+def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None) -> dict:
     """The model's answer, checked (the accuracy rules in the docstring). Returns {"injury", "kind",
-    "date" (ISO or None: the ENGINE's), "estimate" ("estimate" | "at least" | None), "basis", "quote",
-    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool}."""
+    "date" (ISO or None: the ENGINE's), "estimate" ("estimate" | "at least" | "re-eval" | None), "basis", "quote",
+    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool}; a "reeval" also has
+    "reeval_end" (ISO: the window's later end) and "buffer_days" (reeval_buffer_days, the config's: required for
+    one, never defaulted)."""
     problems = []
     srcs, by_n = [], {}
     for s in (ans.get("sources") or [])[:MAX_SOURCES * 2]:
@@ -638,20 +807,47 @@ def check_answer(ans: dict, searched: dict, today: date) -> dict:
             return out
         out["date"], out["basis"] = d.isoformat(), f"back {_md(d)}"
         return out
-    low, high = _num(ret.get("low")), _num(ret.get("high")) if ret.get("high") is not None else None
-    unit, frm = ret.get("unit"), _date(ret.get("from"))
-    if low is None or unit not in ("days", "weeks") or frm is None or (ret.get("high") is not None and high is None) \
-            or (high is not None and high < low) or frm > today or frm < today - timedelta(days=60):
-        out["no_source"] = True
-        problems.append("its range isn't low/high/unit/from as asked (from within the last 60 days)")
+    frm = _date(ret.get("from"))
+    stated = _date(ret.get("date")) if kind == "reeval" and _num(ret.get("low")) is None else None
+    if stated is not None:                               # "re-evaluated Dec. 24": the window's end is the day
+        d, rng = stated, f"{_md(stated)}"
+        if stated < today - timedelta(days=60):
+            out["no_source"] = True
+            problems.append(f"its re-evaluation day {stated.isoformat()} is more than 60 days ago")
+            return out
+    else:
+        low, high = _num(ret.get("low")), _num(ret.get("high")) if ret.get("high") is not None else None
+        unit = ret.get("unit")
+        if low is None or unit not in ("days", "weeks") or frm is None or (ret.get("high") is not None and high is None) \
+                or (high is not None and high < low) or frm > today or frm < today - timedelta(days=60):
+            out["no_source"] = True
+            problems.append("its range isn't low/high/unit/from as asked (from within the last 60 days)")
+            return out
+        k = 7 if unit == "weeks" else 1
+        end = high if high is not None else low
+        d = frm + timedelta(days=int(-(-float(end) * k // 1)))   # the LATER end, whole days, rounded up
+        n = (f"{_n(low)}" if high == low else f"{_n(low)}-{_n(high)}" if high is not None else f"at least {_n(low)}")
+        rng = f"{n} {unit[:-1] if n == '1' else unit} from {_md(frm)}"
+    if kind == "reeval":
+        if reeval_buffer_days is None:
+            raise InjuryDraftsConfigError("injury_drafts.reeval_buffer_days is required to date a re-evaluation "
+                                          "(AF1; never defaulted)")
+        back = d + timedelta(days=int(reeval_buffer_days))
+        out.update(date=back.isoformat(), estimate="re-eval", basis=rng, reeval_end=d.isoformat(),
+                   buffer_days=int(reeval_buffer_days))
         return out
-    k = 7 if unit == "weeks" else 1
-    end = high if high is not None else low
-    d = frm + timedelta(days=int(-(-float(end) * k // 1)))       # the LATER end, whole days, rounded up
-    rng = f"{_n(low)}-{_n(high)} {unit}" if high is not None else f"at least {_n(low)} {unit}"
-    out.update(date=d.isoformat(), estimate="estimate" if high is not None else "at least",
-               basis=f"{rng} from {_md(frm)}")
+    out.update(date=d.isoformat(), estimate="at least" if high is None else "estimate", basis=rng)
     return out
+
+
+def mark_text(ck: dict, *, notes: bool = False) -> str:
+    """How an engine-made date was made: "estimate: 2-3 weeks from 12-05", "at least: ...", "re-eval 10-14 days from
+    12-14, + 7 days"; notes: the entry's own short form ("est. ...", no commas: the phone grammar's separator)."""
+    if ck["estimate"] == "re-eval":
+        b = int(ck["buffer_days"])
+        plus = f"{' ' if notes else ', '}+ {b} day{'' if b == 1 else 's'}" if b else ""
+        return f"re-eval {ck['basis']}{plus}"
+    return f"est. {ck['basis']}" if notes else f"{ck['estimate']}: {ck['basis']}"
 
 
 def _n(v) -> str:
@@ -675,14 +871,14 @@ def entry_line(c: dict, ck: dict, today: date) -> tuple:
         notes = f" {ck['injury']}" if ck["injury"] else ""
         return "card", f"Injury: {c['player']}{notes}, out for season", None, "Out for the season"
     d = date.fromisoformat(ck["date"])
-    rt = f"Back {d:%a} {_md(d)}" + (f" ({ck['estimate']}: {ck['basis']})" if ck["estimate"] else "")
+    rt = f"Back {d:%a} {_md(d)}" + (f" ({mark_text(ck)})" if ck["estimate"] else "")
     if c["kind"] == "update":
-        if c["entry"].get("return_date") == ck["date"]:
+        if str(c["entry"].get("return_date") or "")[:10] == ck["date"]:
             return "unchanged", None, None, rt
         return "card", f"Injury: {name} back {d.month:02d}/{d.day:02d}", None, rt
     bits = [ck["injury"]] if ck["injury"] else []
     if ck["estimate"]:
-        bits.append(f"(est. {ck['basis']})")            # "(est. 2-3 weeks from 12-05)", "(est. at least 4 weeks ...)"
+        bits.append(f"({mark_text(ck, notes=True)})")   # "(est. 2-3 weeks from 12-05)", "(re-eval 10-14 days ...)"
     notes = (" " + " ".join(bits)) if bits else ""
     line = f"Injury: {c['player']}{notes}, back {d.month:02d}/{d.day:02d}"
     if len(line) > LINE_CHARS:
@@ -810,7 +1006,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     from . import auto_newsletter_api as ana, flag_cards as fc, open_flags as of
     base = Path(base)
     cfg = config(cfg_full)
-    out = {"candidates": 0, "blocked": 0, "drafted": 0, "cards": 0, "usd": 0.0, "notes": [], "drafts": [],
+    out = {"candidates": 0, "blocked": 0, "drafted": 0, "cards": 0, "usd": 0.0, "notes": [], "drafts": [], "same": 0,
            "flags": {"open": 0, "new": 0, "renewed": 0, "closed": 0}}
     if cfg["mode"] == "off" and not dry_run:
         out["detail"] = "off (injury_drafts.mode)"
@@ -831,26 +1027,35 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             out["notes"].append(f"{changed} card state(s) read back")
     # ID2: the open flags (the hub's list); a passed return date's player is in the pool for his news check
     block = blob = None
-    issues = []
+    issues, passed = [], []
     if cfg["flag_cards"] == "on":
         try:
             block = of.latest_block(base)
             blob = json.loads((base / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))
             issues = of.open_now(block, blob, now.date(), rec.get("acks") or [])
+            # AF1: a kept flag's player stays in the pool too, so "Keep it as is" never ends his re-checks
+            passed = [i["player"] for i in of.open_now(block, blob, now.date(), [])
+                      if of.kind_of(i) == "return-passed"]
         except Exception as e:                           # noqa: BLE001 -- the flags never stop the drafts
             out["notes"].append(f"the flags couldn't be read ({type(e).__name__}: {e}): no flag cards tonight")
             block = blob = None
-            issues = []
+            issues, passed = [], []
     flagged = {_fold(i["player"]) for i in issues if of.kind_of(i) == "return-passed"}
-    fx = facts(base, now, records=records, report=report, cfg_full=cfg_full,
-               also=[i["player"] for i in issues if of.kind_of(i) == "return-passed"])
+    fx = facts(base, now, records=records, report=report, cfg_full=cfg_full, also=passed)
     if not fx["report_ok"]:
         out["notes"].append("no NBA report read: tags only")
     cands, blocked = candidates(fx, rec, cfg, now)
-    out["candidates"], out["blocked"] = len(cands), len(blocked)
-    out["candidate_list"] = [{"player": c["player"], "scope": c["scope"], "kind": c["kind"], "trigger": c["trigger"]}
-                             for c in cands]
-    out["blocked_list"] = [{"player": n, "why": w} for n, w in blocked]
+    out["candidates"] = len(cands)
+    out["candidate_list"] = [{"player": c["player"], "scope": c["scope"], "kind": c["kind"], "trigger": c["trigger"],
+                              "rule": c["rule"]} for c in cands]
+
+    def hold(more=()):
+        """The held-back list, everyone with his reason (AF1 rule 6): the rules', then tonight's leftovers."""
+        rows = list(blocked) + [(c["player"], w) for c, w in more]
+        out["blocked"], out["blocked_list"] = len(rows), [{"player": n, "why": w} for n, w in rows]
+        return ("; held back: " + ", ".join(f"{n} ({w})" for n, w in rows)) if rows else ""
+    over = f"over tonight's limit of {cfg['per_night']}: next in line"
+    held_text = hold([(c, over) for c in cands[cfg["per_night"]:]])
     review_days = None
 
     def card_precheck(line):
@@ -875,20 +1080,24 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             out["flag_list"] = [{"player": c["player"], "kind": c["flag_kind"],
                                  "choices": [x.get("line") or "keep" for x in c["choices"]],
                                  "news": (c.get("news") or {}).get("status")} for c in fl["new"]]
-        out["detail"] = (f"dry run: {len(cands)} candidate(s), {len(blocked)} held back; "
+        out["detail"] = (f"dry run: {len(cands)} candidate(s), {out['blocked']} held back; "
                          + "; ".join(f"{c['player']} ({c['kind']}: {c['trigger']})" for c in cands[:cfg["per_night"]])
-                         + (f"; flag cards: {out['flags']['open']} open, {out['flags']['new']} new" if fl else ""))
+                         + (f"; flag cards: {out['flags']['open']} open, {out['flags']['new']} new" if fl else "")
+                         + held_text)
         return out
     from .data_loader import COMMISSIONER
     if not COMMISSIONER:
         raise InjuryDraftsConfigError("the league config names no commissioner: the drafts have no reader")
     to_push = [d for d in rec["drafts"] if d.get("status") == "card" and not d.get("pushed") and not d.get("folded")
+               and not d.get("superseded")
                and _fold(d["player"]) not in flagged and datetime.fromisoformat(d["valid_until"]) > now]
-    key = None
+    unsent = list(to_push)
+    key, done, answered, stopped = None, set(), set(), None
     try:
         key = ana.read_key(env)                          # read here so every message is redacted with it
     except ana.ApiError as e:
         out["notes"].append(f"no news calls: {e}")
+        stopped = "no news calls tonight (no key)"
     if key is not None and cands:
         api = api_config(cfg, cfg_full)
         log = ana.UsageLog(base / ana.USAGE_REL)
@@ -899,13 +1108,14 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             if clock() - t0 > cfg["step_budget_s"]:
                 out["notes"].append(f"stopped at the step's budget ({cfg['step_budget_s']} s): the rest wait for "
                                     "tomorrow")
+                stopped = "the step's time ran out: next in line"
                 break
             at = now
             d = {"key": draft_key(c["player"], c["signature"], at), "player": c["player"], "scope": c["scope"],
                  "owner": c.get("owner"), "kind": c["kind"], "trigger": c["trigger"], "why": c["why"],
                  "signature": c["signature"], "tag": c["tag"], "drafted_at": at.isoformat(timespec="seconds"),
                  "valid_until": (at + timedelta(days=cfg["valid_days"])).isoformat(timespec="seconds"),
-                 "run_id": run_id, "line": None, "why_not": None, "pushed": False, "usd": 0.0}
+                 "run_id": run_id, "line": None, "why_not": None, "pushed": False, "usd": 0.0, "rule": c["rule"]}
             try:
                 text, searched, usd = ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now,
                                               run_id=run_id, week=week, cap=cfg["monthly_cap_usd"], key=key)
@@ -913,24 +1123,41 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 d.update(status="cap", error=str(e))
                 out["notes"].append(f"stopped: {e}")
                 rec["drafts"].append(d)
+                stopped = "the spending cap: tried again the next night"
                 break
+            # from here the call was made (or failed): he isn't left over tonight
             except ana.ApiError as e:
+                done.add(c["player"])
                 d.update(status="failed", error=ana.redact(str(e), key))
                 out["notes"].append(f"{c['player']}: the call failed ({d['error']})")
                 rec["drafts"].append(d)
                 continue
+            done.add(c["player"])
             d["usd"] = usd
             out["usd"] = round(out["usd"] + usd, 6)
             out["drafted"] += 1
             try:
-                ck = check_answer(parse_json(text), searched, fx["today"])
+                ck = check_answer(parse_json(text), searched, fx["today"], reeval_buffer_days=cfg["reeval_buffer_days"])
             except (ValueError, json.JSONDecodeError) as e:
                 d.update(status="bad-answer", error=f"the answer couldn't be read ({e})")
                 rec["drafts"].append(d)
                 out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})
                 continue
             d["checked"] = ck
+            answered.add(_fold(c["player"]))
+            folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
+            if folded:                                   # AF1: the card he has already says this
+                prev = fc.news_for(rec, c["player"], (c["entry"] or {}).get("return_date"))
+                quiet = prev is not None and news_key(prev.get("checked")) == news_key(ck)
+            else:
+                quiet = not is_news(c, ck)
             status, line, why_not, rt = entry_line(c, ck, fx["today"])
+            if quiet:                                    # AF1 rule 4: recorded, no card; the next interval starts
+                d.update(status="same", return_text=rt)
+                rec["drafts"].append(d)
+                out["same"] += 1
+                out["drafts"].append({"player": c["player"], "status": "same", "saveable": False})
+                continue
             d.update(status=status, return_text=rt)
             if line:
                 refusal = precheck(base, line, now)
@@ -938,7 +1165,6 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                     d["refused_line"] = line             # the record keeps what failed; the card can't save it
                     why_not, line = f"Not saveable: {refusal}", None
             d.update(line=line, why_not=why_not)
-            folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
             if folded:
                 d["folded"] = True
             rec["drafts"].append(d)
@@ -946,6 +1172,13 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                                   "saveable": bool(line)})
             if status == "card" and not folded:
                 to_push.append(d)
+    # AF1: an older card that never reached his GM gives way to tonight's answer about the same player
+    for d in [d for d in unsent if d in to_push]:
+        if _fold(d["player"]) in answered:
+            d["superseded"] = True
+            to_push.remove(d)
+    held_text = hold([(c, over if i >= cfg["per_night"] else stopped or "not reached tonight")
+                      for i, c in enumerate(cands) if c["player"] not in done])
     fl = {"new": [], "renew": [], "closed": [], "notes": [], "open": 0}
     if block is not None:
         fl = flag_plan(rec)
@@ -969,13 +1202,16 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 out["notes"].append(f"{ans['superseded']} older card(s) superseded")
         except WorkerUnavailable as e:
             out["notes"].append(f"the cards weren't sent ({e}): the next run sends them")
+    rec["last_run"] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "candidates": len(cands),
+                       "drafted": out["drafted"], "same": out["same"], "usd": out["usd"], "held_back": out["blocked_list"]}
     write_record(base, rec, now, cfg["keep_days"])
     saved = sum(1 for x in out["drafts"] if x["saveable"])
     f = out["flags"]
-    out["detail"] = (f"{len(cands)} candidate(s), {len(blocked)} held back; {out['drafted']} drafted "
+    out["detail"] = (f"{len(cands)} candidate(s), {out['blocked']} held back; {out['drafted']} drafted "
                      f"(${out['usd']:.2f}), {out['cards']} card(s) sent, {saved} saveable"
                      + (": " + ", ".join(f"{x['player']} ({x['status']})" for x in out["drafts"]) if out["drafts"] else "")
                      + (f"; flag cards: {f['open']} open, {f['new']} new, {f['renewed']} renewed, {f['closed']} closed"
                         if cfg["flag_cards"] == "on" else "")
+                     + held_text
                      + ("; " + "; ".join(out["notes"]) if out["notes"] else ""))
     return out

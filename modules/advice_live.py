@@ -159,6 +159,15 @@ THE OUTPUTS (state, config/STATE_MANIFEST.json):
                                 nightly row is "published": true
 write() is the one writer of both (a source test pins it).
 
+ONE MANAGER'S FAILURE IS HIS ALONE (AF1, 12-16: two nights of Garrett's step
+blanked all four pages). Balanced is made per manager (advice_v2.advise_all's
+errors); a manager whose advice cannot be made gets failed_entry: no move, the
+"could not be updated" line and his "error"; "failed" ({manager: error}) and
+"failed_traceback" name him in both outputs, the run's block carries "failed",
+and the summary prints "ADVICE FAILED for <manager>: ...". His goals are not
+priced. What is everyone's (the inputs, the plan build), or every manager
+failing, still fails the step:
+
 A FAILURE NEVER STOPS THE RUN: advice is not a price and prices nothing; a
 failed step must not keep the hub from publishing. It is loud instead: the
 error is written to both outputs (the hub's view, when on, says the advice
@@ -797,6 +806,8 @@ def followup_text(m: dict, horizon: dict) -> str:
         return ""
     w2 = horizon["weeks"][1]
     who = m.get("to_il") or m["add"]                     # AR3: a stash's IL player is his add
+    if m["followup_drop"] == who:                        # AF1: the plan drops him there for another returner
+        return f"Then, in week {w2}'s window: drop {who} from IL."
     if m.get("followup_standin"):
         return (f"Then, in week {w2}'s window: when {who} returns, drop the replacement-level "
                 f"pickup the plan assumes by then ({m['followup_drop']}).")
@@ -818,8 +829,12 @@ def step_text(step: dict) -> str:
     activate him and drop X. It costs no add." A returner activated before
     his return date (a mid-week returner the plan activates early, 44b s.4)
     is named with the day (44c): "Haliburton is back Saturday 11-21, for
-    week 5: activate him and drop X." """
-    back, drops = list(step["back"]), list(step["drops"])
+    week 5: activate him and drop X." A returner the same step drops (AF1) is
+    never "activated" in the text: "Knueppel is back Friday 12-25, for week 9:
+    activate him, drop Dosunmu and drop VanVleet from IL." """
+    from .advice_v2 import step_il_drops, step_stays
+    il_drops = list(step_il_drops(step))
+    back, drops = list(step_stays(step)), [n for n in step["drops"] if n not in il_drops]
     early = {n: step["returns"][n] for n in back if n in step["returns"]}
     one = len(back) == 1
     s = f"{_and(back)} {'is' if one else 'are'} back"
@@ -830,8 +845,17 @@ def step_text(step: dict) -> str:
         if early:
             s += " (" + ", ".join(f"{n} from {_day(d)}" for n, d in early.items()) + ")"
     s += f": activate {'him' if one else 'them'}"
-    s += f" and drop {_and(drops)}" if drops else " (there is room: nobody goes)"
+    if il_drops:
+        s += (f", drop {_and(drops)}" if drops else "") + f" and drop {_and(il_drops)} from IL"
+    else:
+        s += f" and drop {_and(drops)}" if drops else " (there is room: nobody goes)"
     return s + ("" if s.endswith(".") else ".") + " It costs no add."
+
+
+def drops_text(drops, il) -> str:
+    """"X and Y", a drop who is one of `il` (a returner held in IL until that
+    window, AF1) named with his slot: "X and Y from IL"."""
+    return _and([f"{n} from IL" if n in set(il) else n for n in drops])
 
 
 FIRST_TEXT = "Needed before any add: while a healthy player sits in IL, you can't make moves."
@@ -1216,7 +1240,7 @@ def hold_why(h: dict, horizon: dict) -> str:
     nxt = f"week {h['next_week']}\u2019s window ({_md(date.fromisoformat(h['next_day']))})"
     who = "he comes" if len(h["back"]) == 1 else "they come"
     if h["next_drops"]:
-        return s + f" At {nxt} {who} back and the plan drops {_and(h['next_drops'])}."
+        return s + f" At {nxt} {who} back and the plan drops {drops_text(h['next_drops'], h['back'])}."
     return s + f" At {nxt} {who} back, with room: nobody goes."
 
 
@@ -1299,7 +1323,7 @@ def keep_why(k: dict, horizon: dict) -> str:
     nxt = f"week {k['next_week']}\u2019s window ({_md(date.fromisoformat(k['next_day']))})"
     who = "he comes" if len(k["back"]) == 1 else "they come"
     if k.get("next_drops"):
-        return s + f" At {nxt} {who} back and the plan drops {_and(k['next_drops'])}."
+        return s + f" At {nxt} {who} back and the plan drops {drops_text(k['next_drops'], k['back'])}."
     return s + f" At {nxt} {who} back, with room: nobody goes."
 
 
@@ -1350,7 +1374,7 @@ def early_text(x: dict) -> str:
     """'Activate Paolo Banchero now (no add), dropping Pascal Siakam.'"""
     s = f"Activate {x['player']} now (no add)"
     if x.get("drops"):
-        s += f", dropping {_and(x['drops'])}"
+        s += f", dropping {drops_text(x['drops'], x.get('il_drops') or ())}"
     return s + "."
 
 
@@ -1370,7 +1394,8 @@ def early_dict(ep, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool)
          "dT_rs": round(ep.dT_rs, 6), "dT_po": round(ep.dT_po, 6), "dpts_later": round(ep.dpts_later, 3),
          "flat": False, "title_odds": None if t is None else round(t, 6),
          "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
-         "score": round(float(ep.score), 6), "recommended": bool(ep.recommended)}
+         "score": round(float(ep.score), 6), "recommended": bool(ep.recommended),
+         **({"il_drops": list(ep.il_drops)} if getattr(ep, "il_drops", ()) else {})}      # AF1
     bare = numbers_text(d, horizon, opponents, show_title=False)
     full = numbers_text(d, horizon, opponents, show_title=show_title)
     d["text"] = early_text(d)
@@ -1414,7 +1439,10 @@ def step_dict(step) -> Optional[dict]:
         # the advised window is the plan's first: no stand-in exists before it
         raise AdviceInputError(f"the activation step drops a plan stand-in {step['standins']}: the advised "
                                "window must be the plan's first")
+    from .advice_v2 import step_il_drops
+    il_drops = list(step_il_drops(step))                  # AF1: the key only when a returner is dropped
     return {"week": int(step["week"]), "back": list(step["back"]), "drops": list(step["drops"]),
+            **({"il_drops": il_drops} if il_drops else {}),
             "returns": dict(step["returns"]), "text": step_text(step)}
 
 
@@ -1436,7 +1464,10 @@ def _clock(dt: datetime) -> str:
 
 
 def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetime, inputs, hz, meta: dict,
-                   advice: dict, weighting: str, settings, seconds: dict) -> dict:
+                   advice: dict, weighting: str, settings, seconds: dict, errors: Optional[dict] = None) -> dict:
+    """advice_latest.json. errors (AF1): {manager: exception} from advise_all; a
+    manager whose entry cannot be made is added to it. Each gets failed_entry,
+    and "failed" / "failed_traceback" name them. None: any failure raises."""
     from . import injured_drop
     cfg = inputs.drop_config or injured_drop.from_rules()
     horizon = {"kind": hz.kind, "label": hz.label(), "weeks": list(hz.weeks),
@@ -1444,7 +1475,8 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
                "closes": hz.closes.isoformat(timespec="minutes")}
     show = show_title_odds()
     mans = {}
-    for m, a in sorted(advice.items()):
+
+    def one(m, a) -> dict:
         st = inputs.managers[m]
         opps = {str(w): st.opponents.get(w) for w in hz.weeks if w is not None}
         pl = a.plan
@@ -1543,13 +1575,51 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
                           else "No move beats standing pat")
             e["v2_empty"] = no_adds if st.adds_left <= 0 else EMPTY_V2[
                 "bar" if a.rec.note.startswith("nothing clears") else "pat"]
-        mans[m] = e
+        return e
+    for m, a in sorted(advice.items()):
+        try:
+            mans[m] = one(m, a)
+        except Exception as ex:                  # noqa: BLE001 -- AF1: his entry alone, when the caller records it
+            if errors is None:
+                raise
+            errors[m] = ex
+    if errors:
+        if not mans:
+            raise errors[sorted(errors)[0]]      # nobody's entry could be made: the step's failure
+        for m in errors:
+            mans[m] = failed_entry(inputs, hz, m, errors[m])
+        mans = {m: mans[m] for m in sorted(mans)}
     return {"schema": SCHEMA, "run_id": run_id, "mode": mode, "cause": cause,
             "cause_text": cause_text(mode, cause), "as_of": now.isoformat(timespec="seconds"),
             "updated_text": f"Updated {_clock(now)} after {cause_text(mode, cause)}.",
             "league_day": now.date().isoformat(), "horizon": horizon, "weighting": weighting,
             "settings": dict(settings.__dict__), "inputs": meta, "seconds": seconds,
-            "show_title_odds": show, "managers": mans, "error": None}
+            "show_title_odds": show, "managers": mans, "error": None,
+            **({"failed": {m: err_text(errors[m]) for m in sorted(errors)},
+                "failed_traceback": {m: traceback.format_exception(type(errors[m]), errors[m],
+                                                                   errors[m].__traceback__)[-6:]
+                                     for m in sorted(errors)}} if errors else {})}
+
+
+# AF1: a manager whose advice failed this run (the hub's line for him; Market > Advice adds that the
+# last pick is not shown: hub_v2/advice_page.FAILED_TEXT)
+MANAGER_FAILED = "Advice could not be updated."
+
+
+def err_text(e) -> str:
+    return f"{type(e).__name__}: {e}"
+
+
+def failed_entry(inputs, hz, m: str, e) -> dict:
+    """AF1: the entry of a manager whose advice failed: every key a reader of
+    "managers" reads, with no move, and "error"."""
+    st = inputs.managers[m]
+    return {"error": err_text(e), "adds_left": st.adds_left,
+            "opponents": {str(w): st.opponents.get(w) for w in hz.weeks if w is not None},
+            "also_wanted_by": [], "team_status": status_dict((getattr(inputs, "team_status", None) or {}).get(m)),
+            "activation": None, "move": None, "backup": None, "note": MANAGER_FAILED, "bar": None,
+            "plan": [], "plan_total": None, "plan_stop": None, "hold": None, "il_choice": None, "keep": None,
+            "early": [], "empty": MANAGER_FAILED, "v2_empty": MANAGER_FAILED}
 
 
 def _world_first_day(inputs):
@@ -1678,6 +1748,8 @@ def history_row(payload: dict, *, published: bool) -> dict:
                              "also_wanted_by": e["also_wanted_by"], "note": e["note"],
                              "activation": _hist_activation(e.get("activation")),
                              "top": _hist_move(e["move"]), "backup": _hist_move(e["backup"]),
+                             # AF1: his advice failed this run (the scorecard then reads his next run)
+                             **({"error": e["error"]} if e.get("error") else {}),
                              # H53: the plan, each step's own predicted gains (V4 scores step 2+)
                              "plan": [{**_hist_move(d), "step": d["step"], "also_wanted_by": d["also_wanted_by"]}
                                       for d in e.get("plan") or []],
@@ -2019,7 +2091,8 @@ def grid_goals(goal) -> bool:
     return True
 
 
-def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None) -> dict:
+def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None,
+                  failed=()) -> dict:
     """advice_latest.json's "goals" (Part C.1): the picker's goals, and per manager
     each goal's plan, vs_balanced, target gain / SE / bar, cost and texts.
     MN1 (Nick, 12-10): every goal ranks the moves made NOW (this horizon, this
@@ -2031,7 +2104,9 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     move's first week is the same and the manager's adds left are what they
     were priced on, else marks them pending. One goal failing for one manager
     is recorded on that entry; anything failing here raises to run_step, which
-    records it (ADVICE GOALS FAILED) and publishes Balanced as ever (C.7)."""
+    records it (ADVICE GOALS FAILED) and publishes Balanced as ever (C.7).
+    failed (AF1): the managers whose Balanced failed this run: no goals for
+    them ({}), and Balanced's entry says so; the run names them already."""
     from . import advice_goals as ag
     from .data_loader import MANAGERS, load_all_data
     cfg = inputs.drop_config
@@ -2054,11 +2129,21 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     md = lambda p: _move_dict(p, 0.0, inputs, hz, cfg)
     n_opt = options_n()
     pk_rules = ag.PackageRules.from_config()              # AR4: "adds to use"
+    failed = set(failed)
+    if failed:
+        # price_all goes over every manager: a failed one's goals are tried without a Balanced plan
+        # (each failure is recorded on its goal there) and left out below
+        from types import SimpleNamespace
+        advice = {**{m: a for m, a in advice.items() if m not in failed},
+                  **{m: SimpleNamespace(plan=None, rec=None) for m in failed}}
     res = ag.price_all(inputs, advice, priced, settings, opp, ties, rules, md, max_steps=plan_steps_max(),
                        grid=grid, options_n=n_opt, grid_goals=grid_goals, packages=pk_rules)
     # AR1: Balanced's options and its steps' grid weeks (the same pricing as the goals')
     bal = {}
     for m in sorted(inputs.managers):
+        if m in failed:
+            bal[m] = {"error": MANAGER_FAILED, "options": [], "steps": [], "closest": None}
+            continue
         tv = {w: float(ties.get((m, w), 0.5)) for w in opp[m]}
         try:
             bal[m] = ag.balanced_entry(inputs, m, advice[m], grid, n_opt, settings, dict(opp[m]), tv, md)
@@ -2083,7 +2168,7 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     for m in sorted(inputs.managers):
         mans[m] = {}
         for g in goals:
-            if g.key == "balanced":
+            if g.key == "balanced" or m in failed:
                 continue
             if g in priced:
                 e = dict(res[m][g.key])
@@ -2200,6 +2285,9 @@ def summary_lines(payload: dict) -> list:
         sn = ((st or {}).get("texts") or {}).get("numbers")           # 4c3: the step, priced
         head = f"ADVICE {m} ({hz['label']}): " + (f"Step: {st['text']}" + (f" ({sn})" if sn else "")
                                                   + " Then: " if st else "")
+        if e.get("error"):                       # AF1: his alone
+            out.append(f"ADVICE FAILED for {m}: {e['error'].splitlines()[0]}")
+            continue
         if e["move"] is None:
             out.append(head + f"{e.get('empty', 'no move')}")
             continue
@@ -2225,7 +2313,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
              settings=None, echo=print) -> dict:
     """Build, advise, write. Returns {"block": the run record's "advice"
     block, "detail": the step's line, "lines": the run summary's lines}. Any
-    error is recorded (both outputs, the block) and the run goes on."""
+    error is recorded (both outputs, the block) and the run goes on. AF1: one
+    manager's error is his entry's alone ("failed"), and the others publish."""
     from . import advice_v2 as av
     settings = settings or av.Settings()
     t0 = time.perf_counter()
@@ -2241,8 +2330,9 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
         else:
             t1 = time.perf_counter()
             timings = {}
+            errors = {}                                    # AF1: {manager: his failure}
             advice = av.advise_all(inp, settings, av.RECOMMENDED, max_steps=plan_steps_max(),
-                                   timings=timings)
+                                   timings=timings, errors=errors)
             seconds["engine"] = round(time.perf_counter() - t1, 2)
             # Nick, 11-18 (H53): each step's pricing seconds per manager, in the run log
             seconds["steps"] = {m: v["steps"] for m, v in timings.items()}
@@ -2256,7 +2346,7 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
             seconds["early"] = {m: v.get("early") for m, v in timings.items() if v.get("early") is not None}
             payload = latest_payload(run_id=run_id, mode=mode, cause=cause, now=now, inputs=inp, hz=hz,
                                      meta=meta, advice=advice, weighting=av.RECOMMENDED.name,
-                                     settings=settings, seconds=seconds)
+                                     settings=settings, seconds=seconds, errors=errors)
             published = is_published(mode, now, hz, date.fromisoformat(meta["week_first_day"]))
             # Advice goals (Part C.7): SOFT. Balanced above is final; a failure here is recorded
             # ("ADVICE GOALS FAILED") and never changes it, the outputs or the run's outcome.
@@ -2265,7 +2355,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
             try:
                 if goals_on():
                     goals = goals_payload(base_path, now, mode=mode, inputs=inp, hz=hz, advice=advice,
-                                          settings=settings, data=data)
+                                          settings=settings, data=data, **({"failed": sorted(errors)} if errors
+                                                                           else {}))
             except Exception as ge:              # noqa: BLE001 -- soft: Balanced publishes as ever
                 goals = {"as_of": now.isoformat(timespec="seconds"), "mode": mode, "error":
                          f"{type(ge).__name__}: {ge}", "goals": [], "managers": {}}
@@ -2289,6 +2380,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
     block = {"error": payload["error"], "published": published, "seconds": seconds,
              "horizon": (payload.get("horizon") or {}).get("label"),
              "top": {m: (e["move"] or {}).get("describe") for m, e in payload["managers"].items()}}
+    if payload.get("failed"):                              # AF1: named in the run's block, never only on his page
+        block["failed"] = dict(payload["failed"])
     if gb is not None:
         block["goals"] = gb
     if payload["error"]:
@@ -2304,7 +2397,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
                         for m, v in (seconds.get("steps") or {}).items() if any(v) or m in act_s)
         detail = (f"{payload['horizon']['label']}, weeks {payload['horizon']['weeks']}, "
                   f"{seconds.get('total')} s" + (f" (each step's pricing, s: {per})" if per else "") + ": "
-                  + "; ".join(f"{m} {(e['move'] or {}).get('describe') or e.get('empty')}"
+                  + "; ".join(f"{m} " + (f"FAILED (recorded; the others publish): {e['error']}" if e.get("error")
+                                         else str((e["move"] or {}).get("describe") or e.get("empty")))
                               for m, e in payload["managers"].items()))
     return {"block": block, "detail": detail, "lines": lines, "payload": payload}
 
@@ -2351,7 +2445,7 @@ def hub_view(latest: dict, power_rows: list) -> dict:
                 if (st.get("texts") or {}).get("numbers"):
                     # 4c3: the activation's "+x% vs Opp" line, only when priced (an older file: no key)
                     card["step_numbers"] = st["texts"]["numbers"]
-                card["players"]["step"] = list(st["back"]) + list(st["drops"])
+                card["players"]["step"] = list(dict.fromkeys(list(st["back"]) + list(st["drops"])))
             if e["move"] is None:
                 card["empty"] = e.get("empty") or "No move beats standing pat"
             else:

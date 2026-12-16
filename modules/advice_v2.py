@@ -261,7 +261,13 @@ own (who comes back, who the one rule drops; it costs no add) and is shown
 BEFORE the pick. The pick is a move from the roster AFTER the step: the
 returners are active and never a pick's drop, the step's drops are gone, and
 the step is encoded with the move (known_for(step=...)) so the plan prices
-the pick on exactly that roster. So the pick cannot drop the player just
+the pick on exactly that roster. A STEP MAY DROP ITS OWN RETURNER (AF1,
+12-16: Garrett, VanVleet and Knueppel): the plan activates one returner at
+the window, then activates a mid-week returner early and drops the first one
+for him. He is dropped straight from his IL slot and is on no roster after
+the step: active = (active - drops) + (back - drops), IL = IL - back
+(step_stays, step_il_drops, after_step: the one reading of a step). So the
+pick cannot drop the player just
 activated, and the step cannot drop the player the pick adds. A Monday
 move is before the window's close, where the plan's start week is an OPEN
 window (44b s.2, roster_plan.window_open): its activation is shown there too.
@@ -860,8 +866,8 @@ def known_for(move: "Move", window: int, followup: Optional[str] = None,
     if step:
         if int(step["week"]) != int(window):
             raise ValueError(f"the activation step is week {step['week']}'s, the move's window {window}")
-        e["drop"].extend(step["drops"])
-        e["il_activate"].extend(step["back"])
+        e["drop"].extend(step["drops"])              # AF1: a returner among them goes from his IL slot
+        e["il_activate"].extend(step_stays(step))
     if move.to_il:
         e["il_place"].append(move.to_il)
     if move.drop:
@@ -1078,7 +1084,8 @@ def activation_step(inputs: MondayInputs, manager: str) -> Optional[dict]:
     {"week", "back": [returners], "drops": [who the one rule drops],
     "standins": [drops that are plan stand-ins], "returns": {returner: his
     return date (ISO), for each activated before it, i.e. a mid-week returner
-    the plan activates early (44c: the step text names the day)}} -- or None when the plan
+    the plan activates early (44c: the step text names the day)}} -- a drop
+    may be one of "back" (AF1: step_il_drops) -- or None when the plan
     activates nobody of his there. The window is the horizon's first week:
     a chat move's next Monday, or a Monday move's own window, open until its
     close (44b s.2). A return needs no injury entry: the plan's own
@@ -1098,7 +1105,10 @@ def activation_step(inputs: MondayInputs, manager: str) -> Optional[dict]:
     st = inputs.managers[manager]
     back, drops = list(v["activated"]), list(v.get("activation_drops") or [])
     stand = PlanSpec.standins(P0)
-    if any(n not in st.il for n in back) or any(n not in st.active and n not in stand for n in drops):
+    # AF1: a drop is an active player, a plan stand-in, or a returner this step activates (the plan
+    # drops him for a mid-week returner it activates at the same window): he goes from his IL slot
+    if any(n not in st.il for n in back) or any(n not in st.active and n not in stand and n not in back
+                                               for n in drops):
         raise ValueError(f"{manager}: the plan's week-{w1} activation ({back}, dropping {drops}) is not on "
                          f"the roster advice reads (active {sorted(st.active)}, IL {sorted(st.il)}): the "
                          "plan and the ledger's view disagree")
@@ -1125,15 +1135,28 @@ def window_day(plan: "PlanSpec", week: int) -> date:
     raise KeyError(f"the roster plan has no window for week {week}")
 
 
+def step_stays(step: Optional[dict]) -> tuple:
+    """The step's returners who are on the active roster after it: "back"
+    without the ones the same step drops (AF1)."""
+    return () if not step else tuple(n for n in step["back"] if n not in step["drops"])
+
+
+def step_il_drops(step: Optional[dict]) -> tuple:
+    """The step's returners the same step drops (AF1): straight from IL."""
+    return () if not step else tuple(n for n in step["drops"] if n in step["back"])
+
+
 def after_step(st: ManagerState, step: Optional[dict]) -> tuple:
     """(active, IL, returners): the manager's roster after the activation
-    step -- what the pick is a move from."""
+    step -- what the pick is a move from. Active: (active - drops) + (back -
+    drops); IL: IL - back; the returners: those who stay (AF1: a returner the
+    step drops is on no roster)."""
     if not step:
         return tuple(st.active), tuple(st.il), ()
-    back = tuple(step["back"])
+    back = step_stays(step)
     active = tuple(n for n in st.active if n not in step["drops"]) + tuple(n for n in back
                                                                           if n not in st.active)
-    return active, tuple(n for n in st.il if n not in back), back
+    return active, tuple(n for n in st.il if n not in step["back"]), back
 
 
 def _mv_ctx(inputs: MondayInputs, weeks: Sequence[int], sims: int, seed: int):
@@ -1704,7 +1727,10 @@ def followup_drop(inputs: MondayInputs, manager: str, move: Move, settings: Sett
 
 
 def _followup(inputs: MondayInputs, manager: str, move: Move) -> tuple:
-    """(the follow-up drop or None, whether he is a plan stand-in)."""
+    """(the follow-up drop or None, whether he is a plan stand-in). AF1: the
+    follow-up can be the IL'd player himself (the plan activates him at the
+    next window with room, then drops him there for a mid-week returner): he
+    goes from his IL slot, and the texts say so."""
     ip = il_player(move)
     if not ip or inputs.horizon[1] is None:
         return None, False
@@ -1968,8 +1994,8 @@ def apply_step(inputs: MondayInputs, manager: str, p: Priced, *, first: bool) ->
     def moved(active, il, *, later):
         act, ilst = list(active), list(il)
         if later and step:
-            act = [n for n in act if n not in step["drops"]] + [n for n in step["back"] if n not in act]
-            ilst = [n for n in ilst if n not in step["back"]]
+            act = [n for n in act if n not in step["drops"]] + [n for n in back if n not in act]
+            ilst = [n for n in ilst if n not in step["back"]]       # AF1: back is step_stays, after_step's
         if mo.to_il:
             act.remove(mo.to_il)
             ilst.append(mo.to_il)
@@ -2248,7 +2274,7 @@ class EarlyPriced:
     player: str
     week: int
     return_date: Optional[str]
-    drops: tuple                   # whom the one rule drops for him now
+    drops: tuple                   # whom the one rule drops for him now (not the step's own drops: AF1)
     score: float
     recommended: bool
     dwp: tuple
@@ -2263,6 +2289,7 @@ class EarlyPriced:
     dT_po: float = 0.0
     dpts_later_by_week: tuple = ()
     standins: tuple = ()
+    il_drops: tuple = ()           # AF1: drops who are returners the plan activates at this window
 
     def title_odds(self, config, regular_season: bool):
         return Priced.title_odds(self, config, regular_season)
@@ -2289,18 +2316,21 @@ def price_early(inputs: MondayInputs, manager: str, settings: Settings,
     if not kept:
         return ()
     b = _price_base(inputs, manager, settings)
+    v0 = (_plan(inputs).get(w1) or {}).get(manager) or {}       # AF1: the step's own drops go either way
+    step_drops = set(v0.get("activation_drops") or ())
     out = []
     for n in kept:
         P = _plan(inputs, early_known(inputs, manager, n))
         v = P[w1][manager]
         if n not in (v.get("activated") or []):
             raise ValueError(f"{manager}: the early activation of {n} did not activate him at week {w1}")
-        drops = tuple(d for d in (v.get("activation_drops") or ()))
+        drops = tuple(d for d in (v.get("activation_drops") or ()) if d not in step_drops)
         r = _measure(inputs, manager, settings, b, P)
         rd = roster_plan._return_date(inputs.plan.args["players"].get(n))
         x = EarlyPriced(n, w1, None if rd is None else rd.isoformat(), drops, 0.0, False, r["dwp"], b["wp_base"],
                         r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"], r["dpts_later"], b["lbar"],
-                        r["dT_rs"], r["dT_po"], r["by_week"], tuple(d for d in drops if d in PlanSpec.standins(P)))
+                        r["dT_rs"], r["dT_po"], r["by_week"], tuple(d for d in drops if d in PlanSpec.standins(P)),
+                        tuple(d for d in drops if d in (v.get("activated") or ())))
         sc = option_key(weighting, x)[0]
         out.append(replace(x, score=sc, recommended=sc > settings.hold_bar))
     return tuple(out)
@@ -2507,7 +2537,8 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
 
 def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
                weighting: Weighting = RECOMMENDED, recs: Optional[dict] = None,
-               max_steps: Optional[int] = None, timings: Optional[dict] = None) -> dict:
+               max_steps: Optional[int] = None, timings: Optional[dict] = None,
+               errors: Optional[dict] = None) -> dict:
     """{manager: Advice}: every manager's plan (H53; step 1 is his top move),
     then the contest (decision 4). "Also wanted by", for every step's add:
     another manager whose PLAN adds the same player, in any step. The backup
@@ -2517,19 +2548,42 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
     backup, and its adds are nobody's ("also wanted by" reads the chosen
     plans). timings: a dict filled with {manager: {"steps": [seconds of step
     1's pricing, step 2's, ...], "total": seconds of the direct total,
-    "activation", "hold": seconds of option B's pricing}} (the run log)."""
+    "activation", "hold": seconds of option B's pricing}} (the run log).
+    errors (AF1, 12-16): a dict, filled with {manager: the exception} for a
+    manager whose advice cannot be made -- the others' is made without him
+    (he is in no result, and his adds are nobody's). What is everyone's still
+    raises: the plan build, or every manager failing. None: any failure
+    raises (every caller but the run's step)."""
     import time as _time
     t = {}
+    if errors is not None:
+        _plan(inputs)                                  # the plan is everyone's: its failure is the step's
+    asked = sorted(recs or inputs.managers)
+
+    def soft(m, e):
+        if errors is None:
+            raise e
+        errors[m] = e
+        if all(x in errors for x in asked):
+            raise errors[asked[0]]                     # nobody's advice could be made: the step's failure
     if not recs:
         recs = {}
         for m in sorted(inputs.managers):
             t0 = _time.perf_counter()
-            recs[m] = recommend(inputs, m, settings, weighting)
+            try:
+                recs[m] = recommend(inputs, m, settings, weighting)
+            except Exception as e:                     # noqa: BLE001 -- recorded by the caller, loudly
+                soft(m, e)
+                continue
             t[m] = [round(_time.perf_counter() - t0, 2)]
     plans = {}
     for m in sorted(recs):
         tl = []
-        plans[m] = plan_for(inputs, m, settings, weighting, max_steps, rec=recs[m], timings=tl)
+        try:
+            plans[m] = plan_for(inputs, m, settings, weighting, max_steps, rec=recs[m], timings=tl)
+        except Exception as e:                         # noqa: BLE001 -- recorded by the caller, loudly
+            soft(m, e)
+            continue
         if timings is not None:
             act_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "activation"), None)
             hold_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "hold"), None)
@@ -2543,7 +2597,7 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
                 timings[m]["early"] = early_s
     adds = {m: set(pl.adds) for m, pl in plans.items()}
     out = {}
-    for m in sorted(recs):
+    for m in sorted(plans):
         r, pl = recs[m], plans[m]
         step = activation_step(inputs, m)
         if r.top is None or pl.held:

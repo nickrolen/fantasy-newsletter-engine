@@ -38,6 +38,9 @@ WHAT COUNTS AS A PICK (s.1)
     week's close (else the history began mid-week and the first chat run is
     unknown).
   - A manager with no move (standing pat, no adds) has no pick that week.
+  - ONE MANAGER'S ADVICE FAILED in the frozen row (AF1: his entry's "error",
+    the others' published): his pick is taken from the first later run of the
+    same window that has his advice (with that run's time); none, no pick.
   - EXCLUDED, per manager: he made a move of his own in that window before
     the frozen row ran (a Monday pick: a Yahoo add that day, not one
     applying a chat claim; a chat pick: a ledger claim on that budget week
@@ -215,7 +218,7 @@ def frozen_rows(history: list, week_start: Dict[int, str]) -> dict:
                and int(r["horizon"]["weeks"][0]) == int(w)]
         mon.sort(key=lambda r: _at(r["as_of"]))
         if mon:
-            out[(w, MONDAY)] = mon[0]
+            out[(w, MONDAY)] = _with_failed(mon)
             closes[w] = _at(mon[0]["horizon"]["closes"])
         chat = [r for r in rows if r["horizon"]["kind"] == CHAT and int(r["horizon"].get("budget_week", -1)) == int(w)]
         chat.sort(key=lambda r: _at(r["as_of"]))
@@ -227,10 +230,28 @@ def frozen_rows(history: list, week_start: Dict[int, str]) -> dict:
             elif _at(chat[0]["as_of"]) < close:
                 raise ScorecardError(f"week {w}: a chat-move row at {chat[0]['as_of']} before the close {close}")
             else:
-                out[(w, CHAT)] = chat[0]
+                out[(w, CHAT)] = _with_failed(chat)
         if (w, MONDAY) not in out and any(r.get("league_day") == start for r in rows):
             notes.append(f"week {w}: no Monday-move row on its window day {start}")
     return {"rows": out, "notes": notes}
+
+
+def _with_failed(rows: list) -> dict:
+    """The frozen row (rows[0], in time order), each manager whose advice
+    failed in it (AF1: his entry's "error") taken from the first later row that
+    has his, marked "_run" (that row's run_id and as_of); else left out."""
+    first = rows[0]
+    if not any(e.get("error") for e in first["managers"].values()):
+        return first
+    mans = {}
+    for m, e in first["managers"].items():
+        if not e.get("error"):
+            mans[m] = e
+            continue
+        r = next((r for r in rows[1:] if m in r["managers"] and not r["managers"][m].get("error")), None)
+        if r is not None:
+            mans[m] = {**r["managers"][m], "_run": {"run_id": r["run_id"], "as_of": r["as_of"]}}
+    return {**first, "managers": mans}
 
 
 def picks_from(frozen: dict) -> list:
@@ -241,11 +262,12 @@ def picks_from(frozen: dict) -> list:
         weeks = [int(x) for x in hz["weeks"] if x is not None]
         first = r["league_day"] if kind == MONDAY else str(hz["effective"])[:10]
         for m, e in sorted(r["managers"].items()):
+            src = e.get("_run") or r
             for role in (TOP, BACKUP):
                 d = e.get(role)
                 if not d:
                     continue
-                out.append(Pick(week=int(w), kind=kind, role=role, manager=m, run_id=r["run_id"], as_of=r["as_of"],
+                out.append(Pick(week=int(w), kind=kind, role=role, manager=m, run_id=src["run_id"], as_of=src["as_of"],
                                 horizon=weeks, first_day=first, move=_clean_move(d)))
     return out
 
@@ -641,17 +663,23 @@ class Card:
     def season(self, manager: str) -> dict:
         """The season line (s.4): picks followed N of M (top or backup
         followed), partly; the real points of the followed picks and of every
-        pick (top picks), finished picks only."""
+        pick (top picks), finished picks only. followed_so_far (AF1, Nick
+        12-14): the followed picks' points to date, finished or not, over the
+        followed_started picks with a scored day -- shown only until the first
+        followed pick finishes."""
         ev = {k: v for k, v in self.events().items() if k[2] == manager}
         n = len(ev)
         f = partly = 0
-        fpts = allpts = 0.0
-        fin = ffin = 0
+        fpts = allpts = sofar = 0.0
+        fin = ffin = started = 0
         for k, v in ev.items():
             t, b = v[TOP], v[BACKUP]
             hit = t if t.status == FOLLOWED else (b if b is not None and b.status == FOLLOWED else None)
             if hit is not None:
                 f += 1
+                if hit.real is not None and hit.days_scored:
+                    sofar += hit.real
+                    started += 1
                 if hit.finished and hit.real is not None:
                     fpts += hit.real
                     ffin += 1
@@ -661,7 +689,8 @@ class Card:
                 allpts += t.real
                 fin += 1
         return {"picks": n, "followed": f, "partly": partly, "followed_points": round(fpts, 2),
-                "every_pick_points": round(allpts, 2), "finished": fin, "followed_finished": ffin}
+                "every_pick_points": round(allpts, 2), "finished": fin, "followed_finished": ffin,
+                "followed_so_far": round(sofar, 2), "followed_started": started}
 
 
 def _week_starts(S) -> Dict[int, str]:
@@ -898,18 +927,24 @@ KIND_TEXT = {MONDAY: "Monday", CHAT: "Chat"}
 RESULT_WORD = {"W": "Won", "L": "Lost", "T": "Tied"}
 
 
+BACKUP_PARTLY = "backup partly"
+
+
 def _status(t: Pick, b: Optional[Pick]) -> Tuple[str, str, Pick]:
     """(text, tone, the pick the row scores): the top's status, or the
-    backup's when he followed the backup."""
+    backup's when he followed the backup. A top not followed (or taken) whose
+    backup he followed partly says both (AF1, Nick 12-14: the season line
+    counts that week as partly, so its row must say so)."""
     if t.status == FOLLOWED:
         return "Followed", "up", t
     if b is not None and b.status == FOLLOWED:
         return "Followed backup", "up", b
-    if t.status == TAKEN:
-        return f"Taken by {t.status_detail['by']}", "", t
     if t.status == PARTLY:
         return "Partly", "", t
-    return "Not followed", "", t
+    text = f"Taken by {t.status_detail['by']}" if t.status == TAKEN else "Not followed"
+    if b is not None and b.status == PARTLY:
+        text += DOT + BACKUP_PARTLY
+    return text, "", t
 
 
 def _move_lines(mv: dict) -> list:
@@ -928,7 +963,7 @@ def row_view(t: Pick, b: Optional[Pick]) -> dict:
     elif s.finished:
         pts, sub = pts_text(s.real), ""
     else:
-        pts, sub = pts_text(s.real), "so far"
+        pts, sub = pts_text(s.real), SO_FAR
     pred = s.predicted_points
     bits = []
     if pred is not None:
@@ -947,25 +982,48 @@ def row_view(t: Pick, b: Optional[Pick]) -> dict:
 NONE_YET = "\u2014"
 
 
+SO_FAR = "so far"
+
+
+def _dir(x: float) -> str:
+    return "up" if x > 0.05 else "down" if x < -0.05 else ""
+
+
 def _tile(label: str, x: float, n: int) -> dict:
     """A season tile: the points over n finished picks, or a dash before the first."""
     if not n:
-        return {"label": label, "value": NONE_YET, "dir": ""}
-    return {"label": label, "value": pts_text(x) + " pts", "dir": "up" if x > 0.05 else "down" if x < -0.05 else ""}
+        return {"label": label, "value": NONE_YET, "dir": "", "sub": ""}
+    return {"label": label, "value": pts_text(x) + " pts", "dir": _dir(x), "sub": ""}
+
+
+def followed_value(line: dict) -> dict:
+    """"Followed picks" (the tile and the league table's column, one rule): the
+    finished followed picks' points; none finished yet, the followed picks'
+    points to date, "so far" (AF1, Nick 12-14); nothing to count, a dash.
+    {"value", "sub", "dir", "finished"}."""
+    if line["followed_finished"]:
+        return {"value": pts_text(line["followed_points"]), "sub": "", "dir": _dir(line["followed_points"]),
+                "finished": True}
+    if line["followed_started"]:
+        return {"value": pts_text(line["followed_so_far"]), "sub": SO_FAR, "dir": _dir(line["followed_so_far"]),
+                "finished": False}
+    return {"value": NONE_YET, "sub": "", "dir": "", "finished": False}
 
 
 def season_view(line: dict) -> dict:
     head = f"Followed {line['followed']} of {line['picks']}"
     if line["partly"]:
         head += f"{DOT}{line['partly']} partly"
+    f = followed_value(line)
     return {"head": head,
-            "tiles": [_tile("Followed picks", line["followed_points"], line["followed_finished"]),
+            "tiles": [{"label": "Followed picks", "value": f["value"] + (" pts" if f["finished"] else ""),
+                       "sub": f["sub"], "dir": f["dir"]},
                       _tile("Every pick", line["every_pick_points"], line["finished"])],
             "finished": line["finished"]}
 
 
 def hub_view(card: Card, team_of: Dict[str, str], order: list) -> dict:
-    """{"teams": {m: {"season", "rows", "empty"}}, "league": [{m, team, followed, pts, every}], "error": None}.
+    """{"teams": {m: {"season", "rows", "empty"}}, "league": [{m, team, followed, pts, pts_sub, every}], "error": None}.
     Rows newest first; strings only."""
     ev = card.events()
     teams, league = {}, []
@@ -975,8 +1033,9 @@ def hub_view(card: Card, team_of: Dict[str, str], order: list) -> dict:
         rows = [row_view(v[TOP], v[BACKUP]) for _k, v in mine]
         teams[m] = {"season": season_view(line), "rows": rows,
                     "empty": "" if rows else "No pick to score yet."}
+        f = followed_value(line)
         league.append({"m": m, "team": team_of.get(m, m), "followed": f"{line['followed']} of {line['picks']}",
-                       "pts": pts_text(line["followed_points"]) if line["followed_finished"] else NONE_YET,
+                       "pts": f["value"], "pts_sub": f["sub"],
                        "every": pts_text(line["every_pick_points"]) if line["finished"] else NONE_YET})
     return {"teams": teams, "league": league, "error": None}
 

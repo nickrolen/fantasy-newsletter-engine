@@ -113,6 +113,7 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-sc-l b.ar-up{color:var(--up)}
 .ar-sc-l b{font-size:var(--type-meta-size);font-weight:800}
 .ar-v .ar-up{color:var(--up)} .ar-v .ar-down{color:var(--down)}
+.ar-sf{font-style:normal;font-size:var(--type-small-size);font-weight:600;color:var(--ink-3)}
 """
 # R2a: the Trade ideas card's rules left with the card (hub_v2/ideas_card.CSS rides in the Front office part)
 IDEAS_LINK = "Trade ideas are in your Trade Center"      # R2a (Nick 12-13): the card's place on Advice
@@ -416,6 +417,11 @@ SC_TITLE = "Scorecard"
 SC_LEAGUE_HEAD = ("Team", "Followed", "Followed pts", "Every pick")
 
 
+def _so_far(sub) -> str:
+    """AF1: the small "so far" after a season number still in progress."""
+    return f' <em class="ar-sf">{clean(sub)}</em>' if sub else ""
+
+
 def scorecard_html(sc: dict, m: str) -> str:
     """V4: the team's Advice scorecard (advice_scorecard.team_card's strings):
     the season line, each week's pick (newest first), and the league's four
@@ -436,8 +442,8 @@ def scorecard_html(sc: dict, m: str) -> str:
     if s:
         o.append(f'<p class="ar-line"><b>{clean(s["head"])}</b></p><div class="ar-mini">'
                  + "".join(f'<div class="ar-tile"><span class="lh-label">{clean(t["label"])}</span>'
-                           f'<b class="{ {"up": "ar-up", "down": "ar-down"}.get(t["dir"], "")}">{clean(t["value"])}</b></div>'
-                           for t in s["tiles"]) + "</div>")
+                           f'<b class="{ {"up": "ar-up", "down": "ar-down"}.get(t["dir"], "")}">{clean(t["value"])}'
+                           + _so_far(t.get("sub")) + "</b></div>" for t in s["tiles"]) + "</div>")
     if sc.get("rows"):
         o.append('<div class="ar-sc-rows">')
         for r in sc["rows"]:
@@ -454,7 +460,8 @@ def scorecard_html(sc: dict, m: str) -> str:
         o.append(f'<p class="ar-line">{clean(sc["empty"])}</p>')
     if sc.get("league"):
         o.append('<table class="ar-cmp"><tr>' + "".join(f"<th>{clean(h)}</th>" for h in SC_LEAGUE_HEAD) + "</tr>"
-                 + "".join(f'<tr><td>{clean(x["team"])}</td><td>{clean(x["followed"])}</td><td>{clean(x["pts"])}</td>'
+                 + "".join(f'<tr><td>{clean(x["team"])}</td><td>{clean(x["followed"])}</td>'
+                           f'<td>{clean(x["pts"])}{_so_far(x.get("pts_sub"))}</td>'
                            f'<td>{clean(x["every"])}</td></tr>' for x in sc["league"]) + "</table>")
     o.append("</section>")
     return "".join(o)

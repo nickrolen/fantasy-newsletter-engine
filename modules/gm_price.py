@@ -409,7 +409,7 @@ def resolve_move(cur, manager: str, spec: StepSpec, done: Sequence[dict], checks
             raise _refuse(f"{who} is not on {manager}'s roster as of the {window} window.") from None
         if step and drop in step["drops"]:
             raise _refuse(f"{drop}: the plan's activation step drops him at this window already "
-                          f"({', '.join(step['back'])} back).")
+                          f"({', '.join(av.step_stays(step))} back).")
         if drop in back:
             raise _refuse(f"{drop} is back at this window (the plan activates him); dropping him there is not "
                           "priced. Hold him (`hold {drop}`) or drop someone else.")
@@ -1316,9 +1316,11 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
                      f"week-{s['budget_week']} add)")
         L.append(what + f"; week {s['budget_week']} adds left {s['adds_left_before']} \u2192 {s['adds_left_after']}")
         if s.get("activation"):
-            a = s["activation"]
-            L.append(f"  (with the plan's activation step: {', '.join(a['back'])} back"
-                     + (f", dropping {', '.join(a['drops'])}" if a.get("drops") else "") + ")")
+            from .advice_v2 import step_il_drops, step_stays
+            a = s["activation"]                          # AF1: a returner the step drops goes from his IL slot
+            gone = [f"{n} from IL" if n in step_il_drops(a) else n for n in a.get("drops") or []]
+            L.append(f"  (with the plan's activation step: {', '.join(step_stays(a))} back"
+                     + (f", dropping {', '.join(gone)}" if gone else "") + ")")
         L += _week_lines(s["weeks"])
         if s["horizon"]["flat"]:
             L.append("  Flat: the two horizon weeks' win chance moves under 0.5% (Advice ranks it on points).")
@@ -1336,7 +1338,9 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             L.append(f"  Drops {mo['drop']}; his spot is filled by a replacement-level pickup (week "
                      f"{s['standin_week']}, uses an add): the plan's stand-in, priced at that level.")
         if s.get("followup_drop"):
-            L.append(f"  Next window the plan drops {s['followup_drop']} when {mo['to_il'] or mo['add']} returns.")
+            who = mo["to_il"] or mo["add"]
+            L.append(f"  Next window the plan drops {s['followup_drop']} when {who} returns."
+                     if s["followup_drop"] != who else f"  Next window the plan drops {who} from IL.")
         if s.get("also_wanted_by"):
             L.append("  Also in " + "; ".join(f"{o}'s advice ({', '.join(w)})" for o, w in s["also_wanted_by"])
                      + ": another team may take him first.")

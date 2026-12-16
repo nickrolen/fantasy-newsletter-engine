@@ -59,6 +59,11 @@ def show(latest: dict, out=print) -> None:
         out("")
         out(f"{m} -- {e['adds_left']} add(s) left; opponents "
             + ", ".join(f"week {w}: {o or 'not set'}" for w, o in e["opponents"].items()))
+        if e.get("error"):                        # AF1: his advice failed this run; the others' published
+            out(f"  FAILED: {e['error']}")
+            for line in (latest.get("failed_traceback") or {}).get(m) or []:
+                out("    " + line.rstrip().replace("\n", "\n    "))
+            continue
         if e.get("activation"):
             a = e["activation"]
             if (e.get("il_choice") or {}).get("choice") in ("hold", "keep"):   # H54 / H55: kept in IL

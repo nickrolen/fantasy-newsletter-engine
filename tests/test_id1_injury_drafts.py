@@ -50,7 +50,8 @@ ESPN = "https://www.espn.com/nba/story/_/id/1/x"
 ATH = "https://www.nytimes.com/athletic/2/y"
 DRAFTS = {"mode": "on", "per_night": 6, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
-          "flag_cards": "off", "recheck_no_date_days": 1}   # ID2's flag cards: tests/test_id2_flag_cards.py
+          "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
+          "reeval_buffer_days": 7}   # ID2's flag cards: tests/test_id2_flag_cards.py
 
 
 def cfg_full(**over):
@@ -150,8 +151,8 @@ def test_an_entry_the_report_or_the_tag_contradicts_or_that_is_due_is_an_update(
     assert ("Coby White", "update", "report-out") in got
     got = names(cands(base, records({"Coby White": "HEALTHY"}))[0])
     assert ("Coby White", "update", "tag-plays") in got
-    got = names(cands(base)[0])                                    # O, back 11-18: 7 days away, not due
-    assert not any(n == "Coby White" for n, _k, _t in got)
+    got = names(cands(base)[0])                                    # O, back 11-18: 7 days away, not due:
+    assert ("Coby White", "update", "recheck-entry") in got        # AF1: the entry's own schedule (never checked)
     got = names(cands(base, cfg=cfg_full(due_days=7))[0])
     assert ("Coby White", "update", "due") in got
 
@@ -169,6 +170,7 @@ def test_the_free_agents_are_the_nudges_own_threshold(tmp_path):
 
 def _last(player, **k):
     d = {"key": "a" * 12, "player": player, "status": "card", "pushed": True, "tag": "O",
+         "checked": {"kind": "date", "date": "2026-11-20", "sources": []},
          "drafted_at": (NOW - timedelta(days=1)).isoformat(), "valid_until": (NOW + timedelta(days=2)).isoformat(),
          "signature": {"kind": "new", "trigger": "tag-o", "tag": "O", "report": None, "entry_return": None}}
     d.update(k)
@@ -182,15 +184,14 @@ def test_an_open_card_a_cancel_and_an_unchanged_signature_hold_him_back(tmp_path
     assert is_c(None)
     assert not is_c(_last("Alpha Player", worker_state="checked"))           # open
     assert not is_c(_last("Alpha Player", worker_state="confirmed"))         # being saved
-    assert not is_c(_last("Alpha Player", worker_state="cancelled"))         # cancelled, same tag
-    assert is_c(_last("Alpha Player", worker_state="cancelled", tag="Q"))    # ... until his tag changes
+    assert not is_c(_last("Alpha Player", worker_state="cancelled"))         # yesterday's date: not due yet (AF1: 3 days)
     assert not is_c(_last("Alpha Player", worker_state="expired"))           # nothing changed
     assert is_c(_last("Alpha Player", worker_state="expired",
                       signature={"kind": "new", "trigger": "report-out", "tag": "O", "report": "Out",
                                  "entry_return": None}))                     # something changed
     assert is_c(_last("Alpha Player", status="failed", worker_state=None, pushed=False))   # nothing came back
     cs, held = cands(base, recs, rec=_last("Alpha Player", worker_state="checked"))
-    assert ("Alpha Player", "his card is open") in held
+    assert ("Alpha Player", "his card is open; re-check due 11-13") in held
 
 
 def test_rostered_before_free_agents_newest_tag_first_and_the_cap(tmp_path, worker):
@@ -426,7 +427,7 @@ def test_the_cards_states_are_read_back_by_key(tmp_path, monkeypatch, worker):
     fake = Fake(lambda c: (good_date("2026-11-20"), [(ESPN, "u")]))
     out = run(base, fake, recs=records({"Alpha Player": "O", "Coby White": "HEALTHY"}), now=NOW + timedelta(days=1))
     assert drafted(base)[-1]["worker_state"] == "cancelled" and fake.requests == []
-    assert {"player": "Alpha Player", "why": "you cancelled his last draft (until his tag changes)"} in out["blocked_list"]
+    assert {"player": "Alpha Player", "why": "re-check due 11-14"} in out["blocked_list"]      # AF1: never "cancelled"
 
 
 # =============================================================================
@@ -569,13 +570,12 @@ def test_a_no_date_draft_is_asked_again_after_recheck_days(tmp_path):
     two = cfg_full(recheck_no_date_days=2)
     assert not is_c(_nodate("Alpha Player", 1, worker_state="checked"), two)
     assert is_c(_nodate("Alpha Player", 2, worker_state="checked"), two)
-    # 0 turns it off; a cancel or a card being saved still holds him back
+    # 0 turns it off; AF1: whatever his card's state is -- a cancel only clears the card (Jalen Johnson, 12-13)
     assert not is_c(_nodate("Alpha Player", 3, worker_state="checked"), cfg_full(recheck_no_date_days=0))
-    assert not is_c(_nodate("Alpha Player", 3, worker_state="cancelled"))
-    assert not is_c(_nodate("Alpha Player", 3, worker_state="confirmed"))
-    # a draft WITH a date is not re-asked while nothing changed
-    assert not is_c(_last("Alpha Player", worker_state="expired",
-                          checked={"kind": "date", "date": "2026-11-20", "sources": []}))
+    assert is_c(_nodate("Alpha Player", 1, worker_state="cancelled"))
+    assert is_c(_nodate("Alpha Player", 1, worker_state=None, pushed=False))
+    # a draft WITH a date waits for its own schedule (recheck_dated_days: tests/test_af1_injury_rechecks.py)
+    assert not is_c(_last("Alpha Player", worker_state="expired"))
 
 
 def test_recheck_no_date_days_is_required_and_checked():

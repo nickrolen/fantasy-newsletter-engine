@@ -1208,7 +1208,7 @@ async function saveDraft(v, box, choice) {
   }
 }
 
-// His Cancel (or Dismiss): the engine won't draft him again until his Yahoo tag changes.
+// His Cancel (or Dismiss) only clears the card: the engine sends another when the news differs from it (AF1).
 async function cancelDraft(v, box) {
   if (!me) return;
   const who = me;

@@ -126,8 +126,9 @@ def test_every_open_flag_kind_has_a_card_with_the_flags_own_choices(tmp_path, wo
     assert out["flags"] == {"open": 5, "new": 5, "renewed": 0, "closed": 0}
     # a passed return date, rostered: the news (one call), folded into his card; no date: his next game after today
     coby = got["Coby White"]
-    assert [x["label"] for x in coby["choices"]] == ["Push to his next game (Thu 11-12)", "Remove the entry", "Keep it as is"]
-    assert lines(coby) == ["Injury: Coby White back 11/12", "Injury remove: Coby White", "KEEP"]
+    # (AF1 Part 4: no date in the news and Yahoo still has him O, so "Keep it as is" is first)
+    assert [x["label"] for x in coby["choices"]] == ["Keep it as is", "Push to his next game (Thu 11-12)", "Remove the entry"]
+    assert lines(coby) == ["KEEP", "Injury: Coby White back 11/12", "Injury remove: Coby White"]
     assert coby["news"]["status"] == "no-date" and coby["news"]["return_text"] == "No new date in the news"
     assert coby["news"]["sources"][0]["url"] == ESPN and coby["subject"] == "injury"
     assert len(fake.requests) == 1                                       # one call: his
@@ -222,12 +223,12 @@ def test_push_to_his_next_game_skips_today_and_crosses_a_gap(tmp_path, worker):
     (base / "data" / "nba_schedule_2026-27.json").write_text(json.dumps(games))
     night(base)
     coby = cards_of(worker.pushed[0])["Coby White"]
-    assert coby["choices"][0] == {"label": "Push to his next game (Fri 11-20)", "line": "Injury: Coby White back 11/20"}
+    assert coby["choices"][1] == {"label": "Push to his next game (Fri 11-20)", "line": "Injury: Coby White back 11/20"}
     assert fc.next_game([date(2026, 11, 11), date(2026, 11, 20)], TODAY) == date(2026, 11, 20)
     assert fc.next_game([date(2026, 11, 11)], TODAY) is None
 
 
-def test_a_news_date_is_the_first_choice_and_a_past_one_falls_back_to_the_next_game(tmp_path, worker):
+def test_a_news_date_is_the_first_choice_and_a_past_one_is_no_date(tmp_path, worker):
     base = flagged_league(tmp_path, issues=[RP_COBY])
 
     def dated(d):
@@ -240,13 +241,15 @@ def test_a_news_date_is_the_first_choice_and_a_past_one_falls_back_to_the_next_g
     coby = cards_of(worker.pushed[0])["Coby White"]
     assert coby["choices"][0] == {"label": "Push to Sun 11-15 (the news)", "line": "Injury: Coby White back 11/15"}
     assert coby["news"]["status"] == "date" and coby["news"]["quote"] == "expected back Sunday"
-    # the same news, read on a later day when its date has passed: the next game instead, and the card says why
+    assert coby["choices"][1]["label"] == "Push to his next game (Thu 11-12)"      # it comes before: it may follow
+    # the same news, read on a later day when its date has passed and Yahoo still has him O: Keep first (AF1
+    # Part 4), his next game after it, and the card says why
     rec = idr.read_record(base)
     card = fc.build(RP_COBY, {"today": date(2026, 11, 16), "now": NOW.replace(day=16), "base": base,
                               "fx": idr.facts(base, NOW, records=recs(), report=report(), cfg_full=cfg()),
                               "rec": rec, "team_dates": fc.team_dates(base), "review_days": 14,
                               "precheck": lambda line: idr.precheck(base, line, NOW.replace(day=16), idr.CARD_FORMS)})
-    assert card["choices"][0]["label"] == "Push to his next game (Wed 11-18)"
+    assert [x["label"] for x in card["choices"]][:2] == ["Keep it as is", "Push to his next game (Wed 11-18)"]
     assert card["news"]["status"] == "no-date" and "can't be saved" in card["news"]["reason"]
     assert card["refused_choices"][0]["line"] == "Injury: Coby White back 11/15"
 
@@ -340,7 +343,7 @@ def test_the_cap_counts_model_calls_only(tmp_path, worker):
     assert set(got) == {"Coby White", "Jayson Tatum", "Alpha Player", "Derrick White"}   # every flag has its card
     dw = got["Derrick White"]
     assert dw["news"]["status"] == "not-checked" and "wasn't checked tonight" in dw["news"]["reason"]
-    assert dw["scope"] == "free agent" and lines(dw)[0] == "Injury: Derrick White back 11/12"
+    assert dw["scope"] == "free agent" and lines(dw)[:2] == ["KEEP", "Injury: Derrick White back 11/12"]
     # a flagged free agent below the stash bar gets his news check (in the pool for it) when the cap allows
     fake = Fake(no_date)
     night(base, fake, c=cfg(), r=recs(fas={"Derrick White": "O"}))

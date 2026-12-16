@@ -404,7 +404,7 @@ def test_the_run_log_records_each_steps_seconds(tmp_path, monkeypatch):
     hz = av.Horizon(av.MONDAY, (1, 2), 1, S.day(1, 0), S.close_of(1))
     monkeypatch.setattr(al, "build", lambda *a, **k: (SimpleNamespace(), hz, {"week_first_day": "2026-11-02"}))
 
-    def fake_advise_all(inp, settings, weighting, max_steps=None, timings=None):
+    def fake_advise_all(inp, settings, weighting, max_steps=None, timings=None, errors=None):
         timings.update({"Nick": {"steps": [7.1, 5.8, 6.0], "total": 0.0}, "Hayden": {"steps": [0.0], "total": None}})
         return {}
     monkeypatch.setattr(av_mod, "advise_all", fake_advise_all)
