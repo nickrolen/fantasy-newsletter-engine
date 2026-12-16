@@ -26,7 +26,7 @@ import yaml
 from modules import auto_newsletter as an
 from modules import missed_week as mw
 from modules import season_log as slog
-from tests import test_an1_auto_newsletter as a1
+import test_an1_auto_newsletter as a1      # a sibling test module (the repo's way: a site-package called "tests" can shadow ours)
 
 ROOT = Path(__file__).resolve().parent.parent
 PT = ZoneInfo("America/Los_Angeles")
