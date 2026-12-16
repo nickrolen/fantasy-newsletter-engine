@@ -20,6 +20,13 @@
 #                                      in order, appended to config/SEASON_LOG.md and
 #                                      committed (no window needed; alone, never with
 #                                      week or preview_week)
+#                        missed_week   AN3, a checkbox, with week: an issue never made on
+#                                      its own Monday, drafted days later on that
+#                                      Monday's numbers (modules/missed_week). Only Nick
+#                                      ticks it: cron-job.org's firings send no inputs,
+#                                      so a scheduled firing never drafts a missed week.
+#                                      Goes with retry after a failed run; never with
+#                                      preview_week or season_log_weeks
 #   issue_comment      Nick's `approve`, `revise: ...` or `stop` on a "Week N draft
 #                      ready" issue (label newsletter-draft). Anyone else's comment
 #                      is ignored, here (the job's `if`) and again in the script
@@ -66,6 +73,11 @@ on:
         required: false
         type: string
         default: ''
+      missed_week:
+        description: "With week: that issue was never made; draft it now, as of its own Monday"
+        required: false
+        type: boolean
+        default: false
   issue_comment:
     types: [created]
 
@@ -89,12 +101,14 @@ jobs:
       week: ${{ steps.guard.outputs.week }}
       mode: ${{ steps.guard.outputs.mode }}
       refuse: ${{ steps.guard.outputs.refuse }}
+      missed: ${{ steps.guard.outputs.missed }}
     steps:
       - name: The inputs (digits only)
         env:
           WEEK: ${{ inputs.week }}
           PREVIEW: ${{ inputs.preview_week }}
           SEASON_LOG: ${{ inputs.season_log_weeks }}
+          MISSED: ${{ inputs.missed_week }}
         run: |
           for v in "$WEEK" "$PREVIEW"; do
             if [ -n "$v" ] && ! [[ "$v" =~ ^[0-9]{1,2}$ ]]; then echo "not a week number: '$v'"; exit 1; fi
@@ -105,6 +119,9 @@ jobs:
           if [ -n "$WEEK" ] && [ -n "$PREVIEW" ]; then echo "week or preview_week, not both"; exit 1; fi
           if [ -n "$SEASON_LOG" ] && { [ -n "$WEEK" ] || [ -n "$PREVIEW" ]; }; then
             echo "season_log_weeks goes alone (not with week or preview_week)"; exit 1
+          fi
+          if [ "$MISSED" = true ] && { [ -z "$WEEK" ] || [ -n "$PREVIEW" ] || [ -n "$SEASON_LOG" ]; }; then
+            echo "missed_week goes with week (and never with preview_week or season_log_weeks)"; exit 1
           fi
 
       - name: ENGINE_COMMIT, the closing lines, the archive index and the records (the private repo)
@@ -157,12 +174,14 @@ jobs:
           RETRY: ${{ inputs.retry }}
           PREVIEW: ${{ inputs.preview_week }}
           SEASON_LOG: ${{ inputs.season_log_weeks }}
+          MISSED: ${{ inputs.missed_week }}
         run: |
           args=()
           if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
           if [ "$RETRY" = true ]; then args+=(--retry); fi
           if [ -n "$PREVIEW" ]; then args+=(--preview-week "$PREVIEW"); fi
           if [ -n "$SEASON_LOG" ]; then args+=(--season-log-weeks "$SEASON_LOG"); fi
+          if [ "$MISSED" = true ]; then args+=(--missed-week); fi
           python3 engine/scripts/auto_newsletter.py --base-path engine guard --state-dir state "${args[@]}"
 
   # A refusal the guard can name (no closing line at all; a week asked for that
@@ -266,9 +285,12 @@ jobs:
           ENGINE_COMMIT: ${{ steps.pin.outputs.commit }}
           WEEK: ${{ needs.guard.outputs.week }}
           MODE: ${{ needs.guard.outputs.mode }}
+          MISSED: ${{ needs.guard.outputs.missed }}
         run: |
           args=(--week "$WEEK" --out-dir "$RUNNER_TEMP/an1" --run-url "$RUN_URL")
           if [ "$MODE" = preview ]; then args+=(--preview); fi
+          # AN3: the steps run in a copy under RUNNER_TEMP; the state here changes only if the draft passes
+          if [ "$MISSED" = true ]; then args+=(--missed-week); fi
           start=$(date +%s)
           rc=0
           python scripts/auto_newsletter.py draft "${args[@]}" || rc=$?

@@ -5,13 +5,16 @@ auto_newsletter.py -- AN1, the automatic newsletter, stage 1
 says what each step does and why).
 
     python scripts/auto_newsletter.py guard [--week N] [--retry] [--preview-week N]
-                                            [--state-dir DIR] [--now ISO]
+                                            [--missed-week] [--state-dir DIR] [--now ISO]
         Does this firing draft? (standard library only: the workflow's guard job)
-    python scripts/auto_newsletter.py draft --week N --out-dir DIR [--preview]
+    python scripts/auto_newsletter.py draft --week N --out-dir DIR [--preview | --missed-week]
         The Monday-night build and the draft (the cloud, after the closing run).
         --preview: a past week, read-only (Nick's first look at the model's
         draft): the week's steps are not rerun, nothing but the usage log is
         written, and the issue is marked not for publishing.
+        --missed-week (AN3): issue N, never made on its own Monday: the same run,
+        its steps in an as-of folder (DIR/as_of) whose inputs are set back to
+        week N+1's window close (modules/missed_week).
     python scripts/auto_newsletter.py command --event EVENT.json --out-dir DIR
         Nick's `approve`, `revise: ...` or `stop` on a "Week N draft ready" issue.
     python scripts/auto_newsletter.py season-log --weeks 1-7 --out-dir DIR [--dry-run --fake-entry FILE]
@@ -23,7 +26,7 @@ says what each step does and why).
     python scripts/auto_newsletter.py lines-record --week N
         AN2: print the Betting Lines' record to week N (the prompts' block).
     python scripts/auto_newsletter.py dry-run --week N --out-dir DIR --fake-draft FILE
-                                              [--newsletter-config FILE]
+                                              [--newsletter-config FILE] [--missed-week]
         The whole draft run with a FAKE API that answers with FILE (a real past
         draft, in its three parts): every check runs for real, every file goes to
         DIR, no state is written and nothing is sent anywhere.
@@ -74,13 +77,14 @@ def cmd_guard(a) -> int:
         d = g.decide(now, Path(a.base_path), Path(a.state_dir or a.base_path),
                      week=int(a.week) if a.week else None, retry=a.retry,
                      preview_week=int(a.preview_week) if a.preview_week else None,
-                     season_log_weeks=a.season_log_weeks or None)
+                     season_log_weeks=a.season_log_weeks or None, missed_week=a.missed_week)
     except Exception as e:   # noqa: BLE001 -- run_guard's GuardError, a missing file: the job fails
         print(f"GUARD REFUSED (newsletter): {type(e).__name__}: {e}")
         return 1
     print(f"newsletter: {'GO' if d['go'] else 'REFUSED' if d['refuse'] else 'nothing to do'} -- "
           f"{d['refuse'] or d['why']}")
-    _out(go="true" if d["go"] else "false", week=d["week"] or "", mode=d["mode"], refuse=d["refuse"])
+    _out(go="true" if d["go"] else "false", week=d["week"] or "", mode=d["mode"], refuse=d["refuse"],
+         missed="true" if d.get("missed") else "false")
     return 0
 
 
@@ -92,12 +96,12 @@ def _config(base: Path, overlay) -> dict:
     return cfg
 
 
-def _pipeline(a, base: Path, week: int, mode: str, client, key, claim_check=None):
+def _pipeline(a, base: Path, week: int, mode: str, client, key, claim_check=None, missed=False):
     from modules import auto_newsletter as an
     from modules.league_clock import league_now
     cfg = _config(base, a.newsletter_config)
     opts = an.Options(mode=mode, out_dir=Path(a.out_dir), run_url=a.run_url or "",
-                      skip_steps=mode != "draft",
+                      skip_steps=mode != "draft" and not missed, missed=missed,
                       skip_gates=tuple(getattr(a, "skip_gate", None) or ()))
     return an.Pipeline(base, week, client, cfg, opts, now=league_now, echo=print, key=key,
                        claim_check=claim_check)
@@ -113,14 +117,17 @@ def cmd_draft(a) -> int:
         client = api.Client(key)
     except api.ApiError as e:
         client, err = None, str(e)
+    if a.preview and a.missed_week:
+        print("--preview or --missed-week, not both")
+        return 2
     mode = "preview" if a.preview else "draft"
     if client is None:
-        p = _pipeline(a, base, a.week, mode, None, None)
+        p = _pipeline(a, base, a.week, mode, None, None, missed=a.missed_week)
         p.write_issue_failed({"failed": err})
         print(f"REFUSED: {err}")
         _out(outcome="failed")
         return 1
-    p = _pipeline(a, base, a.week, mode, client, key)
+    p = _pipeline(a, base, a.week, mode, client, key, missed=a.missed_week)
     res = p.run_draft(guard_reason=a.guard_why)
     out = ("skipped" if res.get("skipped") else "failed" if res.get("failed") else
            "published" if res.get("published") else "drafted")
@@ -261,7 +268,7 @@ def cmd_dry_run(a) -> int:
     if a.fake_dek_from:
         dek = json.loads(Path(a.fake_dek_from).read_text(encoding="utf-8")).get(str(a.week))
     client = api.FakeClient(fake_answer(draft, dek))
-    p = _pipeline(a, base, a.week, "dry-run", client, None)
+    p = _pipeline(a, base, a.week, "dry-run", client, None, missed=a.missed_week)
     res = p.run_draft(guard_reason="(dry run: the window isn't checked)")
     (Path(a.out_dir) / "dry_run.json").write_bytes(
         (json.dumps({k: v for k, v in res.items() if k != "draft"}, indent=2, default=str) + "\n").encode("utf-8"))
@@ -282,6 +289,7 @@ def main(argv=None) -> int:
     g.add_argument("--state-dir")
     g.add_argument("--now")
     g.add_argument("--season-log-weeks", default=None, help="AN2: the backfill's weeks (1-7, or 8)")
+    g.add_argument("--missed-week", action="store_true", help="AN3: --week was never made on its own Monday")
     sl = sub.add_parser("season-log")
     sl.add_argument("--weeks", required=True)
     sl.add_argument("--out-dir", required=True)
@@ -298,6 +306,9 @@ def main(argv=None) -> int:
         s.add_argument("--newsletter-config", default=None)
         if name != "command":
             s.add_argument("--week", type=int, required=True)
+        if name in ("draft", "dry-run"):
+            s.add_argument("--missed-week", action="store_true",
+                           help="AN3: an issue never made on its own Monday (modules/missed_week)")
         if name == "draft":
             s.add_argument("--preview", action="store_true")
             s.add_argument("--guard-why", default=None)

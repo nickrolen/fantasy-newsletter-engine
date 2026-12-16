@@ -24,7 +24,9 @@ issue, because Step 6 can't print a line it doesn't have (WEEKLY_WORKFLOW's
 Nick's dispatch may name the week (`week`) and `retry`; or `preview_week`: a
 past week drafted read-only for him to read (no window, no record needed); or
 `season_log_weeks` (AN2): the season log's backfill for those weeks' published
-issues ("1-7", or one week "8"), mode "season_log", no window needed.
+issues ("1-7", or one week "8"), mode "season_log", no window needed; or
+`missed_week` with `week` (AN3): issue N, never made on its own Monday, drafted
+days later (decide_missed says when). cron-job.org's firings never set it.
 """
 
 from __future__ import annotations
@@ -68,10 +70,98 @@ def season_log_spec(spec: str) -> str:
     return m.group(0)
 
 
+def window_drafting(base, state_dir, now, tz, rg) -> tuple:
+    """(the issue the window just closed drafts, when its drafting hours end)
+    while the league clock is in them: from a window day's close to
+    MORNING_AFTER_HOUR the next day. (None, None) outside them."""
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        win = rg.window_open(base, day, tz, state_dir)
+        if win is None:
+            continue
+        ends = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=tz) \
+            .replace(hour=MORNING_AFTER_HOUR)
+        if win[1] <= now < ends:
+            return rg.window_week(base, day) - 1, ends
+    return None, None
+
+
+def decide_missed(now_utc: datetime, base, state_dir, *, week: int, retry: bool = False) -> dict:
+    """AN3: does Nick's dispatch draft missed issue `week` (N)? decide()'s dict,
+    plus "missed": True when it goes (mode "draft": the same run). It goes when:
+      1. week N+1's window has closed, and N isn't the issue that window drafts
+         now (that is the normal run);
+      2. week N+1's closing line is on file;
+      3. issue N isn't archived, has no hand draft, and no AN1 record (or a
+         failed or drafting one, with retry);
+      4. issues 1 to N-1 are archived: a missed week goes in order;
+      5. the clock isn't between a window's close and noon the next day, when
+         that window's own issue has the queue.
+    Nick asked for it by name, so every "no" is a REFUSAL that says what to do."""
+    n = int(week)
+
+    def no(reason):
+        return {"go": False, "week": n, "mode": "draft", "refuse": f"missed week {n}: {reason}",
+                "why": f"missed week {n} refused"}
+    rg = _run_guard(base)
+    tz = rg.league_zone(base)
+    now = now_utc.astimezone(tz)
+    nxt = n + 1
+    day = next((d for d in rg.window_days(base) if rg.window_week(base, d) == nxt), None)
+    if n < 1 or day is None:
+        return no(f"week {nxt if n >= 1 else n} is not in config/SCHEDULE.json. Check the week number.")
+    win = rg.window_open(base, day, tz, state_dir)
+    if win is None:
+        return no(f"week {nxt} opens {day}, a day with no NBA games: it has no window and no closing line. "
+                  "Build the issue by hand.")
+    close = win[1]
+    if now < close:
+        return no(f"it isn't missed yet. Week {nxt}'s window closes {close:%a %b} {close.day} {close:%H:%M} {close:%Z}, "
+                  f"and the automatic draft makes issue {n} after that.")
+    own, ends = window_drafting(base, state_dir, now, tz, rg)
+    if own == n:
+        return no(f"it's the issue the window that just closed drafts. Run it the normal way: week {n}, "
+                  "missed_week not ticked.")
+    if own is not None:
+        return no(f"the window's own issue ({own}) is being drafted; ask again after {ends:%a} {ends:%H:%M} {ends:%Z}.")
+    settled = rg.closing_settled(state_dir, nxt)
+    if settled == "":
+        return no(f"week {nxt}'s closing line isn't on file (output/closing_line_week{nxt}.json). The nightly "
+                  "prices a late one: check its last run, then ask again.")
+    if settled == "none":
+        return no(f"week {nxt} has no closing line (output/closing_none_week{nxt}.json): Step 6 can't print issue "
+                  f"{n}'s Betting Lines. Build it by hand (Step 6 --own-line).")
+    st = week_state(state_dir, n)
+    if st["archived"]:
+        return no(f"issue {n} is published already (it's in the archive): nothing is missed.")
+    if st["hand_draft"]:
+        return no(f"assets/WEEK{n}_DRAFT.md exists with no AN1 record: it's being built by hand. Finish it, or "
+                  "delete the draft and push, then ask again.")
+    if st["record"] in ("failed", "drafting") and not retry:
+        return no(f"its last automatic run stopped ({st['record']}). Ask again with retry ticked as well.")
+    if st["record"] is not None and st["record"] not in ("failed", "drafting"):
+        return no(f"it already has an automatic draft ({st['record']})"
+                  + (": comment approve, revise: or stop on its issue." if st["record"] == "awaiting_approval"
+                     else "."))
+    gap = [w for w in range(1, n) if not week_state(state_dir, w)["archived"]]
+    if gap:
+        return no(f"issue{'s' if len(gap) > 1 else ''} {', '.join(map(str, gap))} "
+                  f"{'are' if len(gap) > 1 else 'is'}n't published, and missed weeks go in order: do week {gap[0]} "
+                  "first.")
+    return {"go": True, "week": n, "mode": "draft", "refuse": "", "missed": True,
+            "why": f"missed week {n}, asked for by Nick: week {nxt}'s window closed {close:%a %b} {close.day} "
+                   f"{close:%H:%M} {close:%Z}; its closing line is on file; issue {n} "
+                   + ("is retried" if st["record"] else "is not drafted")}
+
+
 def decide(now_utc: datetime, base, state_dir, *, week: int = None, retry: bool = False,
-           preview_week: int = None, season_log_weeks: str = None) -> dict:
+           preview_week: int = None, season_log_weeks: str = None, missed_week: bool = False) -> dict:
     """{"go": bool, "week": N or None (the backfill: its weeks, "1-7"), "mode":
-    "draft"|"preview"|"season_log", "refuse": reason or "", "why": str}."""
+    "draft"|"preview"|"season_log", "refuse": reason or "", "why": str}; a missed
+    week that goes adds "missed": True (decide_missed)."""
+    if missed_week:
+        if week is None or preview_week is not None or season_log_weeks is not None:
+            raise ValueError("missed_week goes with week, and never with preview_week or season_log_weeks")
+        return decide_missed(now_utc, base, state_dir, week=int(week), retry=retry)
     if season_log_weeks is not None:
         if week is not None or preview_week is not None:
             raise ValueError("season_log_weeks goes alone (not with week or preview_week)")

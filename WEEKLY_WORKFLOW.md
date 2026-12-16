@@ -83,6 +83,32 @@ python scripts\state.py push
 
 **A build after the new week's games have started (the Tuesday case, as on 11-24).** The same steps as the Monday-night build: the closing line still applies (Step 6 prints it, whatever day you run it). If the closing line is missing (refused, or not priced yet), Step 6 refuses; wait for it (the 12:05 AM nightly retries it), or run Step 6 with `--own-line` to price its own line from the end of week N. That line does not count the games played since Monday; the prompts say so, and the calibration log marks it published after the first tip, so the curve leaves it out.
 
+### A missed week (the automatic newsletter, AN3)
+
+**When:** an issue was never made on its own Monday, and it's now at least noon Pacific (1 PM Phoenix in winter) on the Tuesday after. Later issues wait for it: the drafter refuses week N+1 while week N isn't in the season log.
+
+**The dispatch:** `newsletter-state` -> Actions -> **Newsletter** -> Run workflow -> **week** `N`, **missed_week** ticked, everything else blank. Run it in the daytime, not on a window Monday afternoon and not within an hour of the 4:30 PM or 1:05 AM Phoenix runs: the draft holds the queue for about 30-40 minutes. A scheduled firing never drafts a missed week.
+
+**What you get:** the issue "Week N draft ready (missed week)", with the same commands as any draft (`approve`, `revise: ...`, `stop`). Approving publishes it, writes the recap and writes week N's season-log entry. Its date is its own Monday's.
+
+**Its numbers are that Monday's, not today's.** The steps run in a copy of the folder whose logs, rosters, injury entries, tags, projections and title odds are set back to week N+1's window close, the same inputs the closing line used (`modules\missed_week.py`). The hub's live title odds don't change. The issue says whether its title odds match the closing run's.
+
+**It refuses, with the reason in an issue, when:**
+
+| It says | Do this |
+|---|---|
+| it isn't missed yet | wait: the automatic draft makes it after that window closes |
+| it's the issue the window that just closed drafts | run it without `missed_week` |
+| the window's own issue is being drafted | ask again after noon Pacific on Tuesday |
+| week N+1's closing line isn't on file | wait for the nightly, or fix what its closing step names (rule 9b) |
+| week N+1 has no closing line | build the issue by hand (Step 6 `--own-line`) |
+| published already, built by hand, or drafted already | nothing is missed; use that issue's commands |
+| its last automatic run stopped | fix what it named, then run it again with `retry` ticked too |
+| an earlier issue isn't published | do the earliest missing week first |
+| no season-log entry for an earlier week | run `season_log_weeks` for it, then ask again |
+
+By hand instead: there is no desk command for this. A hand build days later reads today's files, so its season numbers, record book, injuries and title odds would include week N+1.
+
 ---
 
 ## Before You Start: Fill In This Week's Info

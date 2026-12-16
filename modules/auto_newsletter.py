@@ -40,6 +40,13 @@ after LAST_WEEK_RECAP.md); a draft refuses while an earlier week has no entry
 the model writes issue N's entry in the same conversation and it is appended.
 A failed entry never undoes the publish: the comment names the backfill command.
 
+A MISSED WEEK (AN3, modules/missed_week): issue N, never made on its own Monday
+and asked for by Nick days later. The same run, with steps 1 to 5 done in an
+as-of folder whose inputs are set back to week N+1's window close; what the steps
+wrote comes back to the live folder only when the preview passed. Part 1 gets one
+line saying so, the issue's title ends "(missed week)", and the record carries
+"missed" so `revise` and `approve` read the same inputs. Nothing else differs.
+
 THE RECORD: output/auto_newsletter_weekN.json (league state): the week's state
 (drafting, awaiting_approval, published, stopped, failed), the draft's sha256 as
 checked, the revisions used, what was left for Nick, and the run's cost. A week
@@ -58,12 +65,14 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 from . import auto_newsletter_api as api
+from . import missed_week as mw
 from . import season_log as slog
 
 PY = sys.executable or "python"
@@ -606,17 +615,18 @@ def authorized(author: str, sender: str) -> bool:
     return str(author or "").lower() == NICK and str(sender or "").lower() == NICK
 
 
-WEEK_TITLE = re.compile(r"^Week (\d+) draft ready$")
+MISSED = " (missed week)"                            # AN3: the draft issue's title says so
+WEEK_TITLE = re.compile(r"^Week (\d+) draft ready(?:" + re.escape(MISSED) + r")?$")
 
 
 # =============================================================================
 # the steps that run Nick's scripts
 # =============================================================================
 
-def run_script(base: Path, argv: list, echo=print) -> tuple:
+def run_script(base: Path, argv: list, echo=print, env: dict = None) -> tuple:
     """(exit code, output) of `python <argv>` in the engine folder."""
     p = subprocess.run([PY, *argv], cwd=str(base), capture_output=True, text=True, encoding="utf-8",
-                       errors="replace")
+                       errors="replace", env=env)
     out = (p.stdout or "") + (p.stderr or "")
     return p.returncode, out
 
@@ -640,19 +650,23 @@ class Options:
     run_url: str = ""
     skip_steps: bool = False   # preview / dry-run: the week's Steps 2-7 are already done; never rerun
     skip_gates: tuple = ()     # dry-run only: gates not run here (named in the result)
+    missed: bool = False       # AN3: a missed week (the steps run, in the as-of folder; a dry run's too)
 
 
 class Pipeline:
     def __init__(self, base, week: int, client, cfg: dict, opts: Options, *, now: Callable[[], datetime],
                  runner: Callable = None, claim_check: Callable = None, echo=print, key: str = None):
-        self.base = Path(base)
+        self.base = self.live = Path(base)      # AN3: base is the as-of folder while a missed week is built
+        self.missed = bool(opts.missed)
+        self.folder = None
         self.week = int(week)
         self.client = client
         self.nc = api.newsletter_config(cfg)
         self.season = (cfg.get("season") or {}).get("current")      # AN2: the season log's header
         self.opts = opts
         self.now = now
-        self.runner = runner or (lambda argv: run_script(self.base, argv))
+        self.runner = runner or (lambda argv: run_script(self.base, argv,
+                                                         env=self.folder.env() if self.folder else None))
         self.claim_check = claim_check
         self.key = key
         self._echo = echo
@@ -676,7 +690,7 @@ class Pipeline:
     def path(self, rel: str) -> Path:
         """Where a file this run writes goes: the engine folder in the cloud,
         out_dir otherwise (its name only)."""
-        return self.base / rel if self.writes_state else Path(self.opts.out_dir) / Path(rel).name
+        return self.base / rel if self.writes_state else Path(self.opts.out_dir).resolve() / Path(rel).name
 
     # -- the state this run writes must survive the copy-back
     def check_manifest(self) -> None:
@@ -707,7 +721,7 @@ class Pipeline:
     def preconditions(self, guard_reason: str = None) -> list:
         """Today's gates, in order; refuse on the first failure. Returns the lines run."""
         done = []
-        rec = read_record(self.base, self.week)
+        rec = read_record(self.live, self.week)
         idx = json.loads((self.base / "output/hub_archive/index.json").read_text(encoding="utf-8")) \
             if (self.base / "output/hub_archive/index.json").is_file() else {"issues": []}
         archived = any(int(i.get("week", -1)) == self.week for i in idx.get("issues") or [])
@@ -753,7 +767,7 @@ class Pipeline:
         why = (f"{slog.LOG_REL.as_posix()} has no entry for week(s) {slog.ranges(missing)}: the drafter reads "
                f"every earlier issue's entry. Write them first: Actions -> Newsletter -> Run workflow, "
                f"season_log_weeks \"{spec}\" (about $0.30-0.50 a week); then dispatch this week again "
-               f"(week {self.week}).")
+               f"(week {self.week}{', missed_week ticked' if self.missed else ''}).")
         if self.writes_state:
             raise Refused(why)
         return f"MISSING weeks {slog.ranges(missing)} ({self.opts.mode}: not a refusal)"
@@ -778,12 +792,61 @@ class Pipeline:
             msg += ", = ENGINE_COMMIT"
         return msg
 
+    # -- AN3: the as-of folder a missed week is built in
+    @contextmanager
+    def as_of_folder(self):
+        """A missed week: everything inside runs in a fresh as-of folder
+        (missed_week.build), removed afterwards in the cloud. Any other run:
+        the live folder, as always."""
+        if not self.missed:
+            yield
+            return
+        self.echo(f"Missed week {self.week}: the as-of folder")
+        self.folder = mw.build(self.live, Path(self.opts.out_dir).resolve() / "as_of", self.week, now=self.now(),
+                               private=self.writes_state, echo=self.echo)
+        self.base = self.folder.path
+        try:
+            yield
+        finally:
+            folder, self.folder, self.base = self.folder, None, self.live
+            if self.writes_state:
+                mw.remove(folder)
+
+    def bring_back(self) -> list:
+        """What the run wrote in the as-of folder, into the live one (a dry
+        run: only named). [] for an ordinary week."""
+        if self.folder is None:
+            return []
+        got = mw.collect(self.folder, write=self.writes_state)
+        self.echo(f"  {'brought back' if self.writes_state else 'would bring back'}: {', '.join(got['back'])}; "
+                  f"{got['rows']} title-odds row(s); never: {', '.join(got['kept_out']) or 'none'}")
+        return got["back"]
+
+    def missed_line(self) -> str:
+        return mw.prompt_line(mw.clock(self.live, self.week), self.now().date())
+
+    def add_missed_line(self) -> None:
+        """One line in Part 1 of output/prompts_weekN.md, after its first."""
+        from .prepare_prompts import ONLY_UPLOADED
+        p = self.base / f"output/prompts_week{self.week}.md"
+        text = p.read_text(encoding="utf-8")
+        head, sep, rest = text.partition(ONLY_UPLOADED + "\n")
+        if not sep:
+            raise Refused(f"{p.name}: no prompt opens with the uploaded-files-only line")
+        p.write_bytes((head + sep + "\n" + self.missed_line() + "\n" + rest).encode("utf-8"))
+
     # -- 1
     def steps(self) -> list:
         w = str(self.week)
+        # AN3: the tags and the clock as at the close, and the closing line's own seed, so the
+        # issue's title odds are the closing run's; a dry run has no network and no lore file
+        six = [] if not self.missed else ["--as-of-close", "--seed", str(self.folder.seed)]
+        offline = self.missed and self.opts.mode == "dry-run"
+        if offline:
+            six.append("--allow-incomplete-season-performers")
         plan = [("Step 2 (league history)", ["scripts/update_leaguehistory.py", "--week", w]),
                 ("Step 5.75 (records)", ["scripts/backfill_player_records.py"]),
-                ("Step 6 (the stats report)", ["scripts/generate_stats_report.py", "--week", w]),
+                ("Step 6 (the stats report)", ["scripts/generate_stats_report.py", "--week", w, *six]),
                 ("Step 6.5 (its .md)", ["scripts/format_stats_report.py", "--week", w]),
                 ("the lore export", ["scripts/review_lore.py", "--export", "--week", w]),
                 ("Step 7 (prepare_prompts)", ["scripts/prepare_prompts.py", "--week", w])]
@@ -792,12 +855,17 @@ class Pipeline:
             if self.opts.skip_steps:
                 done.append(f"{name}: skipped ({self.opts.mode}: done when the week was built)")
                 continue
+            if offline and argv[0] == "scripts/review_lore.py":
+                done.append(f"{name}: not run (a dry run's folder has no lore file); the export on file is read")
+                continue
             self.echo(f"{name}: python {' '.join(argv)}")
             rc, out = self.runner(argv)
             if rc != 0:
                 tail = "\n".join(out.strip().split("\n")[-12:])
                 raise Refused(f"{name} failed (exit {rc}):\n{tail}")
             done.append(f"{name}: ok")
+        if self.missed:
+            self.add_missed_line()
         return done
 
     # -- the uploads and the prompts
@@ -814,6 +882,8 @@ class Pipeline:
             text = p.read_text(encoding="utf-8")
             if r == slog.LOG_REL.as_posix():
                 text = slog.text_before(text, self.week)      # AN2: only the issues before this one
+            if self.missed and self.folder is None and r == "config/INJURY_OVERRIDES.json":
+                text = mw.overrides_text(self.live, self.week)      # AN3: the recap reads what the draft read
             out.append((Path(r).name, text))
         return out
 
@@ -932,6 +1002,8 @@ class Pipeline:
         res = {"week": self.week, "mode": self.opts.mode, "started": self.now().isoformat(timespec="seconds")}
         rec = {"week": self.week, "state": "drafting", "revisions": 0, "history": [],
                "created": res["started"], "run_url": self.opts.run_url}
+        if self.missed:
+            rec["missed"] = True
         try:
             self.check_manifest()
             res["preconditions"] = self.preconditions(guard_reason)
@@ -946,30 +1018,35 @@ class Pipeline:
             return res
         try:
             if self.writes_state:
-                write_record(self.base, rec)
-            res["steps"] = self.steps()
-            report = self.report()
-            pull_allowed = report.get("pull_quote_allowed")
-            uploads = self.uploads()
-            res["uploads"] = [n for n, _ in uploads]
-            conv = self.conv = self.conversation(uploads)
-            draft = self.draft(conv)
-            res["pre_edit_sha256"] = sha256(draft)
-            draft, res["editor"] = self.edit(conv, draft, pull_allowed)
-            draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
-            dpath = self.path(f"assets/WEEK{self.week}_DRAFT.md")
-            dpath.parent.mkdir(parents=True, exist_ok=True)
-            dpath.write_bytes(draft.encode("utf-8"))
-            ok, res["table_check"], tail = self.preview(dpath, log=False)
-            res["usd"], res["calls"] = conv.usd, len(conv.calls)
-            res["figures"] = figures_line(report)
-            from .newsletter_page import dek_of
-            res["dek"] = dek_of(draft)
-            res["draft"] = draft
-            if not ok:
-                raise Refused(f"the preview (Step 9 --no-log) failed: the table check or a gate:\n{tail}")
+                write_record(self.live, rec)
+            with self.as_of_folder():                 # AN3: a missed week's; else the live folder
+                res["steps"] = self.steps()
+                if self.missed:
+                    res["missed"] = mw.built_line(self.folder)
+                report = self.report()
+                pull_allowed = report.get("pull_quote_allowed")
+                uploads = self.uploads()
+                res["uploads"] = [n for n, _ in uploads]
+                conv = self.conv = self.conversation(uploads)
+                draft = self.draft(conv)
+                res["pre_edit_sha256"] = sha256(draft)
+                draft, res["editor"] = self.edit(conv, draft, pull_allowed)
+                draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
+                dpath = self.path(f"assets/WEEK{self.week}_DRAFT.md")
+                dpath.parent.mkdir(parents=True, exist_ok=True)
+                dpath.write_bytes(draft.encode("utf-8"))
+                ok, res["table_check"], tail = self.preview(dpath, log=False)
+                res["usd"], res["calls"] = conv.usd, len(conv.calls)
+                res["figures"] = figures_line(report)
+                from .newsletter_page import dek_of
+                res["dek"] = dek_of(draft)
+                res["draft"] = draft
+                if not ok:
+                    raise Refused(f"the preview (Step 9 --no-log) failed: the table check or a gate:\n{tail}")
+                res["brought_back"] = self.bring_back()
         except Exception as e:      # noqa: BLE001 -- every stop is recorded and goes to Nick
-            known = isinstance(e, (Refused, api.ApiError, api.CapRefused, api.NewsletterConfigError))
+            known = isinstance(e, (Refused, api.ApiError, api.CapRefused, api.NewsletterConfigError,
+                                   mw.MissedWeekRefused))
             res["failed"] = api.redact(str(e) if known else f"{type(e).__name__}: {e}", self.key)
             if getattr(self, "conv", None) is not None:
                 res["usd"], res["calls"] = self.conv.usd, len(self.conv.calls)
@@ -977,7 +1054,7 @@ class Pipeline:
                 rec.update(state="failed", reason=res["failed"],
                            history=rec["history"] + [{"at": self.now().isoformat(timespec="seconds"),
                                                       "event": "failed", "why": res["failed"][:500]}])
-                write_record(self.base, rec)
+                write_record(self.live, rec)
             self.write_issue_failed(res)
             return res
         # stage 2: only a clean run publishes by itself -- the claim check clean after the loop,
@@ -989,19 +1066,19 @@ class Pipeline:
                        editor=res["editor"], usd=res["usd"], table_check=res["table_check"],
                        history=rec["history"] + [{"at": self.now().isoformat(timespec="seconds"),
                                                   "event": "drafted", "usd": res["usd"]}])
-            write_record(self.base, rec)
+            write_record(self.live, rec)
         res["clean"] = clean
         if auto:
             self.echo("newsletter.publish is \"auto\" and the run is clean: publishing")
             try:
                 pub = self.publish(rec)
-            except (Refused, api.ApiError, api.CapRefused) as e:
+            except (Refused, api.ApiError, api.CapRefused, mw.MissedWeekRefused) as e:
                 why = api.redact(str(e), self.key)
                 res["auto_fallback"] = f"newsletter.publish is \"auto\", but publishing failed ({why}): approval needed"
-                rec = read_record(self.base, self.week) or rec
+                rec = read_record(self.live, self.week) or rec
                 if rec.get("state") != "awaiting_approval":
                     rec["state"] = "awaiting_approval"
-                    write_record(self.base, rec)
+                    write_record(self.live, rec)
                 self.write_issue_ready(res)
                 return res
             res["published"] = pub
@@ -1019,6 +1096,8 @@ class Pipeline:
         if sha256(text) != rec.get("draft_sha256"):
             raise Refused(f"assets/WEEK{self.week}_DRAFT.md changed since it was checked: not published "
                           "(comment `revise:` or build it by hand)")
+        # read before anything is published: a refusal here (AN3: a missed week's injury entries) publishes nothing
+        uploads = self.uploads() if self.nc["recap"] == "api" else None
         ok, line, tail = self.preview(draft_path, log=True)
         if not ok:
             raise Refused(f"Step 9 failed: {line}\n{tail}")
@@ -1029,7 +1108,7 @@ class Pipeline:
         recap = "Nick's (newsletter.recap is \"nick\")"
         c = None
         if self.nc["recap"] == "api":
-            c = self.conversation(self.uploads())
+            c = self.conversation(uploads)
             body = strip_fence(c.ask(RECAP_INSTRUCTION.format(week=self.week) + text, "recap", "recap"))
             (self.base / "config/LAST_WEEK_RECAP.md").write_bytes((body.strip("\n") + "\n").encode("utf-8"))
             recap = f"written by the model (${c.usd:.2f})"
@@ -1037,7 +1116,7 @@ class Pipeline:
         rec.update(state="published", published=self.now().isoformat(timespec="seconds"),
                    history=rec.get("history", []) + [{"at": self.now().isoformat(timespec="seconds"),
                                                       "event": "published"}])
-        write_record(self.base, rec)
+        write_record(self.live, rec)
         return {"table_check": line, "archive": out.strip().split("\n")[-1], "recap": recap,
                 "season_log": season_log}
 
@@ -1077,22 +1156,23 @@ class Pipeline:
     # -- the commands
     def command(self, action: str, instructions: str = None) -> dict:
         self.check_manifest()
-        rec = read_record(self.base, self.week)
+        rec = read_record(self.live, self.week)
         if rec is None or rec["state"] != "awaiting_approval":
             st = rec["state"] if rec else "no record"
             self.write_comment([f"Nothing to {action}: week {self.week}'s draft is {st}."], close=False)
             return {"action": action, "done": False, "why": st}
+        self.missed = bool(rec.get("missed"))          # AN3: the comment's run reads it from the record
         now = self.now().isoformat(timespec="seconds")
         if action == "stop":
             rec.update(state="stopped", history=rec["history"] + [{"at": now, "event": "stopped"}])
-            write_record(self.base, rec)
+            write_record(self.live, rec)
             self.write_comment([f"Stopped. Week {self.week} is yours to build by hand "
                                 f"(assets/WEEK{self.week}_DRAFT.md stays as the last draft)."], close=True)
             return {"action": "stop", "done": True}
         if action == "approve":
             try:
                 pub = self.publish(rec)
-            except (Refused, api.ApiError, api.CapRefused) as e:
+            except (Refused, api.ApiError, api.CapRefused, mw.MissedWeekRefused) as e:
                 why = api.redact(str(e), self.key)
                 self.write_comment([f"**Not published:** {why}"], close=False)
                 return {"action": "approve", "done": False, "why": why}
@@ -1113,34 +1193,40 @@ class Pipeline:
 
     def revise(self, rec: dict, instructions: str) -> dict:
         res = {"action": "revise"}
-        draft_path = self.base / f"assets/WEEK{self.week}_DRAFT.md"
+        draft_path = self.live / f"assets/WEEK{self.week}_DRAFT.md"
         try:
-            report = self.report()
-            pull_allowed = report.get("pull_quote_allowed")
-            uploads = self.uploads()
-            conv = self.conversation(uploads)
-            old = draft_path.read_text(encoding="utf-8")
-            self.echo("The revision:")
-            c = conv.fresh()
-            draft = strip_fence(c.ask(REVISE_INSTRUCTION.format(instructions=instructions) + old,
-                                      f"revision {rec.get('revisions', 0) + 1}", "revise")).strip("\n") + "\n"
-            if sections_in(draft) != list(range(1, 11)):
-                raise Refused(f"the revised draft has sections {sections_in(draft)}, not 1-10")
-            draft, res["editor"] = self.edit(conv, draft, pull_allowed)
-            draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
-            draft_path.write_bytes(draft.encode("utf-8"))
-            ok, res["table_check"], tail = self.preview(draft_path, log=False)
-            res["usd"], res["calls"] = conv.usd, len(conv.calls)
-            if not ok:
-                raise Refused(f"the preview failed:\n{tail}")
-        except (Refused, api.ApiError, api.CapRefused) as e:
+            with self.as_of_folder():                 # AN3: a missed week's; else the live folder
+                work = self.base / f"assets/WEEK{self.week}_DRAFT.md"
+                report = self.report()
+                pull_allowed = report.get("pull_quote_allowed")
+                uploads = self.uploads()
+                conv = self.conversation(uploads)
+                old = work.read_text(encoding="utf-8")
+                self.echo("The revision:")
+                c = conv.fresh()
+                ask = REVISE_INSTRUCTION.format(instructions=instructions)
+                if self.missed:
+                    ask = self.missed_line() + "\n\n" + ask
+                draft = strip_fence(c.ask(ask + old, f"revision {rec.get('revisions', 0) + 1}",
+                                          "revise")).strip("\n") + "\n"
+                if sections_in(draft) != list(range(1, 11)):
+                    raise Refused(f"the revised draft has sections {sections_in(draft)}, not 1-10")
+                draft, res["editor"] = self.edit(conv, draft, pull_allowed)
+                draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
+                work.write_bytes(draft.encode("utf-8"))
+                ok, res["table_check"], tail = self.preview(work, log=False)
+                res["usd"], res["calls"] = conv.usd, len(conv.calls)
+                if not ok:
+                    raise Refused(f"the preview failed:\n{tail}")
+                self.bring_back()
+        except (Refused, api.ApiError, api.CapRefused, mw.MissedWeekRefused) as e:
             why = api.redact(str(e), self.key)
             rec["history"].append({"at": self.now().isoformat(timespec="seconds"), "event": "revise failed",
                                    "why": why[:500]})
             if draft_path.is_file() and sha256(draft_path.read_text(encoding="utf-8")) != rec.get("draft_sha256"):
                 rec["draft_sha256"] = None          # the file is no longer the checked draft
                 rec["state"] = "failed"
-            write_record(self.base, rec)
+            write_record(self.live, rec)
             self.write_comment([f"**The revision failed:** {why}"], close=False)
             return {"action": "revise", "done": False, "why": why}
         from .newsletter_page import dek_of
@@ -1148,7 +1234,7 @@ class Pipeline:
         rec.update(revisions=rec.get("revisions", 0) + 1, draft_sha256=sha256(draft), left=res["left"],
                    history=rec["history"] + [{"at": self.now().isoformat(timespec="seconds"),
                                               "event": "revised", "usd": res["usd"]}])
-        write_record(self.base, rec)
+        write_record(self.live, rec)
         head = [f"**Revision {rec['revisions']} of {MAX_REVISIONS}** ({instructions[:300]})", ""]
         head += status_lines(res, self.nc, self.usage.month_total(self.now()))
         head += ["", commands_text(MAX_REVISIONS - rec["revisions"])]
@@ -1176,11 +1262,14 @@ class Pipeline:
         head = self._header(f"Week {self.week} draft ready" + (f" ({self.opts.mode}: not for publishing)"
                                                               if preview else ""))
         head += status_lines(res, self.nc, self.usage.month_total(self.now()))
+        if res.get("missed"):
+            head += ["", f"**Missed week:** {res['missed']}"]
         if res.get("auto_fallback"):
             head += ["", res["auto_fallback"]]
         head += ["", commands_text(MAX_REVISIONS) if not preview else
                  "No commands: this is a preview of a past week (nothing will be published)."]
-        title = f"Week {self.week} draft ready" if not preview else f"Week {self.week} preview draft ({self.opts.mode})"
+        title = (f"Week {self.week} draft ready" + (MISSED if self.missed else "")) if not preview else \
+            f"Week {self.week} preview draft ({self.opts.mode})"
         texts = self.body_and_comments(head, res["draft"])
         self._write_plan({"kind": "issue", "title": title, "labels": [LABEL if not preview else LABEL_PREVIEW],
                           "texts": texts, "close": False})      # a preview stays open for Nick to read
@@ -1208,7 +1297,8 @@ class Pipeline:
         head += [f"**Cost:** this run ${res.get('usd', 0):.2f} ({res.get('calls', 0)} API calls); this month "
                  f"${month:.2f}"]
         head += ["", "Nothing was published. Fix what it names, then run it again: Actions -> Newsletter -> "
-                 f"Run workflow, week {self.week}, retry ticked. Or build the issue by hand."]
+                 f"Run workflow, week {self.week}, {'missed_week and ' if self.missed else ''}retry ticked. "
+                 "Or build the issue by hand."]
         title = (f"Newsletter week {self.week}: the draft stopped" if self.opts.mode == "draft"
                  else f"Week {self.week} {self.opts.mode}: stopped")
         self._write_plan({"kind": "issue", "title": title, "labels": [LABEL_FAILED],

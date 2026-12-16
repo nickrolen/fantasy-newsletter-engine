@@ -205,6 +205,14 @@ def main():
              "skip Yahoo injury fetch, and freeze looking_ahead from the existing stats report",
     )
     
+    parser.add_argument(
+        "--as-of-close",
+        action="store_true",
+        help="AN3, a missed week's build (modules/missed_week.py runs it, in its as-of folder only): "
+             "the injury tags are the closing line's own record instead of a live fetch, and the "
+             "build's clock is the close of the week after it. Refuses anywhere else",
+    )
+
     args = parser.parse_args()
     
     # --dry-run implies --no-save-records
@@ -286,6 +294,17 @@ def main():
     from modules.league_clock import league_now as _league_now
     from modules import closing_line as _cl
     build_now = _league_now()
+    if args.as_of_close:            # AN3: the as-of folder's inputs are at the close; so is the clock
+        from modules import missed_week
+        try:
+            _as_of = missed_week.read_marker(base_path)
+            if int(_as_of["week"]) != week:
+                raise missed_week.MissedWeekRefused(f"this as-of folder is week {_as_of['week']}'s, not {week}'s")
+        except missed_week.MissedWeekRefused as e:
+            print(f"REFUSED: {e}")
+            sys.exit(1)
+        build_now = data.plan_now = _as_of["close"]
+        print(f"AS OF THE CLOSE: a missed week's build; the clock and the tags are as of {build_now.isoformat()}")
     line_source = None
     if not args.fast and not args.repro:
         try:
@@ -393,7 +412,12 @@ def main():
     from modules.absence import SeasonOutConflict, UnresolvedTagName
     from modules.projections import load_all_team_projections as _load_teams
     injuries_needed = not args.fast and not args.repro
-    if should_fetch:
+    if args.as_of_close:
+        print("Injury statuses: the closing line's tag record (a missed week: nothing is fetched)")
+        should_fetch = False
+        _fetch = lambda: missed_week.tags_at_close(base_path)      # noqa: E731
+        _why_not = None
+    elif should_fetch:
         print("Fetching current injury statuses from Yahoo API...")
         def _fetch():
             # TO1: an unconfirmed O stands as the cloud's last tag record has it
@@ -422,6 +446,13 @@ def main():
         print(f"REFUSED: {e}")
         sys.exit(1)
     injury_statuses = injury.statuses
+    if args.as_of_close:
+        # the record's NBA-report verdicts and rest entries too: injury_input keeps only the tags (a
+        # live fetch has nothing else), and the closing line's title odds were priced on all of it
+        injury_statuses = _fetch()
+        if dict(injury_statuses) != dict(injury.statuses):
+            print("REFUSED: the tag record as at the close doesn't match the rosters as at the close")
+            sys.exit(1)
     if injury.available:
         nh = injury.record()["non_healthy"]
         print(f"  Loaded {len(injury_statuses)} player statuses ({len(nh)} non-healthy)")
@@ -535,6 +566,8 @@ def main():
                 else "fast" if args.fast else "publish")
     report["metadata"]["run_mode"] = run_mode
     report["metadata"]["publishable"] = run_mode == "publish"
+    if args.as_of_close:
+        report["metadata"]["as_of_close"] = build_now.isoformat(timespec="seconds")
     # Which pre-season snapshot the baseline injury hazard took its durability
     # from. Recorded, not inferred from a directory listing at runtime.
     if data.durability_prior is not None:
@@ -688,7 +721,7 @@ def main():
             tor.record(base_path, season_passes[0],
                        run_id=f"{_ln().isoformat(timespec='microseconds')}-generate_stats_report",
                        produced_by=f"generate_stats_report ({run_mode})", kind="weekly_build",
-                       week=week)
+                       week=week, as_of=build_now if args.as_of_close else None)
             print(f"Title odds recorded in {toh.HISTORY_FILE}, {tor.LATEST_FILE.as_posix()} and "
                   f"{tor.STAKES_FILE.as_posix()} (history, not scored)")
         except (toh.HistoryCorrupt, ValueError) as e:
