@@ -58,7 +58,7 @@ python scripts\scout.py Hayden
 
 ## 3. Read the numbers the way the engine means them
 
-- **Win % per week** is the change in Nick's chance of winning that week's matchup against his actual opponent. Week 7 is one 14-day matchup.
+- **Win % per week** is the change in Nick's chance of winning that week's matchup against his actual opponent.
 - **Steps telescope:** step 2 is measured after step 1, so the steps' changes add up to "the whole plan".
 - **The noise:** the comment says "Within the noise … Not a gain" when the reported weeks' change is inside the nightly's bar, and "Flat" when the next two weeks move under 0.5% (Advice then ranks on points). Never call a change inside the noise a gain.
 - **Title odds** means the **League Champion** (first after weeks 1–15, $180). **Playoff Champion** odds move only through the bracket weeks' points (the engine has no seeding term), and the **Cup** isn't priced: say so if asked.
@@ -72,7 +72,6 @@ python scripts\scout.py Hayden
 - **One window a week:** Monday, 12:01 AM until five minutes before the last game starts. Moves in Yahoo happen only then.
 - **3 adds per fantasy week**, counted in the week a move is **made**: a chat claim posted midweek uses that week's add and joins the roster the next Monday. A claim reserves the player at once and can't be cancelled; a chat drop frees him for the coming week.
 - **IL:** 2 slots; O, OFS, Q or D can go in. IL slots are fixed for the week once Monday's window closes. A healthy player left in an IL slot blocks every move for that team.
-- **Week 7 (11-30 → 12-13) is one 14-day week:** one window, 3 adds for all 14 days.
 - **"Champion" or "title" unqualified means the League Champion.** The bracket's winner is always "Playoff Champion"; the Cup's winner is always the "Cup" winner.
 - **Money:** League Champion +$180 (2nd breaks even, 3rd and 4th pay $90 each); Playoff Champion +$90 (the two semifinal losers pay $45 each); the Cup is worth a 6th keeper next season, which Nick values above $90. Every liability line names the pot and the window.
 - **Chat moves go through each manager's own hub GM (rule 17, agreed by all four 12-07; in force from the day Nick announces it).** A chat claim, drop, "+X to IL", next window's IL plan or his own trade block is made by asking his hub GM: the engine checks it, and his **Confirm** records it, binding (and reserving the player) from the receipt's time. Nick posts every receipt in the group chat. Once it's in force, a hand-typed chat claim without a receipt isn't valid; the fallback (the GM down or unreachable) is Nick's phone entry, posted "(entered by Nick)". Confirm can't be undone; a clear mistake is Nick's ruling. Monday window moves stay in Yahoo; trades and injury or rest entries don't go through it. At the desk you can't make one: draft the exact move and tell Nick to make it through his hub GM.
