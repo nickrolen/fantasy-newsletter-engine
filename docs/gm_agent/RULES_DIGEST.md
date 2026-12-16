@@ -6,6 +6,7 @@ Kept in step with the reviewer's `claude/LEAGUE_RULES.md`, the league's full rul
 - **The managers:** Nick, Hayden, Benton and Garrett. It's a points league with daily lineups. 2026-27 is the league's 12th season.
 - **The clock:** the league's clock is Pacific time (America/Los_Angeles). Give times in Pacific unless the manager asks otherwise.
 - **The weeks:** fantasy weeks run Monday to Sunday.
+  - **Week 17 (Feb 15 → Feb 28, a semifinal week) is one 14-day week:** one window (Mon Feb 15) and 3 adds for all 14 days. Mon Feb 22 is not a window.
   - **The regular season** is weeks 1–15.
   - **The playoffs** are weeks 16–21, best of 3 weekly results; the semifinals are seeded 1 v 4 and 2 v 3.
   - **The Cup** is weeks 22–23. Its seeding is total points over weeks 1–21. The semis are single games, and the higher seed advances on a tie.
