@@ -318,9 +318,9 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
     nums: Dict[str, str] = {}
 
     def chance(x) -> str:
-        """A win chance as the hub prints it (hub_v2/text.pct0: a whole percent), its number recorded."""
-        from .hub_v2.text import pct0
-        t = pct0(x)
+        """A win chance as the hub prints it (hub_v2/text.chance1: one decimal, Nick 12-16), its number recorded."""
+        from .hub_v2.text import chance1
+        t = chance1(x)
         num(t.strip("<>%"))
         return t
 

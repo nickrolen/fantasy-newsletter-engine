@@ -40,7 +40,7 @@ from datetime import date, datetime, time
 from typing import Callable, Dict, List, Optional
 
 from .ranges import rng, SEATS
-from .text import pct0, day_text                     # R4: the hub's formats
+from .text import pct0, day_text, chance1 # R4: the hub's formats
 
 V = 1
 DOT = " · "
@@ -304,7 +304,7 @@ def swing(I: Inputs, a: str, d: date) -> dict:
         return {"absent": SWING_ABSENT}
     bad, now, good = v
     flat = bad == now == good
-    return {"absent": "", "m": a, "bad": pct0(bad), "now": pct0(now), "good": pct0(good),
+    return {"absent": "", "m": a, "bad": chance1(bad), "now": chance1(now), "good": chance1(good),
             "tag": (sw.get("night_" + side) == d.isoformat()),
             "note": (f"No one on {possessive(a)} team plays this night: it can’t move the week." if flat else
                      f"A good or bad night: {possessive(a)} top or bottom quarter of the night’s "

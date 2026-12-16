@@ -75,7 +75,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from .text import pct0, day_text                     # R4: the hub's formats
+from .text import pct0, day_text, chance1 # R4: the hub's formats
 
 DOT = " \u00b7 "
 ARROW = " \u2192 "
@@ -118,8 +118,8 @@ def swing(a: str, b: str, pts: list, cutoff: datetime) -> Optional[dict]:
     da = float(e[1]) - float(s[1])
     who, w0, w1 = (a, s[1], e[1]) if da >= 0 else (b, s[2], e[2])
     other = b if who == a else a
-    return {"who": who, "other": other, "from": pct0(w0), "to": pct0(w1), "delta": abs(da),
-            "text": f"{who} v {other}: {who} {pct0(w0)}{ARROW}{pct0(w1)}"}
+    return {"who": who, "other": other, "from": chance1(w0), "to": chance1(w1), "delta": abs(da),
+            "text": f"{who} v {other}: {who} {chance1(w0)}{ARROW}{chance1(w1)}"}
 
 
 def final_swing(a: str, b: str, pts: list, cutoff: datetime, fa: float, fb: float) -> dict:
@@ -129,10 +129,10 @@ def final_swing(a: str, b: str, pts: list, cutoff: datetime, fa: float, fb: floa
     before = [p for p in pts if p[0] < cutoff] or pts[:1]
     s = before[-1] if before else None
     if round(fa) == round(fb):
-        w0 = pct0(s[1]) if s else "\u2014"
+        w0 = chance1(s[1]) if s else "\u2014"
         return {"who": a, "other": b, "text": f"{a} v {b}: tied ({a} was {w0})", "delta": 0.0}
     who, other = (a, b) if fa > fb else (b, a)
-    w0 = (pct0(s[1] if who == a else s[2])) if s else "\u2014"
+    w0 = (chance1(s[1] if who == a else s[2])) if s else "\u2014"
     return {"who": who, "other": other, "delta": 100.0 - float((s[1] if who == a else s[2]) if s else 0.0),
             "text": f"{who} v {other}: {who} {w0}{ARROW}won by {round(abs(fa - fb)):,}"}
 

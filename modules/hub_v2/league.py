@@ -54,7 +54,7 @@ from datetime import date, datetime, time as _time, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import pct0, pct_move, day_text, md_text, stamp, span_text, hub_words, win_pct1     # R4: the hub's formats
+from .text import pct0, pct_move, day_text, md_text, stamp, span_text, hub_words, win_pct1, chance1, pct_move1 # R4: the hub's formats
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -451,9 +451,9 @@ def chart(inp: dict, results: dict, tz) -> dict:
         when = stamp(p["at"])
         order = sorted(managers, key=lambda m: (-p["vals"][m], m))
         out.append({"x": x, "vals": {m: p["vals"][m] for m in managers},
-                    "texts": {m: pct0(p["vals"][m]) for m in managers},
+                    "texts": {m: chance1(p["vals"][m]) for m in managers},
                     "head": f"{when}{DOT}{p['src']}",
-                    "body": ", ".join(f"{m} {pct0(p['vals'][m])}" for m in order)})
+                    "body": ", ".join(f"{m} {chance1(p['vals'][m])}" for m in order)})
     # --- events
     events = []
 
@@ -466,7 +466,7 @@ def chart(inp: dict, results: dict, tz) -> dict:
         m0 = top[0]
         if abs(sw[m0]) < EVENT_MOVE:
             return
-        f = DOT.join(f"{m} {t}" for m, t in ((m, pct_move(sw[m])[0]) for m in top[:TOP_SWINGS]) if t)
+        f = DOT.join(f"{m} {t}" for m, t in ((m, pct_move1(sw[m])[0]) for m in top[:TOP_SWINGS]) if t)
         if any(e["i"] == i for e in events):              # one marker per run: the causes join
             e = next(e for e in events if e["i"] == i)
             e["tip"]["b"] += "; " + b
@@ -556,7 +556,7 @@ def power_history(inp: dict) -> dict:
             else:
                 k = prev[m] - rank[m]
                 move, d = ((f"{UP} {k}", "up") if k > 0 else (f"{DOWN} {-k}", "down") if k < 0 else (NDASH, "flat"))
-            rows.append({"rank": str(rank[m]), "m": m, "odds": pct0(p["title_odds"]), "record": str(p["record"]),
+            rows.append({"rank": str(rank[m]), "m": m, "odds": chance1(p["title_odds"]), "record": str(p["record"]),
                          "move": move, "dir": d})
         d0 = (rep.get("metadata") or {}).get("date_range") or {}
         # R4: the dates alone (the label beside them says the week)

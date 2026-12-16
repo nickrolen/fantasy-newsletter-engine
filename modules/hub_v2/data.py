@@ -71,7 +71,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import pct0, pct_move, day_text, stamp, hub_words, span_text      # R4: the hub's formats, once each
+from .text import pct0, pct_move, day_text, stamp, hub_words, span_text, chance1, pct_move1 # R4: the hub's formats, once each
 
 SLOTS = ("blue", "orange", "teal", "plum")
 DAGGER = "\u2020"
@@ -231,9 +231,9 @@ def _lead_chip(f: dict, a: str, b: str) -> Optional[dict]:
 
 def _win_chip(m: str, w: float, p) -> dict:
     """R1: one side's win chance chip, {"t", "dir"}: "Dana 48% \u25bc 1"."""
-    t, dr = f"{m} {pct0(w)}", ""
+    t, dr = f"{m} {chance1(w)}", ""
     if p is not None:
-        mv, dr = pct_move(w - p)
+        mv, dr = pct_move1(w - p)
         t += f" {mv}" if mv else ""
     return {"t": t, "dir": dr if dr in ("up", "down") else ""}
 
@@ -291,8 +291,8 @@ def final_r1(a: str, b: str, won: str, margin: str, close_win, close_spread: str
     if close_win is None:
         bar, cap = None, NO_CLOSE[:-1]
     else:
-        bar = {"bar_a": f"{float(close_win[0]):.1f}%", "la": f"{a} {pct0(close_win[0])}",
-               "lb": f"{b} {pct0(close_win[1])}"}
+        bar = {"bar_a": f"{float(close_win[0]):.1f}%", "la": f"{a} {chance1(close_win[0])}",
+               "lb": f"{b} {chance1(close_win[1])}"}
         cap = "At the close"
     cov = ("Push" if covered == "push" else f"{covered} \u2713" if covered else DASH)
     return {"res": res, "close_bar": bar, "close_cap": cap,
@@ -410,11 +410,11 @@ def odds_view(shown: dict, before: Optional[dict]) -> dict:
     out = {}
     for m, v in shown.items():
         if before and m in before:
-            t, d = pct_move(float(v) - float(before[m]))
+            t, d = pct_move1(float(v) - float(before[m]))
             t = t or "\u2013"
         else:
             t, d = DASH, "none"
-        out[m] = {"odds": pct0(v), "delta": t, "dir": d}
+        out[m] = {"odds": chance1(v), "delta": t, "dir": d}
     return out
 
 
@@ -450,7 +450,7 @@ def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> t
                 raise V2Error(f"the week-{w} title-odds point has no value for {m}")
             vals.append(float(vs[m]))
         top = max(top, max(vals))
-        texts = [pct0(v) for v in vals]
+        texts = [chance1(v) for v in vals]
         out[m] = {"values": vals, "texts": texts, "labels": [f"Wk {w}" for w, _ in by_week],
                   "aria": f"{label} at the end of each week: "
                           + ", ".join(f"Week {w} {t}" for (w, _), t in zip(by_week, texts))}
@@ -492,13 +492,13 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
             short = short.split(", ")[0].split("; ")[0]
             ev = short if len(short) <= EVENT_LABEL_MAX else short[:EVENT_LABEL_MAX - 1].rstrip() + "\u2026"
         cause = "" if lab == "final" else hub_words(lab)
-        pt = {"x": x, "a": float(pa), "b": float(pb), "ta": pct0(pa), "tb": pct0(pb), "when": when,
+        pt = {"x": x, "a": float(pa), "b": float(pb), "ta": chance1(pa), "tb": chance1(pb), "when": when,
               "cause": cause, "event": ev}
         if ev:
             # 4c2: a hollow up/down dot, its words in the tooltip only
             sw = float(pa) - float(prev)
             pt["dir"] = "up" if sw > 0 else "down"
-            pt["tip"] = {"h": when, "b": hub_words(short), "f": f"{a} {pct_move(sw)[0] or NDASH}"}
+            pt["tip"] = {"h": when, "b": hub_words(short), "f": f"{a} {pct_move1(sw)[0] or NDASH}"}
         out.append(pt)
         prev = pa
     days = [a0 + timedelta(days=i) for i in range((b0 - a0).days + 1)]
@@ -1214,7 +1214,7 @@ def build(base, ctx: dict) -> dict:
         a, b = c["a"]["manager"], c["b"]["manager"]
         opp[a], opp[b] = b, a
     for ln in ctx["line"]["lines"]:                      # R4: the line's own chances, rounded once (rule A.1)
-        win_of[ln["manager_a"]], win_of[ln["manager_b"]] = pct0(ln["win_prob_a"]), pct0(ln["win_prob_b"])
+        win_of[ln["manager_a"]], win_of[ln["manager_b"]] = chance1(ln["win_prob_a"]), chance1(ln["win_prob_b"])
 
     # --- points for, vs the league average (the PF the power rows print)
     pf_pts = cup_seeding_points(data)
@@ -1482,8 +1482,8 @@ def build(base, ctx: dict) -> dict:
                 ctx_t = "Unchanged since the close" if was == now_t else f"Was {was} at the close"
             lines["rows"].append({"label": lab, "value": now_t, "ctx": ctx_t, "close": cl[key_] if cl else DASH})
         if cl is not None:
-            ca = pct0(cl_ln["win_prob_a"] if cl_ln["manager_a"] == a else cl_ln["win_prob_b"])
-            lines["rows"].append({"label": "Win %", "value": pct0(pa),
+            ca = chance1(cl_ln["win_prob_a"] if cl_ln["manager_a"] == a else cl_ln["win_prob_b"])
+            lines["rows"].append({"label": "Win %", "value": chance1(pa),
                                   "ctx": f"{a} \u00b7 was {ca} at the close", "close": ca})
             lines["note"] = "The close is the official line."           # HC1 M14
         else:
@@ -1564,8 +1564,8 @@ def win_labels(c: dict, ln: dict, final: bool) -> dict:
         if fa == fb:
             return {"a": "Tied", "b": "Tied"}
         return {"a": "Won", "b": "Lost"} if fa > fb else {"a": "Lost", "b": "Won"}
-    return {"a": f"{c['a']['manager']} {pct0(ln['win_prob_a'])}",
-            "b": f"{c['b']['manager']} {pct0(ln['win_prob_b'])}"}
+    return {"a": f"{c['a']['manager']} {chance1(ln['win_prob_a'])}",
+            "b": f"{c['b']['manager']} {chance1(ln['win_prob_b'])}"}
 
 
 def _raw_pts(wpts: list) -> list:
@@ -1609,7 +1609,7 @@ def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
     if cv["fav"] is None:
         return "Pick'em at the close", ("Tied" if fa == fb else f"{a if fa > fb else b} won by {pts(abs(fa - fb))}")
     fav, dog, spread, wf, margin, need = cv["fav"], cv["dog"], cv["spread"], cv["win_fav"], cv["margin"], cv["need"]
-    text = f"{fav} {_signed(spread)} \u00b7 {pct0(wf)} at the close"
+    text = f"{fav} {_signed(spread)} \u00b7 {chance1(wf)} at the close"
     if margin > need:
         verdict = f"{fav} covered: won by {pts(margin)}"
     elif margin == need:
@@ -1649,7 +1649,7 @@ def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str
     if cl is None:
         raise V2Error(f"closing_line_week{close2.get('week')}.json has no card for {a} vs {b}")
     ml = cl["moneyline"] if cl["a"]["manager"] == a else " / ".join(reversed(cl["moneyline"].split(" / ")))
-    ca = pct0(close_ln["win_prob_a"] if close_ln["manager_a"] == a else close_ln["win_prob_b"])
+    ca = chance1(close_ln["win_prob_a"] if close_ln["manager_a"] == a else close_ln["win_prob_b"])
     _t, verdict = line_verdict(close_ln, a, b, int(round(fa)), int(round(fb)))
     rows = [{"label": "Spread", "value": cl["spread"], "ctx": verdict or "At the close", "close": cl["spread"]},
             {"label": "Total", "value": cl["total"], "ctx": f"Final total {pts(fa + fb)}", "close": cl["total"]},

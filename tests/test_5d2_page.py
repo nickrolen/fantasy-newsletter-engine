@@ -175,7 +175,7 @@ def test_next_week_is_the_same_startable_and_an_early_look(built):
         for s in (c["a"], c["b"]):
             assert s["starts"] == sched["teams"][s["m"]]["ov"][pane]["starts"]        # one number
         row = ctx["stakes"]["teams"][c["a"]["m"]]["regular_season"]["8"]
-        assert c["look"]["win_a"] == f"{100.0 * row['n_win'] / 50000:.0f}%" and "src" not in c["look"]   # HC1 M6
+        assert c["look"]["win_a"] == f"{100.0 * row['n_win'] / 50000:.1f}%" and "src" not in c["look"]   # HC1 M6
     h = PS.next_week(nw, {m: {"cls": "lh-t-blue", "href": f"#/teams/{m}"} for m in W.MGRS}, lambda t: "")
     assert "Early look" in h and 'href="#/matchups/next/0"' in h
 

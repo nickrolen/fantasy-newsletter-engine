@@ -360,9 +360,9 @@ def _tile_is_the_charts_latest_point(inp: dict, cards: dict):
         if inp["power"].get("kind", "title") != "title":
             continue                                  # from week 15 the tile is playoff or Cup odds; the chart is title odds
         v = float(last["title_odds"][m])
-        assert tile["v"] == f"{v:.0f}%", m
+        assert tile["v"] == f"{v:.1f}%", m
         assert f"{m} {tile['v']}" in season["chart"]["hits"][-1]["body"].split(" \u00b7 "), m
-        assert next(e["t"] for e in season["chart"]["ends"] if e["m"] == m) == f"{m} {v:.0f}%"
+        assert next(e["t"] for e in season["chart"]["ends"] if e["m"] == m) == f"{m} {v:.1f}%"
 
 
 def test_the_synthetic_history_ends_on_the_power_rows_run():

@@ -44,7 +44,7 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import quote
 
-from .text import clean
+from .text import clean, chance1
 
 DOT = " · "
 DASH = "—"
@@ -182,7 +182,7 @@ def scout(inp: dict, o: str) -> dict:
     t = inp["odds"][o].get("title")
     tc = inp["tc"]
     return {"m": o, "status": tc["status"][o], "standing": f"{_ord(int(row['rank']))}{DOT}{row['record']}",
-            "odds": DASH if t is None else pct0(t), "strong": _strong(inp, o), "short": _short(tc["fit"][o]),
+            "odds": DASH if t is None else chance1(t), "strong": _strong(inp, o), "short": _short(tc["fit"][o]),
             "picks": _picks(inp, o), "adds": tc["adds_left"][o]}
 
 

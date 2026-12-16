@@ -84,8 +84,8 @@ def season_stats(season: str, current: bool) -> dict:
 
 def title_odds() -> dict:
     v = {"Marcus": 22.1, "Tyler": 51.4, "Dana": 18.0, "Jordan": 8.5}
-    from modules.hub_v2.text import pct0
-    return {m: {"pct": pct0(x), "v": x, "spark": s, "spark_t": [pct0(y) for y in s]}
+    from modules.hub_v2.text import chance1                    # Nick 12-16: title odds, one decimal everywhere
+    return {m: {"pct": chance1(x), "v": x, "spark": s, "spark_t": [chance1(y) for y in s]}
             for m, x in v.items() for s in [[x - 4, x - 1, x + 2, x - 3, x]]}
 
 

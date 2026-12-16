@@ -4,14 +4,15 @@ screen, pane, lazy part and player card, its text and its shown attributes
 (tooltips, aria-labels, chart readouts), Compare's data and the column
 definitions. claude/HUB_DESIGN_RULES_2026-12-12.md A.1, A.2, A.6, A.10, A.14.
 
-    percent   a one-decimal percent ("64.0%"). Allowed: a CHANGE under one
-              point, with its sign or arrow ("▲ 0.4%"), and a move's or a trade's
-              effect on a chance (below)
+    percent   a percent with more than one decimal ("64.03%"). Nick 12-16: title,
+              playoff, Cup and seed odds and matchup win chances have one decimal
+              everywhere (text.chance1), as do a move's or a trade's effect (below)
+              and a record's win %; shares (FG%, start rate) are whole at their
+              source (text.pct0, the lanes' recount tests)
     effect    a move's or a trade's effect on a chance without its one decimal
               (Nick 12-16): "40% → 43% ▲ 3%", "▲ 3%" on Advice, the Trade Center
               and the Best move lines. "40.0% → 43.2% ▲ 3.2%" there
-    move      a change beside a percent with a decimal it must not have
-              ("40% ▲ 6.0": whole from 1 up, "0.0" is a dash)
+    move      a change beside a percent with more than one decimal ("68.4% ▼ 0.42")
     week      "wk 8", "week 8", "week-8" anywhere; "W8" as a chart tick or
               beside another one. Allowed: "weeks 1–15" (a plural range is an
               ordinary word) and a streak ("W5": a run of wins, not a week)
@@ -219,8 +220,8 @@ def codes() -> list:
 # =============================================================================
 
 DOW = r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)"
-_PCT = re.compile(r"(?<![\d.])(?P<sign>[▲▼+−±-]\s?)?(?P<n>\d[\d,]*\.\d+)\s?%")
-_MOVE = re.compile(r"%\s*[▲▼–]\s*(?:[1-9]\d*\.\d|0\.0\b)")
+_PCT = re.compile(r"(?<![\d.])(?P<sign>[▲▼+−±-]\s?)?(?P<n>\d[\d,]*\.\d{2,})\s?%")     # Nick 12-16: one decimal is the hub's
+_MOVE = re.compile(r"%\s*[▲▼–]\s*\d+\.\d{2,}")
 # lower case: never right with a week's number ("Highest week 2,000", "Highest week 2024-25" are other numbers)
 _WEEK = re.compile(r"\b(?:wk|week)[ -]?\d{1,2}\b(?![,.]\d|-\d)")
 _WTICK = re.compile(r"^W\d{1,2}$")
@@ -262,9 +263,8 @@ def _no_effects(x):
 
 
 def _pct(x):
-    """A percent with a decimal, but a signed change under one point keeps its one decimal."""
-    return [m.group(0).strip() for m in _PCT.finditer(_no_effects(x))
-            if not (m.group("sign") and re.fullmatch(r"0\.[1-9]", m.group("n")))]
+    """A percent with more than one decimal."""
+    return [m.group(0).strip() for m in _PCT.finditer(_no_effects(x))]
 
 
 def _week(x):
@@ -352,9 +352,8 @@ def test_the_audit_bites():
 
     def hit(check, text, where="home", tag="", kind="text"):
         return bool(CHECKS[check](Line(where, kind, tag, text)))
-    for check, text in (("percent", "64.0% to win"), ("percent", "▲ 6.0%"), ("percent", "0.0%"),
-                        ("percent", "Marcus 57.2%, Tyler 42.8%"), ("percent", "+0.0%"),
-                        ("move", "40% ▲ 6.0"), ("move", "24% – 0.0"),
+    for check, text in (("percent", "64.03% to win"), ("percent", "▲ 6.25%"), ("percent", "Marcus 57.25%"),
+                        ("move", "40.0% ▲ 6.25"),
                         ("week", "through week 8"), ("week", "20-21 wk 17"), ("week", "ended wk19"), ("week", "the week-6 preview"),
                         ("week", "W1 W2 W3"), ("week", "W6–W8"),
                         ("date", "Mon 12-07"), ("date", "IL · back 12-14"), ("date", "Mon 11/30 · 6:11 AM"),
@@ -367,12 +366,13 @@ def test_the_audit_bites():
     for text in ("40.0% → 43.2% ▲ 3.2%", "▲ 2.7%", "▼ 12.0%", "0.0%",                      # one decimal, there only
                  "Your roster as it is: title odds 24.0%. The closest move (+ A − B) adds +0.1%"):
         assert not any(hit(k, text, where="market [advice]") for k in ("percent", "move", "effect")), text
-        assert hit("percent", text, where="league [standings]"), text
+        assert not hit("percent", text, where="league [standings]"), text               # Nick 12-16: one decimal everywhere
     for text in ("40% → 43% ▲ 3%", "▲ 3%", "52.0% → 55% ▲ 3.0%"):
         assert hit("effect", text, where="v2-fo-Marcus ideas") and not hit("effect", text), text
-    assert hit("percent", "title odds 24.0%", where="market [advice]")                     # a chance that stands alone
-    for check, text in (("percent", "64%"), ("percent", "<1%"), ("percent", "▲ 0.4%"), ("percent", "45.0 FPPG"),
-                        ("move", "40% ▲ 6"), ("move", "40% ▲ 0.4"), ("move", "12.5 ▲ 2.0"),
+    assert not hit("percent", "title odds 24.0%", where="market [advice]")                 # a chance: one decimal (12-16)
+    for check, text in (("percent", "64%"), ("percent", "<0.1%"), ("percent", "▲ 0.4%"), ("percent", "45.0 FPPG"),
+                        ("percent", "64.0% to win"), ("percent", "Marcus 57.2%, Tyler 42.8%"),
+                        ("move", "40% ▲ 6"), ("move", "68.4% ▼ 0.4"), ("move", "12.5 ▲ 2.0"),
                         ("week", "Week 8"), ("week", "Wk 8"), ("week", "weeks 1–15"), ("week", "longest run W5"),
                         ("week", "W 9"), ("week", "Highest week 2,000"), ("date", "2nd, 11-10."), ("date", "Mon Dec 14"), ("date", "Dec 14–20"), ("date", "Marcus · 3-0"),
                         ("date", "2025-26"), ("date", "14-15"), ("date", "Active 4/15 · IL 1/2."),

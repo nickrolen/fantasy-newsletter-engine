@@ -43,7 +43,7 @@ from typing import Dict, List, Optional
 from .ranges import rng, SEATS
 from . import grid as gd
 from . import tones
-from .text import pct0, day_text, span_text, hub_words                     # R4: the hub's formats
+from .text import pct0, day_text, span_text, hub_words, chance1 # R4: the hub's formats
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -487,7 +487,7 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
             poss = {"text": "Semifinals: 1 v 4 and 2 v 3, seeded by the regular-season standings. Each team's "
                             "chance of each seed, from the title-odds simulation:",
                     "rows": [{"m": m,
-                              "cells": [pct0(fd[m][str(k)]) for k in range(1, len(managers) + 1)]}
+                              "cells": [chance1(fd[m][str(k)]) for k in range(1, len(managers) + 1)]}
                              for m in managers],
                     "cols": [f"#{k}" for k in range(1, len(managers) + 1)]}
         return {"week": w, "label": label, "sub": sub, "cards": [],
@@ -553,12 +553,12 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 from ..simulator_betting import probability_to_american_odds as _ml
                 from ..hub_state import _odds
                 mg = round(abs(mm))
-                look = {"win_a": pct0(pa), "win_b": pct0(pb_), "bar_a": f"{pa:.1f}%",
+                look = {"win_a": chance1(pa), "win_b": chance1(pb_), "bar_a": f"{pa:.1f}%",
                         "spread": f"{fav} {MINUS}{mg:.0f}" if mg else "Pick\u2019em",
                         "ml": f"{_odds(_ml(pa / 100.0))} / {_odds(_ml(pb_ / 100.0))}",
                         "margin": f"{fav} by {abs(mm):.0f}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
-                        "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {pct0(pa if fav == m else pb_)}",
+                        "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {chance1(pa if fav == m else pb_)}",
                         "run": _clock(stakes["as_of"])}                 # HC1 M6: no method line
         cards.append({"id": f"n{w}-{len(cards)}", "route": f"matchups/next/{len(cards)}",
                       "a": sides[0], "b": sides[1], "look": look, "pane": pane_i})

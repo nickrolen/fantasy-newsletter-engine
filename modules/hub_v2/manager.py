@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import league as L
-from .text import pct0, md_text, hub_words, win_pct1     # R4: the hub's formats
+from .text import pct0, md_text, hub_words, win_pct1, chance1 # R4: the hub's formats
 
 MINUS = "−"
 DASH = "—"
@@ -345,10 +345,10 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
     last = pts[-1][2]["title_odds"]
     ys = _spread([Y(float(last[m])) for m in order], 12.0, Y0, Y1 - 2)
     out["ends"] = [{"cls": cls[m], "m": m, "style": "" if m == me else "faint", "x": _f(xs[-1] + 6),
-                    "y": _f(y + 4), "t": f"{m} {pct0(last[m])}"} for m, y in zip(order, ys)]
+                    "y": _f(y + 4), "t": f"{m} {chance1(last[m])}"} for m, y in zip(order, ys)]
     out["dot"] = {"cls": cls[me], "cx": _f(xs[-1]), "cy": _f(Y(float(last[me])))}
     for (lo, hi), x, (lab, head, r) in zip(_hits_for(xs, X0, X1), xs, pts):
-        body = DOT.join(f"{m} {pct0(r['title_odds'][m])}" for m in sorted(ms, key=lambda k: -float(r['title_odds'][k])))
+        body = DOT.join(f"{m} {chance1(r['title_odds'][m])}" for m in sorted(ms, key=lambda k: -float(r['title_odds'][k])))
         out["hits"].append({"x": _f(lo), "y": _f(Y0 - 6), "w": _f(hi - lo), "h": _f(Y1 - Y0 + 12), "cx": _f(x),
                             "cy": _f(Y(float(r["title_odds"][me]))), "head": head, "body": body,
                             "label": f"{head}: {body}"})

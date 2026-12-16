@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import team_stats as ts
-from .text import pct0, pct_signed, md_text, day_text, stamp     # R4: the hub's formats
+from .text import pct0, pct_signed, md_text, day_text, stamp, chance1 # R4: the hub's formats
 
 MINUS = "−"
 ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
@@ -130,9 +130,9 @@ def title_odds(root=ts.ROOT) -> Optional[dict]:
         last = r["title_odds"]
     if last is None:
         return None
-    return {m: {"pct": pct0(v), "v": float(v),
+    return {m: {"pct": chance1(v), "v": float(v),
                 "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)],
-                "spark_t": [pct0(by_week[w].get(m, 0.0)) for w in sorted(by_week)]}
+                "spark_t": [chance1(by_week[w].get(m, 0.0)) for w in sorted(by_week)]}
             for m, v in last.items()}
 
 
@@ -334,7 +334,7 @@ def _team_part(st: dict, m: str, ranks: dict, odds: Optional[dict]) -> dict:
             # comeback / collapse: the lowest (highest) win chance of a week
             # won (lost) and the run's time
             "lines": None if d["lines"] is None else {
-                k: (None if v is None else {"week": v[0], "win_pct": pct0(100 * v[1]),
+                k: (None if v is None else {"week": v[0], "win_pct": chance1(100 * v[1]),
                                             **({"opp": v[2]} if k.startswith("upset") else {"when": _at(v[2])})})
                 for k, v in d["lines"].items()},
             "lines_why_not": st["support"].get("ats_record"),

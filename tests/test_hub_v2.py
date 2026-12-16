@@ -55,7 +55,7 @@ def _win():
     for i, (a, cause, ev) in enumerate([(55.0, "nightly", ""), (57.2, "Monday pre-tip", ""),
                                         (48.1, "tag update: Marcus Wing healthy\u2192Q", "Marcus Wing healthy\u2192Q"),
                                         (61.4, "nightly", ""), (64.0, "nightly", "")]):
-        pts.append({"x": 0.05 + i * 0.12, "a": a, "b": 100 - a, "ta": v2data.pct0(a), "tb": v2data.pct0(100 - a),
+        pts.append({"x": 0.05 + i * 0.12, "a": a, "b": 100 - a, "ta": v2data.chance1(a), "tb": v2data.chance1(100 - a),
                     "when": f"Tue Dec {i + 1}, 12:06 AM", "cause": cause, "event": ev})
     return {"points": pts, "ticks": [{"x": (i + 0.5) / 7, "t": d} for i, d in
                                      enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])],
@@ -185,15 +185,15 @@ def _synth_payload_4b() -> dict:
         teams[m] = {
             "slot": SLOTS[m], "mono": v2data.monogram(TEAMS[m]), "team": TEAMS[m], "manager": m,
             "sub": f"{m} \u00b7 {power_rows[i]['record']} \u00b7 Power #{i + 1} \u00b7 {power_rows[i]['pf']} PF",
-            "record": power_rows[i]["record"], "odds": f"{40 - i * 8}%",
-            "odds_move": {"t": ["\u25b2 6", "\u25bc 2", "\u2013", DASH][i], "dir": power_rows[i]["delta_dir"]}, "injured": "2", "adds_left": "2",
-            "kpi": {"odds": {"label": "Title odds", "value": f"{40 - i * 8}%", "ctx": "\u25b2 6 pts since the last run",
+            "record": power_rows[i]["record"], "odds": f"{40 - i * 8}.0%",
+            "odds_move": {"t": ["\u25b2 6.0", "\u25bc 2.0", "\u2013", DASH][i], "dir": power_rows[i]["delta_dir"]}, "injured": "2", "adds_left": "2",
+            "kpi": {"odds": {"label": "Title odds", "value": f"{40 - i * 8}.0%", "ctx": "\u25b2 6 pts since the last run",
                              "dir": "up"},
-                    "win": {"label": "This week", "value": "64%", "ctx": "to beat Tyler", "dir": ""},
+                    "win": {"label": "This week", "value": "64.0%", "ctx": "to beat Tyler", "dir": ""},
                     "pf": {"label": "Points for", "value": power_rows[i]["pf"], "ctx": "1st of 4 \u00b7 +276 vs league avg",
                            "dir": ""},
                     "adds": {"label": "Adds left", "value": "2", "ctx": "of 3 \u00b7 resets Mon Dec 7", "dir": ""}},
-            "spark": {"values": [22.0, 27.0, 32.0, 40.0 - i * 8], "texts": ["22%", "27%", "32%", f"{40 - i * 8}%"],
+            "spark": {"values": [22.0, 27.0, 32.0, 40.0 - i * 8], "texts": ["22.0%", "27.0%", "32.0%", f"{40 - i * 8}.0%"],
                       "labels": ["Wk 6", "Wk 7", "Wk 8", "Wk 9"],
                       "aria": "Title odds at the end of each week: Week 6 22%, Week 7 27%, Week 8 32%"},
             "roster": {"extra": [{"gp": str(p["gp"]), "next": DASH if p["in_il"] else "3"} for p in ps],

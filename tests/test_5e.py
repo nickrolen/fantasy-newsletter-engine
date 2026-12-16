@@ -255,8 +255,8 @@ def test_last_nights_top_5_games_across_the_nba_with_top_and_bench(syn):
 def test_one_swing_line_per_matchup(syn):
     p, _h = syn
     n = p["v2"]["home"]["nightly"]
-    assert [s["text"] for s in n["swings"]] == ["Jordan v Dana: Jordan 48% → 59%",
-                                                "Marcus v Tyler: Marcus 55% → 64%"]
+    assert [s["text"] for s in n["swings"]] == ["Jordan v Dana: Jordan 48.0% → 59.0%",
+                                                "Marcus v Tyler: Marcus 55.0% → 64.0%"]     # Nick 12-16: one decimal
     assert all(s["href"] == "#/matchups" for s in n["swings"])
     assert n["swing_note"] == ""                                       # HC1 H1: the nightly InfoTip says it
 
@@ -268,9 +268,9 @@ def test_on_a_weeks_first_day_last_weeks_finals():
     sun = datetime(2026, 11, 29, 0, 0, tzinfo=tz)
     pts = [((sun - timedelta(hours=1)).isoformat(), 59.0, 41.0), ((sun + timedelta(hours=20)).isoformat(), 30.0, 70.0)]
     s = H.final_swing("Tyler", "Jordan", H._pts_of(pts), sun + timedelta(hours=12), 1500.0, 1522.0)
-    assert s["text"] == "Jordan v Tyler: Jordan 41% → won by 22"
+    assert s["text"] == "Jordan v Tyler: Jordan 41.0% → won by 22"
     s = H.final_swing("Tyler", "Jordan", H._pts_of(pts), sun + timedelta(hours=12), 1600.0, 1522.0)
-    assert s["text"] == "Tyler v Jordan: Tyler 59% → won by 78"
+    assert s["text"] == "Tyler v Jordan: Tyler 59.0% → won by 78"
 
 
 def _world_ctx(today, now_h=1):

@@ -16,6 +16,8 @@ A.10): the engine side of every screen calls them on the engine's own number or
 date, so a number is rounded once, at the print.
     pct0(64.0) "64%"       pct_move(-2.2) ("\u25bc 2", "down")     pct_signed(-0.4) "\u22120.4%"
     pct1(43.2) "43.2%"     pct_move1(3.2) ("\u25b2 3.2", "up"): a move's or a trade's effect on a chance only
+    chance1(68.4) "68.4%": title, playoff, Cup and seed odds and matchup win chances, everywhere (Nick 12-16);
+        their changes pct_move1. pct0 is for shares only (FG%, start rate, lineup fill)
     day_text(d) "Mon Dec 14"   md_text(d) "Dec 14"   stamp(dt) "Mon Dec 14, 12:05 AM"
     span_text(a, b) "Dec 14\u201320" / "Nov 30\u2013Dec 6"
     hub_words(text): an ENGINE SENTENCE from outside the hub (an award's line, a tag's "back 12-14", a
@@ -87,6 +89,23 @@ def pct_move(x: float) -> tuple:
         return "", "flat"
     t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(float(x)):.0f}"
     return (f"{UP} {t}", "up") if v > 0 else (f"{DOWN} {t}", "down")
+
+
+def chance1(x: float) -> str:
+    """A title, playoff, Cup or seed chance, or a matchup's win chance (0-100), as the hub prints it:
+    one decimal, "68.4%", everywhere (Nick 12-16: "both title odds and matchup win chance is one
+    decimal EVERYWHERE"); "<0.1%" and ">99.9%" at the ends, "0.0%" and "100.0%" only when exact.
+    Its change is pct_move1's one decimal. Shares (FG%, start rate, lineup fill) stay pct0's whole."""
+    v = float(x)
+    if v <= 0:
+        return "0.0%"
+    if v >= 100:
+        return "100.0%"
+    if v < 0.05:
+        return "<0.1%"
+    if v > 99.95:
+        return ">99.9%"
+    return f"{v:.1f}%"
 
 
 def win_pct1(frac: float) -> str:

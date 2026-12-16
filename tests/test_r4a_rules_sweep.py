@@ -145,13 +145,13 @@ def test_a_trade_ideas_chances_are_one_decimal_from_the_raw_numbers_never_from_t
     assert ic._pair(money) == ("+$151 → +$158", "+$7", "up")                   # no chance: the engine's own words
 
 
-def test_a_chance_that_stands_alone_stays_whole():
-    """Nick, 12-16: only a move's or a trade's effect has the decimal."""
+def test_a_chance_that_stands_alone_has_one_decimal_too():
+    """Nick, 12-16 (2:39 PM): title odds and matchup win chances have one decimal EVERYWHERE."""
     for t in A.synth()["payload"]["v2"]["teams"].values():
-        assert re.fullmatch(r"(?:<|>)?\d+%", t["odds"]), t["odds"]
+        assert re.fullmatch(r"(?:<|>)?\d+\.\d%", t["odds"]), t["odds"]
     h = A.synth()["html"]
     home = h[h.index('data-route="home"'):h.index('data-route="matchups"')]
-    assert not re.search(r"\d\.\d%", re.sub(r"<[^>]*>", " ", home))
+    assert not re.search(r"\d\.\d\d+%", re.sub(r"<[^>]*>", " ", home))
 
 
 def test_the_advice_line_gives_the_odds_before_at_the_changes_own_decimal():

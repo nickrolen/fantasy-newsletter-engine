@@ -84,11 +84,14 @@ def test_the_dates_and_weeks_have_one_form():
 
 
 def test_one_print_of_the_odds_and_their_change():
-    v = D.odds_view({"A": 40.46, "B": 0.3, "C": 24.0, "D": 9.0}, {"A": 37.9, "B": 0.7, "C": 24.02})
-    assert v["A"] == {"odds": "40%", "delta": "▲ 3", "dir": "up"}           # 2.56, not 40 - 38
-    assert v["B"] == {"odds": "<1%", "delta": "▼ 0.4", "dir": "down"}
-    assert v["C"] == {"odds": "24%", "delta": NDASH, "dir": "flat"}
-    assert v["D"] == {"odds": "9%", "delta": "—", "dir": "none"}
+    # Nick 12-16: title odds and their change at one decimal everywhere (text.chance1, pct_move1)
+    v = D.odds_view({"A": 40.46, "B": 0.03, "C": 24.0, "D": 9.0}, {"A": 37.9, "B": 0.43, "C": 24.02})
+    assert v["A"] == {"odds": "40.5%", "delta": "▲ 2.6", "dir": "up"}       # 2.56, rounded once
+    assert v["B"] == {"odds": "<0.1%", "delta": "▼ 0.4", "dir": "down"}
+    assert v["C"] == {"odds": "24.0%", "delta": NDASH, "dir": "flat"}
+    assert v["D"] == {"odds": "9.0%", "delta": "—", "dir": "none"}
+    assert [T.chance1(x) for x in (0, 0.04, 0.05, 64.46, 99.94, 99.96, 100)] == \
+        ["0.0%", "<0.1%", "0.1%", "64.5%", "99.9%", ">99.9%", "100.0%"]
     assert D.odds_view({"A": 1.0}, None)["A"]["dir"] == "none"
 
 
@@ -101,9 +104,9 @@ def test_recount_home_teams_standings_and_the_manager_cards_say_the_same_odds(sy
     teams = p["v2"]["teams"]
     rows = {r["m"]: r for r in p["v2"]["league"]["standings"]["rows"]}
     for m, t in teams.items():
-        want = T.pct0(t["spark"]["values"][-1])
+        want = T.chance1(t["spark"]["values"][-1])
         assert t["odds"] == t["kpi"]["odds"]["value"] == t["spark"]["texts"][-1] == rows[m]["odds"] == want
-        assert t["spark"]["texts"] == [T.pct0(x) for x in t["spark"]["values"]]
+        assert t["spark"]["texts"] == [T.chance1(x) for x in t["spark"]["values"]]
         mc = _screen(h, f"manager/{m}")
         assert f'<b>{want}</b>' in mc and f"{m} {want}" in mc, m
         power = _card(h, "power")
@@ -115,10 +118,10 @@ def test_recount_the_win_charts_and_the_title_odds_chart(syn):
     n = 0
     for mu in p["v2"]["matchups"]:
         for pt in mu["win"]["points"]:
-            assert (pt["ta"], pt["tb"]) == (T.pct0(pt["a"]), T.pct0(pt["b"]))
+            assert (pt["ta"], pt["tb"]) == (T.chance1(pt["a"]), T.chance1(pt["b"]))
             n += 1
     for pt in p["v2"]["league"]["chart"]["points"]:
-        assert pt["texts"] == {m: T.pct0(v) for m, v in pt["vals"].items()}
+        assert pt["texts"] == {m: T.chance1(v) for m, v in pt["vals"].items()}
         for m, t in pt["texts"].items():
             assert f"{m} {t}" in pt["body"]
             n += 1
@@ -130,11 +133,11 @@ def test_recount_the_money_view():
     mv = MV.build(run, MV1.MGRS)
     fd = run["finish_distribution"]
     for r in mv["finish"]["rows"]:
-        assert [c["t"] for c in r["cells"]] == [T.pct0(fd[r["m"]][str(k)]) for k in (1, 2, 3, 4)]
+        assert [c["t"] for c in r["cells"]] == [T.chance1(fd[r["m"]][str(k)]) for k in (1, 2, 3, 4)]
     blk = run["ledger"]["managers"]
     for c in mv["cards"]:
         dist = blk[c["m"]]["distribution"]
-        assert [x["p"] for x in c["rows"]] == [T.pct0(100 * float(dist[str(o["net"])])) for o in run["ledger"]["outcomes"]]
+        assert [x["p"] for x in c["rows"]] == [T.chance1(100 * float(dist[str(o["net"])])) for o in run["ledger"]["outcomes"]]
 
 
 def test_recount_the_team_stats():
@@ -157,7 +160,7 @@ def test_recount_the_team_stats():
     odds = TF.title_odds()
     for m in st["managers"]:
         t = next(x for x in parts["teams"][(TF.CUR, m)]["chips"]["summary"] if x["key"] == "title_odds")
-        assert t["value"] == T.pct0(odds[m]["v"])
+        assert t["value"] == T.chance1(odds[m]["v"])
 
 
 def test_recount_the_awards_lineup_from_its_own_counts(syn):
@@ -373,4 +376,4 @@ def test_a_records_winning_percentage_keeps_one_decimal():
     assert audit.findings("percent", audit.SCREENS["manager"]) == []      # the page's own Win % and rivals' rows
     from types import SimpleNamespace as NS
     assert not audit._pct(NS(text="39-24 61.9%", where="manager/Marcus [rivals]", tag="text"))
-    assert audit._pct(NS(text="Marcus 61.9% to win", where="home", tag="text"))
+    assert audit._pct(NS(text="Marcus 61.95% to win", where="home", tag="text"))

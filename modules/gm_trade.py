@@ -962,7 +962,7 @@ def _usd(x, signed=True) -> str:
 
 
 def slot_pct(p) -> str:
-    """A chance on the hub's rule (hub_v2.money_view.pct, League > Money's): whole percents, "<1%" and ">99%",
+    """A chance on the hub's rule (hub_v2.money_view.pct, League > Money's): one decimal (Nick 12-16), "<0.1%" and ">99.9%",
     never a 0% or 100% that the sample doesn't make exactly."""
     from .hub_v2.money_view import pct
     return pct(float(p))

@@ -480,7 +480,7 @@ def test_the_card_is_strings_only_and_reads_the_mock(world):
     assert "→" in c["rows"][0]["cells"][0]["v"]
     assert [b["k"] for b in c["picks"][0]["bars"]] == ["Pick 1", "Pick 2", "Pick 3", "Pick 4"]
     assert (gt.slot_pct(0.0), gt.slot_pct(0.004), gt.slot_pct(0.226), gt.slot_pct(0.996), gt.slot_pct(1.0)) == \
-        ("0%", "<1%", "23%", ">99%", "100%")
+        ("0.0%", "0.4%", "22.6%", "99.6%", "100.0%")      # Nick 12-16: chances one decimal
     assert c["picks"][0]["bars"][0]["h"].startswith("1.01: ") and c["picks"][0]["bars"][0]["h"].endswith("3 drafts")
     assert "so far (26-27)" in c["picks"][0]["bars"][0]["h"]
     assert c["foot"][0] == "Priced on the 12:07 AM nightly run on Tue 12-08 · 300 sims"

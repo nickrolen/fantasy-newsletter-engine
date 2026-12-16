@@ -209,7 +209,7 @@ def test_the_scouting_numbers_are_their_sources(syn):
             o = s["m"]
             row = next(r for r in inp["standings"] if r["m"] == o)
             assert s["standing"] == f'{fo.ORD[int(row["rank"])]} · {row["record"]}'
-            assert s["odds"] == v2data.pct0(inp["odds"][o]["title"])
+            assert s["odds"] == v2data.chance1(inp["odds"][o]["title"])
             assert s["adds"] == str(p["v2"]["teams"][o]["adds_left"])
             assert s["status"] == p["team_status"]["teams"][o]["label"]
             tops = [inp["tstats"][o][k]["label"] for k in fo.RANK_KEYS

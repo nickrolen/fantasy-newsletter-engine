@@ -61,14 +61,14 @@ def test_this_weeks_card_says_whole_percents_with_names(syn):
     p, vm, h = syn
     for mu in p["v2"]["matchups"]:
         for s in ("a", "b"):
-            assert re.fullmatch(r"(Marcus|Tyler|Dana|Jordan) (\d{1,2}%|<1%|>99%)", mu["wlab"][s]), mu["wlab"]
+            assert re.fullmatch(r"(Marcus|Tyler|Dana|Jordan) (\d{1,2}\.\d%|<0\.1%|>99\.9%)", mu["wlab"][s]), mu["wlab"]
             assert f'>{mu["wlab"][s]}</span>' in h
     # no one-decimal win chance and no two-letter code under a card's bar (rules A.1, A.2)
     for lab in re.findall(r'<span class="v2-mc-wlab">(.*?)</span></span>', h):
-        assert not re.search(r"\d+\.\d%", lab) and not re.search(r">[A-Z]{2} \d", lab), lab
+        assert not re.search(r"\d+\.\d\d+%", lab) and not re.search(r">[A-Z]{2} \d", lab), lab     # Nick 12-16: one decimal
     # the matchup page's header says the names too
     pg = _screen(h, "matchups/w9-0")
-    assert re.search(r'<span class="v2-wbar-l"><span class="lh-t-blue lh-team-text">Marcus 64%</span>', pg)
+    assert re.search(r'<span class="v2-wbar-l"><span class="lh-t-blue lh-team-text">Marcus 64.0%</span>', pg)
 
 
 def test_a_finished_card_in_the_live_cards_shape(syn):
@@ -93,7 +93,7 @@ def test_a_finished_card_in_the_live_cards_shape(syn):
 def test_final_r1_strings():
     r = v2data.final_r1("Marcus", "Tyler", "a", "Marcus +158", [61.0, 39.0], "Marcus −64", "Marcus")
     assert r["res"] == {"a": "Won", "b": "Lost"} and r["close_cap"] == "At the close"
-    assert r["close_bar"] == {"bar_a": "61.0%", "la": "Marcus 61%", "lb": "Tyler 39%"}
+    assert r["close_bar"] == {"bar_a": "61.0%", "la": "Marcus 61.0%", "lb": "Tyler 39.0%"}
     assert [t["value"] for t in r["tiles"]] == ["Marcus −64", "Marcus +158", "Marcus ✓"]
     r = v2data.final_r1("Dana", "Jordan", "b", "Jordan +32", None, "", "")
     assert r["close_bar"] is None and r["close_cap"] == "No closing line that week"
@@ -381,9 +381,9 @@ def test_the_timeline_is_newest_first_with_its_chips(syn):
     assert [x.get("text") for x in tl[:2]] == ["Tuesday's.", "Monday's."]       # this build's night wins its night
     v = v2data.timeline_view(tl, "Dana", "Jordan", ("30", "29"))
     assert [x["eyebrow"] for x in v] == ["Tue Dec 1", "Mon Nov 30", "Monday’s preview"]
-    assert [c["t"] for c in v[0]["chips"]] == ["Dana +20", "Dana 60% ▲ 5", "Starts left 30 · 29"]
+    assert [c["t"] for c in v[0]["chips"]] == ["Dana +20", "Dana 60.0% ▲ 5.0", "Starts left 30 · 29"]
     assert v[0]["chips"][0]["m"] == "Dana" and v[0]["chips"][1]["dir"] == "up"
-    assert [c["t"] for c in v[1]["chips"]] == ["Dana +20", "Dana 60% ▲ 5"]     # starts left: the newest only
+    assert [c["t"] for c in v[1]["chips"]] == ["Dana +20", "Dana 60.0% ▲ 5.0"]     # starts left: the newest only
     assert v[2]["texts"] == ["A close one.", "More of the preview."]
     assert v[2]["chips"] == [{"t": "Newsletter line: Jordan −20", "m": "", "dir": ""}]
     # on the page: the managers' names in their colours, newest first, the preview last
@@ -403,12 +403,12 @@ def test_the_win_chip_is_the_viewers_side_in_his_game(syn):
                          [_para("2026-11-30", "Monday's.", 250.0, 230.0)], "2026-12-02")
     v = v2data.timeline_view(tl, "Dana", "Jordan", None)
     wc = v[0]["chips"][1]
-    assert wc["t"] == "Dana 60% \u25b2 5" and wc["m"] == ""
-    assert wc["sides"]["Dana"] == {"t": "Dana 60% \u25b2 5", "dir": "up"}
-    assert wc["sides"]["Jordan"]["t"].startswith("Jordan 40%") and wc["sides"]["Jordan"]["dir"] == "down"
+    assert wc["t"] == "Dana 60.0% \u25b2 5.0" and wc["m"] == ""
+    assert wc["sides"]["Dana"] == {"t": "Dana 60.0% \u25b2 5.0", "dir": "up"}
+    assert wc["sides"]["Jordan"]["t"].startswith("Jordan 40.0%") and wc["sides"]["Jordan"]["dir"] == "down"
     h = page._chips([wc], {"Dana": {"cls": "x"}, "Jordan": {"cls": "y"}})
-    assert 'class="v2-bchip v2-wc-fav v2-bchip--up" data-wc-of="|Dana|Jordan|">Dana 60% \u25b2 5<' in h
-    assert 'data-m="Jordan">Jordan 40%' in h and 'v2-wc-v v2-bchip--down' in h
+    assert 'class="v2-bchip v2-wc-fav v2-bchip--up" data-wc-of="|Dana|Jordan|">Dana 60.0% \u25b2 5.0<' in h
+    assert 'data-m="Jordan">Jordan 40.0%' in h and 'v2-wc-v v2-bchip--down' in h
     css = page.viewer_css(["Dana", "Jordan", "Marcus"])
     assert ".v2-wc-v{display:none}" in css
     assert '#hub[data-viewer="Jordan"] .v2-wc-v[data-m="Jordan"]{display:inline-flex}' in css

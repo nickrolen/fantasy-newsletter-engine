@@ -201,7 +201,7 @@ def test_the_chart_points_are_the_history_runs_and_the_reports_before_them():
     hist = pts[len(reports):]
     for p, r in zip(hist, rows):
         assert p["vals"] == {m: float(v) for m, v in r["title_odds"].items()}
-        assert p["texts"] == {m: f"{float(v):.0f}%" for m, v in r["title_odds"].items()}
+        assert p["texts"] == {m: f"{float(v):.1f}%" for m, v in r["title_odds"].items()}      # Nick 12-16: one decimal
     xs = [p["x"] for p in pts]
     assert xs == sorted(xs) and 0.0 <= xs[0] and xs[-1] <= 1.0
 
@@ -222,7 +222,7 @@ def test_no_markers_the_causes_ride_on_their_runs_tap_text():
     assert "lh-c-event" not in svg and "v2-ev-hit" not in svg
     assert "Week 4 final:" in svg                                   # on a tap strip's data-head
     texts = re.findall(r"<text[^>]*>([^<]*)</text>", svg)
-    assert all(re.fullmatch(r"\d+%|Wk \d+|\d+|[A-Z][a-z]+ \d+%", t) for t in texts), texts
+    assert all(re.fullmatch(r"\d+%|Wk \d+|\d+|[A-Z][a-z]+ \d+\.\d%", t) for t in texts), texts       # axis ticks whole; odds one decimal
 
 
 def test_a_cause_that_moved_nothing_is_not_named():

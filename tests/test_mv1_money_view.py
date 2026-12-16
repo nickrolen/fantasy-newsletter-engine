@@ -246,7 +246,8 @@ def test_the_language_rule_refuses_a_forbidden_word():
 
 def test_pct_never_rounds_a_chance_to_zero_or_one_hundred():
     assert [MV.pct(x) for x in (0.0, 0.001, 0.005, 0.0149, 0.5, 0.996, 1.0)] == \
-        ["0%", "<1%", "<1%", "1%", "50%", ">99%", "100%"]           # R4: text.pct0, the hub's one form
+        ["0.0%", "0.1%", "0.5%", "1.5%", "50.0%", "99.6%", "100.0%"]   # Nick 12-16: text.chance1, one decimal
+    assert [MV.pct(x) for x in (0.0004, 0.9996)] == ["<0.1%", ">99.9%"]
 
 
 def test_the_view_is_soft_and_says_why():

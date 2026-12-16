@@ -108,7 +108,7 @@ from datetime import date, datetime
 from typing import Optional
 from urllib.parse import quote
 
-from .text import clean, pct0
+from .text import clean, pct0, chance1, pct_move1
 
 DOT = " · "
 DASH = "—"
@@ -390,7 +390,7 @@ def chart(inp: dict, m: str) -> dict:
 
 
 def _pct0(x) -> str:
-    return DASH if x is None else pct0(100 * float(x))
+    return DASH if x is None else chance1(100 * float(x))
 
 
 def finding(weeks: list) -> str:
@@ -439,7 +439,7 @@ def _move(d) -> tuple:
     if d is None:
         return DASH, "none"
     from .data import pct_move
-    t, dr = pct_move(d)
+    t, dr = pct_move1(d)
     return t, dr
 
 
@@ -453,9 +453,9 @@ def races(inp: dict, m: str) -> list:
         vals = [float(h[key]) for h in o.get("by_week") or [] if h.get(key) is not None]
         sp = spark(vals, max(vals) or 1.0) if len(vals) > 1 else None
         out.append({"key": key, "label": label, "tile": RACE_TILE[key],
-                    "value": DASH if o.get(key) is None else pct0(o[key]), "delta": d, "dir": dr,
+                    "value": DASH if o.get(key) is None else chance1(o[key]), "delta": d, "dir": dr,
                     "change": "" if dr in ("none", "flat") else f"{d} this week",       # FO2: the hero's change line
-                    "spark": sp, "aria": f"{label} odds by week: " + ", ".join(pct0(v) for v in vals),
+                    "spark": sp, "aria": f"{label} odds by week: " + ", ".join(chance1(v) for v in vals),
                     "sub": (f"{seed} now" if (key == "cup" and seed) else "")})
     return out
 
@@ -480,7 +480,7 @@ def trend(inp: dict, m: str) -> Optional[dict]:
     lo, hi = min(vals) - TREND_PAD, max(vals) + TREND_PAD
     return {"spark": spark([v - lo for v in vals], hi - lo), "from": f"Wk {rows[0]['week']}",
             "to": f"Wk {rows[-1]['week']}",
-            "aria": "League Champion odds by week: " + ", ".join(pct0(v) for v in vals)}
+            "aria": "League Champion odds by week: " + ", ".join(chance1(v) for v in vals)}
 
 
 def next_move(inp: dict, m: str) -> dict:

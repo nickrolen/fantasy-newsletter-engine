@@ -75,7 +75,7 @@ def test_the_hero_is_league_champion_big_and_playoffs_cup_and_money_tiles_under_
         assert tiles == [("Playoffs", rs["playoff"]["value"]), ("Cup", rs["cup"]["value"]),
                          ("Money", _model(p, m)["money"]["value"])]
         for k in ("title", "playoff", "cup"):                                   # rule A.1: whole percents
-            assert re.fullmatch(r"\d+%|<1%|>99%|—", rs[k]["value"]), rs[k]["value"]
+            assert re.fullmatch(r"\d+\.\d%|<0\.1%|>99\.9%|—", rs[k]["value"]), rs[k]["value"]      # Nick 12-16: one decimal
             if rs[k]["change"]:
                 assert _html.escape(rs[k]["delta"], quote=False) in c
         if rs["cup"]["sub"]:

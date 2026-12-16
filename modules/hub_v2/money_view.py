@@ -43,7 +43,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from .text import pct0, stamp                       # R4: the hub's formats
+from .text import pct0, stamp, chance1 # R4: the hub's formats
 
 MINUS = "−"
 NDASH = "–"
@@ -69,7 +69,7 @@ def pct(p: float) -> str:
     """A chance (0 to 1) as the hub prints one (text.pct0); never 0% or 100%
     unless it is exactly so in the sample (a sampled 100% is still not a
     proof: the tiles say settled only from the arithmetic)."""
-    return pct0(float(p) * 100.0)
+    return chance1(float(p) * 100.0)
 
 
 def _weeks(w) -> str:

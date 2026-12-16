@@ -491,7 +491,7 @@ def test_the_current_hub_page_changes_only_by_the_line_text():
 def test_the_closing_verdicts():
     ln = {"manager_a": "A", "manager_b": "B", "spread_a": -72.0, "spread_b": 72.0, "win_prob_a": 61.08,
           "win_prob_b": 38.92}
-    assert v2data.line_verdict(ln, "A", "B", 1800, 1600) == (f"A {MINUS}72 \u00b7 61% at the close",
+    assert v2data.line_verdict(ln, "A", "B", 1800, 1600) == (f"A {MINUS}72 \u00b7 61.1% at the close",
                                                              "A covered: won by 200")
     assert v2data.line_verdict(ln, "A", "B", 1650, 1600)[1] == "A won by 50, short of the spread"
     assert v2data.line_verdict(ln, "A", "B", 1672, 1600)[1] == "Push: A won by exactly 72"

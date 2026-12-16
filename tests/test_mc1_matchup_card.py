@@ -201,16 +201,18 @@ def test_the_day_line():
 
 
 def test_the_win_labels():
-    # R1 (rules A.1, A.2; Nick 12-12 "Names are good"): each manager's whole-percent win chance
+    # R1 (rules A.1, A.2; Nick 12-12 "Names are good"): each manager's win chance, one decimal (Nick 12-16)
     c = {"a": {"win": "77.7%", "manager": "Dana"}, "b": {"win": "22.3%", "manager": "Jordan"}}
     ln = {"win_prob_a": 77.7, "win_prob_b": 22.3, "banked_a": 514.05, "banked_b": 486.0}
-    assert v2data.win_labels(c, ln, False) == {"a": "Dana 78%", "b": "Jordan 22%"}
-    assert v2data.win_labels(c, dict(ln, win_prob_a=40.0, win_prob_b=60.0), False) == {"a": "Dana 40%",
-                                                                                        "b": "Jordan 60%"}
-    assert v2data.win_labels(c, dict(ln, win_prob_a=50.0, win_prob_b=50.0), False) == {"a": "Dana 50%",
-                                                                                        "b": "Jordan 50%"}
-    assert v2data.win_labels(c, dict(ln, win_prob_a=99.6, win_prob_b=0.4), False) == {"a": "Dana >99%",
-                                                                                       "b": "Jordan <1%"}
+    assert v2data.win_labels(c, ln, False) == {"a": "Dana 77.7%", "b": "Jordan 22.3%"}
+    assert v2data.win_labels(c, dict(ln, win_prob_a=40.0, win_prob_b=60.0), False) == {"a": "Dana 40.0%",
+                                                                                        "b": "Jordan 60.0%"}
+    assert v2data.win_labels(c, dict(ln, win_prob_a=50.0, win_prob_b=50.0), False) == {"a": "Dana 50.0%",
+                                                                                        "b": "Jordan 50.0%"}
+    assert v2data.win_labels(c, dict(ln, win_prob_a=99.6, win_prob_b=0.4), False) == {"a": "Dana 99.6%",
+                                                                                       "b": "Jordan 0.4%"}
+    assert v2data.win_labels(c, dict(ln, win_prob_a=99.96, win_prob_b=0.04), False) == {"a": "Dana >99.9%",
+                                                                                         "b": "Jordan <0.1%"}
     assert v2data.win_labels(c, ln, True) == {"a": "Won", "b": "Lost"}
     assert v2data.win_labels(c, dict(ln, banked_a=1.0), True) == {"a": "Lost", "b": "Won"}
     assert v2data.win_labels(c, dict(ln, banked_a=486.0), True) == {"a": "Tied", "b": "Tied"}
