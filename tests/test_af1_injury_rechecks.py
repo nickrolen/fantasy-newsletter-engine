@@ -30,7 +30,7 @@ from modules import gm_issue, gm_moves                   # noqa: E402
 from modules import injury_drafts as idr                 # noqa: E402
 from modules import open_flags as of                     # noqa: E402
 from modules import phone_entries as pe                  # noqa: E402
-from test_id1_injury_drafts import (ENV, ESPN, INJ, LA, Fake, Worker, cfg_full, league, rec_row, report)  # noqa: E402
+from test_id1_injury_drafts import (DRAFTS, ENV, ESPN, INJ, LA, Fake, Worker, cfg_full, league, rec_row, report)  # noqa: E402
 
 D0 = datetime(2026, 12, 14, 0, 10, tzinfo=LA)            # the first night (a nightly, a few minutes after midnight)
 P = "Alpha Player"                                       # rostered (Nick)
@@ -335,7 +335,7 @@ SRCH = {idr.norm_url(ESPN): {"url": ESPN, "title": "Update"}}
 
 
 def check(a, today=date(2026, 12, 14), buffer=7):
-    return idr.check_answer(a, SRCH, today, reeval_buffer_days=buffer)
+    return idr.check_answer(a, SRCH, today, reeval_buffer_days=buffer, trusted_domains=DRAFTS["trusted_domains"])
 
 
 def test_the_engine_dates_a_re_evaluation_a_week_after_its_window():
@@ -347,7 +347,7 @@ def test_the_engine_dates_a_re_evaluation_a_week_after_its_window():
     ck = check(span(2, 2, "weeks", "2026-12-10", "reeval"))
     assert ck["reeval_end"] == "2026-12-24" and ck["basis"] == "2 weeks from 12-10"
     with pytest.raises(idr.InjuryDraftsConfigError, match="reeval_buffer_days"):      # never defaulted
-        idr.check_answer(REEVAL, SRCH, date(2026, 12, 14))
+        idr.check_answer(REEVAL, SRCH, date(2026, 12, 14), trusted_domains=DRAFTS["trusted_domains"])
 
 
 def test_a_re_evaluation_keeps_a_ranges_accuracy_rules():

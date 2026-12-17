@@ -67,6 +67,14 @@ THE ACCURACY RULES (check_answer):
     any other is dropped and said;
   - NO SOURCE, NO DATE: a date, a range or "out for season" needs a counted source and its quote, or
     it is not saveable ("No source, no date");
+  - NO TRUSTED SOURCE, NO DATE (AF2, Nick 12-16: Chet Holmgren "back 01/02" rested on statz.ai alone): the source
+    the timeline is CITED from must be one of injury_drafts.trusted_domains or a subdomain of one (trusted_host, by
+    the url's host: never by the outlet's name as the model gives it). Otherwise the answer is read as "unknown",
+    with "no_trusted_source" and "outlet" (as_untrusted): no date, the "no date" re-check schedule, and a card that
+    names the outlet. Only the cited source is judged: an untrusted citation is refused even when a trusted page in
+    the results says the same. The prompt asks for a trusted citation; the engine makes the call. The other sources
+    stay listed. The record's answers from before AF2 are read by the same rule when the next check is planned
+    (candidates), so a refused date he has seen never hides the same date from a trusted outlet;
   - "unknown" is a valid answer: it drafts no date;
   - the MODEL NEVER COMPUTES A DATE from a duration: a range comes back as {low, high, unit, from} and
     the ENGINE makes the date: `from` + the LATER end ("2 to 3 weeks" from 12-05 = 12-26), marked
@@ -128,6 +136,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 RECORD_REL = Path("output") / "injury_drafts.json"
@@ -145,7 +154,8 @@ INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
 REQUIRED = ("mode", "per_night", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
             "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days",
-            "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days")
+            "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days", "trusted_domains")
+DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")         # a trusted domain: bare and lower case ("nba.com")
 EPISODE_GAP_DAYS = 7                      # a player Yahoo doesn't have O: checks further apart are two absences
 ID1_FORMS = ("add", "season", "set-return")                       # a drafted entry (ID1)
 CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry")   # a flag card's choices (ID2)
@@ -195,6 +205,14 @@ def config(cfg: dict = None) -> dict:
     if isinstance(cap, bool) or not isinstance(cap, (int, float)) or cap <= 0:
         raise InjuryDraftsConfigError(f"injury_drafts.monthly_cap_usd must be a positive number, not {cap!r}")
     out["monthly_cap_usd"] = float(cap)
+    doms = out["trusted_domains"]
+    if not isinstance(doms, list) or not doms:
+        raise InjuryDraftsConfigError(f"injury_drafts.trusted_domains must be a list of domains, not {doms!r}")
+    for d in doms:
+        if not isinstance(d, str) or not DOMAIN.fullmatch(d) or d.startswith("www."):
+            raise InjuryDraftsConfigError("injury_drafts.trusted_domains: each must be a bare domain like \"nba.com\" "
+                                          f"(no https://, www. or path), not {d!r}")
+    out["trusted_domains"] = list(doms)
     return out
 
 
@@ -625,7 +643,7 @@ def is_news(c: dict, ck: dict) -> bool:
 def candidates(fx: dict, rec: dict, cfg: dict, now: datetime) -> tuple:
     """([candidate], [(player, why held back)]), candidates in the docstring's order. Not capped here (run()
     takes per_night and names the rest)."""
-    hist = checks_by_player(rec)
+    hist = {f: [by_trust(d, cfg["trusted_domains"]) for d in ds] for f, ds in checks_by_player(rec).items()}
     out, blocked = [], []
     for name, c in fx["pool"].items():
         t = trigger_of(c, fx["today"], cfg["due_days"])
@@ -674,10 +692,14 @@ RULES = """Rules:
      date, duration or re-evaluation anywhere.
 3. return.source: the number of the source the timeline comes from; return.quote: its exact words giving the timeline (at most
    25 words). Both empty for "unknown".
-4. Prefer the newest reporting. When sources disagree, follow the newest team announcement or national reporter and say so in
+4. Trusted outlets: <TRUSTED> (and their subdomains). When any of them gives a timeline, answer with the newest one they give
+   and cite that outlet, even if another site gives the same one or a more exact one: only the source you cite is judged.
+   If only other sites give a timeline, still answer with it and cite the site it comes from. Never cite an outlet for a
+   timeline it doesn't give.
+5. Prefer the newest reporting. When sources disagree, follow the newest team announcement or national reporter and say so in
    the reason.
-5. injury: the injury in a few words ("left hamstring strain"), no commas; null if no source names it.
-6. reason: one short sentence for the commissioner. confidence: "high", "medium" or "low".
+6. injury: the injury in a few words ("left hamstring strain"), no commas; null if no source names it.
+7. reason: one short sentence for the commissioner. confidence: "high", "medium" or "low".
 
 The JSON object:
 {"injury": "...", "return": {"kind": "date|range|season|reeval|unknown", "date": null, "low": null, "high": null, "unit": null,
@@ -685,7 +707,8 @@ The JSON object:
  "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium"}"""
 
 
-def prompt(c: dict, today: date) -> str:
+def prompt(c: dict, today: date, trusted_domains) -> str:
+    """One player's question. trusted_domains: the config's (RULES names them: one definition)."""
     lines = [f"Today is {today.isoformat()} (US Pacific).", f"Player: {c['player']}"
              + (f" ({c['nba_team']})" if c.get("nba_team") else ""),
              f"Yahoo's status: {c.get('yahoo_status') or c['tag']}" + (f"; Yahoo's note: {c['yahoo_note']}"
@@ -700,7 +723,7 @@ def prompt(c: dict, today: date) -> str:
                      + (f" (notes: {e['notes']})" if e.get("notes") else "")
                      + ". Check whether the news still supports it.")
     lines.append(f"Why we're asking: {c['why']}.")
-    return "\n".join(lines) + "\n\n" + RULES
+    return "\n".join(lines) + "\n\n" + RULES.replace("<TRUSTED>", ", ".join(trusted_domains))
 
 
 def searched_results(messages: list) -> dict:
@@ -753,12 +776,57 @@ def _num(v):
     return v
 
 
-def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None) -> dict:
+def url_host(url) -> str:
+    """The host a url really goes to, lower case, or "" (a malformed one; one with a backslash or a space, which
+    browsers and parsers read differently)."""
+    u = str(url or "")
+    if re.search(r"[\\\s]", u):
+        return ""
+    try:
+        return (urlsplit(u).hostname or "").rstrip(".")
+    except ValueError:
+        return ""
+
+
+def trusted_host(url, trusted_domains) -> bool:
+    """AF2, the one definition: the url's host is a trusted domain or a subdomain of one ("www.nba.com"; never
+    "nba.com.evil.io" or "fakeespn.com")."""
+    h = url_host(url)
+    return any(h == d or h.endswith("." + d) for d in trusted_domains)
+
+
+def as_untrusted(ck: dict, url: str) -> dict:
+    """A checked answer whose timeline is cited from an outlet that isn't trusted, read as "unknown" (AF2): no date,
+    "no_trusted_source", "outlet" (the url's host) and a problem line; its sources stay listed."""
+    h = url_host(url)
+    outlet = _clean(h[4:] if h.startswith("www.") else h, 60) or "an unnamed site"
+    out = {k: v for k, v in ck.items() if k not in ("reeval_end", "buffer_days")}
+    out.update(kind="unknown", date=None, estimate=None, basis=None, quote=None, cited=url, no_source=False,
+               no_trusted_source=True, outlet=outlet,
+               problems=[*(ck.get("problems") or []), f"only {outlet} gave a date: no trusted outlet, no date"])
+    return out
+
+
+def by_trust(d: dict, trusted_domains) -> dict:
+    """A draft of the record as AF2 reads it: one from before it whose date was cited from an untrusted outlet counts
+    as "no date" (a copy: the record keeps what was drafted)."""
+    ck = d.get("checked") or {}
+    if not ck.get("cited") or ck.get("no_trusted_source") or trusted_host(ck["cited"], trusted_domains):
+        return d
+    return {**d, "checked": as_untrusted(ck, ck["cited"])}
+
+
+def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None,
+                 trusted_domains=None) -> dict:
     """The model's answer, checked (the accuracy rules in the docstring). Returns {"injury", "kind",
     "date" (ISO or None: the ENGINE's), "estimate" ("estimate" | "at least" | "re-eval" | None), "basis", "quote",
-    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool}; a "reeval" also has
-    "reeval_end" (ISO: the window's later end) and "buffer_days" (reeval_buffer_days, the config's: required for
-    one, never defaulted)."""
+    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool, "no_trusted_source":
+    bool}; a "reeval" also has "reeval_end" (ISO: the window's later end) and "buffer_days" (reeval_buffer_days, the
+    config's: required for one, never defaulted); one refused for its outlet has "outlet" (as_untrusted).
+    trusted_domains: the config's, always required (never defaulted)."""
+    if not trusted_domains:
+        raise InjuryDraftsConfigError("injury_drafts.trusted_domains is required to check an answer (AF2; never "
+                                      "defaulted)")
     problems = []
     srcs, by_n = [], {}
     for s in (ans.get("sources") or [])[:MAX_SOURCES * 2]:
@@ -786,7 +854,7 @@ def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: 
            "kind": kind, "date": None, "estimate": None, "basis": None, "quote": None, "sources": srcs,
            "reason": _clean(ans.get("reason"), REASON_CHARS) or None,
            "confidence": ans.get("confidence") if ans.get("confidence") in ("high", "medium", "low") else None,
-           "problems": problems, "no_source": False}
+           "problems": problems, "no_source": False, "no_trusted_source": False}
     if kind == "unknown":
         return out
     cited = by_n.get(ret.get("source")) if isinstance(ret.get("source"), int) else None
@@ -794,6 +862,8 @@ def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: 
         out["no_source"] = True
         problems.append("its timeline had no source from the search results, or no quote: no source, no date")
         return out
+    if not trusted_host(cited["url"], trusted_domains):  # AF2: whatever the kind, before any date is made
+        return as_untrusted(out, cited["url"])
     out["quote"] = quote
     out["cited"] = cited["url"]
     if kind == "season":
@@ -858,6 +928,9 @@ def entry_line(c: dict, ck: dict, today: date) -> tuple:
     """(status, line or None, why_not or None, return_text) -- status "card" (a card to push), "unchanged"
     (an update whose news date is his entry's) or "no-date" (an update with nothing to change)."""
     name = (c.get("entry") or {}).get("player_name") or c["player"]
+    if ck.get("no_trusted_source"):                      # AF2 (an update: the words are for his flag's card)
+        return ("no-date" if c["kind"] == "update" else "card", None,
+                f"No trusted source gives a date yet (only {ck['outlet']}).", "No return date from a trusted source")
     if ck["kind"] == "unknown":
         if c["kind"] == "update":
             return "no-date", None, None, "No return date in the news"
@@ -919,10 +992,10 @@ def drafts_spend(log, now: datetime) -> float:
 
 
 def ask_one(client, api: dict, c: dict, today: date, *, log, now_fn, run_id: str, week: int, cap: float,
-            key: str = None) -> tuple:
+            trusted_domains, key: str = None) -> tuple:
     """(answer text, searched results, usd). Raises CapRefused (either cap) or ApiError."""
     from . import auto_newsletter_api as ana
-    text = prompt(c, today)
+    text = prompt(c, today, trusted_domains)
     req = {"system": [{"type": "text", "text": SYSTEM}],
            "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": api["web_search_max_uses"]}],
            "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}],
@@ -1118,7 +1191,8 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                  "run_id": run_id, "line": None, "why_not": None, "pushed": False, "usd": 0.0, "rule": c["rule"]}
             try:
                 text, searched, usd = ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now,
-                                              run_id=run_id, week=week, cap=cfg["monthly_cap_usd"], key=key)
+                                              run_id=run_id, week=week, cap=cfg["monthly_cap_usd"],
+                                              trusted_domains=cfg["trusted_domains"], key=key)
             except ana.CapRefused as e:
                 d.update(status="cap", error=str(e))
                 out["notes"].append(f"stopped: {e}")
@@ -1137,13 +1211,16 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             out["usd"] = round(out["usd"] + usd, 6)
             out["drafted"] += 1
             try:
-                ck = check_answer(parse_json(text), searched, fx["today"], reeval_buffer_days=cfg["reeval_buffer_days"])
+                ck = check_answer(parse_json(text), searched, fx["today"], reeval_buffer_days=cfg["reeval_buffer_days"],
+                                  trusted_domains=cfg["trusted_domains"])
             except (ValueError, json.JSONDecodeError) as e:
                 d.update(status="bad-answer", error=f"the answer couldn't be read ({e})")
                 rec["drafts"].append(d)
                 out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})
                 continue
             d["checked"] = ck
+            if ck["no_trusted_source"]:                  # said in the run's line even when no card goes
+                out["notes"].append(f"{c['player']}: no trusted source gives a date (only {ck['outlet']})")
             answered.add(_fold(c["player"]))
             folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
             if folded:                                   # AF1: the card he has already says this

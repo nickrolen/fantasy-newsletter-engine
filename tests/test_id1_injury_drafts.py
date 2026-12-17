@@ -51,7 +51,8 @@ ATH = "https://www.nytimes.com/athletic/2/y"
 DRAFTS = {"mode": "on", "per_night": 6, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
           "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
-          "reeval_buffer_days": 7}   # ID2's flag cards: tests/test_id2_flag_cards.py
+          "reeval_buffer_days": 7,   # ID2's flag cards: tests/test_id2_flag_cards.py
+          "trusted_domains": ["nba.com", "espn.com", "nytimes.com", "sports.yahoo.com"]}   # tests/test_af2_trusted_sources.py
 
 
 def cfg_full(**over):
@@ -298,7 +299,8 @@ def test_a_range_becomes_its_later_end_marked_estimate_and_at_least_uses_its_flo
     assert d["return_text"] == "Back Tue 11-24 (estimate: 1-2 weeks from 11-10)"
     least = copy.deepcopy(rng)
     least["return"].update(low=10, high=None, unit="days")
-    ck = idr.check_answer(least, {idr.norm_url(ATH): {"url": ATH, "title": "t"}}, NOW.date())
+    ck = idr.check_answer(least, {idr.norm_url(ATH): {"url": ATH, "title": "t"}}, NOW.date(),
+                          trusted_domains=DRAFTS["trusted_domains"])
     assert ck["date"] == "2026-11-20" and ck["estimate"] == "at least" and ck["basis"] == "at least 10 days from 11-10"
     assert "Do NOT turn a duration into a date yourself" in idr.RULES                     # the model never computes it
 
@@ -326,7 +328,8 @@ def test_no_source_no_date_and_a_source_the_search_never_returned_is_dropped(tmp
     assert any("wasn't in the search results" in p for p in d["checked"]["problems"])
     noquote = good_date("2026-11-20")
     noquote["return"]["quote"] = ""
-    ck = idr.check_answer(noquote, {idr.norm_url(ESPN): {"url": ESPN, "title": ""}}, NOW.date())
+    ck = idr.check_answer(noquote, {idr.norm_url(ESPN): {"url": ESPN, "title": ""}}, NOW.date(),
+                          trusted_domains=DRAFTS["trusted_domains"])
     assert ck["no_source"] and ck["date"] is None
 
 

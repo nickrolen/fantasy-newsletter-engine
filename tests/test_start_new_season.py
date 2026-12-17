@@ -70,6 +70,8 @@ PER_SEASON_CONFIG = {
     # V5: each manager's team status for THIS season (start_new_season moves it;
     # the new season starts with none set).
     "config/TEAM_STATUS.json",
+    # AN2: the newsletter drafter's season log (start_new_season moves it; next season starts with none).
+    "config/SEASON_LOG.md",
     # The GM agent's strategy journal (modules/gm_journal): Nick's decisions
     # this season (Nick, 12-03: "archive and reset it each season"): archived,
     # then reset to its header.
