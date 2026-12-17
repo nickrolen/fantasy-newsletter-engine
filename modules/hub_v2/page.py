@@ -184,6 +184,8 @@ button.v2-nt-n:focus-visible{outline:var(--space-2) solid var(--accent);outline-
 .v2-blurb{display:flex;flex-direction:column;gap:var(--space-6)}
 .v2-blurb + .v2-blurb{border-top:var(--hairline) solid var(--line-soft);padding-top:var(--space-12)}
 .v2-blurb .v2-p b{font-weight:800}
+.v2-blurb[data-blurb="issue"]{gap:var(--space-10)}
+button.v2-from{border:0;background:none;padding:0;font-family:inherit;cursor:pointer;align-self:flex-end}
 .v2-mc-link{position:absolute;inset:0;border-radius:inherit;min-height:var(--tap-min);z-index:0}
 .v2-mcard>span{position:relative;pointer-events:none}
 .v2-mc-who{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:var(--space-8)}
@@ -827,17 +829,48 @@ def _named(text: str, teams: dict) -> str:
     return pat.sub(lambda x: f'<b class="lh-team-text {teams[by[x.group(1)]]["cls"]}">{x.group(1)}</b>', h)
 
 
+def _runs(runs: list, teams: dict) -> str:
+    """MS1: a published paragraph's runs ([text, style, href], hub_matchups.
+    issue_summaries) as safe HTML: every run's text is escaped (clean) before
+    a tag goes round it, and the only tags are bold, italic and an https
+    link; names in team colour (_named) unless teams is None."""
+    o = []
+    for t, st, href in runs:
+        h = _named(t, teams) if teams else clean(t)
+        h = (" " if t[:1] == " " else "") + h + (" " if t[-1:] == " " and t.strip() else "")   # clean() trims
+        if "i" in st:
+            h = f"<em>{h}</em>"
+        if "b" in st:
+            h = f"<strong>{h}</strong>"
+        if href:
+            h = f'<a class="v2-tap" href="{clean(href)}" target="_blank" rel="noopener noreferrer">{h}</a>'
+        o.append(h)
+    return "".join(o)
+
+
+def _issue_blurb(it: dict, teams: dict) -> str:
+    """MS1: the published issue's matchup summary, word for word: its
+    paragraphs, its pull quote in the issue's own style (lh-pull), and the
+    link that opens the issue."""
+    k, v = it["issue"]["attr"]
+    return ("".join(f'<blockquote class="lh-pull">{_runs(x["runs"], None)}</blockquote>' if x["k"] == "pull" else
+                    f'<p class="v2-p">{_runs(x["runs"], teams)}</p>' for x in it["parts"])
+            + f'<button type="button" class="lh-link v2-from" {k}="{clean(v)}">{clean(it["issue"]["text"])} &rsaquo;</button>')
+
+
 def _timeline(items: list, teams: dict) -> str:
     """R1 (Nick 12-12: "essentially making a timeline of the week"): the
     blurbs, newest first, each with its date as the eyebrow, its chips and
-    the managers' names in colour; Monday's preview last."""
+    the managers' names in colour; Monday's preview last. MS1: a finished
+    week's first blurb is the published issue's matchup summary."""
     if not items:
         return ""
     o = ['<section class="lh-card v2-gap8" data-section="timeline">']
     for it in items:
         o.append(f'<div class="v2-blurb" data-blurb="{clean(it["kind"])}"><h3 class="lh-eyebrow">{clean(it["eyebrow"])}</h3>'
                  + _chips(it["chips"], teams)
-                 + "".join(f'<p class="v2-p">{_named(t, teams)}</p>' for t in it["texts"]) + '</div>')
+                 + "".join(f'<p class="v2-p">{_named(t, teams)}</p>' for t in it["texts"])
+                 + (_issue_blurb(it, teams) if it["kind"] == "issue" else "") + '</div>')
     o.append('</section>')
     return "".join(o)
 
@@ -1366,9 +1399,9 @@ def _final_lines(lc: dict, ids: _Ids) -> str:
     return "".join(o)
 
 
-def _final_win(lc: dict, ids: _Ids, first: bool) -> str:
+def _final_win(lc: dict, ids: _Ids) -> str:
     a = lc["sides"][0]
-    o = [f'<div class="v2-pane" data-pane-of="win"{"" if first else " hidden"}><section class="lh-card v2-gap8">'
+    o = ['<div class="v2-pane" data-pane-of="win" hidden><section class="lh-card v2-gap8">'
          f'<div class="lh-sechead"><h2 class="lh-eyebrow">Win chance through the week</h2>'
          f'{_info(ids, "win", a["team"]["manager"])}</div>']
     o.append(_chart(lc["win"], ids.next("ch")) if lc["win"] is not None else f'<p class="v2-p">{clean(lc["win_note"])}</p>')
@@ -1392,12 +1425,29 @@ def _final_head(lc: dict, vm: dict) -> list:
     return o
 
 
+def _final_summary(lc: dict, ids) -> str:
+    """A finished matchup's Summary (last week's, R1; every earlier week's too
+    since MS1): the week night by night, the timeline (the published issue's
+    matchup summary or the Final paragraph first, Monday's preview last), the
+    closing line and how it went."""
+    tm = {s["manager"]: s["team"] for s in lc["sides"]}
+    return ('<div class="v2-pane" data-pane-of="summary">'
+            + (_nights(lc, ids) if lc["nights"] else "") + _timeline(lc["timeline"], tm)
+            + '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">The closing line</h2>'
+            f'<p class="v2-p">{clean(lc["line"])}</p>'
+            + (f'<p class="v2-p"><b>{clean(lc["verdict"])}</b></p>' if lc["verdict"] else "")
+            + '</section></div>')
+
+
 def _past_page(lc: dict, vm: dict, ids) -> str:
     """BX1: a matchup of a week before last week, as it ended (the week
-    picker's part carries it): Win %, Game flow, the closing line, Box score."""
+    picker's part carries it): Summary (MS1), Win %, Game flow, the closing
+    line, Box score."""
     o = _final_head(lc, vm)
-    o.append(_seg("pastmu", [("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"), ("box", "Box score")]))
-    o.append(_final_win(lc, ids, True))
+    o.append(_seg("pastmu", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"),
+                             ("box", "Box score")]))
+    o.append(_final_summary(lc, ids))
+    o.append(_final_win(lc, ids))
     o.append('<div class="v2-pane" data-pane-of="flow" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
              '<h2 class="lh-eyebrow">Game flow</h2><span class="lh-meta">Points by day &middot; final</span></div>'
              + _chart(lc["flow"], ids.next("ch")) + "</section></div>")
@@ -1456,22 +1506,14 @@ def _future_page(fc: dict, vm: dict) -> str:
 
 
 def _last_page(lc: dict, vm: dict, ids: _Ids) -> str:
-    """Last week's matchup as it stood at the end: Summary (the final
-    paragraph, Monday's preview, the closing line), Win %, Game flow, the
+    """Last week's matchup as it stood at the end: Summary (the issue's
+    matchup summary or the final paragraph, Monday's preview, the closing line), Win %, Game flow, the
     closing line (BX1) and the Box score (BX1)."""
     o = _final_head(lc, vm)
     o.append(_seg("lastmu", [("summary", "Summary"), ("win", "Win %"), ("flow", "Game flow"), ("lines", "Lines"),
                              ("box", "Box score")]))
-    # R1: the week night by night and the blurbs as its timeline (the Final first, Monday's
-    # preview last), then the closing line and how it went, as before
-    tm = {s["manager"]: s["team"] for s in lc["sides"]}
-    o.append('<div class="v2-pane" data-pane-of="summary">'
-             + (_nights(lc, ids) if lc["nights"] else "") + _timeline(lc["timeline"], tm)
-             + '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">The closing line</h2>'
-             f'<p class="v2-p">{clean(lc["line"])}</p>'
-             + (f'<p class="v2-p"><b>{clean(lc["verdict"])}</b></p>' if lc["verdict"] else "")
-             + '</section></div>')
-    o.append(_final_win(lc, ids, False))
+    o.append(_final_summary(lc, ids))
+    o.append(_final_win(lc, ids))
     o.append('<div class="v2-pane" data-pane-of="flow" hidden><section class="lh-card v2-gap8"><div class="lh-sechead">'
              '<h2 class="lh-eyebrow">Game flow</h2><span class="lh-meta">Points by day &middot; final</span></div>'
              + _chart(lc["flow"], ids.next("ch")) + "</section></div>")

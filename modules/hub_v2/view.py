@@ -129,11 +129,13 @@ def _spread(ys: List[float], gap: float = 12.0) -> List[float]:
     return list(ys)
 
 
-def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = None) -> dict:
+def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = None, issue_attr=None) -> dict:
     """A finished matchup (data.final_cards) for its card and its page: last
     week's (with its Summary) and every earlier week's (BX1: the week picker).
     R1: the card in the live card's shape (data.final_r1's strings), the
-    Summary's night chart and timeline (last week's: data.build)."""
+    Summary's night chart and timeline (last week's: data.build; MS1: every
+    finished week's, data.summary_soft). issue_attr(file): the attribute that
+    opens that issue in the issue frame (the timeline's "From issue N")."""
     a, b = c["a"], c["b"]
     if "r1" not in c:
         raise ViewError(f"the finished matchup {c['id']} predates R1 (its card's strings): rebuild the payload "
@@ -146,7 +148,9 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
              for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
     return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}", "mgrs": f"{a}|{b}",
             "close_bar": r1["close_bar"], "close_cap": r1["close_cap"], "tiles": r1["tiles"],
-            "nights": c.get("nights") or [], "timeline": c.get("timeline") or [],
+            "nights": c.get("nights") or [],
+            "timeline": [dict(it, issue=dict(it["issue"], attr=issue_attr(it["issue"]["file"]))) if it.get("issue")
+                         else it for it in c.get("timeline") or []],
             "sides": sides, "result": c["result"], "line": c["line"], "verdict": c["verdict"],
             "bar_a": c["win_a"],
             "bar_aria": f"Final: {a} {c['score_a']}, {b} {c['score_b']}",
@@ -477,13 +481,16 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                         "aria": teams_v2[m]["spark"]["aria"],
                         "status": team_status_view(payload, m)})     # V5: shown on Home once he set one
     # 5e (Nick, 11-22): the trade block left Home; Market > Block is its home
+    def issue_attr(f):                                # an issue's link: the issue bar's, the timeline's (MS1)
+        return (("data-issue", f) if mode == "publish" else
+                ("data-href", archive_href + f.replace(".enc", ".html")))
     last = None
     if v2["last"] is not None:
         lw = v2["last"]
         lcards = []
         for c in lw["cards"]:
             sv = views[c["views"]["sum"]]
-            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"], power=power))
+            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"], power=power, issue_attr=issue_attr))
         last = {"title": lw["title"], "note": lw["note"], "cards": lcards}
     # BX1: the box score (each matchup's parts, drawn by page_box) and the
     # week picker (this week, last week, and each earlier week's final cards)
@@ -498,7 +505,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         if last is not None:
             mw_weeks[str(lw["week"])] = {"list": dict(last, note=lw["note"]), "pages": []}
         for w, blk in (bxd.get("past") or {}).items():
-            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[], power=power) for c in blk["cards"]]
+            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[], power=power, issue_attr=issue_attr)
+                     for c in blk["cards"]]
             mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
                                     "note": "How the week ended, and how its closing line did."},   # HC1 M3
                            "pages": cards}
@@ -522,11 +530,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
     iss = v2["issue"]
     issue = None
     if iss is not None:
-        if mode == "publish":
-            attr = ("data-issue", iss["file"])
-        else:
-            attr = ("data-href", archive_href + iss["file"].replace(".enc", ".html"))
-        issue = {"text": iss["text"], "attr": attr}
+        issue = {"text": iss["text"], "attr": issue_attr(iss["file"])}
 
     placeholders = []                                 # every tab is built (4c4: League, the last)
 

@@ -174,6 +174,15 @@ def add_box(p: dict) -> dict:
     key_of = {v["name"]: k for k, v in reg.items()}
     from modules.hub_v2 import data as v2data
     views, rule, dist, raw = _views(key_of)
+    # MS1: last week's issue (week 8) is published: its own matchup summary, read from a made-up issue the
+    # newsletter's renderer wrote; week 7's never was, so its Final paragraph stays
+    import ms1_issue_fixture as IF
+    from modules import hub_matchups as hm
+    s8 = dict(hm.issue_summaries(IF.issue(8), IF.matchups(), TEAMS, 8), issue="8",
+              file=p["newsletter"]["current"]["file"])
+    for c in (p["v2"].get("last") or {}).get("cards") or []:
+        c["timeline"] = [v2data.issue_item(s8, s8["by"][(c["a"], c["b"])], it["chips"]) if it["kind"] == "final"
+                         else it for it in c["timeline"]]
     past_cards = []
     for i, (a, b) in enumerate(PAIRS[7]):
         past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
@@ -183,7 +192,13 @@ def add_box(p: dict) -> dict:
                            "vsp": v2data.week_pills(raw[f"w7-{i}"]),                  # HL1: None, as box_soft finds it
                            "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."},
                            # R1: the card family's strings (data.final_r1, the real path)
-                           **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "")})
+                           **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "", [
+                               {"iso": (WEEKS[7][0] + timedelta(days=k)).isoformat(), "k": "b",
+                                "a": 236.0 + k, "b": 229.0 + k} for k in range(7)], [
+                               {"head": "Final", "text": f"{a} finished 49.0 ahead of {b}, 1,650.0 to 1,601.0.",
+                                "night": "2026-11-22", "f": {"ba": 1650.0, "bb": 1601.0}},
+                               {"head": "Monday's preview (newsletter line: x)", "text": "Too close to call.",
+                                "line": f"{a} −20"}])})
     for i, c in enumerate((p["v2"].get("last") or {}).get("cards") or []):
         c["lines"] = lines_pane(i)
         c["vsp"] = next(v2data.week_pills(x) for x in raw.values() if x["week"]["week"] == 8 and x["a"] == c["a"])

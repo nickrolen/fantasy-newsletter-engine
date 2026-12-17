@@ -282,6 +282,16 @@ def timeline_view(items: list, a: str, b: str, left: Optional[tuple]) -> list:
     return out
 
 
+def issue_item(summary: dict, parts: list, chips: list) -> dict:
+    """MS1: a finished week's timeline item with the published issue's own
+    matchup summary (hub_matchups.past_summary), its words exactly as
+    published (no hub_words), in the Final paragraph's place, with its chips;
+    "issue" names the file its link opens in the issue frame."""
+    n = summary["issue"]
+    return {"kind": "issue", "eyebrow": f"Matchup summary \u00b7 Issue {n}", "chips": list(chips), "texts": [],
+            "parts": parts, "issue": {"week": n, "file": summary["file"], "text": f"From issue {n}"}}
+
+
 def final_r1(a: str, b: str, won: str, margin: str, close_win, close_spread: str, covered: str) -> dict:
     """R1: a finished matchup's card in the live card's shape (rule B.2),
     every string: Won / Lost under the scores, the bar at the closing line's
@@ -786,6 +796,7 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (v2.get("box") or {}).get("preview_error")         # BX2
     if e:
         out.append(f"The day preview couldn't update: {e}")
+    out += [f"A past week's matchup summary isn't shown: {n}" for n in v2.get("summary_notes") or []]     # MS1
     e = v2.get("vsp_error")                                 # MC1
     if e:
         out.append(f"The matchup cards' vs proj couldn't update: {e}")
@@ -1824,11 +1835,67 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         v2["box"] = {"error": err, "week": str(week), "grade_rule": "", "dist": {}, "views": {}, "past": {},
                      "weeks": [], "seconds": round(_time.perf_counter() - t0, 1)}
         echo(f"BOX SCORE FAILED (each Box score says so; the hub goes on): {err}")
+    summary_soft(base, payload, ctx, echo=echo)              # MS1: the finished weeks' Summary
     if v2["box"]["error"] is None:
         vsp_soft(base, v2, this_raw, ctx, echo=echo)
     if v2["box"]["error"] is None and ctx.get("src") is not None:
         preview_soft(v2["box"], ctx, I, key_of, echo=echo)
     return v2
+
+
+def summary_soft(base, payload: dict, ctx: dict, echo=print) -> list:
+    """MS1 (Nick 12-17): every finished week's Summary says what the published
+    issue said of that matchup. Last week's cards (data.build's timeline) get
+    the issue's paragraphs in the Final paragraph's place; an earlier week's
+    (the week picker's) get a timeline of their own: the issue's paragraphs, or
+    the Final paragraph when that week's issue isn't published, then Monday's
+    preview. Soft, week by week: what can't be shown word for word leaves the
+    Final paragraph, and v2["summary_notes"] says why (soft_notes)."""
+    from .. import hub_matchups as hm
+    from ..week_state import week_entry
+    v2, notes = payload["v2"], []
+    nl, team_of, data = payload.get("newsletter") or {}, dict(ctx["team_of"]), ctx["data"]
+    last = v2.get("last") or {}
+    weeks = ([(int(last["week"]), last["cards"], True)] if last.get("cards") else []) + \
+        [(int(w), blk["cards"], False) for w, blk in ((v2.get("box") or {}).get("past") or {}).items()]
+    for w, cards, is_last in weeks:
+        try:
+            e = week_entry(data, w)
+            mus = e.get("matchups", [])
+            try:
+                s = hm.past_summary(base, nl, w, mus, team_of)
+            except hm.SummaryError as x:
+                s = None
+                notes.append(f"Week {w}: {x}")
+            notes += [f"Week {w}: {x}" for x in (s or {}).get("problems") or []]
+            prev = None if is_last else hm.past_preview(base, nl, w, mus, team_of)
+            flow = None
+            for c in cards:
+                a, b = c["a"], c["b"]
+                parts = (s or {"by": {}})["by"].get((a, b))
+                if is_last:
+                    if parts is not None:
+                        c["timeline"] = [issue_item(s, parts, it["chips"]) if it["kind"] == "final" else it
+                                         for it in c["timeline"]]
+                    continue
+                paras = hm.preview_paras(prev, a, b) if prev["state"] != "waiting" else []
+                if parts is None:
+                    end = date.fromisoformat(str(e["end_date"])[:10])
+                    flow = flow or hm.week_flow(data, w, end + timedelta(days=1))
+                    cp = Path(base) / "output" / f"closing_line_week{w}.json"
+                    close = json.loads(cp.read_text(encoding="utf-8")) if cp.is_file() else None
+                    paras = [hm.final_para(a, b, flow, close, end, w, hm.framing_config())] + paras
+                tl = timeline_view(timeline(paras, []), a, b, None)
+                if parts is not None:
+                    won = {"a": a, "b": b}.get(c["won"], "")      # the card's own margin, as the Final's chip prints it
+                    tl.insert(0, issue_item(s, parts, [{"t": c["margin"], "m": won, "dir": ""}]))
+                c["timeline"] = tl
+        except Exception as x:                       # noqa: BLE001 -- the Summary fails softly
+            notes.append(f"Week {w}: {type(x).__name__}: {x}".splitlines()[0][:300])
+    v2["summary_notes"] = notes
+    for n in notes:
+        echo(f"MATCHUP SUMMARY (the Final paragraph stays): {n}")
+    return notes
 
 
 def week_pills(x: dict) -> Optional[dict]:

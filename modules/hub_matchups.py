@@ -29,6 +29,14 @@ R1 (12-14): output/night_paragraph.json keeps every night's paragraph of this
 week and last week (schema 2, "history"), with its night and its chips' numbers,
 so the Summary shows the week as a timeline (hub_v2/data.timeline).
 
+A PAST WEEK (MS1, 12-17; Nick: "have it steal from the matchup summary section of
+the newsletter"): a finished week's Summary shows the published issue's own
+Section 1 for that matchup, word for word (past_summary: its paragraphs and
+its pull quote; no stat lines, figures or score card). Only a published issue
+counts: the hub's own list of issues (hub_state.newsletter_block), which holds
+archived issues and nothing else. Until it is published, the Final paragraph
+above stays.
+
 Voice: plain, short, factual; no causation the numbers do not show ("his top
 scorer was X" is fine, "X won it" is not). Two to four sentences.
 """
@@ -212,6 +220,210 @@ def monday_preview(base, week: int, matchups: list, team_of: dict, index: dict) 
         raise SummaryError(f"{path} is missing: the archived issue {int(week) - 1} cannot be read")
     by = newsletter_blocks(path.read_text(encoding="utf-8"), matchups, team_of, int(week) - 1)
     return {"state": "issue", "text": "", "by": by}
+
+
+# =============================================================================
+# a past week: the published issue's own matchup summary (MS1)
+# =============================================================================
+
+class _Summaries(HTMLParser):
+    """The issue's Section 1 (newsletter_page.sec_matchups): [{"label", "teams":
+    [(team, manager)], "parts": [{"k": "p" | "pull", "runs": [[text, style,
+    href]]}], "lost": [text]}]. style: "" / "b" / "i" / "bi". A block starts at
+    its label ("Team A v Team B", above the score card) or, without a card, at
+    its matchup-header. The card, the stat lines and the figures are passed
+    over; any other text a block holds is kept in "lost", never dropped
+    unseen."""
+    SKIP = ("nl-stat", "nl-score__pts", "lh-mono")
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth, self.found = 0, 0
+        self.blocks: List[dict] = []
+        self.stack: List[tuple] = []          # (tag, mode) of every open element in the section
+        self.team = ""
+
+    def _mode(self):
+        return next((m for _t, m in reversed(self.stack) if m), None)
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if not self.depth:
+            if tag == "section" and a.get("id") == "matchup-summaries":
+                self.depth, self.found = 1, self.found + 1
+            return
+        if tag in _VOID:
+            if tag == "br":
+                self.handle_data(" ")
+            return
+        self.depth += 1
+        cls, mode, now = (a.get("class") or "").split(), None, self._mode()
+        if now is None:
+            if tag in ("figure", "svg", "style", "script") or any(c in self.SKIP for c in cls):
+                mode = "skip"
+            elif "nl-mlabel" in cls or "matchup-header" in cls:
+                mode = "label"
+                self.blocks.append({"label": "", "teams": [], "parts": [], "lost": []})
+            elif "nl-score__name" in cls:
+                mode, self.team = "team", ""
+            elif "nl-score__mgr" in cls and self.blocks:
+                mode = "mgr"
+                self.blocks[-1]["teams"].append([self.team.strip(), ""])
+            elif self.blocks and ((tag == "p" and "lh-prose" in cls) or (tag == "blockquote" and "lh-pull" in cls)):
+                mode = "part"
+                self.blocks[-1]["parts"].append({"k": "p" if tag == "p" else "pull", "runs": []})
+        self.stack.append((tag if tag != "a" else ("a", a.get("href") or ""), mode))
+
+    def handle_endtag(self, tag):
+        if not self.depth or tag in _VOID:
+            return
+        self.depth -= 1
+        if self.stack:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        if not self.depth or not self.blocks:
+            return
+        mode, b = self._mode(), self.blocks[-1]
+        if mode == "label":
+            b["label"] += data
+        elif mode == "team":
+            self.team += data
+        elif mode == "mgr":
+            b["teams"][-1][1] += data
+        elif mode == "part":
+            tags = [t for t, _m in self.stack]
+            st = ("b" if {"strong", "b"} & {t for t in tags if isinstance(t, str)} else "") \
+                + ("i" if {"em", "i"} & {t for t in tags if isinstance(t, str)} else "")
+            href = next((t[1] for t in reversed(tags) if isinstance(t, tuple)), "")
+            href = href if href.startswith("https://") else ""
+            runs = b["parts"][-1]["runs"]
+            if runs and runs[-1][1:] == [st, href]:
+                runs[-1][0] += data
+            else:
+                runs.append([data, st, href])
+        elif mode is None and data.strip():
+            b["lost"].append(data.strip())
+
+
+def _tidy_runs(runs: list) -> list:
+    """The runs' text as a browser shows it: lore tags out, white space
+    collapsed across runs, none at either end; empty runs dropped."""
+    from .live_lines_page import LORE_TAG
+    out, gap = [], True
+    for t, st, href in runs:
+        t = re.sub(r"\s+", " ", LORE_TAG.sub("", t))
+        if gap:
+            t = t.lstrip(" ")
+        if t:
+            gap = t.endswith(" ")
+            out.append([t, st, href])
+    while out:
+        out[-1][0] = out[-1][0].rstrip(" ")
+        if out[-1][0]:
+            break
+        out.pop()
+    return out
+
+
+def issue_summaries(html_text: str, matchups: list, team_of: dict, issue: int) -> dict:
+    """{"by": {(manager_a, manager_b): [part, ...]}, "names": {manager: his
+    team's name in that issue}, "problems": [text]} -- the published issue's
+    Section 1, each block matched to the week's matchup by its two managers as
+    its score card names them (so a team renamed since still matches, and the
+    blocks' order never matters); a block with no card by its label's team
+    names. A matchup whose block is missing, doubled, empty or holds something
+    the hub can't show word for word (a list, a table) is in "problems" and not
+    in "by". RAISES SummaryError when the issue has no Section 1."""
+    p = _Summaries()
+    p.feed(html_text)
+    p.close()
+    if p.found != 1:
+        raise SummaryError(f"issue {issue} has {p.found or 'no'} matchup-summaries section{'s' if p.found > 1 else ''}")
+    mgr_of = {t.lower(): m for m, t in team_of.items()}
+    names, by, twice, problems = {}, {}, set(), []
+    for b in p.blocks:
+        ms = []
+        for team, sub in b["teams"]:
+            m = re.sub(r"\s+", " ", sub).strip().split(" \u00b7 ")[0]         # "Dana \u00b7 5-2"
+            if m in team_of:
+                names[m] = re.sub(r"\s+", " ", team).strip()
+                ms.append(m)
+        label = re.sub(r"\s+", " ", b["label"]).strip()
+        if not b["teams"]:
+            ms = [mgr_of.get(x.strip().lower()) for x in re.split(r"\s+vs?\.?\s+", label)]
+        hit = next(((mu["manager_a"], mu["manager_b"]) for mu in matchups
+                    if len(ms) == 2 and {mu["manager_a"], mu["manager_b"]} == set(ms)), None)
+        if hit is None:
+            problems.append(f"issue {issue}'s block \"{label}\" matches no matchup of its week")
+            continue
+        if hit in by or hit in twice:
+            twice.add(hit)
+            by.pop(hit, None)
+            continue
+        parts = [{"k": x["k"], "runs": _tidy_runs(x["runs"])} for x in b["parts"]]
+        parts = [x for x in parts if x["runs"]]
+        if b["lost"]:
+            problems.append(f"issue {issue}, {hit[0]} vs {hit[1]}: text outside its paragraphs "
+                            f"({len(b['lost'])} piece(s)): not shown, never in part")
+        elif not any(x["k"] == "p" for x in parts):
+            problems.append(f"issue {issue}, {hit[0]} vs {hit[1]}: no paragraph")
+        else:
+            by[hit] = parts
+    problems += [f"issue {issue}, {a} vs {b}: two blocks" for a, b in sorted(twice)]
+    for mu in matchups:
+        k = (mu["manager_a"], mu["manager_b"])
+        if k not in by and not any(f"{k[0]} vs {k[1]}" in x for x in problems):
+            problems.append(f"issue {issue}, {k[0]} vs {k[1]}: no block")
+    return {"by": by, "names": names, "problems": problems}
+
+
+def published_issue(newsletter: dict, week: int) -> Optional[dict]:
+    """The published issue of `week` in the hub's own list (payload
+    ["newsletter"]: hub_state.newsletter_block, archived issues only, so a
+    draft is never here): {"week", "file", ...} or None."""
+    nl = newsletter or {}
+    for i in ([nl["current"]] if nl.get("current") else []) + list(nl.get("archive") or []):
+        if str(i["week"]) == str(int(week)):
+            return i
+    return None
+
+
+def _issue_html(base, entry: dict) -> Path:
+    """The issue's page, found as the hub's issue frame finds it: the listed
+    .enc file's name, .html."""
+    from .hub_archive import archive_dir
+    p = archive_dir(base) / re.sub(r"\.enc$", ".html", entry["file"])
+    if not p.is_file():
+        raise SummaryError(f"{p.name} is missing: the published issue {entry['week']} cannot be read")
+    return p
+
+
+def past_summary(base, newsletter: dict, week: int, matchups: list, team_of: dict) -> Optional[dict]:
+    """issue_summaries of the issue published for the finished week `week`
+    (issue N is week N's), plus "issue" and "file" (the frame's), or None when
+    it isn't published."""
+    entry = published_issue(newsletter, week)
+    if entry is None:
+        return None
+    text = _issue_html(base, entry).read_text(encoding="utf-8")
+    return dict(issue_summaries(text, matchups, team_of, int(week)), issue=str(int(week)), file=entry["file"])
+
+
+def past_preview(base, newsletter: dict, week: int, matchups: list, team_of: dict) -> dict:
+    """monday_preview for a week before last week (its Summary since MS1), from
+    the hub's own list of issues; a team's name is the one that issue printed
+    (a team renamed since still matches)."""
+    entry = published_issue(newsletter, int(week) - 1) if int(week) > 1 else None
+    if entry is None:
+        return monday_preview(base, week, matchups, team_of, {"issues": []})
+    path = _issue_html(base, entry)
+    try:
+        names = issue_summaries(path.read_text(encoding="utf-8"), [], team_of, int(week) - 1)["names"]
+    except SummaryError:                            # no Section 1 to read names from: today's names
+        names = {}
+    return monday_preview(base, week, matchups, {**team_of, **names},
+                          {"issues": [{"week": int(week) - 1, "plain": path.name}]})
 
 
 # =============================================================================
@@ -706,6 +918,36 @@ def stored_para(stored, week: int, a: str, b: str):
     return dict(kept) if kept is not None else None
 
 
+def preview_paras(prev_block: dict, a: str, b: str) -> list:
+    """Monday's preview of a vs b (monday_preview's block) as Summary paragraphs."""
+    if prev_block["state"] != "issue":
+        return [{"head": "Monday's preview", "text": prev_block["text"]}]
+    blk = prev_block["by"].get((a, b)) or prev_block["by"].get((b, a))
+    if blk is None:
+        raise SummaryError(f"the newsletter has no block for {a} vs {b}")
+    return [{"head": f"Monday's preview (newsletter line: {blk['line']})", "text": t, "line": blk["line"]}
+            for t in blk["paragraphs"][:1]] + [{"head": "", "text": t} for t in blk["paragraphs"][1:]]
+
+
+def final_para(a: str, b: str, flow: dict, closing: Optional[dict], end, week: int, cfg: dict) -> dict:
+    """A finished matchup's Final paragraph, from its week_flow, its closing
+    line (None without one) and its last day: last week's (build_views) and an
+    earlier week's whose issue was never published (MS1)."""
+    from .data_loader import CURRENT_SEASON
+    fa, fb = flow["total"][a], flow["total"][b]
+    final_ln = {"manager_a": a, "manager_b": b, "banked_a": round(fa, 2), "banked_b": round(fb, 2),
+                "win_prob_a": 100.0 if fa > fb else 0.0 if fa < fb else 50.0,
+                "win_prob_b": 0.0 if fa > fb else 100.0 if fa < fb else 50.0}
+    close = _find(closing["lines"], a, b) if closing else None
+    last = end.isoformat()
+    swing = {"day_name": end.strftime("%A"), "pts_a": flow["banked"][a][last],
+             "pts_b": flow["banked"][b][last], "top_a": flow["top"][a][last], "top_b": flow["top"][b][last]}
+    f = night_facts(a, b, final_ln, None, close, swing, "", "", False, "", True)
+    para = night_paragraph(f, cfg, season=CURRENT_SEASON, week=week, day=last)
+    return {"head": "Final", "text": para["text"], "framing": para["framing"],
+            "night": last, "f": para_facts(f)}                  # R1
+
+
 def build_views(base, data, *, week: int, line: dict, av, now, archive_index: dict, tz,
                 night: str = "build") -> dict:
     """{"cards_views": [{"sum", "win", "flow"} per card of this week's line],
@@ -731,15 +973,6 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
     def closing_of(w):
         p = base / "output" / f"closing_line_week{w}.json"
         return _json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
-
-    def preview_paras(prev_block, a, b):
-        if prev_block["state"] != "issue":
-            return [{"head": "Monday's preview", "text": prev_block["text"]}]
-        blk = prev_block["by"].get((a, b)) or prev_block["by"].get((b, a))
-        if blk is None:
-            raise SummaryError(f"the newsletter has no block for {a} vs {b}")
-        return [{"head": f"Monday's preview (newsletter line: {blk['line']})", "text": t, "line": blk["line"]}
-                for t in blk["paragraphs"][:1]] + [{"head": "", "text": t} for t in blk["paragraphs"][1:]]
 
     def add_views(w, i, a, b, entry, *, back, back_label, paras, win_points, flow_banked, flow_exp,
                   sub):
@@ -847,18 +1080,7 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
         for i, mu in enumerate(e2.get("matchups", [])):
             a, b = mu["manager_a"], mu["manager_b"]
             fa, fb = flow["total"][a], flow["total"][b]
-            final_ln = {"manager_a": a, "manager_b": b, "banked_a": round(fa, 2), "banked_b": round(fb, 2),
-                        "win_prob_a": 100.0 if fa > fb else 0.0 if fa < fb else 50.0,
-                        "win_prob_b": 0.0 if fa > fb else 100.0 if fa < fb else 50.0}
-            close = _find(close2["lines"], a, b) if close2 else None
-            last = end2.isoformat()
-            swing = {"day_name": end2.strftime("%A"), "pts_a": flow["banked"][a][last],
-                     "pts_b": flow["banked"][b][last], "top_a": flow["top"][a][last], "top_b": flow["top"][b][last]}
-            f = night_facts(a, b, final_ln, None, close, swing, "", "", False, "", True)
-            para = night_paragraph(f, cfg, season=CURRENT_SEASON, week=lw, day=last)
-            paras = [{"head": "Final", "text": para["text"], "framing": para["framing"],
-                      "night": last, "f": para_facts(f)}]                  # R1
-            paras += preview_paras(pb2, a, b)
+            paras = [final_para(a, b, flow, close2, end2, lw, cfg)] + preview_paras(pb2, a, b)
             win_points = hc.winprob_points(a, b, rows2, close2, {"at": at, "a": fa, "b": fb})
             ids = add_views(lw, i, a, b, e2, back="v-last", back_label="Last week's matchups", paras=paras,
                             win_points=win_points, flow_banked={a: flow["banked"][a], b: flow["banked"][b]},

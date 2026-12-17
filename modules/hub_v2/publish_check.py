@@ -537,7 +537,8 @@ def check(base, payload: dict, cards, out_dir, *, now=None, pictures=None, terms
             opened["issues"] += 1
         except Exception as e:                       # noqa: BLE001 -- named
             problems.append(f"issue {f}: {type(e).__name__}: {e}")
-    for f in re.findall(r'data-issue="([^"]+)"', page):
+    # MS1: an earlier week's "From issue N" link sits in the week picker's part, not in the page
+    for f in sorted({x for h in [page, *shown.values()] for x in re.findall(r'data-issue="([^"]+)"', h)}):
         if f not in inner["issues"]:
             problems.append(f"the page opens issue {f}, which the bundle has no key for")
     audit = text_audit(shown)
