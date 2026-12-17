@@ -888,7 +888,9 @@
             "max_tokens": {"draft": 64000, "editor": 64000, "fix": 16000, "revise": 64000, "recap": 16000, "season_log": 16000},
             "web_search_max_uses": 8,
             "prices_usd_per_mtok": {"claude-fable-5-2": {"input": 8.0, "cache_write_5m": 10.0, "cache_write_1h": 16.0,
-                                                         "cache_read": 0.2, "output": 40.0, "web_search_per_1000": 10.0}}
+                                                         "cache_read": 0.2, "output": 40.0, "web_search_per_1000": 10.0},
+                                    "claude-sonnet-5-5": {"input": 2.0, "cache_write_5m": 2.5, "cache_write_1h": 4.0,
+                                                          "cache_read": 0.1, "output": 10.0, "web_search_per_1000": 10.0}}
         },
         "figures": {
             "max_per_issue": 7,
@@ -911,6 +913,8 @@
   "injury_drafts": {
     "_comment": "ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md; Nick 12-08, Item 29; 12-09: its own workflow step after the nightly, free agents at the O nudge's threshold): the drafted injury entries (modules/injury_drafts, scripts/injury_drafts.py run). The model, key, prices and monthly cap are the newsletter's (newsletter.drafting); the free agents are the O-past-3-games nudge's (live_refresh.o_nudge.free_agent_min_projected_fppg).",
     "mode": "on",
+    "model": "claude-sonnet-5-5",
+    "_model": "Nick 12-17: the news checks run on Sonnet 5.5 ($2 / $10 per million tokens, about 7 cents a check), not the newsletter's Fable 5.2 (about 29 cents): about $30 a month with no nightly limit instead of about $125. Priced from newsletter.drafting.prices_usd_per_mtok; the newsletter's key and monthly cap still apply. The reviewer compares the first nights' cards with their sources.",
     "per_night": 60,
     "_per_night": "AF3 (Nick 12-17: no nightly limit): a safety ceiling against a runaway night, not a limit: every player due a check is checked that night (12-16's busiest had 22 due). A night that reached it would name whoever was left on the GM's summary line.",
     "parallel_checks": 2,

@@ -455,13 +455,13 @@ def test_a_failed_call_is_tried_once_more_and_then_named(tmp_path, monkeypatch):
 @pytest.mark.parametrize("which", ["drafts", "newsletter"])
 def test_the_cap_mid_night_names_the_rest_and_is_never_passed(tmp_path, monkeypatch, which):
     """The caps, with two calls at a time: each call in flight holds its worst case."""
-    cfg = cfg_full(per_night=60, parallel_checks=2, monthly_cap_usd=3.0 if which == "drafts" else 500.0)
+    cfg = cfg_full(per_night=60, parallel_checks=2, monthly_cap_usd=1.0 if which == "drafts" else 500.0)   # Sonnet 5.5 prices (12-17); was 3.0 on Fable
     if which == "newsletter":
         cfg["newsletter"] = copy.deepcopy(cfg["newsletter"])
-        cfg["newsletter"]["drafting"]["monthly_cap_usd"] = 3.0
+        cfg["newsletter"]["drafting"]["monthly_cap_usd"] = 1.0
     base, w, out = many(tmp_path, monkeypatch, slow_fake(2000.0), cfg=cfg)
     spent = sum(r["usd"] for r in ana.UsageLog(base / ana.USAGE_REL).rows())
-    assert 1.5 < spent <= 3.0 and 0 < out["drafted"] < 22
+    assert 0.5 < spent <= 1.0 and 0 < out["drafted"] < 22
     n = 22 - out["drafted"]
     (red,) = w.lines[-1]["red"]
     assert red.startswith(f"{n} missed (the monthly cap is reached): Player ") and "monthly cap" in out["line"]

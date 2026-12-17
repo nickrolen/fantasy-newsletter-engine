@@ -48,7 +48,7 @@ KEY = "sk-ant-api03-SECRETSECRETSECRET-abcdefghijklmnop"
 ENV = {"GM_WORKER_URL": "https://gm.test", "GM_UPLOAD_TOKEN": "up-test", "ANTHROPIC_NEWSLETTER_KEY": KEY}
 ESPN = "https://www.espn.com/nba/story/_/id/1/x"
 ATH = "https://www.nytimes.com/athletic/2/y"
-DRAFTS = {"mode": "on", "per_night": 6, "parallel_checks": 1, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
+DRAFTS = {"mode": "on", "model": "claude-sonnet-5-5", "per_night": 6, "parallel_checks": 1, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
           "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
           "reeval_buffer_days": 7,   # ID2's flag cards: tests/test_id2_flag_cards.py
@@ -396,7 +396,7 @@ def test_every_call_is_in_the_usage_log_and_the_key_is_never_logged(tmp_path, wo
     assert any("the call failed" in n for n in out["notes"])
     run(base, Fake(lambda c: (good_date("2026-11-20"), [(ESPN, "u")])), recs=records({"Alpha Player": "O"}))
     rows = ana.UsageLog(base / ana.USAGE_REL).rows()
-    assert rows and all(r["call"] == "injury draft" for r in rows) and rows[-1]["usd"] == pytest.approx(0.248)
+    assert rows and all(r["call"] == "injury draft" for r in rows) and rows[-1]["usd"] == pytest.approx(0.077)   # Sonnet 5.5 (12-17); 0.248 on Fable 5.2
     seen = (capsys.readouterr().out + json.dumps(out) + (base / idr.RECORD_REL).read_text()
             + (base / ana.USAGE_REL).read_text() + json.dumps(worker.pushed))
     assert KEY not in seen and KEY[-12:] not in seen
@@ -598,3 +598,19 @@ def test_recheck_no_date_days_is_required_and_checked():
         idr.config(c)
     with pytest.raises(idr.InjuryDraftsConfigError, match="recheck_no_date_days"):
         idr.config(cfg_full(recheck_no_date_days=-1))
+
+
+def test_the_checks_run_on_their_own_model_priced_from_the_newsletters_list():
+    """Nick 12-17: the news checks on Sonnet 5.5; the newsletter keeps its own model and cap."""
+    from modules.auto_newsletter_api import NewsletterConfigError, newsletter_config
+    full = cfg_full()
+    api = idr.api_config(idr.config(full), full)
+    assert api["model"] == "claude-sonnet-5-5" and api["prices"]["input"] == 2.0 and api["prices"]["output"] == 10.0
+    assert api["cap"] == newsletter_config(full)["cap"]
+    assert newsletter_config(full)["model"] == full["newsletter"]["drafting"]["model"]     # the newsletter's untouched
+    bad = cfg_full(model="claude-no-such-model")
+    with pytest.raises(NewsletterConfigError, match="claude-no-such-model"):
+        idr.api_config(idr.config(bad), bad)
+    with pytest.raises(idr.InjuryDraftsConfigError, match="model"):
+        idr.config(cfg_full(model=""))
+    assert _LEAGUE_CONFIG["injury_drafts"]["model"] == "claude-sonnet-5-5"

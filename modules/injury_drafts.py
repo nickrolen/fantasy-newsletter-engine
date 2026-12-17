@@ -171,7 +171,7 @@ OUT_TAGS = ("O", "OFS")
 PLAYS_STATUSES = ("Available", "Probable")
 INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
-REQUIRED = ("mode", "per_night", "parallel_checks", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
+REQUIRED = ("mode", "model", "per_night", "parallel_checks", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
             "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days",
             "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days", "trusted_domains")
 DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")         # a trusted domain: bare and lower case ("nba.com")
@@ -217,6 +217,8 @@ def config(cfg: dict = None) -> dict:
     if out["flag_cards"] not in ("on", "off"):
         raise InjuryDraftsConfigError(f"injury_drafts.flag_cards must be \"on\" or \"off\", not "
                                       f"{out['flag_cards']!r}")
+    if not isinstance(out["model"], str) or not out["model"]:
+        raise InjuryDraftsConfigError(f"injury_drafts.model must be a model id, not {out['model']!r}")
     if out["effort"] not in EFFORTS:
         raise InjuryDraftsConfigError(f"injury_drafts.effort must be one of {EFFORTS}, not {out['effort']!r}")
     for k, lo, hi in (("per_night", 1, 100), ("parallel_checks", 1, 4), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
@@ -242,13 +244,18 @@ def config(cfg: dict = None) -> dict:
 
 
 def api_config(cfg: dict, full: dict = None) -> dict:
-    """The Conversation's settings: the NEWSLETTER's model, prices and monthly cap (one key, one workspace, one
-    price list: auto_newsletter_api.newsletter_config), with this step's effort, max_tokens and searches."""
+    """The Conversation's settings: this step's own model (injury_drafts.model; Nick 12-17: Sonnet 5.5, the newsletter
+    stays on its model) priced from the NEWSLETTER's price list, under the newsletter's monthly cap (one key, one
+    workspace, one price list: auto_newsletter_api.newsletter_config), with this step's effort, max_tokens and
+    searches. A model with no prices in newsletter.drafting.prices_usd_per_mtok raises."""
+    import copy
     from .auto_newsletter_api import newsletter_config
     if full is None:
         from .data_loader import _LEAGUE_CONFIG
         full = _LEAGUE_CONFIG
-    nl = newsletter_config(full)
+    mine = copy.deepcopy(full)
+    mine["newsletter"]["drafting"]["model"] = cfg["model"]
+    nl = newsletter_config(mine)
     return {"model": nl["model"], "effort": cfg["effort"], "cap": nl["cap"],
             "max_tokens": {"injury": cfg["max_tokens"]}, "web_search_max_uses": cfg["web_search_max_uses"],
             "prices": nl["prices"]}
