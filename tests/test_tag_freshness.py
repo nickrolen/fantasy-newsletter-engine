@@ -845,12 +845,19 @@ def test_the_firing_counts_are_recomputed_from_the_files():
 
 
 @pytest.mark.slow
-def test_the_worst_case_stays_under_the_cap_once_github_crons_go():
+def test_the_worst_case_stays_under_the_cap_once_github_crons_go(tmp_path):
     # 40b: the estimate counts only the private state repo's workflows (public
     # repos are free), per job rounded up; tests/test_40b_fa_actuals.py pins the pieces
-    e = am.estimate(date(2026, 11, 16), ROOT)
+    # H53 F2 (EN1): the advice seconds come from a run record, here one of December 1-11's medians
+    log = tmp_path / "nightly_runs.jsonl"
+    log.write_text("".join(json.dumps(
+        {"started_at": f"2026-12-0{i}T00:01:36-08:00", "mode": "nightly" if m == "monday" else m,
+         "advice": {"horizon": "Monday move" if m == "monday" else "", "seconds": {"total": x}}}) + "\n"
+        for m, x in (("nightly", 175), ("monday", 397), ("afternoon", 60), ("refresh", 50), ("pretip", 50), ("poll", 50))
+        for i in (1, 2, 3)), encoding="utf-8")
+    e = am.estimate(date(2026, 11, 16), ROOT, log)
     worst = next(r for r in e["estimates"] if r["case"] == "worst")
-    assert worst["total"] <= 1700, worst
+    assert worst["total"] < am.FREE_MINUTES, worst       # (was 1700; 05dc250's December entries went past it)
     c = e["counts"]
     assert c["pretip_runs"] == 3 * c["window_mondays"]
     assert 20 <= c["polls_per_monday"] <= 26

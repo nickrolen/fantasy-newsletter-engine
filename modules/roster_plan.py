@@ -884,10 +884,112 @@ def window_adds(rules: dict, week: int, start_week: int, start_adds_used: dict, 
                                               if int(week) == int(start_week) else 0))
 
 
+class WindowMemo:
+    """THE ROSTER PLAN, CACHED BY ITS REAL INPUTS (H53 F1, EN1 12-17). Advice
+    rebuilds the plan for every priced move; a move changes one team, so most of
+    a rebuild's windows are ones an earlier build already played. build() asks
+    here before it plays (week, manager) and reuses the stored window only when
+    EVERYTHING that window reads is the same:
+      - the arguments fixed for the run, by object (players, statuses, rules,
+        windows, drops) or by value (start_week, open_day, standin_gp,
+        assume_healthy, no_standins, start_adds_used, the managers): table();
+      - the manager as the window opens: his active and IL players in order, his
+        stand-ins (each one's projection, not only his name), his open-spot
+        count and the players who joined by a known move;
+      - his known entry at the window, and the note of a claim carried into it;
+      - the replacement level, when the window read it (the pool as the window
+        opens is everyone's rosters, so this is the one way another team's move
+        reaches him).
+    The stored window is what the code below computed, so a plan is the same
+    with a memo or without one (tests/test_en1_engine_cleanups.py). Never
+    stored: a window with an il_hold (it can carry claims to a later window),
+    and one whose evaluation raised or recorded a fallback note (a later build
+    raises, or says so, again)."""
+
+    def __init__(self):
+        self._tables = {}
+        self.hits = self.misses = 0
+
+    def table(self, **fixed) -> "_WindowTable":
+        """The store for these fixed arguments. The objects are kept alive with
+        the table, so an id here is never another object's."""
+        by_id = ("players", "statuses", "rules", "windows", "drops")
+        key = tuple(id(fixed[k]) for k in by_id) + (
+            json.dumps({str(m): int(n) for m, n in (fixed["start_adds_used"] or {}).items()}, sort_keys=True),
+            int(fixed["start_week"]), fixed["open_day"], fixed["standin_gp"], bool(fixed["assume_healthy"]),
+            frozenset(fixed["no_standins"]), tuple(fixed["managers"]))
+        hit = self._tables.get(key)
+        if hit is None:
+            hit = self._tables[key] = _WindowTable(self, [fixed[k] for k in by_id])
+        return hit
+
+
+class _WindowTable:
+    """WindowMemo's store for one set of fixed arguments."""
+
+    def __init__(self, memo: WindowMemo, held: list):
+        self._memo, self._held = memo, held
+        self._windows, self._pools, self._tags = {}, {}, None
+
+    def tags(self, make):
+        """The tag index (the statuses are one of the table's fixed arguments)."""
+        if self._tags is None:
+            self._tags = make()
+        return self._tags
+
+    def pool(self, week: int, rostered: frozenset, make) -> list:
+        """_pool_at_open's answer, by the week and who is rostered as it opens."""
+        key = (int(week), rostered)
+        if key not in self._pools:
+            self._pools[key] = make()
+        return self._pools[key]
+
+    @staticmethod
+    def key(week, manager, s: dict, entry, carried, extra: dict):
+        """What the window reads of the manager; None when it is never stored."""
+        if entry and entry.get("il_hold"):
+            return None
+        sig = tuple((n, p.nba_team, tuple(p.positions), p.projected_fppg, p.projected_gp)
+                    for n, p in ((n, extra.get(n)) for n in s["active"] + s["il"]) if p is not None)
+        return (int(week), manager, tuple(s["active"]), tuple(s["il"]), frozenset(s["standins"]), sig,
+                int(s["open_count"]), frozenset(s["joined"]), json.dumps(entry, sort_keys=True),
+                json.dumps(carried, sort_keys=True))
+
+    def get(self, key, level_now):
+        """(the manager's state after the window, its plan entry, the stand-ins
+        made), or None. level_now is asked only when the stored window asked it."""
+        by_level = self._windows.get(key) if key is not None else None
+        if by_level is not None:
+            hit = by_level.get(None)
+            if hit is None:
+                hit = by_level.get(level_now())
+            if hit is not None:
+                self._memo.hits += 1
+                return hit
+        self._memo.misses += 1
+        return None
+
+    def put(self, key, level, s: dict, entry: dict) -> None:
+        if key is not None:
+            self._windows.setdefault(key, {})[level] = (_copy_state(s), _copy_entry(entry))
+
+
+def _copy_state(s: dict) -> dict:
+    return {"active": list(s["active"]), "il": list(s["il"]), "standins": set(s["standins"]),
+            "open_count": int(s["open_count"]), "joined": set(s["joined"])}
+
+
+def _copy_entry(v: dict) -> dict:
+    """A plan entry no other plan shares a list or a record with."""
+    one = lambda x: dict(x) if isinstance(x, dict) else x                       # noqa: E731
+    return {k: ([one(x) for x in y] if isinstance(y, list) else one(y)) for k, y in v.items()}
+
+
 def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, players,
           statuses: dict, rules: dict, standin_gp: float, order: list = None,
           assume_healthy: bool = False, no_standins=frozenset(), drops: DropContext = None,
-          known: dict = None, open_day: date = None, start_adds_used: dict = None) -> dict:
+          known: dict = None, open_day: date = None, start_adds_used: dict = None,
+          memo: WindowMemo = None) -> dict:
     """{week: {manager: {"active", "il", "added", "dropped", "waiting", "standins",
     "decisions"}}}
     from start_week (the IL file's week, locked) through the last window.
@@ -978,6 +1080,9 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 occupant with no injury entry tagged O/OFS today stays in IL
                 there (44c), where a later window would bring him back. None: the start
                 week is locked as the IL file says (every run after the close).
+    memo:       a WindowMemo (H53 F1): windows an earlier build of this run already
+                played on the same inputs are reused. The plan is the same with it
+                or without it; None plays every window.
     "added" is the stand-ins added that week, "standins" their projections,
     "waiting" the open spots the add budget left for the next window,
     "decisions" each injured-drop decision that week (player, action, why,
@@ -991,10 +1096,14 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
     def P(name):
         return extra.get(name) or players.get(name)
 
-    tags = {}
-    for n, t in (statuses or {}).items():
-        tags[str(n)] = str(t).upper()
-    tag_idx = PlayerIndex(dict(tags))
+    table = None if memo is None else memo.table(
+        players=players, statuses=statuses, rules=rules, windows=windows, drops=drops, start_week=start_week,
+        open_day=open_day, standin_gp=standin_gp, assume_healthy=assume_healthy, no_standins=no_standins,
+        start_adds_used=start_adds_used, managers=managers)
+
+    def index_tags():
+        return PlayerIndex({str(n): str(t).upper() for n, t in (statuses or {}).items()})
+    tag_idx = index_tags() if table is None else table.tags(index_tags)
 
     state = {}
     for m in managers:
@@ -1038,15 +1147,16 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
         # The pool as the window opens -- its rostered set snapshot before any
         # manager moves; read only if somebody needs a stand-in (then it must
         # be deep enough, and every player in it tagged).
-        at_open = PlayerIndex({n: n for s in state.values() for n in s["active"] + s["il"]
-                               if n not in s["standins"]})
+        at_open = [n for s in state.values() for n in s["active"] + s["il"] if n not in s["standins"]]
         k = rules["replacement_rank"]
         cache = {}
 
         def level_now(at_open=at_open, week=week, day=day, cache=cache):
             if "pool" not in cache:
-                cache["pool"] = _pool_at_open(at_open, players, week, day, first_window, tag_idx,
-                                              assume_healthy)
+                def make():
+                    return _pool_at_open(PlayerIndex({n: n for n in at_open}), players, week, day,
+                                         first_window, tag_idx, assume_healthy)
+                cache["pool"] = make() if table is None else table.pool(week, frozenset(at_open), make)
             pool = cache["pool"]
             if len(pool) < k:
                 raise ValueError(f"week {week}: only {len(pool)} free agents in the pool, "
@@ -1055,6 +1165,23 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
         out_week = {}
         for m in managers:
             s = state[m]
+            # H53 F1: a window an earlier build played on these very inputs (WindowMemo)
+            key = None if table is None else table.key(week, m, s, known.get(week, {}).get(m),
+                                                       carried_note.get((week, m)), extra)
+            hit = None if table is None else table.get(key, level_now)
+            if hit is not None:
+                state[m], out_week[m] = _copy_state(hit[0]), _copy_entry(hit[1])
+                carried_note.pop((week, m), None)
+                for nm, p in out_week[m]["standins"].items():
+                    if nm in extra:
+                        raise ValueError(f"week {week}: two stand-ins named {nm!r}")
+                    extra[nm] = p
+                continue
+            asked, notes_before = [], len(_NOTES)
+
+            def level_asked(level_now=level_now, asked=asked):
+                asked[:] = [level_now()]
+                return asked[0]
             added, dropped, made = [], [], {}
             # the week's adds left (44b s.2: an open start window counts what is used)
             budget = window_adds(rules, week, start_week, start_adds_used, m)
@@ -1195,7 +1322,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                     placed = out[:max(0, rules["il_slots"] - len(s["il"]))]
                 else:
                     placed, displaced, decisions, to_drop = _decide_window(
-                        m, week, s, out, P, drops, day_of, level_now, standin_gp, rules,
+                        m, week, s, out, P, drops, day_of, level_asked, standin_gp, rules,
                         m in no_standins, budget)
             for n in placed:
                 s["active"].remove(n)
@@ -1219,7 +1346,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             unreached = need if budget <= 0 else 0
             need -= unreached
             if need:
-                level, rank_name = level_now()
+                level, rank_name = level_asked()
                 if standin_gp is None:
                     raise ValueError(f"week {week}: {m} needs a stand-in and there is no "
                                      "median GP to give him")
@@ -1258,6 +1385,8 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 out_week[m]["stayed"] = sorted(stay)
             if carried_in is not None:
                 out_week[m]["carried_in"] = carried_in
+            if table is not None and len(_NOTES) == notes_before:
+                table.put(key, asked[0] if asked else None, s, out_week[m])
         plan[week] = out_week
     return plan
 
@@ -1530,7 +1659,7 @@ def _apply_known(state: dict, m: str, mv: dict, week: int, players, rules: dict)
         p = players.get(n)
         if p is None:
             raise ValueError(f"week {week}: ledger +{n} for {m} has no projection (not in PLAYERLIST)")
-        key = PlayerIndex({k: k for k in dict.keys(players)}).canonical(n) or n
+        key = players.canonical(n) or n
         if where(key)[0] is not None:
             raise ValueError(f"week {week}: ledger +{n} for {m}, who already has him")
         s["active"].append(key); s.setdefault("joined", set()).add(key); done.append(f"+{key}")
@@ -1550,7 +1679,7 @@ def _apply_known(state: dict, m: str, mv: dict, week: int, players, rules: dict)
         p = players.get(n)
         if p is None:
             raise ValueError(f"week {week}: ledger +{n} (to IL) for {m} has no projection (not in PLAYERLIST)")
-        key = PlayerIndex({k: k for k in dict.keys(players)}).canonical(n) or n
+        key = players.canonical(n) or n
         if where(key)[0] is not None:
             raise ValueError(f"week {week}: ledger +{n} (to IL) for {m}, who already has him")
         s["il"].append(key); s.setdefault("joined", set()).add(key)
@@ -1724,7 +1853,7 @@ def for_run(data, team_projections: dict, statuses: dict = None, today: date = N
                 statuses=tags, assume_healthy=assume,
                 rules=rules(), standin_gp=gp, order=[m for m in pick_order() if m in rosters],
                 no_standins=frozenset(no_standins), drops=drops, known=known, open_day=open_day,
-                start_adds_used=used)
+                start_adds_used=used, memo=WindowMemo())
     plan = build(**args)
     made = {n: p for w in plan.values() for v in w.values() for n, p in v["standins"].items()}
     notes = list(dict.fromkeys(d["bootstrap"] for w in plan.values() for v in w.values()

@@ -45,6 +45,21 @@ a stand-in for every game owed:
     games replace the stand-ins, which is right). Nothing shows an NBA
     opponent from the schedule.
 
+THE QUARTERFINAL TEAMS' LAST GAME (EN1, 12-17; the 12-06 lesson: the count was
+right and the days were not, ~60 points on one line). Once the quarterfinals are
+posted, the eight teams in them owe one game each and everyone else owes none.
+That game has only two possible days: the winner plays a semifinal, the loser a
+game added for the losers. window["knockout"] (config, required; null: spread
+evenly, as above) names the quarterfinal, semifinal and losers' days, and
+knockout_standins puts each quarterfinal's likelier winner on a semifinal day and
+the other team on a losers' day. One game is owed, so one stand-in is made: a
+schedule holds whole games, never 60% of one. "odds" ({team: its chance of
+winning its quarterfinal}) says who is likelier; a quarterfinal with no odds
+there goes to the host, the better seed. The final is neither (it is not a
+regular-season game). When the shape isn't there (the quarterfinals not posted
+yet, or a team outside them owing a game) the even spread runs, and the loaded
+schedule's "unscheduled" block says which one did ("placed").
+
 RAISE, NEVER DEFAULT (StandInError):
   - the config block is missing or malformed;
   - a team owes games and no window is configured;
@@ -174,8 +189,51 @@ def window_config(cfg: dict = None) -> dict:
         raise StandInError(f"season.{WINDOW_KEY}: from and to are both dates or both null")
     if dates["from"] is not None and dates["from"] > dates["to"]:
         raise StandInError(f"season.{WINDOW_KEY}: from {dates['from']} is after to {dates['to']}")
-    return {"from": dates["from"], "to": dates["to"], "cup_final": dates["cup_final"],
-            "games_per_team": g, "source": w["source"].strip()}
+    out = {"from": dates["from"], "to": dates["to"], "cup_final": dates["cup_final"],
+           "games_per_team": g, "source": w["source"].strip()}
+    out["knockout"] = _knockout_config(w, out)
+    return out
+
+
+def _knockout_config(w: dict, window: dict) -> Optional[dict]:
+    """The window's "knockout" block, checked: the quarterfinal, semifinal and
+    losers' days, and each quarterfinal team's odds (the module docstring).
+    None: null in the config (the even spread)."""
+    at = f"season.{WINDOW_KEY}.knockout"
+    if "knockout" not in w:
+        raise StandInError(f"{at} is missing (required: the NBA Cup's knockout days, or null for none)")
+    k = w["knockout"]
+    if k is None:
+        return None
+    if not isinstance(k, dict):
+        raise StandInError(f"{at} must be an object or null")
+    out = {}
+    for name in ("quarterfinals", "semifinals", "losers"):
+        v = k.get(name)
+        if not isinstance(v, list) or not v:
+            raise StandInError(f"{at}.{name} must list its days (YYYY-MM-DD)")
+        try:
+            out[name] = sorted({date.fromisoformat(str(d)) for d in v})
+        except ValueError:
+            raise StandInError(f"{at}.{name} {v!r}: not dates (YYYY-MM-DD)") from None
+    after = out["semifinals"] + out["losers"]
+    if max(out["quarterfinals"]) >= min(after):
+        raise StandInError(f"{at}: the quarterfinals come before the semifinals and the losers' games")
+    if window["from"] is None or not all(window["from"] <= d <= window["to"] for d in after):
+        raise StandInError(f"{at}: the semifinals and the losers' games are inside the window "
+                           f"({window['from']}..{window['to']})")
+    if window["cup_final"] in after:
+        raise StandInError(f"{at}: the Cup final's day ({window['cup_final']}) is not a regular-season day")
+    odds = k.get("odds")
+    if not isinstance(odds, dict):
+        raise StandInError(f"{at}.odds must be an object: {{team: its chance of winning its quarterfinal}}, "
+                           "or {} for none")
+    teams = set(_teams())
+    for t, p in odds.items():
+        if t not in teams or isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 < p < 1:
+            raise StandInError(f"{at}.odds: {t!r}: {p!r} is not an NBA team's chance between 0 and 1")
+    out["odds"] = {t: float(p) for t, p in odds.items()}
+    return out
 
 
 def window_days(window: dict) -> list:
@@ -225,8 +283,65 @@ def owed(raw: dict, window: dict, teams: list = None) -> dict:
     return {t: G - c[t] for t in teams if c[t] < G}
 
 
+def quarterfinals(raw: dict, window: dict, need: dict) -> list:
+    """[(home, away)] of the stored quarterfinals whose two teams each still owe
+    exactly one game, in date and team order. [] with no "knockout" block."""
+    ko = window["knockout"]
+    if ko is None:
+        return []
+    days = set(ko["quarterfinals"])
+    return [(str(g["home"]), str(g["away"]))
+            for g in sorted(raw.get("games", []), key=lambda g: (str(g.get("date"))[:10], str(g.get("home"))))
+            if g.get("date") and _day(g) in days and need.get(str(g.get("home"))) == 1
+            and need.get(str(g.get("away"))) == 1]
+
+
+def likelier_winner(home: str, away: str, odds: dict) -> str:
+    """Who wins the quarterfinal `away` at `home`: the better odds, the host when
+    neither team has any (or they are even). One team's odds give the other's;
+    two that don't add to 1 RAISE."""
+    h, a = odds.get(home), odds.get(away)
+    if h is not None and a is not None and abs(h + a - 1.0) > 1e-6:
+        raise StandInError(f"season.{WINDOW_KEY}.knockout.odds: {home} {h} and {away} {a} play each other "
+                           "and don't add to 1")
+    if h is None:
+        h = 0.5 if a is None else 1.0 - a
+    return home if h >= 0.5 else away
+
+
+def knockout_standins(raw: dict, window: dict, need: dict, today: date) -> Optional[list]:
+    """The quarterfinal teams' owed game on its real days (the module
+    docstring): each likelier winner on a semifinal day, the other team on a
+    losers' day. None when the shape isn't there: a team outside the stored
+    quarterfinals owes a game, an odd number of quarterfinals are still to
+    resolve, or a day that can hold the games is not left from `today` on."""
+    pairs = quarterfinals(raw, window, need)
+    if not pairs or len(pairs) % 2 or {t for p in pairs for t in p} != set(need):
+        return None
+    ko = window["knockout"]
+    busy = {}
+    for g in raw.get("games", []):
+        busy.setdefault(_day(g), set()).update((str(g["home"]), str(g["away"])))
+    winners = [likelier_winner(h, a, ko["odds"]) for h, a in pairs]
+    losers = [a if w == h else h for (h, a), w in zip(pairs, winners)]
+    out = []
+    for teams, days in ((winners, ko["semifinals"]), (losers, ko["losers"])):
+        left = [d for d in days if d >= today]
+        for i in range(0, len(teams), 2):
+            two = sorted(teams[i:i + 2])
+            free = [d for d in left if not set(two) & busy.get(d, set())]
+            if not free:
+                return None
+            d = min(free, key=lambda d: (sum(g["date"][:10] == d.isoformat() for g in out), d))
+            out.append({"date": f"{d.isoformat()}T00:00:00Z", "home": two[0], "away": two[1], "tbd": True})
+            busy.setdefault(d, set()).update(two)
+    return out
+
+
 def make_standins(raw: dict, window: dict, today: date, teams: list = None) -> list:
-    """The stand-in games for `raw` (pure, deterministic). [] when no team owes."""
+    """The stand-in games for `raw` (pure, deterministic). [] when no team owes.
+    The quarterfinal teams' last game goes on its real days (knockout_standins);
+    every other shape is spread evenly over the window."""
     teams = teams or _teams()
     need = owed(raw, window, teams)
     if not need:
@@ -266,6 +381,9 @@ def make_standins(raw: dict, window: dict, today: date, teams: list = None) -> l
             f"{t} owes {n}, free on {k} of {len(days)} days" for t, n, k in short))
     if total % 2:
         raise StandInError(f"{total} team-games owed: an odd number cannot be paired into games")
+    real_days = knockout_standins(raw, window, need, today)
+    if real_days is not None:
+        return real_days
     left = dict(need)
     on_day = {d: 0 for d in days}
     met = set()
@@ -308,6 +426,8 @@ def with_standins(raw: dict, window: dict, today: date, teams: list = None) -> d
         out["unscheduled"] = {"from": window["from"].isoformat(), "to": window["to"].isoformat(),
                               "source": window["source"], "games": len(st),
                               "per_team": dict(sorted(per.items())),
+                              "placed": ("spread" if knockout_standins(
+                                  raw, window, owed(raw, window, teams), today) is None else "knockout days"),
                               "days": sorted({g["date"][:10] for g in st})}
     return out
 

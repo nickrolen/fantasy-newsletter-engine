@@ -648,6 +648,27 @@ def _csv(tmp_path, rows):
     return p
 
 
+# H53 F2 (EN1, 12-17): the advice step's seconds come from the run record, which is league state, so these
+# tests write their own: December 1-11's medians and worst (05dc250's), three runs a mode
+ADVICE = {"nightly": (175, 270), "nightly_monday": (397, 504), "afternoon": (60, 70), "refresh": (50, 75),
+          "pretip": (50, 75), "poll": (50, 75)}
+
+
+def _run(day, mode, secs, error=None):
+    monday = mode in ("nightly_monday", "pretip", "poll")
+    return {"started_at": f"{day}T00:01:36-08:00", "mode": "nightly" if mode == "nightly_monday" else mode,
+            "advice": {"error": error, "horizon": "Monday move" if monday else "Chat move (effective Mon 12-14)",
+                       "seconds": {"total": secs}}}
+
+
+def _log(tmp_path, rows=None):
+    if rows is None:
+        rows = [_run(f"2026-12-0{i + 1}", m, x) for m, (a, b) in ADVICE.items() for i, x in enumerate((a, b, a))]
+    p = tmp_path / "nightly_runs.jsonl"
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    return p
+
+
 def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
     p = _csv(tmp_path, [
         ("2026-11-12", "actions", 7, "minutes", "newsletter-state", ".github/workflows/nightly.yml"),
@@ -662,7 +683,7 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
     assert (sm["counted"], sm["free"]) == (12, 51) and u["other_rows"] == 1
     # the calibration: the plan's day beside the report's (the 11-12 plan: 4 nightly guards + a
     # 3-minute run; 3 afternoon guards + a 2-minute run)
-    cal = {c["workflow"]: c for c in am.calibrate(u, ROOT)}
+    cal = {c["workflow"]: c for c in am.calibrate(u, ROOT, _log(tmp_path))}
     # H53 F2 (12-11): the constants are December's; this November fixture day (advice ~10 s then) now models above it
     assert (cal["nightly.yml"]["actual"], cal["nightly.yml"]["model"]) == (7, 11.0)
     assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 6.4)
@@ -671,17 +692,50 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
         am.read_usage(bad, ROOT)
 
 
-def test_each_job_is_billed_rounded_up_and_the_advice_step_counts():
-    assert am.run_job_minutes("nightly", 0) == math.ceil((am.SETUP_SECONDS[0] + am.RUN_SECONDS["nightly"][0]
-                                                          + am.ADVICE_SECONDS["nightly"][0]) / 60) == 7   # H53 F2: December's 7
-    assert am.run_job_minutes("afternoon_unchanged", 0) == math.ceil(
+def test_each_job_is_billed_rounded_up_and_the_advice_step_counts(tmp_path):
+    adv = am.advice_seconds(am.read_log(path=_log(tmp_path)))
+    assert {m: v["seconds"] for m, v in adv.items()} == ADVICE
+    assert am.run_job_minutes("nightly", 0, adv) == math.ceil((am.SETUP_SECONDS[0] + am.RUN_SECONDS["nightly"][0]
+                                                               + 175) / 60) == 7             # H53 F2: December's 7
+    assert am.run_job_minutes("nightly_monday", 0, adv) == math.ceil(
+        (am.SETUP_SECONDS[0] + am.RUN_SECONDS["nightly"][0] + 397) / 60) == 10      # the nightly's other steps
+    assert am.run_job_minutes("afternoon_unchanged", 0, adv) == math.ceil(
         (am.SETUP_SECONDS[0] + am.RUN_SECONDS["afternoon_unchanged"][0]) / 60)      # prices nothing: no advice
     assert am.GUARD_MIN == (1, 1)
 
 
+def test_the_advice_seconds_are_the_run_records_own(tmp_path):
+    """H53 F2: medians and the 90th percentile per mode, from the log; nothing hard-coded, nothing guessed."""
+    base = [_run("2026-12-16", m, 10.0) for m in ADVICE if m not in ("nightly", "pretip") for _ in range(3)]
+    night = [_run("2026-12-10", "nightly", float(x)) for x in range(1, 21)]            # 1..20: median 10.5, p90 18
+    night += [_run("2026-12-12", "nightly", 999.0, error="ValueError: x"),            # failed: not a pricing
+              _run("2026-11-25", "nightly", 5000.0),                                  # 21 days before 12-16: out
+              {"started_at": "2026-12-13T00:01:00-08:00", "mode": "nightly", "advice": None},
+              {"started_at": "2026-12-14T19:00:00-08:00", "mode": "closing"}]
+    pre = [_run(d, "pretip", x) for d, x in (("2026-11-09", 1.0), ("2026-11-16", 30.0), ("2026-11-23", 50.0),
+                                             ("2026-12-14", 90.0))]                   # one recent: the last three
+    adv = am.advice_seconds(am.read_log(path=_log(tmp_path, base + night + pre)))
+    assert adv["nightly"] == {"seconds": (10.5, 18.0), "runs": 20, "from": "2026-12-10", "to": "2026-12-10"}
+    assert adv["nightly_monday"]["seconds"] == (10.0, 10.0)
+    assert adv["pretip"] == {"seconds": (50.0, 90.0), "runs": 3, "from": "2026-11-16", "to": "2026-12-14"}
+    with pytest.raises(ValueError, match="no priced advice step for: pretip"):
+        am.advice_seconds(am.read_log(path=_log(tmp_path, base + night)))
+    with pytest.raises(FileNotFoundError, match="nightly_runs.jsonl is missing"):
+        am.read_log(tmp_path / "nowhere")
+    src = (ROOT / "scripts" / "actions_minutes.py").read_text(encoding="utf-8")
+    assert "ADVICE_SECONDS =" not in src
+
+
+def test_a_monday_nightly_is_told_by_advices_own_label():
+    from modules import advice_v2 as av
+    src = (ROOT / "scripts" / "actions_minutes.py").read_text(encoding="utf-8")
+    hz = av.Horizon(av.MONDAY, (9, 10), date(2026, 12, 21), 9, None)
+    assert f'== "{hz.label()}"' in src
+
+
 @pytest.mark.slow
-def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes():
-    e = am.estimate(date(2026, 11, 16), ROOT)
+def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes(tmp_path):
+    e = am.estimate(date(2026, 11, 16), ROOT, _log(tmp_path))
     for r in e["estimates"]:
         assert set(r["by_workflow"]) == {"nightly.yml", "pretip.yml", "afternoon.yml",
                                          "entry.yml + overrides-push.yml"}
@@ -693,6 +747,6 @@ def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes():
 def test_the_usage_csv_command_prints_counted_and_free(tmp_path, capsys):
     p = _csv(tmp_path, [("2026-11-12", "actions", 7, "minutes", "newsletter-state", ".github/workflows/nightly.yml"),
                         ("2026-11-12", "actions", 42, "minutes", "fantasy-newsletter-engine", ".github/workflows/ci.yml")])
-    assert am.main(["--usage-csv", str(p)]) == 0
+    assert am.main(["--usage-csv", str(p), "--log", str(_log(tmp_path))]) == 0
     out = capsys.readouterr().out
     assert "COUNTED 7" in out and "free 42" in out and "actual    7  model   11.0" in out

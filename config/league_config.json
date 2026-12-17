@@ -139,6 +139,8 @@
           "from": "2026-12-07",
           "to": "2026-12-10",
           "cup_final": "2026-12-11",
+          "knockout": null,
+          "_knockout": "Required, null for none (EN1, 12-17; modules/nba_schedule.knockout_standins). Once the NBA posts the Cup quarterfinals, each of their eight teams owes one game: a semifinal if it wins, a game on the losers' day if it doesn't. With this block the stand-in sits on one of those days instead of anywhere from {from} to {to}: {\"quarterfinals\": [days], \"semifinals\": [days], \"losers\": [days], \"odds\": {team: its chance of winning its quarterfinal, or nothing: the host}}. null this season: every 2026-27 game is posted (2026's were 12-04 and 12-05, 12-08, 12-10). Set it with the window, at the season reset's nba_window step.",
           "games_per_team": 82,
           "source": "NBA key dates, Emirates NBA Cup 2026 knockout rounds (quarterfinals Dec 4-5, semifinals Dec 8-9, final Dec 11). Narrowed 12-01 to Dec 7-10: the quarterfinals and the 22 other teams' two games are posted; each quarterfinal team's last game (a semifinal Dec 8-9, or the quarterfinal losers' game Dec 7, 9 or 10) is posted only after the quarterfinals, so its stand-in sits in Dec 7-10, from the league's today on"
         },

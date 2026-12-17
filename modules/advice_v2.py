@@ -554,6 +554,10 @@ class PlanSpec:
     def __post_init__(self):
         if "known" not in self.args:
             raise KeyError("PlanSpec.args needs 'known' (the ledger's known moves; {} for none)")
+        # H53 F1 (EN1): the windows this run's plans already played (roster_plan.WindowMemo). In args, so
+        # a spec made from this one's ({**spec.args, "known": ...}) reads the same store; a spec with
+        # another argument changed has its own table there
+        self.args = {**self.args, "memo": self.args.get("memo") or roster_plan.WindowMemo()}
 
     def plan(self, extra: Optional[dict] = None) -> dict:
         known = merge_known(self.args.get("known") or {}, extra or {})

@@ -61,8 +61,9 @@ def test_the_step_order_of_every_mode_is_pinned():
         "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
                  "title_odds", "advice", "projlog", "actuals", "hub"),
         # step 3b: the afternoon tag check
-        "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
-                      "line", "title_odds", "advice", "projlog", "actuals", "hub"),
+        # (EN1: schedule, a no-op unless the schedule still has stand-ins)
+        "afternoon": ("engine", "banked", "sync", "settings", "schedule", "tags", "nba_report", "changes",
+                      "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub"),
         # G3d: the window's 12:01 AM run, before the nightly on a window Monday: what the
         # checklist reads, then the ledger step that publishes it (no pricing, no hub)
         "window": ("engine", "logs", "sync", "settings", "tags", "nba_report", "ledger"),

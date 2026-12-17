@@ -35,7 +35,13 @@ s.2.4 and s.4 the design. The nightly run:
                    still there are a flag: schedule_flags=true under the workflow
                    (the schedule issue, scripts/schedule_issue.py). Stand-ins
                    still needed on or after the window's first day raise (the
-                   loader's rule): that does fail the night
+                   loader's rule): that does fail the night.
+                   The AFTERNOON run has the step too (EN1, 12-17), a no-op
+                   unless a team still owes games: while stand-ins exist it
+                   refetches once more, before its line (12-06: the quarterfinal
+                   teams' last games went up hours after the 12:05 AM refetch
+                   and the day was priced on stand-ins). Never on a window
+                   Monday (the pre-tip runs price that day's line)
    5 tags          fetch_playerlist --execute --no-bbref-ages and
                    check_playerlist (the live
                    file only; no daily PLAYERLIST snapshot), then Yahoo's
@@ -303,8 +309,8 @@ STEPS = {
     "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
              "title_odds", "advice", "projlog", "actuals", "hub"),
     # Step 3b: the afternoon tag check, about an hour before the day's first tip
-    "afternoon": ("engine", "banked", "sync", "settings", "tags", "nba_report", "changes", "ledger",
-                  "line", "title_odds", "advice", "projlog", "actuals", "hub"),
+    "afternoon": ("engine", "banked", "sync", "settings", "schedule", "tags", "nba_report", "changes",
+                  "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub"),
     "closing": ("engine", "window", "sync", "closing"),
     # G3d: the window's 12:01 AM run (`nightly.py --window`), before the nightly on a window
     # Monday: what the checklist reads, then the ledger step that publishes it. No pricing,
@@ -783,7 +789,14 @@ class Run:
     def step_schedule(self):
         from . import nba_schedule as ns
         from .data_loader import load_nba_schedule, load_schedule
-        prior = schedule_attempt_today(self.base, self.today)
+        if self.mode == "afternoon":
+            # EN1: only while stand-ins are in the schedule, and never on a window Monday (the
+            # guard runs no afternoon check that day; a hand-run one prices on what the night fetched)
+            if not ns.owed(ns.read_raw(ns.schedule_path(self.base)), ns.window_config()):
+                return "no stand-ins: nothing to refetch"
+            if self.today in run_guard().window_days(self.base):
+                return "a window day: the schedule stays as the nightly run fetched it"
+        prior = schedule_attempt_today(self.base, self.today, self.mode)
         if prior is not None:
             fetched = {"outcome": "skipped", "why": f"already tried today ({prior})"}
         else:
@@ -800,7 +813,7 @@ class Run:
         if block:
             win = ns.window_config()
             warn = ns.warn_from(load_schedule(self.base / "config" / "SCHEDULE.json"), win)
-            if warn is not None and self.today >= warn:
+            if self.mode == "nightly" and warn is not None and self.today >= warn:   # once a day: one issue
                 flags.append(f"STANDINS {block['games']} stand-in games: {ns.note_text(block)} The "
                              f"window was {warn:%a %m-%d}: refetch the schedule (the nightly run "
                              f"refetches it; last refetch: {fetched['outcome']}"
@@ -1092,6 +1105,12 @@ class Run:
     def step_changes(self):
         self.cause = afternoon_cause(self.base, self.week, self.ctx["tags"],
                                      (self.ctx.get("nba_report") or {}))
+        got = (self.ctx.get("schedule") or {}).get("refetch") or {}
+        if got.get("outcome") == "updated":                  # EN1: the refetch found the NBA's new games
+            bits = [f"{got['added']} games posted"] if got["added"] else []
+            bits += [f"{len(got['moved'])} moved"] if got["moved"] else []
+            text = "NBA schedule update: " + (", ".join(bits) or "games removed")
+            self.cause = text if self.cause.startswith("afternoon check: ") else f"{self.cause}; {text}"
         return self.cause
 
     # -- 5b
@@ -2259,17 +2278,18 @@ def _schedule_flags(on: bool) -> None:
             f.write("schedule_flags=true\n")
 
 
-def schedule_attempt_today(base_path, today: date):
-    """The run id of tonight's earlier nightly run that already tried the
+def schedule_attempt_today(base_path, today: date, mode: str = "nightly"):
+    """The run id of today's earlier run of this mode that already tried the
     refetch (the run record), or None: the refetch runs at most once a league
-    day, a retried night included."""
+    day in the nightly, a retried night included, and at most once in the
+    afternoon run (EN1: while stand-ins exist)."""
     from .jsonl_log import read_rows
     p = Path(base_path) / RUNS_FILE
     if not p.is_file():
         return None
     for r in reversed(read_rows(p)):
         sc = r.get("schedule") or {}
-        if r.get("mode") != "nightly" or sc.get("league_day") != today.isoformat():
+        if r.get("mode") != mode or sc.get("league_day") != today.isoformat():
             continue
         out = (sc.get("refetch") or {}).get("outcome")
         if out not in (None, "skipped"):

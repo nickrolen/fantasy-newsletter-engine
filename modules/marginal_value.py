@@ -72,8 +72,9 @@ combines all four.
 SPEED
 -----
 Per day, each simulation's available set is encoded as a bitmask (numpy,
-vectorised over simulations); only DISTINCT masks are filled, and fills are
-memoised by the set of names. Per-day results are cached by the tuple of
+vectorised over simulations); only DISTINCT masks are filled, and the fill's
+answer (does this lineup seat one more player of these positions?) is asked of
+exact_fill once and remembered (_seat). Per-day results are cached by the tuple of
 roster players with a game that day, so a counterfactual only pays for the
 days on which an added or dropped player's team plays.
 
@@ -93,7 +94,7 @@ import numpy as np
 
 from .data_loader import (PlayerIndex, CURRENT_SEASON, MARGINAL_VALUE_SIMS,
                           MARGINAL_VALUE_SHORTLIST_SIMS, stage_weeks)
-from .lineup_fill import exact_fill
+from .lineup_fill import NUM_SEATS, exact_fill
 from . import absence, crn
 
 DEFAULT_SIMS = MARGINAL_VALUE_SIMS   # config simulations.marginal_value_sims (was 400)
@@ -263,7 +264,7 @@ class MVContext:
     _chain_idx: tuple = field(default=None, repr=False)
     _baseline: dict = field(default_factory=dict, repr=False)
     _avail: dict = field(default_factory=dict, repr=False)
-    _fill: dict = field(default_factory=dict, repr=False)
+    _fill: dict = field(default_factory=dict, repr=False)      # unused since EN1 (_SEATED); hub_v2/team_value clears it
     _day: dict = field(default_factory=dict, repr=False)
     _totals: dict = field(default_factory=dict, repr=False)
     _plain: dict = field(default_factory=dict, repr=False)
@@ -694,20 +695,44 @@ def _draws(ctx: MVContext, p: MVPlayer, d: date, week: int) -> np.ndarray:
     return out
 
 
-def _fill_value(ctx: MVContext, names: tuple) -> tuple[float, int]:
-    """(projected points, starters) of the optimal lineup of `names`."""
-    hit = ctx._fill.get(names)
-    if hit is not None:
-        return hit
-    ps = [ctx.player(n) for n in names]
-    started, _b, _a = exact_fill([(p.name, p.positions, p.fppg) for p in ps])
-    val = (sum(ctx.player(n).fppg for n in started), len(started))
-    ctx._fill[names] = val
-    return val
+class _Seated:
+    """Players already seated in a day's lineup, as far as the fill can tell
+    them apart: their position sets (H53 F1, EN1 12-17). next: {a position
+    set: the lineup with that player seated too, or None when he is benched},
+    filled as it is asked."""
+    __slots__ = ("group", "next")
+
+    def __init__(self, group: tuple):
+        self.group, self.next = group, {}
+
+
+_NOBODY = _Seated(())
+_SEATED = {(): _NOBODY}                  # every lineup shape met, by its position sets in sorted order
+
+
+def _seat(lineup: _Seated, positions: frozenset) -> Optional[_Seated]:
+    """The lineup after exact_fill offers it one more player: with him, or None
+    (benched). The fill is the matroid greedy (modules/lineup_fill): it takes
+    players by projection and keeps each one an augmenting path can seat, and
+    whether one exists depends only on the position sets seated so far and his
+    own, never on which seats they hold or on anyone's projection. So the
+    answer is asked of exact_fill once per pair and remembered."""
+    group = lineup.group + (positions,)
+    out = None                                   # every seat taken: nobody else can start
+    if len(group) <= NUM_SEATS and len(exact_fill([(i, pos, len(group) - i)
+                                                   for i, pos in enumerate(group)])[0]) == len(group):
+        shape = tuple(sorted(group, key=lambda pos: tuple(sorted(pos))))
+        out = _SEATED.get(shape)
+        if out is None:
+            out = _SEATED[shape] = _Seated(shape)
+    lineup.next[positions] = out
+    return out
 
 
 def _day_totals(ctx: MVContext, di: int, playing: tuple) -> tuple[np.ndarray, np.ndarray]:
-    """Per-simulation (points, starters) on day di for these players."""
+    """Per-simulation (points, starters) on day di for these players: the
+    optimal lineup (lineup_fill.exact_fill's) of whoever of them plays, once per
+    distinct set of them."""
     key = (di, playing)
     hit = ctx._day.get(key)
     if hit is not None:
@@ -716,14 +741,24 @@ def _day_totals(ctx: MVContext, di: int, playing: tuple) -> tuple[np.ndarray, np
     pts = np.zeros(ctx.sims)
     starts = np.zeros(ctx.sims)
     if playing:
+        ps = [ctx.player(n) for n in playing]
         masks = np.zeros(ctx.sims, dtype=np.int64)
-        for bit, n in enumerate(playing):
-            masks |= _draws(ctx, ctx.player(n), d, week).astype(np.int64) << bit
+        for bit, p in enumerate(ps):
+            masks |= _draws(ctx, p, d, week).astype(np.int64) << bit
         uniq, inverse = np.unique(masks, return_inverse=True)
         vals = np.empty((len(uniq), 2))
-        for i, m in enumerate(uniq):
-            names = tuple(n for bit, n in enumerate(playing) if (int(m) >> bit) & 1)
-            vals[i] = _fill_value(ctx, names)
+        # exact_fill's own order: by projection, best first, ties by the order given
+        order = [(1 << bit, ps[bit].positions, ps[bit].fppg)
+                 for bit in sorted(range(len(ps)), key=lambda i: -ps[i].fppg)]
+        for i, m in enumerate(uniq.tolist()):
+            lineup, started = _NOBODY, []
+            for bit, positions, fppg in order:
+                if m & bit:
+                    then = lineup.next[positions] if positions in lineup.next else _seat(lineup, positions)
+                    if then is not None:
+                        lineup = then
+                        started.append(fppg)
+            vals[i] = sum(started), len(started)
         pts, starts = vals[inverse, 0], vals[inverse, 1]
     ctx._day[key] = (pts, starts)
     return pts, starts

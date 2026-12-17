@@ -23,9 +23,11 @@ minute (a guard job that exits in seconds bills one):
     inside it runs long (worst);
   - every admitted run is a run job: ceil((SETUP + its run's seconds) / 60).
     Its seconds by mode (RUN_SECONDS, measured from output/nightly_runs.jsonl
-    11-11..11-13), plus ADVICE_SECONDS for every mode that prices (the advice
-    step, since 11-12), plus the free agents' actuals pass (40b, ~1 s a
-    night: a handful of calls, inside RUN_SECONDS' margin);
+    12-01..12-11), plus the advice step's for every mode that prices, READ FROM
+    THAT LOG on every call (advice_seconds, H53 F2: the median and the 90th
+    percentile of each mode's recent runs, window Mondays' nightlies on their
+    own), plus the free agents' actuals pass (40b, ~1 s a night: a handful of
+    calls, inside RUN_SECONDS' margin);
   - which runs are admitted comes from scripts/run_guard.py's own functions
     over the season: one nightly a night, the afternoon run the guard picks
     on non-window game days, the Monday pre-tip runs and polls; a poll that
@@ -38,7 +40,8 @@ minute (a guard job that exits in seconds bills one):
     seconds are the closing step (11-10, 11-17: 32-41 s) plus actuals and the
     hub. The 12:05 AM nightly no longer prices it, a saving inside the
     nightly's own range, not modelled.
-worst = every run twice as slow, the long polls, the busy entry weeks.
+worst = every run twice as slow, the advice step at its 90th percentile, the
+long polls, the busy entry weeks.
 --usage-csv calibrates it: the report's state-repo minutes by workflow and
 UTC day beside this model's for the same days (tests/test_40b_fa_actuals.py
 pins the reader and the model's pieces).
@@ -51,6 +54,7 @@ import csv
 import json
 import math
 import re
+import statistics
 import sys
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -85,25 +89,75 @@ RUN_SECONDS = {                          # the python run, without advice (outpu
     "closing": (55, 110),                # H52: the closing step 32-41 s (11-10, 11-17) + actuals + hub
 }
 CLOSING_RUNS_PER_MONDAY = (1, 2)         # H52: priced at the first firing; worst, refused and retried once
-ADVICE_SECONDS = {                       # the advice step by mode (H53 F2: 11-12's 8.6-11 s is long gone;
-    "nightly": (175, 270),               # 12-01..12-11 median 173 s, max 270 -- goals, packages, far weeks)
-    "afternoon": (60, 70),               # median 58, max 66
-    "refresh": (50, 75),                 # median 49, max 73
-    "pretip": (50, 75),                  # as a refresh (no December sample)
-    "poll": (50, 75),
-}
-PRICES = {"nightly", "pretip", "poll", "afternoon", "refresh"}
+PRICES = {"nightly", "nightly_monday", "pretip", "poll", "afternoon", "refresh"}
+RUN_AS = {"nightly_monday": "nightly"}   # a window Monday's nightly: its own advice, the nightly's other steps
+RUN_LOG = "output/nightly_runs.jsonl"    # modules/nightly.py's run record: every run's advice.seconds
+ADVICE_DAYS = 21                         # the log's last three weeks: two window Mondays or more, the engine as it is
+ADVICE_MIN_RUNS = 3                      # fewer than this in those weeks: the mode's last three, however old
+ADVICE_PERCENTILE = 90                   # the worst case's
 SHARE_PRICED_AFTERNOON = (0.7, 1.0)      # afternoons whose line changed (tags move most days)
 POLL_REFRESHES_PER_MONDAY = (5, 8)       # 11-02: 3, 11-09: 7 distinct half-hours with moves
 ENTRIES_PER_WEEK = (16, 30)              # 12-01..12-11: 25 entry runs in 11 days (phone + GM); worst once every GM saves
 PLAN_SINCE = date(2026, 11, 11)          # task 6f: cron-job.org's plan; before it, GitHub's own crons
 
 
-def run_job_minutes(mode: str, case: int) -> int:
-    """One run job, billed: ceil((setup + run [+ advice]) / 60), at least 1."""
-    secs = SETUP_SECONDS[case] + RUN_SECONDS[mode][case]
+def read_log(base=ROOT, path=None) -> list:
+    """The run record's rows. Missing RAISES: it is league state (the desk's
+    copy comes with state.py pull), and a guess is what H53 F2 was."""
+    p = Path(path) if path else base / RUN_LOG
+    if not p.is_file():
+        raise FileNotFoundError(f"{p} is missing: the advice step's seconds are read from the run record "
+                                "(python scripts\\state.py pull, or --log PATH)")
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+def percentile(xs, q: float) -> float:
+    """The nearest-rank percentile: a value that happened, never between two."""
+    xs = sorted(xs)
+    return xs[max(0, math.ceil(q / 100 * len(xs)) - 1)]
+
+
+def advice_seconds(rows: list) -> dict:
+    """H53 F2: {mode: {"seconds": (median, 90th percentile), "runs": how many,
+    "from", "to": their days}} for every mode in PRICES, from the run record.
+
+    A run counts when its advice step priced: advice.seconds.total is there and
+    the step has no error (12-15's failed ones took 11-19 s and say nothing
+    about pricing). A nightly whose advice priced a Monday move is
+    "nightly_monday": twice a weekday's work. The runs are the log's last
+    ADVICE_DAYS days, or the mode's last ADVICE_MIN_RUNS when those weeks hold
+    fewer. A mode the log has never priced RAISES."""
+    by = {}
+    for r in rows:
+        a = r.get("advice") or {}
+        secs = (a.get("seconds") or {}).get("total")
+        if secs is None or a.get("error"):
+            continue
+        mode = r["mode"]
+        if mode == "nightly" and a.get("horizon") == "Monday move":       # advice_v2.Horizon.label
+            mode = "nightly_monday"
+        by.setdefault(mode, []).append((date.fromisoformat(r["started_at"][:10]), float(secs)))
+    missing = sorted(PRICES - set(by))
+    if missing:
+        raise ValueError(f"the run record has no priced advice step for: {', '.join(missing)}")
+    since = max(date.fromisoformat(r["started_at"][:10]) for r in rows) - timedelta(days=ADVICE_DAYS)
+    out = {}
+    for mode in sorted(PRICES):
+        runs = sorted(by[mode])
+        recent = [x for x in runs if x[0] > since]
+        use = recent if len(recent) >= ADVICE_MIN_RUNS else runs[-ADVICE_MIN_RUNS:]
+        xs = [s for _d, s in use]
+        out[mode] = {"seconds": (statistics.median(xs), percentile(xs, ADVICE_PERCENTILE)), "runs": len(use),
+                     "from": use[0][0].isoformat(), "to": use[-1][0].isoformat()}
+    return out
+
+
+def run_job_minutes(mode: str, case: int, advice: dict) -> int:
+    """One run job, billed: ceil((setup + run [+ advice]) / 60), at least 1.
+    advice: advice_seconds' answer."""
+    secs = SETUP_SECONDS[case] + RUN_SECONDS[RUN_AS.get(mode, mode)][case]
     if mode in PRICES:
-        secs += ADVICE_SECONDS[mode][case]
+        secs += advice[mode]["seconds"][case]
     return max(1, math.ceil(secs / 60))
 
 
@@ -205,10 +259,11 @@ def season_counts(start: date, base=ROOT) -> dict:
             "closing_firings": closing_firings, "closing_mondays": closing_mondays}
 
 
-def estimate(start: date, base=ROOT) -> dict:
+def estimate(start: date, base=ROOT, log=None) -> dict:
     """The state repo's billed minutes in a month, (typical, worst), by
-    workflow, from the plan of record and the guard's admissions over the
-    rest of the season."""
+    workflow, from the plan of record, the guard's admissions over the rest of
+    the season and the run record's advice seconds (log: its path)."""
+    advice = advice_seconds(read_log(base, log))
     sc = season_counts(start, base)
     cjo = cron_job_org(base)
     month = lambda per_week: per_week * WEEKS_PER_MONTH            # noqa: E731
@@ -222,21 +277,25 @@ def estimate(start: date, base=ROOT) -> dict:
         share = SHARE_PRICED_AFTERNOON[i]
         other_pretip_firings = month(cjo["Pre-tip"]) - polls
         r = {
-            "nightly.yml": month(cjo["Nightly"]) * GUARD_MIN[i] + DAYS_PER_MONTH * run_job_minutes("nightly", i),
+            "nightly.yml": (month(cjo["Nightly"]) * GUARD_MIN[i]
+                            + (DAYS_PER_MONTH - mondays) * run_job_minutes("nightly", i, advice)
+                            + mondays * run_job_minutes("nightly_monday", i, advice)),
             "pretip.yml": (other_pretip_firings * GUARD_MIN[i] + polls * POLL_GUARD_MIN[i]
-                           + pretips * run_job_minutes("pretip", i)
-                           + mondays * POLL_REFRESHES_PER_MONDAY[i] * run_job_minutes("poll", i)
-                           + closing_mondays * CLOSING_RUNS_PER_MONDAY[i] * run_job_minutes("closing", i)),
+                           + pretips * run_job_minutes("pretip", i, advice)
+                           + mondays * POLL_REFRESHES_PER_MONDAY[i] * run_job_minutes("poll", i, advice)
+                           + closing_mondays * CLOSING_RUNS_PER_MONDAY[i] * run_job_minutes("closing", i, advice)),
             "afternoon.yml": (month(cjo["Afternoon tags"]) * GUARD_MIN[i]
-                              + aft_runs * (share * run_job_minutes("afternoon", i)
-                                            + (1 - share) * run_job_minutes("afternoon_unchanged", i))),
-            "entry.yml + overrides-push.yml": month(ENTRIES_PER_WEEK[i]) * run_job_minutes("refresh", i),
+                              + aft_runs * (share * run_job_minutes("afternoon", i, advice)
+                                            + (1 - share) * run_job_minutes("afternoon_unchanged", i, advice))),
+            "entry.yml + overrides-push.yml": month(ENTRIES_PER_WEEK[i]) * run_job_minutes("refresh", i, advice),
         }
         total = sum(r.values())
         rows.append({"case": case, "by_workflow": {k: round(v) for k, v in r.items()}, "total": round(total),
                      "share_of_free": round(total / FREE_MINUTES, 3)})
     return {"counts": sc, "github_crons_per_week": github_crons(base), "cron_job_org_per_week": cjo,
-            "run_job_minutes": {m: [run_job_minutes(m, 0), run_job_minutes(m, 1)] for m in RUN_SECONDS},
+            "run_job_minutes": {m: [run_job_minutes(m, 0, advice), run_job_minutes(m, 1, advice)]
+                                for m in (*RUN_SECONDS, *RUN_AS)},
+            "advice_seconds": advice,
             "estimates": rows}
 
 
@@ -267,12 +326,12 @@ def firings_on(base, d: date, tz: ZoneInfo) -> list:
 WORKFLOW = {"Nightly": "nightly.yml", "Pre-tip": "pretip.yml", "Afternoon tags": "afternoon.yml"}
 
 
-def day_model(utc_day: date, base=ROOT, case: int = 0) -> dict:
+def day_model(utc_day: date, advice: dict, base=ROOT, case: int = 0) -> dict:
     """{workflow: billed minutes} the plan predicts for one UTC day (the
     usage report's day), entries excluded (they follow Nick's entries, not a
     clock). Expected values: a priced share of afternoons, a Monday's poll
     refreshes spread over its polls."""
-    tz = rg.league_zone(base)
+    tz, mondays = rg.league_zone(base), set(rg.window_days(base))
     out = {}
     for d in (utc_day - timedelta(days=1), utc_day, utc_day + timedelta(days=1)):
         fs = firings_on(base, d, tz)
@@ -280,7 +339,7 @@ def day_model(utc_day: date, base=ROOT, case: int = 0) -> dict:
         firsts = {}
         mon = [t for n, t in fs if n == "Pre-tip"]
         kinds = {t: rg.monday_decision(t.astimezone(timezone.utc), base, base)[0] for t in mon} \
-            if mon and d in rg.window_days(base) else {}
+            if mon and d in mondays else {}
         first_closing = min((t for t, k in kinds.items() if k == "closing"), default=None)
         n_polls = sum(1 for k in kinds.values() if k == "poll")
         for name, t in fs:
@@ -292,24 +351,24 @@ def day_model(utc_day: date, base=ROOT, case: int = 0) -> dict:
                 m += GUARD_MIN[case]
                 if name not in firsts:                       # the guard admits the night's first firing
                     firsts[name] = t
-                    m += run_job_minutes("nightly", case)
+                    m += run_job_minutes("nightly_monday" if d in mondays else "nightly", case, advice)
             elif name == "Afternoon tags":
                 m += GUARD_MIN[case]
                 if aft is not None and aft["firing"] == t.strftime("%H:%M"):
                     sh = SHARE_PRICED_AFTERNOON[case]
-                    m += sh * run_job_minutes("afternoon", case) + (1 - sh) * run_job_minutes(
-                        "afternoon_unchanged", case)
+                    m += sh * run_job_minutes("afternoon", case, advice) + (1 - sh) * run_job_minutes(
+                        "afternoon_unchanged", case, advice)
             else:
                 kind = kinds.get(t)
                 if kind == "poll":
                     m += POLL_GUARD_MIN[case] + (POLL_REFRESHES_PER_MONDAY[case] / n_polls) * run_job_minutes(
-                        "poll", case)
+                        "poll", case, advice)
                 else:
                     m += GUARD_MIN[case]
                     if kind == "pretip":
-                        m += run_job_minutes("pretip", case)
+                        m += run_job_minutes("pretip", case, advice)
                     elif kind == "closing" and t == first_closing:     # H52: the first prices it
-                        m += run_job_minutes("closing", case)
+                        m += run_job_minutes("closing", case, advice)
             out[wf] = out.get(wf, 0.0) + m
     return out
 
@@ -370,7 +429,7 @@ def usage_summary(u: dict) -> dict:
             "free": round(sum(r["minutes"] for r in u["rows"] if not r["counted"]))}
 
 
-def calibrate(u: dict, base=ROOT) -> list:
+def calibrate(u: dict, base=ROOT, log=None) -> list:
     """The state repo's minutes by UTC day and workflow, beside day_model's
     for the same day (typical). Days before PLAN_SINCE ran on another plan."""
     act = {}
@@ -378,9 +437,9 @@ def calibrate(u: dict, base=ROOT) -> list:
         if r["counted"]:
             act.setdefault(r["date"], {})
             act[r["date"]][r["workflow"]] = act[r["date"]].get(r["workflow"], 0.0) + r["minutes"]
-    out = []
+    out, advice = [], advice_seconds(read_log(base, log))
     for d in sorted(act):
-        model = day_model(d, base)
+        model = day_model(d, advice, base)
         for wf in sorted(set(act[d]) | set(model)):
             out.append({"date": d.isoformat(), "workflow": wf, "actual": round(act[d].get(wf, 0.0)),
                         "model": None if wf not in WORKFLOW.values() else round(model.get(wf, 0.0), 1),
@@ -392,13 +451,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Actions minutes a month: the private state repo's, recomputed")
     ap.add_argument("--from", dest="start", help="YYYY-MM-DD (default: today)")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--log", help=f"the run record the advice seconds are read from (default: {RUN_LOG})")
     ap.add_argument("--usage-csv", help="GitHub's detailed usage report (CSV): minutes by repo and "
                                         "workflow, counted vs free, and the calibration by day")
     a = ap.parse_args(argv)
     if a.usage_csv:
         u = read_usage(a.usage_csv)
         sm = usage_summary(u)
-        cal = calibrate(u)
+        cal = calibrate(u, log=a.log)
         if a.json:
             print(json.dumps({"summary": sm, "calibration": cal}, indent=1))
             return 0
@@ -416,7 +476,7 @@ def main(argv=None) -> int:
                   + ("" if c["plan_in_force"] else "   (before 11-11: GitHub's own crons, another plan)"))
         return 0
     start = date.fromisoformat(a.start) if a.start else datetime.now(ZoneInfo("America/Los_Angeles")).date()
-    e = estimate(start)
+    e = estimate(start, log=a.log)
     if a.json:
         print(json.dumps(e, indent=1))
         return 0
@@ -427,6 +487,9 @@ def main(argv=None) -> int:
     print(f"cron-job.org, firings a week: {e['cron_job_org_per_week']}")
     print(f"afternoon: {c['afternoon_runs']} of {c['non_window_game_days']} non-window game days run "
           f"({c['coverage']:.1%}); Mondays: {c['window_mondays']}, {c['polls']} polls, {c['pretip_runs']} pre-tip runs")
+    print(f"the advice step's seconds (median, {ADVICE_PERCENTILE}th percentile) from the run record: "
+          + ", ".join(f"{m} {v['seconds'][0]:.0f}/{v['seconds'][1]:.0f} ({v['runs']} runs since {v['from'][5:]})"
+                      for m, v in e["advice_seconds"].items()))
     print("run job, billed minutes (typical, worst): "
           + ", ".join(f"{m} {v[0]}/{v[1]}" for m, v in e["run_job_minutes"].items()))
     for r in e["estimates"]:

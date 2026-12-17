@@ -170,7 +170,7 @@ def fixture(per_team=3, start=date(2026, 12, 1), days=12):
 
 def win(frm="2026-12-04", to="2026-12-08", g=5):
     return {"from": date.fromisoformat(frm) if frm else None, "to": date.fromisoformat(to) if to else None,
-            "cup_final": None, "games_per_team": g, "source": "test"}
+            "cup_final": None, "games_per_team": g, "source": "test", "knockout": None}
 
 
 def test_fixture_stand_ins_bring_every_team_to_its_count():
