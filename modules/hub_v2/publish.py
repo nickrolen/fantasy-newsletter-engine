@@ -259,6 +259,8 @@ def league_files(vm: dict, root_key: bytes, terms=()) -> tuple:
         htmls["money"] = page_league.money_html(lg["money"], _page._mono)
     if lg.get("chart") is not None:                  # 5b: the title-odds chart, one more
         htmls["odds"] = page_league.odds_html(lg, _page._chart)
+        for r in page_league.other_races(lg):        # HL1: Playoffs and Cup, each its own part, opened when picked
+            htmls[f"odds-{r['key']}"] = page_league.odds_html(lg, _page._chart, r["key"])
     if page_league.finish_html(lg, _page._mono):     # 12-08: the finish card under it, one more
         htmls["finish"] = page_league.finish_html(lg, _page._mono)
     for chip, _lab in (h["chips"] if h else []):

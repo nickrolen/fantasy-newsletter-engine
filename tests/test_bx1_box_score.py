@@ -94,7 +94,7 @@ def test_absences_and_lineups_equal_team_stats_for_the_same_days(I):
 
 def test_who_it_cost_is_team_stats_one_definition():
     src = inspect.getsource(bx.view)
-    assert "ts.who_it_cost(" in src and "ts.category_points(" in src and "ts.vs_projection(" in src
+    assert "ts.who_it_cost(" in src and "ts.category_points(" in src and "vs_proj.team(" in src      # HL1: the card's pill's sum
     assert "who_it_cost(C[m][\"days\"]" in inspect.getsource(ts.season_stats)
     assert "category_points(" in inspect.getsource(ts.categories)
     assert "best_lineup(" not in src and "bl.day(" not in src      # nothing recounted here

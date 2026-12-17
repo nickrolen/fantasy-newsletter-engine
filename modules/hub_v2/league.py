@@ -25,6 +25,12 @@ league (payload v2.league, the first load):
              closing line (a "closing" run), a trade (TRADES.json, the first
              run after it). No text on the chart: each marker's words are its
              tooltip {h, b, f}
+  races      HL1 (12-17): the same chart for the other two races, {"playoff",
+             "cup"}: the chance of the Playoff Championship and of the Cup by
+             run, from the same history rows (its playoff_odds / cup_odds).
+             Only what a run recorded is drawn: the weekly reports before the
+             history carry title odds alone, so these lines begin with the
+             first run that kept them (and the readout says when)
   power      the published power rankings at each week's end (output/
              stats_report_weekN.json), newest first, with the change in rank
   awards     4c5: the awards races (modules/awards: the hub build's awards
@@ -66,6 +72,12 @@ CHIPS = [("champions", "Champions"), ("alltime", "All-time"), ("h2h", "Head to h
 SEGS = [("standings", "Standings"), ("money", "Money"), ("history", "History"), ("awards", "Awards"),
         ("archive", "Archive")]
 TOP_SWINGS = 2
+# HL1: the odds chart's races: (key, the toggle's label, the words the tap text names it by). The history
+# row's field is hub_state.ODDS_KEY[key]. LEAGUE_RULES: the bracket's winner and the Cup's are always named
+# as such, so never a bare "champion"
+RACES = (("title", "Title", "Title odds"), ("playoff", "Playoffs", "Playoff Champion odds"),
+         ("cup", "Cup", "Cup Champion odds"))
+RACE_WORDS = {k: words for k, _tab, words in RACES}
 EVENT_MOVE = 0.05          # percentage points: a cause that moved no line gets no marker (as hub_v2.data's)
 
 
@@ -406,20 +418,23 @@ def _aware(s: str, tz) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=tz)
 
 
-def chart(inp: dict, results: dict, tz) -> dict:
-    """Every run's regular-season title odds, in time order, x the moment's
-    place between the season's first day and now (0..1); the event markers
-    with their tooltips; the week ticks."""
+def chart(inp: dict, results: dict, tz, race: str = "title") -> dict:
+    """Every run's odds in one race (RACES; "title": the regular season's), in
+    time order, x the moment's place between the season's first day and now
+    (0..1); the event markers with their tooltips; the week ticks. The tap text
+    names the race."""
+    from ..hub_state import ODDS_KEY
+    key, words = ODDS_KEY[race], RACE_WORDS[race]
     managers = inp["managers"]
     weeks = sorted(inp["weeks"], key=lambda w: int(w["week"]))
     if not weeks:
         raise LeagueError("config/SCHEDULE.json has no weeks")
     start = datetime.combine(date.fromisoformat(str(weeks[0]["start_date"])[:10]), _time(0), tzinfo=tz)
-    rows = sorted((r for r in inp["history_rows"] if r.get("title_odds")), key=lambda r: _aware(r["as_of"], tz))
+    rows = sorted((r for r in inp["history_rows"] if r.get(key)), key=lambda r: _aware(r["as_of"], tz))
     pts = []
     first_hist = _aware(rows[0]["as_of"], tz) if rows else None
     starts = {int(w["week"]): date.fromisoformat(str(w["start_date"])[:10]) for w in weeks}
-    for wk in sorted(inp["reports"]):
+    for wk in sorted(inp["reports"]) if race == "title" else ():      # a weekly report holds title odds alone
         rep = inp["reports"][wk]
         meta = rep.get("metadata") or {}
         if meta.get("run_mode") != "publish":
@@ -436,9 +451,9 @@ def chart(inp: dict, results: dict, tz) -> dict:
         pts.append({"at": at, "vals": vals, "src": f"the published Week {wk} report", "kind": "report",
                     "week": wk})
     for r in rows:
-        vals = {m: float(v) for m, v in r["title_odds"].items()}
+        vals = {m: float(v) for m, v in r[key].items()}
         if set(vals) != set(managers):
-            raise LeagueError(f"title-odds run {r['run_id']} has odds for {sorted(vals)}, not {sorted(managers)}")
+            raise LeagueError(f"title-odds run {r['run_id']} has {key} odds for {sorted(vals)}, not {sorted(managers)}")
         pts.append({"at": _aware(r["as_of"], tz), "vals": vals, "src": f"{r.get('kind') or 'run'} run",
                     "kind": r.get("kind") or "run", "week": r.get("week")})
     pts.sort(key=lambda p: p["at"])
@@ -453,7 +468,7 @@ def chart(inp: dict, results: dict, tz) -> dict:
         out.append({"x": x, "vals": {m: p["vals"][m] for m in managers},
                     "texts": {m: chance1(p["vals"][m]) for m in managers},
                     "head": f"{when}{DOT}{p['src']}",
-                    "body": ", ".join(f"{m} {chance1(p['vals'][m])}" for m in order)})
+                    "body": f"{words}: " + ", ".join(f"{m} {chance1(p['vals'][m])}" for m in order)})
     # --- events
     events = []
 
@@ -514,15 +529,17 @@ def chart(inp: dict, results: dict, tz) -> dict:
             break
         ticks.append({"x": (d - start).total_seconds() / span, "w": int(w["week"])})
     last = out[-1] if out else None
-    aria = ("Title odds by run, every manager on one 0-100% scale"
-            + (": now " + last["body"] if last else ": no run yet")
+    aria = (f"{words} by run, every manager on one 0-100% scale"
+            + (": now " + last["body"].split(": ", 1)[1] if last else ": no run yet")
             + (", each run's tap text naming a week's result, a closing line or a trade that moved them"
                if causes else "")
             + ".")
     yticks = [{"v": float(v), "t": f"{v}%"} for v in (0, 25, 50, 75, 100)]
     return {"points": out, "events": events, "ticks": ticks, "yticks": yticks, "aria": aria,
             "note": "",                                  # HC1 L3: the markers are in the title_odds InfoTip
-            "empty": "" if out else "No title-odds run yet."}
+            # HL1: a race the history holds only from some run on says so where a tap's text goes
+            "begins": (f"{words} are kept from {day_text(pts[0]['at'])} on." if out and race != "title" else ""),
+            "empty": "" if out else ("No title-odds run yet." if race == "title" else f"No run with {words} yet.")}
 
 
 def _trade_moment(t: dict, season: str, tz) -> Optional[datetime]:
@@ -1897,6 +1914,7 @@ def build(inp: dict) -> tuple:
     res = week_results(inp)
     league = {"segs": [list(x) for x in SEGS], "chips": [list(x) for x in CHIPS],
               "standings": standings(inp, res), "chart": chart(inp, res, tz), "power": power_history(inp),
+              "races": {k: chart(inp, res, tz, k) for k, _tab, _w in RACES if k != "title"},     # HL1
               "awards": awards(inp), "archive": archive(inp),
               # MV1: League > Money, soft (its own one-line error; the run row names it)
               "money": money_view.build_soft(inp.get("latest"), list(inp["managers"]))}

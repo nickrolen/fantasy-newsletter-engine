@@ -253,7 +253,7 @@ def test_every_lazy_part_decrypts_by_its_content_and_every_file_is_reached(tmp_p
     assert rep["ok"], rep["problems"]
     # 5b: + the title-odds chart and Moves' older weeks (data-part), and the lazy screens
     n_seasons = sum(1 for k in rep["build"]["league_parts"]["bytes"] if ":" in k)    # 5d1 s.8: past seasons
-    assert len(rep["opened"]["parts"]) == (7 + 1 + 1 + 1 + len(rep["build"]["market_parts"]) + n_seasons   # MV1: + Money; 12-08: + the finish card
+    assert len(rep["opened"]["parts"]) == (7 + 1 + 1 + 1 + 2 + len(rep["build"]["market_parts"]) + n_seasons   # MV1: + Money; 12-08: + the finish card; HL1: + the Playoffs and Cup odds charts
                                            + len(rep["build"]["players_parts"])            # 5d2: Players groups,
                                            + len(rep["build"]["market_range_parts"])            # Market ranges,
                                            + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team,
@@ -537,6 +537,7 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
     # 5b: + the title-odds chart and Moves' older weeks; the lazy screens and the team pictures
     n_seasons = sum(1 for k in rep["build"]["league_parts"]["bytes"] if ":" in k)    # 5d1 s.8: past seasons
     assert len(rep["opened"]["parts"]) == (7 + 1 + len(rep["build"]["market_parts"]) + n_seasons
+                                           + sum(k.startswith("odds-") for k in rep["build"]["league_parts"]["bytes"])   # HL1
                                            + ("money" in rep["build"]["league_parts"]["bytes"])    # MV1: once a build carries it
                                            + ("finish" in rep["build"]["league_parts"]["bytes"])   # 12-08: the finish card, with Money's finish
                                            + len(rep["build"]["players_parts"]) + len(rep["build"]["market_range_parts"])

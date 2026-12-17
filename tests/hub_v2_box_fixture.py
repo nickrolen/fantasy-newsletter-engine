@@ -121,7 +121,10 @@ def inputs():
     reasons = {("Marcus Guard", "2026-11-17"): "Q", ("Marcus Guard", "2026-11-18"): "O",
                ("Dana Wing", "2026-12-01"): "rest"}
     return bx.Inputs(S=S, blob=blob, rec_of=by.get, projection=proj.get, cfg=bx.config(), last=LAST,
-                     reasons=lambda p, d: reasons.get((p, d)))
+                     reasons=lambda p, d: reasons.get((p, d)),
+                     # HL1: weeks 8 and 9 have first-tip projections on file; week 7 doesn't
+                     week_projection=lambda w: ({"of": proj.get, "tip": True, "why": ""} if w >= 8 else
+                                                {"of": proj.get, "tip": False, "why": "no pre-tip copy"}))
 
 
 def lines_pane(i: int) -> dict:
@@ -152,11 +155,10 @@ def _views(key_of: dict) -> tuple:
         for w in (7, 8, 9):
             for i, x in enumerate(bx.week_views(I, w)):
                 mid = f"w{w}-{i}"
-                if w == 9:
-                    raw[mid] = x                        # MC1: vs proj reads this week's own view
+                raw[mid] = x                            # MC1, HL1: vs proj reads the box's own week views
                 views[mid] = bp.matchup_parts(x, mid, team_of=TEAMS, card_of=key_of.get,
                                               values=dict(zip(ORDER, VALUES)), today="2026-12-03" if w == 9 else None)
-        _BUILT[k] = (views, bp.grade_rule(I.cfg), bp.distribution({0: list(views.values())}), raw, I.projection)
+        _BUILT[k] = (views, bp.grade_rule(I.cfg, [7]), bp.distribution({0: list(views.values())}), raw)
     return copy.deepcopy(_BUILT[k][:3]) + _BUILT[k][3:]
 
 
@@ -171,18 +173,20 @@ def add_box(p: dict) -> dict:
     reg = (p.get("cards") or {}).get("players") or {}
     key_of = {v["name"]: k for k, v in reg.items()}
     from modules.hub_v2 import data as v2data
-    views, rule, dist, raw, proj = _views(key_of)
+    views, rule, dist, raw = _views(key_of)
     past_cards = []
     for i, (a, b) in enumerate(PAIRS[7]):
         past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
                            "result": f"Final: {a} by 49", "line": "No closing line that week", "verdict": "",
                            "win_a": "100.0%", "win_b": "0.0%", "won": "a", "win": None,
                            "win_note": "No Win % chart that week (they start in Week 4).",     # HC1 M15
+                           "vsp": v2data.week_pills(raw[f"w7-{i}"]),                  # HL1: None, as box_soft finds it
                            "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."},
                            # R1: the card family's strings (data.final_r1, the real path)
                            **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "")})
     for i, c in enumerate((p["v2"].get("last") or {}).get("cards") or []):
         c["lines"] = lines_pane(i)
+        c["vsp"] = next(v2data.week_pills(x) for x in raw.values() if x["week"]["week"] == 8 and x["a"] == c["a"])
         c["win_note"] = ""
     p["v2"]["box"] = {"error": None, "week": "9", "grade_rule": rule, "dist": dist, "views": views,
                       "past": {"7": {"title": "Week 7 · Nov 16–22", "cards": past_cards}},
@@ -191,5 +195,5 @@ def add_box(p: dict) -> dict:
                                 {"week": "7", "label": "Week 7 · Nov 16–22", "state": "final"}],
                       "seconds": 0.1}
     # MC1: vs proj's pills on this week's cards, by the real path (data.vsp_soft)
-    v2data.vsp_soft(None, p["v2"], raw, {"team_of": TEAMS, "week": 9}, projection=proj, echo=lambda *_: None)
+    v2data.vsp_soft(None, p["v2"], raw, {"team_of": TEAMS, "week": 9}, echo=lambda *_: None)
     return p

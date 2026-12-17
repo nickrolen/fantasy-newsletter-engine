@@ -276,6 +276,12 @@ def history_rows(power: dict = None) -> list:
         last = max(rows, key=lambda r: r["as_of"])
         last["title_odds"] = {r["manager"]: float(r["odds"].rstrip("%")) for r in power["rows"]}
         last["run_id"] = power["run_id"]
+    # HL1: every run but the first (the real history's shape) keeps the other two races' odds
+    for i, r in enumerate(rows[1:]):
+        d = round(0.31 * i, 3)
+        r["playoff_odds"] = {"Marcus": round(31.25 + d / 2, 3), "Tyler": round(28.5 - d / 3, 3), "Dana": 20.0,
+                             "Jordan": round(20.25 - d / 2 + d / 3, 3)}
+        r["cup_odds"] = {"Marcus": round(24.0 - d / 4, 3), "Tyler": 26.0, "Dana": round(25.0 + d / 4, 3), "Jordan": 25.0}
     return rows
 
 

@@ -425,7 +425,7 @@ def _moves(mv: dict, parts: dict = None, mode: str = "preview") -> str:
 def _move_row(it: dict) -> str:
     head = " &middot; ".join(_team_link(t) for t in it["teams"]) if it["mkind"] != "trade" else (
         "Trade &middot; " + f" {chr(8644)} ".join(_team_link(t) for t in it["teams"]))
-    parts = "".join(f'<span class="v2-mv-part"><span class="v2-mv-{clean(p["kind"])}">{clean(p["marker"])}</span> '
+    parts = "".join(f'<span class="v2-mv-part">' + (f'<span class="v2-mv-{clean(p["kind"])}">{clean(p["marker"])}</span> ' if p["marker"] else "")
                     + "".join(_seg(x) for x in p["segs"]) + "</span>" for p in it["parts"])
     meta = " &middot; ".join(clean(x) for x in (it["note"], it["state"] if it["state"] != "Applied" else "") if x)
     return (f'<div class="v2-mv" data-ms="{clean(" ".join(it["ms"]))}"><span class="v2-mv-mark v2-mv-{it["mkind"]}" '

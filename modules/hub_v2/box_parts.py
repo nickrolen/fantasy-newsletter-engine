@@ -405,16 +405,18 @@ def box_part(vw: dict, m: str, team_of: dict, card_of: Callable) -> dict:
     c = T["counts"]
     cats = dict(zip(bx.BOX_CATS, _starters_cats(T)))
     mins = sum(p["start"]["min"] for p in st)
-    vp = T["vs_projection"]
+    vp, vs = T["vs_projection"], T["vsp"]                  # HL1: the total is the card's pill, in points
     tot = [{"t": _p1(T["score"]), "cls": "b"}, {"t": "", "cls": ""},
-           {"t": _sp(vp) if vp is not None else DASH,
-            "cls": "" if vp is None else ("g" if round(vp, 3) > 0 else "r" if round(vp, 3) < 0 else "")},
+           {"t": _s1(vs["diff"]) if vp is not None else DASH,
+            "cls": "" if vp is None else ("g" if round(vs["diff"], 1) > 0 else "r" if round(vs["diff"], 1) < 0 else "")},
            {"t": str(c.starts), "cls": ""}, {"t": f"{mins:,}", "cls": ""}] + \
         [{"t": f"{cats[k]:,}", "cls": ""} for k in ("PTS", "REB", "AST", "ST", "BLK", "3PTM", "TO")] + \
         [{"t": f"{cats['FGM']}-{cats['FGA']}", "cls": ""}, {"t": f"{cats['FTM']}-{cats['FTA']}", "cls": ""}]
     foot = (f"FG {cats['FGM']:,}-{cats['FGA']:,} ({_pct(cats['FGM'], cats['FGA'])}){DOT}"
             f"FT {cats['FTM']:,}-{cats['FTA']:,} ({_pct(cats['FTM'], cats['FTA'])}){DOT}"
-            f"bench {_p1(c.bench_points)} (not in the score)")
+            f"bench {_p1(c.bench_points)} (not in the score)"
+            + (f"{DOT}{_sp(vp)} vs projection" if vp is not None else "")
+            + (f"{DOT}no projection: {', '.join(x['name'] for x in vs['left_out'])}" if vs["left_out"] else ""))
     return {"m": m, "team": m, "rows": rows, "total": tot, "foot": foot,
             "starters": str(len(st))}
 
@@ -472,14 +474,21 @@ def matchup_parts(x: dict, mid: str, *, team_of: dict, card_of: Callable, values
     return {"id": mid, "a": x["a"], "b": x["b"], "final": x["final"], "chips": chips, "views": views}
 
 
-def grade_rule(cfg: dict) -> str:
-    """The grade's InfoTip sentence, from the config."""
+def grade_rule(cfg: dict, without: list = ()) -> str:
+    """The grade's InfoTip sentence, from the config. without (HL1): the weeks
+    with no start-of-week projection on file, judged on today's."""
     bits = []
     for g, cut in cfg["cuts"]:
         bits.append(f"{g} from {'+' if cut > 0 else MINUS if cut < 0 else ''}{abs(100 * cut):.0f}%")
-    return ("His points against his projection over the games he started (+/− is the difference, "
-            "in points). The grade: " + ", ".join(bits)
-            + f"; {cfg['below']} below. No start or no projection: no grade.")
+    ws = [int(w) for w in without]
+    note = ""
+    if ws:
+        span = (f"Week {ws[0]}" if len(ws) == 1 else f"Weeks {ws[0]}–{ws[-1]}" if ws[-1] - ws[0] == len(ws) - 1
+                else "Weeks " + ", ".join(str(w) for w in ws))
+        note = f" {span}: today's projections (none were kept at the start)."
+    return ("His points against his projection at the start of the week, over the games he started (+/− is the "
+            "difference, in points; the team's is the card's vs proj). The grade: " + ", ".join(bits)
+            + f"; {cfg['below']} below. No start or no projection: no grade." + note)
 
 
 def distribution(weeks: dict) -> dict:

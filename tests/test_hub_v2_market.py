@@ -159,6 +159,8 @@ def _moves_payload():
             it("Tue", "12/1", "8:00 AM", "Trade:", "trade",
                [{"kind": "trade", "marker": "\u21c4", "text": "Tyler gets A", "segs": [{"t": "Tyler gets A"}]},
                 {"kind": "trade", "marker": "\u21c4", "text": "Jordan gets B", "segs": [{"t": "Jordan gets B"}]}])]}]
+    for m, j in (("Marcus", [{"w": "9", "j": 0}]), ("Tyler", [])):      # the team pages' rows of this feed
+        p["v2"]["teams"][m]["moves"] = j
     return MF.add_market(p)
 
 

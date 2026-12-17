@@ -216,9 +216,10 @@ function spick(key,season){
 function lgDraft(season){spick('draft',season);}
 // 5b: the title-odds chart (an encrypted part when published), opened when
 // League > Standings is on screen
+// HL1: its Title / Playoffs / Cup toggle: each race a part of its own, opened when its pane shows
 function lgOdds(){
-  var p=document.querySelector('[data-lhpart-of="odds"]');
-  if(p&&!p.closest('[hidden]')){lgPart(p);}
+  var ps=document.querySelectorAll('[data-lhpart-of^="odds"]');
+  for(var i=0;i<ps.length;i++){if(!ps[i].closest('[hidden]')){lgPart(ps[i]).then(lgHlApply);}}
   var f=document.querySelector('[data-lhpart-of="finish"]');   // 12-08: the finish card under it
   if(f&&!f.closest('[hidden]')){lgPart(f);}
 }
@@ -228,13 +229,17 @@ window.lgOdds=lgOdds;
 // clears it, and the route with it, so the back button works
 var LGHL='';
 function lgHlApply(){
-  var svg=document.querySelector('[data-section="title-odds"] svg.lh-chart');if(!svg){return;}
-  svg.classList.toggle('v2-hl',!!LGHL);
-  var gs=svg.querySelectorAll('[data-m]');
-  for(var i=0;i<gs.length;i++){gs[i].classList.toggle('v2-hl-on',!!LGHL&&gs[i].getAttribute('data-m')===LGHL);}
+  var ss=document.querySelectorAll('[data-section="title-odds"] svg.lh-chart');
+  for(var s=0;s<ss.length;s++){
+    ss[s].classList.toggle('v2-hl',!!LGHL);
+    var gs=ss[s].querySelectorAll('[data-m]');
+    for(var i=0;i<gs.length;i++){gs[i].classList.toggle('v2-hl-on',!!LGHL&&gs[i].getAttribute('data-m')===LGHL);}
+  }
 }
 window.lgHl=function(m){
   LGHL=m||'';
+  var sg=document.querySelector('.lh-seg[data-seg="odds"]');
+  if(LGHL&&sg){seen['odds']='title';pick(sg,'title');}        // a team's title odds open the title's chart
   var p=document.querySelector('[data-lhpart-of="odds"]');
   var go=function(){lgHlApply();if(LGHL){var sec=document.querySelector('[data-section="title-odds"]');
     if(sec&&sec.scrollIntoView){sec.scrollIntoView({block:'start'});}}};
@@ -268,7 +273,7 @@ window.lgRoute=function(parts){
 document.addEventListener('click',function(e){
   var t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane="history"]');
   if(t){setTimeout(function(){lgChip(LG.chip);},0);}
-  t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane="standings"]');
+  t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane="standings"],.lh-seg[data-seg="odds"] button');
   if(t){setTimeout(lgOdds,0);}
   t=e.target.closest('.lh-seg[data-seg="league"] button[data-pane]');
   if(t){var pn=t.getAttribute('data-pane');setTimeout(function(){var ap=document.querySelector('[data-lhpart-of="'+pn+'"]');if(ap){lgPart(ap);}},0);}
@@ -361,10 +366,28 @@ def _why(text: str, who: str, reason: str) -> str:
 # Standings
 # =============================================================================
 
-def odds_html(lg: dict, chart) -> str:
-    """The title-odds chart and its note (5b: an encrypted part when
-    published, opened when Standings shows; inline in the preview)."""
+def other_races(lg: dict) -> list:
+    """HL1: the odds chart's races after the title's ([] without them)."""
+    return [r for r in lg.get("races") or [] if r["key"] != "title"]
+
+
+def odds_html(lg: dict, chart, race: str = "title") -> str:
+    """One race's odds chart (5b: an encrypted part when published, opened when
+    Standings shows; inline in the preview; HL1: Playoffs' and the Cup's are
+    parts of their own, opened when picked), the title's with its note."""
+    if race != "title":
+        return chart(next(r["geom"] for r in other_races(lg) if r["key"] == race), f"lg-odds-{race}")
     return chart(lg["chart"], "lg-odds") + f'<span class="lh-sub">{clean(lg["chart_note"])}</span>'
+
+
+def _odds_pane(lg: dict, race: str, chart) -> str:
+    """A race's chart or, published, the holder its part opens in."""
+    key = "odds" if race == "title" else f"odds-{race}"
+    ref = (lg.get("parts") or {}).get(key)          # 5b: published, the chart is a lazy part
+    if not ref:
+        return odds_html(lg, chart, race)
+    return (f'<div class="v2-lg-hist" data-lhpart-of="{key}" data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'>'
+            '<p class="v2-lg-load">Loading the chart&hellip;</p></div>')
 
 
 def finish_html(lg: dict, mono) -> str:
@@ -401,12 +424,14 @@ def _standings(lg: dict, ids, info, mono, chart) -> str:
     o.append("</tbody></table></div>")
     note = st["note"] + ("".join(" * " + x for x in st["ties"]) if st["ties"] else "")
     o.append(f'<div class="lh-table-note">{clean(note)}</div></section>')
-    ref = (lg.get("parts") or {}).get("odds")       # 5b: published, the chart is a lazy part
-    body = (f'<div class="v2-lg-hist" data-lhpart-of="odds" data-part=\'{clean(json.dumps(ref, separators=(",", ":")))}\'>'
-            '<p class="v2-lg-load">Loading the chart&hellip;</p></div>') if ref else odds_html(lg, chart)
+    # HL1: Title / Playoffs / Cup, one chart at a time (the hub's one segmented control: page.pick)
+    from .page import _seg
+    tabs = [(r["key"], r["label"]) for r in lg["races"]]
     o.append('<section class="lh-card v2-gap8" data-section="title-odds"><div class="lh-sechead">'
-             f'<h2 class="lh-eyebrow">{clean(st["odds_label"])} over the season</h2>'
-             f'{info(ids, "title_odds", "tap a point")}</div>' + body + '</section>')
+             '<h2 class="lh-eyebrow">Odds over the season</h2>'
+             f'{info(ids, "title_odds", "tap a point")}</div>' + _seg("odds", tabs)
+             + "".join(f'<div data-pane-of="{clean(k)}"{"" if i == 0 else " hidden"}>{_odds_pane(lg, k, chart)}</div>'
+                       for i, (k, _lab) in enumerate(tabs)) + '</section>')
     fref = (lg.get("parts") or {}).get("finish")    # 12-08: the finish card, a lazy part when published
     if fref:
         o.append(f'<div data-lhpart-of="finish" data-part=\'{clean(json.dumps(fref, separators=(",", ":")))}\'></div>')

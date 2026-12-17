@@ -190,7 +190,7 @@ button.v2-nt-n:focus-visible{outline:var(--space-2) solid var(--accent);outline-
 .v2-mc-id--b{text-align:right;align-items:flex-end}
 .v2-mc-sb{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;column-gap:var(--space-6);text-align:center}
 .v2-mc-t{display:flex;flex-direction:column;align-items:center;gap:var(--space-4);min-width:0}
-.v2-mc-score{display:block;font-size:var(--type-display-xl-size);line-height:var(--type-display-xl-lh);font-weight:var(--type-display-xl-weight);letter-spacing:var(--type-display-xl-ls);color:var(--team)}
+.v2-mc-score{display:block;font-size:var(--type-display-hero-size);line-height:var(--type-display-hero-lh);font-weight:var(--type-display-hero-weight);letter-spacing:var(--type-display-hero-ls);color:var(--team)}
 .v2-mc-vs{align-self:start;padding-top:var(--space-10);font-family:var(--font-sans);font-size:var(--type-body-size);font-weight:800;letter-spacing:var(--type-eyebrow-ls);color:var(--ink-3)}
 .v2-mc-pill{all:unset;position:relative;cursor:pointer;pointer-events:auto;z-index:1;display:inline-block;font-family:var(--font-sans);font-size:var(--type-small-size);line-height:var(--type-small-lh);font-weight:800;white-space:nowrap;border-radius:var(--radius-pill);padding:var(--space-2) var(--space-6);background:var(--surface-sunken);color:var(--ink-3)}
 .v2-mc-pill--up{color:var(--up);background:color-mix(in srgb,var(--up) 10%,var(--surface))}
@@ -674,13 +674,8 @@ def _matchup_card(mu: dict, i: int = 0) -> str:
     for k, s in (("a", a), ("b", b)):
         if k == "b":
             o.append('<span class="v2-mc-vs" aria-hidden="true">VS</span>')
-        v = s.get("vsp")
-        pill = ""
-        if v:
-            pill = (f'<button type="button" class="v2-mc-pill v2-mc-pill--{clean(v["dir"])} v2-tap"'
-                    f'{_tip_attrs(v["tip"])} aria-label="{_tip_label(v["tip"], v["text"])}">{clean(v["text"])}</button>')
         o.append(f'<span class="v2-mc-t {s["team"]["cls"]}"><span class="lh-dsp v2-mc-score">{clean(s["now"])}</span>'
-                 f'{pill}<span class="lh-sub v2-mc-proj">proj {clean(s["proj"])}</span></span>')
+                 f'{_vsp_pill(s)}<span class="lh-sub v2-mc-proj">proj {clean(s["proj"])}</span></span>')
     o.append('</span>')
     o.append(f'<span class="lh-winbar" role="img" aria-label="{clean(mu["bar_aria"])}">'
              f'<span class="{a["team"]["cls"]}" style="width:{clean(mu["bar_a"])}"></span>'
@@ -696,6 +691,14 @@ def _matchup_card(mu: dict, i: int = 0) -> str:
     o.append(f'<span class="lh-divider v2-mfoot"><span class="v2-note" data-note="{clean(mu["note_src"])}">'
              f'{clean(mu["note"])}</span><span class="v2-details">Details &rsaquo;</span></span></div>')
     return "".join(o)
+
+
+def _vsp_pill(s: dict) -> str:
+    """vs proj's pill under a side's score (MC1; HL1: a final card's too): a tap
+    opens its sums. "" without one."""
+    v = s.get("vsp")
+    return (f'<button type="button" class="v2-mc-pill v2-mc-pill--{clean(v["dir"])} v2-tap"'
+            f'{_tip_attrs(v["tip"])} aria-label="{_tip_label(v["tip"], v["text"])}">{clean(v["text"])}</button>') if v else ""
 
 
 def _own(c: dict, i: int) -> str:
@@ -755,7 +758,7 @@ def final_mcard(lc: dict, i: int = 0) -> str:
         if k == "b":
             o.append('<span class="v2-mc-vs" aria-hidden="true">FINAL</span>')
         o.append(f'<span class="v2-mc-t {s["team"]["cls"]}"><span class="lh-dsp v2-mc-score">{clean(s["score"])}</span>'
-                 f'<span class="v2-mc-res{" v2-mc-res--won" if s["won"] else ""}">{clean(s["res"])}</span></span>')
+                 f'<span class="v2-mc-res{" v2-mc-res--won" if s["won"] else ""}">{clean(s["res"])}</span>{_vsp_pill(s)}</span>')
     o.append('</span>')
     cb = lc["close_bar"]
     if cb:
@@ -1269,8 +1272,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
         o.append('<p class="v2-p">No moves this season.</p>')
     for mv in tp["moves"]:
         o.append('<div class="lh-divider v2-move"><div class="v2-minw">'
-                 f'<span class="lh-sub">{clean(mv["week"])} &middot; {clean(mv["when"])} &middot; '
-                 f'{clean(mv["time"])}</span>'
+                 '<span class="lh-sub">' + " &middot; ".join(clean(x) for x in (mv["week"], mv["when"], mv["time"]) if x)
+                 + '</span>'
                  + "".join(f'<span class="v2-mvp"><span class="v2-mk v2-mk--{clean(x["kind"])}">{clean(x["marker"])}</span>'
                            f'{_segs(x["segs"]) if x.get("segs") else clean(x["text"])}</span>' for x in mv["parts"])
                  + (f'<span class="lh-sub">{clean(mv["note"])}</span>' if mv["note"] else "")

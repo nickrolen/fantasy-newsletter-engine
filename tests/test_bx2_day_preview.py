@@ -288,12 +288,12 @@ def test_the_swing_card_this_week_from_the_line_and_absent_otherwise(P):
     I, av = P
     v = pp.night(I, "w9-0", "Marcus", "Tyler", PF.TODAY, priced=True)
     sw = v["swing"]
-    assert not sw["absent"] and sw["now"] == "64%" and (sw["bad"], sw["good"]) == ("60%", "68%")
+    assert not sw["absent"] and sw["now"] == "64.0%" and (sw["bad"], sw["good"]) == ("60.0%", "68.0%")
     last = PF.wk_dates()[9][-1]
     assert pp.night(I, "w9-0", "Marcus", "Tyler", last, priced=True)["swing"]["tag"]
     assert not sw["tag"]
     # the team on the right reads its own side
-    assert pp.swing(I, "Tyler", PF.TODAY)["now"] == "36%"
+    assert pp.swing(I, "Tyler", PF.TODAY)["now"] == "36.0%"
     # a future week: the absent card
     fut = pp.night(I, "w10-0", "Marcus", "Dana", PF.wk_dates()[10][0], priced=False)
     assert fut["swing"] == {"absent": pp.SWING_ABSENT}

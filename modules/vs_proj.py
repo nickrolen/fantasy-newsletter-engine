@@ -31,8 +31,17 @@ projection is never invented. Rosters change only in the Monday window
 the first tip whom the at-tip PLAYERLIST doesn't carry.
 
 Numbers here; the strings (whole points on the pill, one decimal in its tap
-text) are pill()'s. hub_v2/data.vsp_soft attaches them to this week's
-matchups; the card prints them (hub_v2/page._matchup_card).
+text) are pill()'s.
+
+ONE FUNCTION, TWO PLACES (HL1, 12-17; MC1 decision 4). box_score.view calls
+team() once per team and view and keeps it ("vsp"): the Box score's +/- and
+grades and its team total are that sum's own rows, and hub_v2/data.vsp_soft
+makes the cards' pills (this week's and every finished week's) from the same
+object, so the two always match. week_projections() is the projection both use:
+the week's first-tip one. A week with no PLAYERLIST from before its first tip
+on file (the copies began in week 6) has no pill; its Box score keeps the
+projection it always had there (weekly_stats.projection_baseline: today's),
+and the Box's InfoTip names those weeks.
 """
 
 from __future__ import annotations
@@ -65,6 +74,24 @@ def tip_projection(base, data, week: int) -> tuple:
     at_tip._projection_index = None
     return at_tip.get_player_projection, {"file": pl["rel"], "fetched_at": pl["fetched_at"].isoformat(),
                                           "first_tip": first.isoformat()}
+
+
+def week_projections(base, data, baseline: Callable[[str], Optional[float]]) -> Callable[[int], dict]:
+    """week -> {"of": projection(name), "tip": True, "why": ""} on the week's
+    first-tip projections (tip_projection), read once per week; when they can't
+    be read, {"of": baseline, "tip": False, "why": the reason}."""
+    memo: dict = {}
+
+    def of(week: int) -> dict:
+        w = int(week)
+        if w not in memo:
+            try:
+                memo[w] = {"of": tip_projection(base, data, w)[0], "tip": True, "why": ""}
+            except Exception as e:                       # noqa: BLE001 -- no pill that week; the caller names why
+                memo[w] = {"of": baseline, "tip": False,
+                           "why": f"{type(e).__name__}: {e}".splitlines()[0][:400]}
+        return memo[w]
+    return of
 
 
 def team(T: dict, projection: Callable[[str], Optional[float]]) -> dict:

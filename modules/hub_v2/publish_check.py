@@ -239,6 +239,7 @@ CHAMPION_OK = [re.compile(x, f) for x, f in (
     (r"\bChampions(?= (?:All-time|\d+ seasons?\b))", 0),                   # the History chip and its section: League Champions
     (r"\bTitles(?= (?:Playoff\b|=? ?League Championships))", 0),           # All-time's column (titles_won), its note and definition
     (r"(?<=\bStrk )Title\b", 0),                                           # Standings' title-odds column
+    (r"\bTitle(?= Playoffs Cup\b)", 0),                                    # HL1: the odds chart's toggle (title odds)
 )]
 
 

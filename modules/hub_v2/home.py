@@ -49,7 +49,8 @@ MOVES WINDOW ("window")
   transaction_rulings.add_budget_week and the ledger, hub_state's `adds`).
 - Pending chat moves from the ledger (move_ledger.hub_view): claims (who
   claimed whom, joining which Monday, whose adds) and drops (free for the
-  coming week).
+  coming week). A claim the ledger carried to a later window because its team
+  was blocked at its own says "(carried)" beside its Monday (HL1).
 - A team whose moves are blocked: an IL slot held by a player whose tag no
   longer makes him IL-eligible (move_ledger.tag_il_eligible, the rule's one
   definition), named.
@@ -349,10 +350,20 @@ def flags(ctx: dict) -> dict:
                 viewer=str(COMMISSIONER), in_gm=in_gm)
 
 
+def carried_entries(base) -> set:
+    """HL1: the ids of the ledger's entries carried to a later window (the
+    ledger's own carry rows: move_ledger.carried). No folder: none."""
+    if base is None:
+        return set()
+    from .. import move_ledger as ml
+    return {e["id"] for e in ml.entries(ml.read_rows(base), ml.read_states(base)) if e["carries"]}
+
+
 def window(ctx: dict) -> dict:
     """The card's model (the module docstring). ctx: "now", "today", "week",
     "wk_dates", "nba_schedule", "managers", "team_of", "budget", "adds_left",
-    "ledger" (move_ledger.hub_view), "il_slots", "tags", "card_of"."""
+    "ledger" (move_ledger.hub_view), "il_slots", "tags", "card_of", and "base"
+    (the league folder, for the claims carried to a later window)."""
     from .. import price_lock
     from ..move_ledger import il_eligible_tags, tag_il_eligible
     now, today, week = ctx["now"], ctx["today"], int(ctx["week"])
@@ -400,11 +411,12 @@ def window(ctx: dict) -> dict:
     # pending chat moves
     lv = ctx["ledger"]
     moves = []
+    carried = carried_entries(ctx.get("base")) if lv.get("live_claims") else set()
     for c in lv.get("live_claims") or []:
         wd = date.fromisoformat(c["window"])
         moves.append({"m": c["manager"], "kind": "claim", "player": c["player"], "card": card_of(c["player"]),
                       "text": f"{c['manager']} claimed {c['player']}",
-                      "sub": f"joins {day_text(wd)}{DOT}used one of Week {int(c['claim_week'])}'s adds"})
+                      "sub": f"joins {day_text(wd)}{' (carried)' if c.get('entry') in carried else ''}{DOT}used one of Week {int(c['claim_week'])}'s adds"})
     for n, info in sorted((lv.get("dropped") or {}).items(), key=lambda kv: (kv[1]["window"], kv[0])):
         wd = date.fromisoformat(info["window"])
         w = week_of(wd)

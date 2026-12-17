@@ -13,8 +13,10 @@ nothing of its own. Every count comes from the one definition:
     team_stats.who_it_cost (each player's missed games, starts lost, points
         lost, IL games, dead starts)
     team_stats.category_points (a category line as fantasy points)
-    team_stats.vs_projection (the starters' points against their projections,
-        with weekly_stats.projection_baseline, as Team > Stats reads it)
+    vs_proj.team (the starters' points against their projections, the matchup
+        card's vs proj pill: HL1, 12-17, one function for both), on the week's
+        first-tip projections (vs_proj.week_projections; a week with none on
+        file: weekly_stats.projection_baseline, as Team > Stats reads it)
     player_actuals.json (each game's category line, cat_days, and minutes,
         min_days)
 and the rows themselves (team_stats.Row: slot, points, is_injured) say which
@@ -37,8 +39,8 @@ THE BOX (each team)
     A player who both started and sat on the bench in the view is in both
     sections, each with its own games (Nick asked how: shown twice).
 THE GRADE AND THE +/- (starts only)
-    +/-     his FPTS minus projection x starts (the projection: weekly_stats.
-            projection_baseline, team_stats.vs_projection's)
+    +/-     his FPTS minus projection x starts (vs_proj.team's own rows: the
+            team's total is their sum, the card's pill)
     grade   from FPTS / (projection x starts) - 1 against config box_score.
             grade_cutoffs (highest first; below the last: grade_below). No
             projection or no start: no grade.
@@ -56,6 +58,7 @@ WHERE IT'S BEING WON
 THE IDENTITIES (IdentityError names the matchup and the view)
     each team's Starters' FPTS add to its score over the view's days
     the line score adds to the score
+    the Starters' +/- add to the team's vs proj (vs_proj.team)
     the category rows add to the score difference
     the box's missed games, IL games, dead starts, starts lost and bench
     points equal team_stats' for the same days
@@ -165,7 +168,15 @@ class Inputs:
     cfg: dict
     last: str                       # the last banked day (the logs' last day with a game)
     reasons: Callable               # (player, iso) -> reason or None
+    week_projection: Optional[Callable] = None   # week -> {"of", "tip", "why"} (vs_proj.week_projections)
     _weeks: dict = field(default_factory=dict)
+
+    def week_proj(self, week: int) -> dict:
+        """The projections `week` is judged on (HL1): its first-tip ones, else
+        (no source given) `projection`, not a first-tip one."""
+        if self.week_projection is None:
+            return {"of": self.projection, "tip": False, "why": "no first-tip projections were given"}
+        return self.week_projection(int(week))
 
     def counts(self, week: int, managers) -> dict:
         key = (int(week), tuple(sorted(managers)))
@@ -180,6 +191,7 @@ def inputs(root=ROOT, data=None, *, cfg: Optional[dict] = None) -> Inputs:
     points lost), player_actuals.json, the projection and the reasons."""
     from .data_loader import CURRENT_SEASON, PlayerIndex
     from . import player_actuals as pa
+    from . import vs_proj
     from .weekly_stats import projection_baseline
     root = Path(root)
     S = ts.load_season(CURRENT_SEASON, root, data=data, values=True)
@@ -199,7 +211,7 @@ def inputs(root=ROOT, data=None, *, cfg: Optional[dict] = None) -> Inputs:
     if not played:
         raise BoxScoreError(f"{CURRENT_SEASON}: no day with a game in the logs")
     return Inputs(S=S, blob=blob, rec_of=idx.get, projection=projection, cfg=config(cfg), last=max(played),
-                  reasons=reason_finder(root))
+                  reasons=reason_finder(root), week_projection=vs_proj.week_projections(root, S.data, projection))
 
 
 def _CATS_ORDER(blob):
@@ -296,7 +308,9 @@ def view(I: Inputs, week: int, a: str, b: str, days: list, *, label: str = "") -
     D = S.by_day()
     order = I.blob["cats"]["order"]
     vals = dict(zip(order, I.blob["cats"]["values"]))
-    out = {"week": int(week), "a": a, "b": b, "days": days, "teams": {}}
+    from . import vs_proj
+    pj = I.week_proj(week)
+    out = {"week": int(week), "a": a, "b": b, "days": days, "teams": {}, "proj_tip": pj["tip"], "proj_why": pj["why"]}
     for m in (a, b):
         cday = {d: (c, det) for d, c, det in (C.get(m) or {}).get("days", []) if d in days}
         tot = ts.Counts()
@@ -310,7 +324,6 @@ def view(I: Inputs, week: int, a: str, b: str, days: list, *, label: str = "") -
         cat_pts = {k: 0.0 for k in ("PTS", "REB", "AST", "ST", "BLK", "3PTM", "TO", "FG makes", "FG misses",
                                      "FT makes", "FT misses")}
         corrections = no_line = 0.0
-        starter_rows = []
         for d in days:
             for r in D["by"].get((m, d), []):
                 p = players.setdefault(r.player, {"name": r.player, "pos": r.pos_str, "start": _blank_side(),
@@ -346,7 +359,6 @@ def view(I: Inputs, week: int, a: str, b: str, days: list, *, label: str = "") -
                 else:
                     side["min"] += int(mn)
                 if r.starter:
-                    starter_rows.append({"player_name": r.player, "fantasy_points": r.fp})
                     if cl is None:
                         no_line += r.fp
                     else:
@@ -374,15 +386,14 @@ def view(I: Inputs, week: int, a: str, b: str, days: list, *, label: str = "") -
                 if rs and (not p["reasons"] or p["reasons"][-1] != rs):
                     p["reasons"].append(rs)
             st = p["start"]
-            g, pm, ratio = grade(st["fpts"], I.projection(p["name"]), st["g"], I.cfg)
-            st["proj"] = I.projection(p["name"]) if st["g"] else None
-            st["grade"], st["pm"], st["ratio"] = g, pm, ratio
             for s in (p["start"], p["bench"]):
                 s["fpts"] = round(s["fpts"], 2)
-        act, prj, pct = ts.vs_projection(starter_rows, I.projection)
+            st["proj"] = pj["of"](p["name"]) if st["g"] else None
+            st["grade"], st["pm"], st["ratio"] = grade(st["fpts"], st["proj"], st["g"], I.cfg)
+        vsp = vs_proj.team({"players": players}, pj["of"])      # HL1: the card's pill's own sum
         T = {"counts": tot, "line": line, "players": players, "blunders": [x.to_dict() for x in blunders],
              "cat_points": {k: round(v, 4) for k, v in cat_pts.items()}, "corrections": round(corrections, 4),
-             "no_line": round(no_line, 4), "vs_projection": (pct / 100 - 1) if prj > 0 else None,
+             "no_line": round(no_line, 4), "vsp": vsp, "vs_projection": (vsp["points"] / vsp["proj"] - 1) if vsp["proj"] > 0 else None,
              "score": round(tot.starter_points, 2)}
         _check_team(T, where, m)
         out["teams"][m] = T
@@ -407,6 +418,8 @@ def _check_team(T: dict, where: str, m: str) -> None:
     w = f"{where} {m}"
     _ident(_close(sum(p["start"]["fpts"] for p in P), T["score"]),
            f"the Starters' FPTS add to {sum(p['start']['fpts'] for p in P):.2f}, the score is {T['score']:.2f}", w)
+    _ident(_close(sum(p["start"]["pm"] for p in P if p["start"]["pm"] is not None), T["vsp"]["diff"]),
+           "the Starters' +/- do not add to the team's vs proj", w)
     _ident(_close(sum(T["line"].values()), T["score"]), "the line score does not add to the score", w)
     _ident(sum(p["start"]["g"] for p in P) == c.starts, f"the box's starts are not team_stats' {c.starts}", w)
     _ident(sum(len(p["missed_dates"]) for p in P) == c.missed_games,

@@ -46,6 +46,17 @@ counts in (LEAGUE_RULES rules 6-7, 14; Nick, 11-05):
     entry whose adds are already in Yahoo's log (Monday, before the night's
     verification) is shown once, as the Yahoo move. A ledger void is Nick's
     typo (never posted), not a move: not shown;
+  - IL STEPS (HL1, 12-17): each player put in an IL slot and each one taken off
+    it onto the active roster is an item of its own, under the week of its day
+    (il_steps). Yahoo's transaction log has no slot changes, so they are read
+    from what Yahoo recorded day by day: every finished day's lineup
+    (data/LINEUPS.xlsx, each rostered player's slot) against the day before,
+    and, for today, the live IL slots the last sync kept (data/IL_SLOTS.json)
+    against the last finished day. A step has a day and no time (none is
+    recorded); nothing is inferred: a player dropped or traded from an IL slot
+    is that move alone, and who was in IL on the first day has no step. It uses
+    no add. A pending chat entry of IL parts alone that the slots already show
+    is shown once, as the steps;
   - each week opens with the adds each manager used of the budget: the one
     counter's totals (adds_by_budget_week), plus, in "on" mode, the week's
     live chat claims not yet in Yahoo (the power table's own rule). The
@@ -221,13 +232,77 @@ def yahoo_item(t: dict, pl: dict, schedule: dict, hide_drops=()):
     return it
 
 
+def il_steps(lineups, live: dict = None, rosters: dict = None) -> list:
+    """Every IL step Yahoo's own daily records show (the module docstring):
+    [{"day": date, "manager", "player", "to": "il" | "active"}], by day,
+    manager, then placements before activations, then name. lineups: the
+    LINEUPS rows (dicts: date, manager, player_name, slot), finished days;
+    live: IL_SLOTS.json ({"fetched_at", "slots"}) with rosters (ROSTERS.json's
+    {manager: [names]}): its day counts only when it is after the last
+    finished one."""
+    from .data_loader import IL_SLOTS, PlayerIndex
+    by: dict = {}
+    for r in lineups:
+        by.setdefault(str(r["manager"]), {}).setdefault(str(r["date"])[:10], {})[str(r["player_name"])] = \
+            str(r["slot"]).upper() in IL_SLOTS
+    out = []
+
+    def steps(m, day, was: dict, now: dict):
+        idx = PlayerIndex(was)
+        for n, il in now.items():
+            before = idx.get(n)                      # None: he was not on this roster that day
+            if il and not before:
+                out.append({"day": date.fromisoformat(day), "manager": m, "player": n, "to": "il"})
+            elif before and not il:
+                out.append({"day": date.fromisoformat(day), "manager": m, "player": n, "to": "active"})
+    for m, days in by.items():
+        ds = sorted(days)
+        for a, b in zip(ds, ds[1:]):
+            steps(m, b, days[a], days[b])
+        if live and rosters and ds:
+            day = str(live["fetched_at"])[:10]       # the league clock's own day (its offset rides in it)
+            if day > ds[-1]:
+                if m not in rosters or m not in live["slots"]:
+                    raise MovesError(f"data/IL_SLOTS.json and config/ROSTERS.json must both name {m}")
+                here = PlayerIndex({n: True for n in live["slots"][m]})
+                steps(m, day, days[ds[-1]], {n: bool(here.get(n)) for n in rosters[m]})
+    out.sort(key=lambda s: (s["day"], s["manager"], s["to"] != "il", s["player"]))
+    return out
+
+
+def il_item(s: dict) -> dict:
+    """One IL step as the feed shows it (transaction_log.feed_item's shape; the
+    part's words are move_ledger.feed_item's own). No time is recorded: "", and
+    the day's timed moves are listed above it."""
+    from .league_clock import league_tz
+    d = s["day"]
+    text = f"{s['player']} {'to' if s['to'] == 'il' else 'off'} IL"
+    return {"_ts": int(datetime(d.year, d.month, d.day, tzinfo=league_tz()).timestamp()), "day": d.strftime("%a"),
+            "date": f"{d.month}/{d.day}", "time": "", "who": s["manager"], "what": text,
+            "parts": [{"kind": "il", "marker": "IL", "text": text}], "note": "", "state": "Applied", "kind": "il"}
+
+
+def _il_done(e: dict, steps: list) -> bool:
+    """A ledger move of IL parts alone, every one of which Yahoo's slots show
+    on its window's day or after."""
+    from .transaction_rulings import _same_player
+    p = e["parsed"]
+    if e["kind"] != "move" or p["add"] or p["drop"] or p.get("add_il"):
+        return False
+    w = date.fromisoformat(e["window"])
+    want = [(n, "il") for n in p["il_place"]] + [(n, "active") for n in p["il_activate"]]
+    return bool(want) and all(any(s["to"] == to and s["manager"] == p["manager"] and s["day"] >= w
+                                  and _same_player(s["player"], n) for s in steps) for n, to in want)
+
+
 def by_week(transactions: list, rulings, schedule: dict, ledger, counts: dict, *, week: int,
             managers, budget: int, mode: str, ledger_entries=(), ledger_states=(),
-            live_claims=()) -> dict:
+            live_claims=(), il=()) -> dict:
     """The moves block: one tab per week from Pre-season (if any move is
     pre-season) to `week`, the current one by default. `counts` is
     adds_by_budget_week's {budget week: {manager: [players]}} (by mode);
-    `live_claims` the hub view's live chat claims (move_ledger.hub_view)."""
+    `live_claims` the hub view's live chat claims (move_ledger.hub_view);
+    `il` the season's IL steps (il_steps)."""
     from . import move_ledger as ml
     first = _first_day(schedule)
     weeks = _weeks(schedule)
@@ -272,9 +347,17 @@ def by_week(transactions: list, rulings, schedule: dict, ledger, counts: dict, *
                   for n in ml.entry_adds(e["parsed"])] if e["kind"] == "move" else []   # S5: a stash's add too
         if st == "pending" and claims and all(ml.claim_in_log(transactions, c) for c in claims):
             continue                                   # Yahoo's move shows it
+        if st == "pending" and _il_done(e, il):
+            continue                                   # HL1: the IL steps show it
         claimed = datetime.fromisoformat(e["claimed_at"])
         it = ml.feed_item(e, st, claimed, date.fromisoformat(e["window"]))
         buckets.setdefault(int(e["claim_week"]), []).append(it)
+
+    for s in il:                                       # HL1: under the week of the step's day
+        k = next((w for w, (a, b) in weeks.items() if a <= s["day"] <= b), PRE if s["day"] < first else None)
+        if k is None:
+            raise MovesError(f"the IL step {s['day']} {s['manager']} {s['player']} is in no fantasy week")
+        buckets.setdefault(k, []).append(il_item(s))
 
     pending = {}
     if mode == "on":                                   # a claim is used once posted (rule 12)
@@ -319,8 +402,8 @@ def by_week(transactions: list, rulings, schedule: dict, ledger, counts: dict, *
 
 def build(base_path, schedule: dict, week: int, *, managers, budget: int, live_claims=()) -> dict:
     """by_week from the league folder: the transaction log, the rulings, the
-    ledger (entries and states) and the mode. RAISES if the log is missing
-    (the nightly sync writes it)."""
+    ledger (entries and states), the mode and the IL steps. RAISES if the log
+    is missing (the nightly sync writes it)."""
     from pathlib import Path
     from . import transaction_log as tlog, transaction_rulings as tr, move_ledger as ml
     base = Path(base_path)
@@ -331,4 +414,20 @@ def build(base_path, schedule: dict, week: int, *, managers, budget: int, live_c
     return by_week(tlog.transactions(base), tr.load_all(base, schedule), schedule,
                    tr.ledger_by_mode(base), tr.adds_by_budget_week(base, schedule), week=week,
                    managers=managers, budget=budget, mode=ml.mode(), ledger_entries=ml.entries(rows),
-                   ledger_states=ml.read_states(base), live_claims=live_claims)
+                   ledger_states=ml.read_states(base), live_claims=live_claims, il=read_il_steps(base))
+
+
+def read_il_steps(base_path) -> list:
+    """il_steps from the league folder ([] before the season's first logged
+    day)."""
+    import json
+    from pathlib import Path
+    from .data_loader import load_lineups
+    from .roster_plan import IL_FILE
+    base = Path(base_path)
+    log, live, ros = base / "data" / "LINEUPS.xlsx", base / IL_FILE, base / "config" / "ROSTERS.json"
+    if not log.is_file():
+        return []
+    blob = json.loads(live.read_text(encoding="utf-8")) if live.is_file() else None
+    rosters = json.loads(ros.read_text(encoding="utf-8"))["rosters"] if ros.is_file() else None
+    return il_steps(load_lineups(log)[["date", "manager", "player_name", "slot"]].to_dict("records"), blob, rosters)

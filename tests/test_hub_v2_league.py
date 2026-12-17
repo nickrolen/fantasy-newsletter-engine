@@ -479,7 +479,7 @@ def test_history_is_published_as_encrypted_parts_and_never_in_the_page(tmp_path)
     # 5d1 s.8: + one part per past season of a picker list (Draft, Trades, Player of the week)
     seasons = [k for k in rep["league_parts"]["bytes"] if ":" in k]
     assert seasons and all(k.split(":")[0] in ("draft", "trades", "potw") for k in seasons)
-    assert rep["league_parts"]["parts"] == 10 + len(seasons) and rep["served_bytes"] <= budget_bytes()      # 4c5: + Awards; 5b: + the odds chart; MV1: + Money; 12-08: + the finish card
+    assert rep["league_parts"]["parts"] == 12 + len(seasons) and rep["served_bytes"] <= budget_bytes()      # 4c5: + Awards; 5b: + the odds chart; MV1: + Money; 12-08: + the finish card; HL1: + the Playoffs and Cup odds charts
     assert hub_publish.scan_dir(out, TERMS)["hits"] == {}
     inner = v2pub.open_inner(PASS, json.loads(re.search(r'id="hub-bundle">(.*?)</script>',
                                                         (out / "index.html").read_text(encoding="utf-8"), re.S).group(1)))
@@ -658,5 +658,5 @@ def test_real_league_in_every_segment_and_chip_the_preview_and_publish(tmp_path)
                       iterations=1000, terms=terms)
     assert rep["served_bytes"] <= budget_bytes()
     n_seasons = sum(1 for k in rep["league_parts"]["bytes"] if ":" in k)       # 5d1 s.8: each past season's part
-    assert rep["league_parts"]["parts"] == 10 + n_seasons and rep["league_parts"]["largest"] <= 60_000         # 5b: + the odds chart; MV1: + Money; 12-08: + the finish card
+    assert rep["league_parts"]["parts"] == 12 + n_seasons and rep["league_parts"]["largest"] <= 60_000         # 5b: + the odds chart; MV1: + Money; 12-08: + the finish card; HL1: + the Playoffs and Cup odds charts
     assert hub_publish.scan_dir(out, terms)["hits"] == {}

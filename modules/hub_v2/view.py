@@ -141,7 +141,8 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
     r1 = c["r1"]
     power = power or {}
     sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
-              "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": (power.get(m) or {}).get("record", "")}
+              "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": (power.get(m) or {}).get("record", ""),
+              "vsp": (c.get("vsp") or {}).get(s)}                          # HL1: the week's final vs proj
              for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
     return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}", "mgrs": f"{a}|{b}",
             "close_bar": r1["close_bar"], "close_cap": r1["close_cap"], "tiles": r1["tiles"],
@@ -434,13 +435,14 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                      "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i],
                      "meta": rows[i]["meta"] + (" \u00b7 IL slot" if rows[i]["in_il"] else ""),
                      "out": n > n_keep, "cut": n == n_keep} for n, i in enumerate(orders["keep"], 1)]
+        from .market import part_marker, part_segs
         mweeks = {w["key"]: w for w in payload["moves"]["weeks"]}
         moves = []
         for ref in tv["moves"]:
             w = mweeks[ref["w"]]
             it = w["items"][ref["j"]]
             moves.append({"week": w["label"], "when": hub_words(f"{it['day']} {it['date']}"), "time": it["time"],
-                          "who": it["who"], "parts": it["parts"], "state": it["state"],
+                          "who": it["who"], "parts": [dict(p, marker=part_marker(p), segs=part_segs(p)) for p in it["parts"]], "state": it["state"],
                           "note": hub_words(it["note"] or "")})
         kpi = tv["kpi"]
         team_pages.append({
@@ -859,7 +861,7 @@ def title_chart(c: dict, teams: dict, order: list) -> dict:
         [(X0 + (X1 - X0) * t["x"], t["w"]) for t in c["ticks"] if X0 + (X1 - X0) * t["x"] <= X1 - 16])]
     out = {"vb": f"0 0 {W} {H}", "aria": c["aria"], "grid": grid, "labels": ylab + xlab, "lines": [],
            "events": [], "ends": [], "hits": [], "empty": c["empty"], "dot": None,
-           "readout0": {"head": "Tap a point for its run.", "body": ""}}
+           "readout0": {"head": "Tap a point for its run.", "body": c.get("begins") or ""}}
     if not pts:
         return out
     for m in order:
@@ -1044,8 +1046,15 @@ def league(payload: dict, teams: dict, mode: str, archive_href: str) -> dict:
     for i in lg["archive"]["issues"]:
         attr = ("data-issue", i["file"]) if mode == "publish" else ("data-href", archive_href + i["plain"])
         issues.append(dict(i, attr=attr))
+    # HL1: the odds chart's toggle, [{"key", "label", "geom"}], the title's chart first
+    from .league import RACES
+    if "races" not in lg:
+        raise ViewError("the payload's League tab predates HL1 (the odds chart's races): rebuild it "
+                        "(python scripts/build_hub_state.py)")
+    races = [{"key": k, "label": tab, "geom": title_chart(lg["chart"] if k == "title" else lg["races"][k], teams, order)}
+             for k, tab, _w in RACES]
     return {"segs": lg["segs"], "standings": st, "chart": title_chart(lg["chart"], teams, order),
-            "chart_note": lg["chart"]["note"], "power": pw, "awards": aw,
+            "chart_note": lg["chart"]["note"], "races": races, "power": pw, "awards": aw,
             "money": money(lg.get("money"), teams),
             "archive": dict(lg["archive"], issues=issues), "chips": lg["chips"], "history": None, "parts": None}
 

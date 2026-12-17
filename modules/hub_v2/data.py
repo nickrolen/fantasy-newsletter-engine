@@ -33,6 +33,7 @@ page never prints them.
                     "win": {...}, "flow": {...}, "starts": {...}, "missing": [...],
                     "lines": {...}, "day", "wlab": {"a", "b"},
                     "vsp": {"a", "b": vs_proj.pill} or None}]   this week's, in the payload's card order
+                                                                (HL1: last.cards and box.past's cards carry it too)
                                 (MC1: the card's day line, the small win labels, vs proj)
       "vsp_error": None or the reason every vs proj pill is left out (MC1, vsp_soft)
       "issue": {"text", "file", "week"} or None
@@ -725,7 +726,7 @@ def home_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
             s = player_slug(n)
             k = s if s in reg else None
         return k
-    c = dict(ctx, card_of=card_of, swing_raw=raw)
+    c = dict(ctx, card_of=card_of, swing_raw=raw, base=base)        # base: HL1, the ledger's carried claims
     out = {}
     for k, fn, label in (("nightly", home.nightly, "LAST NIGHT \u00b7 TONIGHT"), ("window", home.window, "MOVES WINDOW"),
                          ("flags", home.flags, "FLAGS")):
@@ -990,7 +991,7 @@ PLAYERS_SCHEMA = 1
 # attach_players for the page's builder. Each one grows through the season:
 # the awards' races (about 1 KB a week), the title-odds chart (one point per
 # pricing run) and Market's moves (one row per move). (v2 sub-block, key).
-SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("market", "moves"),
+SIDE_KEYS = (("league", "awards"), ("league", "chart"), ("league", "races"), ("market", "moves"),
              ("sched", "teams"),                 # 5d2: Team > Schedule's per-team weeks (~30 KB a team)
              ("market", "ranges"),               # 5d2: Market's range tables (~50 KB)
              ("league", "managers"),             # MC2: the manager cards (~25 KB a manager)
@@ -1787,7 +1788,7 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
         values = dict(zip(I.blob["cats"]["order"], I.blob["cats"]["values"]))
         today = ctx["today"].isoformat()
         this_ids = {(mu["a"], mu["b"]): mu["id"] for mu in v2.get("matchups") or []}
-        views, weeks, this_raw = {}, [], {}
+        views, weeks, this_raw, pills, untipped = {}, [], {}, {}, []
         for w in range(1, week + 1):
             e = week_entry(data, w)
             for i, x in enumerate(bxs.week_views(I, w)):
@@ -1798,16 +1799,24 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
                                       "matchup pages")
                     mid = this_ids[(x["a"], x["b"])]
                     this_raw[mid] = x
+                elif x["week"] is not None:              # HL1: a finished week's card has the pill too
+                    pills[(w, x["a"], x["b"])] = week_pills(x)
                 views[mid] = bp.matchup_parts(x, mid, team_of=team_of, card_of=key_of.get, values=values,
                                               today=today if w == week else None)
             weeks.append({"week": str(w), "label": week_title(e), "state": "this week" if w == week else "final"})
+            if not I.week_proj(w)["tip"]:
+                untipped.append(w)
         weeks.reverse()
+        for c in ((v2.get("last") or {}).get("cards") or []):
+            c["vsp"] = pills.get((week - 1, c["a"], c["b"]))
         mono = monograms(team_of)
         past = {}
         for w in range(1, week - 1):
             cards, _raw, e = final_cards(base, data, w, team_of, mono, ctx["tz"])
+            for c in cards:
+                c["vsp"] = pills.get((w, c["a"], c["b"]))
             past[str(w)] = {"title": week_title(e), "cards": cards}
-        v2["box"] = {"error": None, "week": str(week), "grade_rule": bp.grade_rule(I.cfg),
+        v2["box"] = {"error": None, "week": str(week), "grade_rule": bp.grade_rule(I.cfg, untipped),
                      "dist": bp.distribution({0: list(views.values())}), "views": views, "past": past,
                      "weeks": weeks, "seconds": round(_time.perf_counter() - t0, 1)}
     except Exception as e:                       # noqa: BLE001 -- the box score fails softly
@@ -1822,22 +1831,26 @@ def box_soft(base, payload: dict, ctx: dict, echo=print) -> dict:
     return v2
 
 
-def vsp_soft(base, v2: dict, raw: dict, ctx: dict, echo=print, projection=None) -> None:
-    """MC1: each of this week's matchups' "vsp" {"a", "b"}: vs proj's pill
-    strings (modules/vs_proj, the one definition) over the box score's own
-    week view (raw: {matchup id: box_score.week_views' entry}). None for a
-    matchup with no banked day yet (no pill before the week starts). Soft on
-    its own: no PLAYERLIST from before the week's first tip (or any failure)
-    leaves every pill out and v2["vsp_error"] names it (soft_notes). A
-    starter with no first-tip projection is left out and named in the tap
-    text (vs_proj.team's left_out). projection: tests' stand-in for
-    vs_proj.tip_projection's."""
+def week_pills(x: dict) -> Optional[dict]:
+    """{"a", "b"}: vs proj's pill strings (modules/vs_proj, the one definition)
+    for one matchup's week view (box_score.week_views' entry): the sums the Box
+    score itself prints (box_score.view's "vsp"; HL1). None when the week has
+    no first-tip projections on file (the Box score says which weeks)."""
     from .. import vs_proj as vp
+    v = x["week"]
+    return {s: vp.pill(v["teams"][x[s]]["vsp"], x[s]) for s in ("a", "b")} if v["proj_tip"] else None
+
+
+def vsp_soft(base, v2: dict, raw: dict, ctx: dict, echo=print) -> None:
+    """MC1: each of this week's matchups' "vsp" {"a", "b"} (week_pills) over
+    the box score's own week view (raw: {matchup id: box_score.week_views'
+    entry}). None for a matchup with no banked day yet (no pill before the week
+    starts). Soft on its own: no PLAYERLIST from before the week's first tip
+    (or any failure) leaves every pill out and v2["vsp_error"] names it
+    (soft_notes). A starter with no first-tip projection is left out and named
+    in the tap text (vs_proj.team's left_out)."""
     v2["vsp_error"] = None
     try:
-        if projection is None:
-            projection, _src = vp.tip_projection(base, ctx["data"], int(ctx["week"]))
-        team_of = ctx["team_of"]
         for mu in v2.get("matchups") or []:
             x = raw.get(mu["id"])
             if x is None:
@@ -1845,8 +1858,9 @@ def vsp_soft(base, v2: dict, raw: dict, ctx: dict, echo=print, projection=None) 
             if x["week"] is None:
                 mu["vsp"] = None
                 continue
-            mu["vsp"] = {s: vp.pill(vp.team(x["week"]["teams"][mu[s]], projection), mu[s])
-                         for s in ("a", "b")}
+            mu["vsp"] = week_pills(x)
+            if mu["vsp"] is None:
+                raise V2Error(x["week"]["proj_why"])
     except Exception as e:                       # noqa: BLE001 -- the pill fails softly
         err = f"{type(e).__name__}: {e}".splitlines()[0][:400]
         v2["vsp_error"] = err

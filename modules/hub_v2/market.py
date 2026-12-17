@@ -321,9 +321,35 @@ def _season_date(md: str, first: date) -> date:
 
 
 def _minutes(t: str) -> int:
+    if not t:
+        return -1                                                 # HL1: an IL step has a day, no time
     hm, ap = t.split(" ")
     h, mi = (int(x) for x in hm.split(":"))
     return (h % 12 + (12 if ap.upper() == "PM" else 0)) * 60 + mi
+
+
+ARROW = "\u2192"
+
+
+def part_segs(p: dict) -> list:
+    """One move part's pieces as the hub prints them (Market > Moves and Team >
+    Moves): its dates in the hub's form; an IL step in the hub's words (HL1:
+    "X \u2192 IL", "X IL \u2192 active"; the feed's own, chat entries included,
+    are "X to IL" and "X off IL")."""
+    segs = [dict(s, t=hub_words(s["t"])) for s in p.get("segs") or [{"t": p["text"]}]]
+    if p["kind"] == "il":
+        t = segs[-1]["t"]
+        for old, new in ((" to IL", f" {ARROW} IL"), (" off IL", f" IL {ARROW} active")):
+            if t.endswith(old):
+                segs[-1]["t"] = t[:-len(old)] + new
+                return segs
+        raise MarketError(f"an IL step in words Moves cannot read: {p['text']!r}")
+    return segs
+
+
+def part_marker(p: dict) -> str:
+    """The mark before a move part's words; an IL step's words say IL themselves."""
+    return "" if p["kind"] == "il" else p["marker"]
 
 
 def moves(mv: dict, managers: list, first: date) -> dict:
@@ -351,9 +377,7 @@ def moves(mv: dict, managers: list, first: date) -> dict:
             d = _season_date(it["date"], first)
             items.append({"_k": (d, _minutes(it["time"])), "ms": ms, "when": day_text(d),
                           "time": it["time"], "week": w["label"], "wk": str(w["key"]), "marker": marker, "mkind": mk, "head": head,
-                          "parts": [{"marker": p["marker"], "kind": p["kind"], "segs": [dict(s, t=hub_words(s["t"]))
-                                                                                         for s in p.get("segs") or [{"t": p["text"]}]]}
-                                    for p in it["parts"]],
+                          "parts": [{"marker": part_marker(p), "kind": p["kind"], "segs": part_segs(p)} for p in it["parts"]],
                           "note": hub_words(it.get("note") or ""), "state": it.get("state") or ""})
     items.sort(key=lambda x: x["_k"], reverse=True)               # stable: the feed's own order breaks ties
     for x in items:

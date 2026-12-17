@@ -163,28 +163,34 @@ def test_tip_projection_reads_the_first_tip_playerlist_through_the_one_resolver(
 
 def test_no_first_tip_playerlist_leaves_every_pill_out_softly(week9, monkeypatch):
     from modules import closing_line
+    import dataclasses
     I, xs = week9
 
     def refuse(base, data, week):
         raise closing_line.ClosingRefused("data/PLAYERLIST.xlsx was fetched after Monday's first tip, and there "
                                           "is no pre-tip copy")
     monkeypatch.setattr(vp, "tip_projection", refuse)
+    J = dataclasses.replace(I, week_projection=vp.week_projections(None, None, I.projection), _weeks={})
+    tipped, xs = xs, bx.week_views(J, 9)                  # HL1: the Box score goes on, on the baseline
+    assert all(x["week"]["teams"][x["a"]]["vsp"]["starts"] for x in xs)
     v2 = {"matchups": [{"id": f"w9-{i}", "a": x["a"], "b": x["b"], "vsp": None} for i, x in enumerate(xs)]}
     raw = {f"w9-{i}": x for i, x in enumerate(xs)}
     said = []
-    v2data.vsp_soft(None, v2, raw, {"team_of": BF.TEAMS, "week": 9, "data": None}, echo=said.append)
+    v2data.vsp_soft(None, v2, raw, {"team_of": BF.TEAMS, "week": 9}, echo=said.append)
     assert all(mu["vsp"] is None for mu in v2["matchups"])
-    assert v2["vsp_error"].startswith("ClosingRefused: data/PLAYERLIST.xlsx")
+    assert v2["vsp_error"].startswith("V2Error: ClosingRefused: data/PLAYERLIST.xlsx")
     assert said and said[0].startswith("VS PROJ FAILED")
     notes = v2data.soft_notes({"v2": v2})
-    assert any(n.startswith("The matchup cards' vs proj couldn't update: ClosingRefused") for n in notes)
+    assert any(n.startswith("The matchup cards' vs proj couldn't update: V2Error: ClosingRefused") for n in notes)
     # with the projections, every matchup gets both pills; before the week's first night, none
-    v2data.vsp_soft(None, v2, raw, {"team_of": BF.TEAMS, "week": 9}, projection=I.projection)
+    xs = tipped
+    raw = {f"w9-{i}": x for i, x in enumerate(xs)}
+    v2data.vsp_soft(None, v2, raw, {"team_of": BF.TEAMS, "week": 9})
     assert v2["vsp_error"] is None and all(set(mu["vsp"]) == {"a", "b"} for mu in v2["matchups"])
     assert v2["matchups"][0]["vsp"]["a"] == vp.pill(vp.team(xs[0]["week"]["teams"][xs[0]["a"]], I.projection),
                                                     xs[0]["a"])       # R4: the manager, not his team
     before = {k: dict(x, week=None) for k, x in raw.items()}
-    v2data.vsp_soft(None, v2, before, {"team_of": BF.TEAMS, "week": 9}, projection=I.projection)
+    v2data.vsp_soft(None, v2, before, {"team_of": BF.TEAMS, "week": 9})
     assert v2["vsp_error"] is None and all(mu["vsp"] is None for mu in v2["matchups"])
 
 
@@ -260,7 +266,7 @@ def test_the_scoreboard(syn):
         assert '<a class="v2-mc-link" href="#/matchups/' in c and "Details &rsaquo;" in c
     css = page.LAYOUT_CSS
     assert re.search(r"\.v2-mc-score\{[^}]*color:var\(--team\)", css)
-    assert re.search(r"\.v2-mc-score\{[^}]*font-size:var\(--type-display-xl-size\)", css)
+    assert re.search(r"\.v2-mc-score\{[^}]*font-size:var\(--type-display-hero-size\)", css)      # HL1: one size up
     assert re.search(r"\.v2-mc-vs\{[^}]*font-family:var\(--font-sans\)[^}]*font-weight:800[^}]*letter-spacing", css)
     assert re.search(r"\.v2-mc-wlab\{[^}]*font-size:var\(--type-meta-size\)", css)
     assert re.search(r"\.v2-mc-day\{[^}]*color:var\(--ink-3\)", css)
@@ -370,8 +376,12 @@ def test_vs_proj_is_computed_once_and_from_the_closing_lines_input():
     root = Path(__file__).resolve().parents[1]
     src = (root / "modules" / "vs_proj.py").read_text(encoding="utf-8")
     assert "closing_line.playerlist_at_tip(" in src and "get_player_projection" in src
-    d = inspect.getsource(v2data.vsp_soft)
-    assert "vp.pill(vp.team(x[\"week\"][\"teams\"]" in d and "vp.tip_projection(base, ctx[\"data\"]" in d
+    # HL1: one sum for the card and the Box score: box_score.view makes it, week_pills prints it
+    d = inspect.getsource(v2data.week_pills)
+    assert "vp.pill(v[\"teams\"][x[s]][\"vsp\"]" in d and "week_pills(x)" in inspect.getsource(v2data.vsp_soft)
+    assert "vs_proj.team({\"players\": players}, pj[\"of\"])" in inspect.getsource(bx.view)
+    assert "vs_proj.week_projections(root, S.data, projection)" in inspect.getsource(bx.inputs)
+    assert "tip_projection(base, data, w)" in inspect.getsource(vp.week_projections)
     assert "vsp_soft(base, v2, this_raw, ctx" in inspect.getsource(v2data.box_soft)
     hs = (root / "modules" / "hub_state.py").read_text(encoding="utf-8")
     assert 'v2data.box_soft(base, payload, {"data": data, "week": week' in hs

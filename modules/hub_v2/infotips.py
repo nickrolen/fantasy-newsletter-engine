@@ -12,7 +12,8 @@ TIPS = {
                    "The chance this team finishes first in the regular season (weeks 1\u201315), from the "
                    "engine's simulation of every game left. The change is since the run before. Order: winning "
                    "percentage (a T counts half), then head-to-head, then points. A T ends a streak. Markers: a "
-                   "week's results, a closing line, a trade."),                    # HC1 L1, L3
+                   "week's results, a closing line, a trade. On the chart, Playoffs is the chance of winning the "
+                   "bracket (weeks 16\u201321) and Cup the chance of winning the Cup (weeks 22\u201323)."),                    # HC1 L1, L3
     "win": ("Win %",
             "The chance this team wins this week's matchup, from the engine's simulation of the games left. "
             "It moves with each day's results, injury tags and lineup changes."),
@@ -108,8 +109,11 @@ TIPS = {
                   "title, \u2013 no playoffs that season. Dashed: standings and brackets only. Outlined: this "
                   "season, so far."),
     # R4 (rule A.6): the captions that stood under Matchups' finished weeks
-    "last_week": ("Last week", "How last week ended, and how Monday's closing line did."),
-    "past_week": ("Final scores", "How the week ended, and how its closing line did."),
+    "last_week": ("Last week", "How last week ended, and how Monday's closing line did. vs proj: points from the games "
+                               "a team's starters played, minus their projections at the start of the week."),
+    "past_week": ("Final scores", "How the week ended, and how its closing line did. vs proj, where it shows: points "
+                                  "from the games a team's starters played, minus their projections at the start of "
+                                  "the week."),
     # HC1 (12-01, Nick's approval of the inventory, row M1): the Games grid's standing note, moved
     "games_grid": ("Games grid",
                    "Starts: games that fit a starting lineup, for players who will play. Shaded within each week, "
@@ -861,7 +865,8 @@ COLUMNS = {
         "fpts": ("FPTS", "Fantasy points in those games. The Starters' FPTS add up to the team's score."),
         "gr": ("GR", "His grade: his points against his projection over the games he started (the rule is in "
                      "the Box's i). On the bench: blunder or overflow instead."),
-        "pm": ("+/\u2212", "His points minus his projection over the games he started."),
+        "pm": ("+/\u2212", "His points minus his projection over the games he started. The total is the team's vs "
+                          "proj, as on the matchup card."),
         "g": ("G", "Games in that section: starts, or games on the bench."),
         "min": ("MIN", "Minutes played in those games."),
         "pts": ("PTS", "Points scored."),

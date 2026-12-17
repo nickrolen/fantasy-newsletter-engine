@@ -83,6 +83,16 @@ def _flow(a, b):
 _SYNTH = {}
 
 
+def _il_step(m: str, player: str, to: str, day) -> dict:
+    """HL1: one IL step in the moves feed, by the engine's own path
+    (hub_moves.il_item, hub_cards' name cut)."""
+    from modules import hub_cards, hub_moves
+    it = {k: v for k, v in hub_moves.il_item({"day": day, "manager": m, "player": player, "to": to}).items() if k != "_ts"}
+    for x in it["parts"]:
+        x["segs"] = hub_cards.segments(x["text"], [(n, n.lower().replace(" ", "-")) for n in hub_cards.part_names(x)])
+    return it
+
+
 def synth_payload() -> dict:
     """The 4b synthetic payload, plus (4c1) its Players block by the real engine
     path, plus (4c2) the roster table's Detailed columns by the real engine path
@@ -202,7 +212,8 @@ def _synth_payload_4b() -> dict:
                        "keep_w": [p["keep"] for p in ps]},
             "schedule": {"rows": [{"i": j, "cells": [{"n": "2", "b": 2}, {"n": "4", "b": 4}, {"n": "3", "b": 3}]}
                                   for j in range(len(ps))]},
-            "moves": [{"w": "9", "j": 0}] if m == "Marcus" else []}
+            "moves": [{"w": "9", "j": 0}, {"w": "9", "j": 1}] if m == "Marcus" else
+                     [{"w": "8", "j": 0}, {"w": "8", "j": 1}] if m == "Tyler" else []}
     mus = []
     for i, c in enumerate(cards):
         a, b = c["a"]["manager"], c["b"]["manager"]
@@ -259,14 +270,16 @@ def _synth_payload_4b() -> dict:
                              "items": [{"day": "Tue", "date": "11/24", "time": "9:00 AM", "who": "Tyler",
                                         "what": "added Tyler Guard", "note": "", "state": "Applied", "kind": "add",
                                         "parts": [{"kind": "add", "marker": "+", "text": "added Tyler Guard",
-                                                   "segs": [{"t": "added "}, {"t": "Tyler Guard"}]}]}]},
+                                                   "segs": [{"t": "added "}, {"t": "Tyler Guard"}]}]},
+                                       _il_step("Tyler", "Tyler Bench", "active", date(2026, 11, 23))]},
                             {"key": "9", "label": "Week 9 \u00b7 Nov 30\u2013Dec 6", "used_note": "Adds used.",
                              "used": [{"manager": m, "text": f"{m} {1 if m == 'Marcus' else 0} of 3", "over": False}
                                       for m in MGRS],
                              "items": [{"day": "Mon", "date": "11/30", "time": "6:11 AM", "who": "Marcus",
                                         "what": "added Free Guy", "note": "", "state": "Applied", "kind": "add",
                                         "parts": [{"kind": "add", "marker": "+", "text": "added Free Guy",
-                                                   "segs": [{"t": "added "}, {"t": "Free Guy", "card": "free-guy"}]}]}]}],
+                                                   "segs": [{"t": "added "}, {"t": "Free Guy", "card": "free-guy"}]}]},
+                                       _il_step("Marcus", "Marcus Hurt", "il", date(2026, 11, 30))]}],
                   "default": "9", "empty": "", "note": ""},
         # V5: every team's status (nobody set one here: tests/test_v5_team_status.py sets them)
         "team_status": {"teams": {m: {"status": "balanced", "label": "Balanced (not set)", "set": False, "since": None,
@@ -465,7 +478,8 @@ def dyn_route(href: str) -> str:
         return "player"
     if parts[0] == "manager" and len(parts) > 2:          # MC2: #/manager/<name>/<tab> is his card's screen
         return "/".join(parts[:2])
-    if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front", "schedule"):   # TS2's Stats tab,
+    if parts[0] == "teams" and len(parts) > 2 and parts[2] in ("stats", "front", "schedule", "roster", "keepers",
+                                                                 "moves"):   # R2a: the page's own tabs; TS2's Stats tab,
         # FO1's Front office, PF1's Schedule on a day (Team > Roster's positional-fit line)
         return "/".join(parts[:2])
     if parts[0] == "matchups" and len(parts) > 1 and parts[1] == "week":  # BX1: the week picker
@@ -675,7 +689,7 @@ def test_the_publish_mode_file_holds_only_ciphertext_and_round_trips(tmp_path):
     assert len(fonts) == 5 and "fonts/OFL.txt" in fonts
     rep["files"] = [f for f in rep["files"] if not f.startswith("fonts/")]
     assert rep["files"][0] == "index.html" and len(rep["files"]) == (
-        9 + 1 + 1 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money
+        9 + 1 + 1 + 2 + n_screens + len(rep["market_parts"]) + len(rep["picture_parts"]) + n_seasons   # MV1: + Money; HL1: + the Playoffs and Cup odds charts
         + ("finish" in rep["league_parts"]["bytes"])                    # 12-08: the finish card under the chart
         + len(rep["players_parts"]) + len(rep["market_range_parts"])    # 5d2: Players groups, Market ranges
         + len(rep["advice_team_parts"])                                 # AR1: each team's Advice page

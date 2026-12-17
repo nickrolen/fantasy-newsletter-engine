@@ -88,7 +88,7 @@ def test_the_title_chart_is_the_stakes_runs_leverage_and_win_chance(syn):
             pts = 100 * src[w]["lev"]
             assert x["val"] == (f"{pts:.0f}" if pts >= 1 else f"{pts:.1f}")
             assert x["h"] == f"{100 * pts / top:.1f}%"
-            assert x["win"] == f"{100 * src[w]['win']:.0f}%"
+            assert x["win"] == f"{100 * src[w]['win']:.1f}%"      # Nick 12-16: one decimal
             assert x["opp"] == FF.opponents([w])[m][w]
             assert x["now"] == (w == FF.WEEK)
         big = [x["w"] for x in ch["weeks"] if x["big"]]
@@ -134,8 +134,8 @@ def test_the_races_are_the_odds_their_change_and_the_seed(syn):
         assert [r["label"] for r in _model(p, m)["races"]] == ["League Champion", "Playoff Champion", "Cup Champion"]
         o = inp["odds"][m]
         for k in ("title", "playoff", "cup"):                                 # R2a (rule A.1): R1's formatters
-            assert rs[k]["value"] == v2data.pct0(o[k])
-            assert rs[k]["delta"] == (v2data.pct_move(o["change"][k])[0] if o["change"][k] is not None else "—")
+            assert rs[k]["value"] == v2data.chance1(o[k])                 # Nick 12-16: one decimal
+            assert rs[k]["delta"] == (v2data.pct_move1(o["change"][k])[0] if o["change"][k] is not None else "—")
             assert rs[k]["spark"] is not None
         assert rs["cup"]["sub"] == f"{inp['seeds'][m]} now"
         for k in ("title", "playoff", "cup"):                                 # FO2: "▲ 1 this week"
