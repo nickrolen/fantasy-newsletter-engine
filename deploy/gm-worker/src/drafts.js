@@ -41,6 +41,13 @@
 //   THE SUMMARY   {"card": "summary"}: the engine's words for the line (checkSummary), one row of kind "injury" and
 //                 subject "summary", so it needs no route and each night's replaces the last. It is never a card: the
 //                 page (public/drafts.js fileLineView) counts the open cards into it; nothing saves or cancels it.
+//
+// IS1 (claude/HANDOFF_IS1_INJURY_LEDGER_MINUTES_REST_2026-12-17.md; Nick 12-17): REST PATTERNS THAT END AND MINUTES LIMITS.
+//   Four flag cards that are no flag on the hub's line (the engine's modules/flag_cards QUESTIONS): "rest-term" (does his
+//   rest pattern last?), "rest-end" (he's cleared, or played both nights: "End his rest pattern"), "rest-keep" (a permanent
+//   one he played through) and "limit-check" ("Is his limit lifted?", subject "minutes": it never supersedes an injury
+//   card). A draft's line, and a choice, may be "Minutes: X 17 for 3 games" / "Minutes remove: X"; a limit may also end an
+//   injury line ("Injury remove: X, minutes 17 for 3 games"): one tap, both entries.
 
 export const DRAFT_MAX_DAYS = 7;               // a card waits at most this long, whatever the push says
 export const DRAFT_LIST_DAYS = 2;              // a settled card stays on his page this long
@@ -49,11 +56,12 @@ export const DRAFTS_BYTES = 200_000;           // a POST /injury_drafts body
 export const DRAFTS_MAX = 40;                  // drafts a push (ID2: the flag cards ride it too)
 export const RENEW_MAX = 60;                   // ID2: open flag cards renewed, cards closed, a push
 export const KEEP_PREFIX = "Keep as is: ";     // ID2: a Keep receipt's text (= modules/flag_cards.KEEP_PREFIX; a test pins it)
-export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs", "entry-check"];   // AF3: entry-check
+export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs", "entry-check",   // AF3: entry-check
+  "rest-term", "rest-end", "rest-keep", "limit-check"];                                                // IS1
 export const SUMMARY_PLAYER = "Injury file";   // AF3: the summary row's "player" (it supersedes by player and subject)
 export const RED_MAX = 12;                     // AF3: parts in red a summary
 export const CHOICES_MAX = 4;
-const CHOICE_RE = /^(Injury|Injury remove|Rest|Rest remove): \S/;
+const CHOICE_RE = /^(Injury|Injury remove|Rest|Rest remove|Minutes|Minutes remove): \S/;
 export const DRAFTS_PROMPT = 8;                // open drafts named in his prompt
 
 export class DraftRefused extends Error {}
@@ -100,7 +108,7 @@ export function checkFlagCard(d) {
   const flagKey = str(d.flag_key, 12, "flag key", { nullable: false });
   if (!KEY_RE.test(key) || !KEY_RE.test(flagKey)) throw new DraftRefused("a card's key is malformed");
   if (!FLAG_KINDS.includes(d.flag_kind)) throw new DraftRefused("a card's flag kind is malformed");
-  if (!["injury", "rest"].includes(d.subject)) throw new DraftRefused("a card's subject is malformed");
+  if (!["injury", "rest", "minutes"].includes(d.subject)) throw new DraftRefused("a card's subject is malformed");
   if (!["rostered", "free agent", "not rostered"].includes(d.scope)) throw new DraftRefused("a card's scope is malformed");
   const cs = Array.isArray(d.choices) ? d.choices : null;
   if (!cs || cs.length > CHOICES_MAX) throw new DraftRefused("a card's choices are malformed");
@@ -111,7 +119,7 @@ export function checkFlagCard(d) {
     const label = str(c.label, 80, "choice label", { nullable: false });
     if (c.keep === true) { keeps++; return { label, keep: true }; }
     const line = str(c.line, 256, "choice line", { nullable: false });
-    if (!CHOICE_RE.test(line)) throw new DraftRefused("a card's choice isn't an injury or rest entry");
+    if (!CHOICE_RE.test(line)) throw new DraftRefused("a card's choice isn't an injury, rest or minutes entry");
     return { label, line };
   });
   if (keeps > 1) throw new DraftRefused("a card has more than one Keep");
@@ -150,7 +158,7 @@ export function checkDraft(d) {
   const key = str(d.key, 12, "key", { nullable: false });
   if (!KEY_RE.test(key)) throw new DraftRefused("a draft's key is malformed");
   const line = str(d.line, 256, "line");
-  if (line !== null && !/^Injury( remove)?: \S/.test(line)) throw new DraftRefused("a draft's line isn't an injury entry");
+  if (line !== null && !/^(Injury( remove)?|Minutes): \S/.test(line)) throw new DraftRefused("a draft's line isn't an injury entry");
   const saveable = d.saveable === true;
   if (saveable !== (line !== null)) throw new DraftRefused("a draft is saveable exactly when it has a line");
   const whyNot = str(d.why_not, 400, "reason it can't be saved");
@@ -247,7 +255,7 @@ export function draftsText(rows) {
   const file = sum ? `\nThe injury file, at the last nightly check: ${sum.red?.length ? [`${sum.head}, ${sum.tail}.`, ...sum.red].join(" ") : `${sum.clear}${open.length ? ", once the cards above are settled" : ""}.`}` : "";
   const head = "Cards waiting for him (the league's nightly run makes them: drafted injury entries from the news, and a "
     + "card for every open flag on the hub's Home line -- a passed return date, a rest pattern, a rest entry to review "
-    + "-- each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
+    + "-- and for a rest pattern that may be over or a minutes limit to check, each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
     + "checks as a phone entry; you can't save or change them -- talk about them, quote their sources, and say which "
     + "choice you'd take and why):";
   if (!open.length) return `${head} none waiting.${file}`;

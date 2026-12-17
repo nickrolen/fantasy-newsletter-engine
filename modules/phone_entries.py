@@ -19,10 +19,21 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
   Rest: <player> 1 in N [review MM/DD]       each game he sits with         or absence_rest_entry.
                                              probability 1/N (N >= 2)       review_after_days)
   Rest remove: <player>                      remove his rest entry        (remove-rest)
+  Rest: <player> b2b permanent | temporary   the same, saying whether it   (rest; IS1: a temporary
+        [review MM/DD]                       lasts (also after 1 in N)      one is re-checked)
+  Rest: <player> permanent | temporary       says it of the entry he has   (overrides.py rest-term)
   Rest: <player> no entry                    the rest flag answered: no   (overrides.py no-entry;
                                              rest entry; it stays away      HF1)
                                              until he sits another second
                                              night (rest_patterns)
+
+  Minutes: <player> 17 [for N games]         he is back on a minutes       (overrides.py minutes;
+  Minutes: <player> 17 until MM/DD           limit (IS1): 17 a game, or     modules/minutes_limits)
+  Minutes: <player> limited [...]            no number given
+  Minutes remove: <player>                   the limit is lifted          (remove-minutes)
+  ..., minutes 17 [for N games | until MM/DD]
+  ..., minutes limited [...]                 the same, at the end of an injury entry with a return date
+                                             or of "Injury remove:": both in one entry
 
   <Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]
   <Manager> move: +<add> to IL               a stash: the add straight into an open
@@ -90,7 +101,12 @@ FORMS = (
     "Rest: <player> b2b  (optional: review MM/DD)",
     "Rest: <player> 1 in N  (N 2 or more; optional: review MM/DD)",
     "Rest remove: <player>",
+    "Rest: <player> b2b temporary  (or permanent; also after 1 in N; a temporary one is re-checked)",
+    "Rest: <player> temporary  (or permanent: for the rest entry he has)",
     "Rest: <player> no entry  (a rest flag answered: no rest entry)",
+    "Minutes: <player> 17 for 3 games  (or: until MM/DD; or limited, with no number)",
+    "Minutes remove: <player>",
+    "Injury: <player> back MM/DD, minutes 17 for 3 games  (the limit at the end of an entry with a date, or a removal)",
     "<Manager> move: +<add> -<drop> IL+<player> IL-<player>  (any of the four, at least one)",
     "<Manager> move: +<add> to IL  (a stash: no drop, into an open IL slot; nothing else in the entry)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
@@ -119,7 +135,16 @@ RE_INJURY_ANY = re.compile(r"^\s*injury\b", re.I)
 # IA2: rest entries
 RE_REST_REMOVE = re.compile(r"^\s*rest\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
 RE_REST = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?:(?P<b2b>b2b)|1\s+in\s+(?P<n>\d+))"
+                     r"(?:\s+(?P<term>permanent|temporary))?"
                      r"(?:\s+review\s+(?P<rm>\d{1,2})/(?P<rd>\d{1,2}))?\s*$", re.I)
+RE_REST_TERM = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?P<term>permanent|temporary)\s*$", re.I)      # IS1
+# IS1: a minutes limit, on its own or at the end of an injury entry
+_LIMIT = (r"(?:(?P<lim>\d{1,2})|limited)(?:\s+for\s+(?P<lg>\d{1,2})\s+games?|\s+until\s+(?P<lm>\d{1,2})/(?P<ld>\d{1,2}))?")
+RE_MINUTES = re.compile(r"^\s*minutes\s*:\s*(?P<name>[^,]*?\S)\s+" + _LIMIT + r"\s*$", re.I)
+RE_MINUTES_REMOVE = re.compile(r"^\s*minutes\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
+RE_MINUTES_ANY = re.compile(r"^\s*minutes\b", re.I)
+RE_MINUTES_TAIL = re.compile(r"^(?P<head>.*\S)\s*,\s*minutes\s+" + _LIMIT + r"\s*$", re.I)
+LIMIT_FORMS = ("add", "set-return", "remove")             # the injury forms a limit may end
 RE_REST_NO = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+no\s+entry\s*$", re.I)     # HF1
 RE_REST_ANY = re.compile(r"^\s*rest\b", re.I)
 RE_BLOCK = re.compile(r"^\s*block\s*:\s*(?P<rest>\S.*?)\s*$", re.I)
@@ -157,6 +182,12 @@ def parse_title(title: str, managers=None) -> dict:
     if "\n" in title.strip():
         raise _refuse("One entry per issue, on one line.")
     t = title.strip()
+    m = RE_MINUTES_TAIL.match(t) if RE_INJURY_ANY.match(t) else None            # IS1
+    if m:
+        p = parse_title(m["head"], managers)
+        if p.get("form") not in LIMIT_FORMS or "limit" in p:
+            raise _refuse(f"{t!r}: a minutes limit ends an injury entry with a return date, or `Injury remove:`.")
+        return {**p, "limit": _limit(m, t)}
     m = RE_REMOVE_PLAYS.match(t)
     if m:
         return {"kind": "injury", "form": "remove-plays", "name": m["name"]}
@@ -187,6 +218,17 @@ def parse_title(title: str, managers=None) -> dict:
     m = RE_REST_NO.match(t)
     if m:
         return {"kind": "injury", "form": "rest-no-entry", "name": m["name"]}
+    m = RE_REST_TERM.match(t)
+    if m and RE_REST.match(t) is None:
+        return {"kind": "injury", "form": "rest-term", "name": m["name"], "term": m["term"].lower()}
+    m = RE_MINUTES_REMOVE.match(t)
+    if m:
+        return {"kind": "injury", "form": "minutes-remove", "name": m["name"]}
+    m = RE_MINUTES.match(t)
+    if m:
+        return {"kind": "injury", "form": "minutes", "name": m["name"], "limit": _limit(m, t)}
+    if RE_MINUTES_ANY.match(t):
+        raise _refuse(f"{t!r} starts like a minutes limit but matches none of its forms.")
     m = RE_REST.match(t)
     if m:
         if m["b2b"]:
@@ -198,7 +240,8 @@ def parse_title(title: str, managers=None) -> dict:
                               "(`Rest: <player> b2b` for every back-to-back's second night).")
             spec = {"kind": "one_in", "n": n}
         md = (int(m["rm"]), int(m["rd"])) if m["rm"] else None
-        return {"kind": "injury", "form": "rest", "name": m["name"], "spec": spec, "md": md}
+        return {"kind": "injury", "form": "rest", "name": m["name"], "spec": spec, "md": md,
+                **({"term": m["term"].lower()} if m["term"] else {})}
     if RE_REST_ANY.match(t):
         raise _refuse(f"{t!r} starts like a rest entry but matches none of its forms.")
     from . import gm_journal                             # G1: the GM agent's journal
@@ -232,6 +275,27 @@ def parse_title(title: str, managers=None) -> dict:
             raise _refuse(str(e)) from None
         return {"kind": "ledger", "text": t, "parsed": parsed}
     raise _refuse(f"{t!r} is not an entry.")
+
+
+def _limit(m, t: str) -> dict:
+    """IS1: the limit a matched title gives: {"limit": N or None, "games": N or None, "until": (M, D) or None}."""
+    from .minutes_limits import MAX_GAMES, MAX_LIMIT
+    n, g = (int(m[k]) if m[k] else None for k in ("lim", "lg"))
+    if n is not None and not 1 <= n <= MAX_LIMIT:
+        raise _refuse(f"{t!r}: a minutes limit is 1 to {MAX_LIMIT} minutes.")
+    if g is not None and not 1 <= g <= MAX_GAMES:
+        raise _refuse(f"{t!r}: a minutes limit lasts 1 to {MAX_GAMES} games.")
+    return {"limit": n, "games": g, "until": (int(m["lm"]), int(m["ld"])) if m["lm"] else None}
+
+
+def limit_text(x: dict) -> str:
+    """The grammar's words for a limit: "17 for 3 games", "limited until 12/20"."""
+    out = str(x["limit"]) if x.get("limit") else "limited"
+    if x.get("games"):
+        out += f" for {x['games']} game{'' if x['games'] == 1 else 's'}"
+    elif x.get("until"):
+        out += f" until {x['until'][0]:02d}/{x['until'][1]:02d}"
+    return out
 
 
 def parse_block(t: str, managers) -> dict:
@@ -314,6 +378,14 @@ def format_title(p: dict) -> str:
                                                 ("il_activate", "IL-")) for n in q[kind]]
         return f"{q['manager']} move: " + " ".join(parts)
     f = p["form"]
+    if f == "minutes":                                   # IS1
+        return f"Minutes: {p['name']} {limit_text(p['limit'])}"
+    if f == "minutes-remove":
+        return f"Minutes remove: {p['name']}"
+    if p.get("limit"):
+        return f"{format_title({k: v for k, v in p.items() if k != 'limit'})}, minutes {limit_text(p['limit'])}"
+    if f == "rest-term":
+        return f"Rest: {p['name']} {p['term']}"
     if f == "rest-remove":
         return f"Rest remove: {p['name']}"
     if f == "rest-no-entry":
@@ -322,7 +394,7 @@ def format_title(p: dict) -> str:
         s = p["spec"]
         what = "b2b" if s["kind"] == "b2b" else f"1 in {s['n']}"
         rv = f" review {p['md'][0]:02d}/{p['md'][1]:02d}" if p.get("md") else ""
-        return f"Rest: {p['name']} {what}{rv}"
+        return f"Rest: {p['name']} {what}{' ' + p['term'] if p.get('term') else ''}{rv}"
     if f == "remove-plays":
         return f"Injury remove: {p['name']} plays"
     if f == "plays":
@@ -425,6 +497,11 @@ def cause_of(action: str, player: str, after: Optional[dict]) -> str:
         return f"commissioner's call: {player} {rest_text(shape)}"
     if action == "rest-remove":
         return f"rest entry removed: {player}"
+    if action == "minutes":                              # IS1
+        from .minutes_limits import text
+        return f"{text(after['limit'])}: {player}"
+    if action == "minutes-remove":
+        return f"minutes limit lifted: {player}"
     if action == "rest-no-entry":
         return f"rest flag answered: {player}, no rest entry"
     raise ValueError(f"unknown action {action!r}")

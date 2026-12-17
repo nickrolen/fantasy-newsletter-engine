@@ -65,7 +65,7 @@ def entry(name, back):
 
 def rest(name, kind="b2b", review="2026-11-10"):
     return {"player_name": name, "nba_team": "AAA", "kind": kind, "review_on": review, "set_at": "2026-10-27T10:00:00",
-            "set_by": "issue #1"}
+            "set_by": "issue #1", "term": "permanent"}   # IS1 asks once about one that doesn't say
 
 
 RP_COBY = {"player": "Coby White", "kind": "return-passed", "return_date": "2026-11-09", "tag": "O", "title": "c"}
@@ -138,10 +138,13 @@ def test_every_open_flag_kind_has_a_card_with_the_flags_own_choices(tmp_path, wo
     t = got["Jayson Tatum"]
     assert lines(t) == ["Injury remove: Jayson Tatum", "KEEP"] and t["news"] is None
     assert t["note"].startswith("His entry affects nothing now (not on a roster).") and t["scope"] == "not rostered"
-    # the rest flag: the flag's three entries, exactly
+    # the rest flag: the flag's three entries; IS1: the pattern's say whether it lasts, in the same tap
     a = got["Alpha Player"]
-    assert lines(a) == [e for _lab, e in of.entries(REST_ALPHA)] == [
-        "Rest: Alpha Player b2b", "Rest: Alpha Player 1 in 4", "Rest: Alpha Player no entry"]
+    b2b, one_in, nope = [e for _lab, e in of.entries(REST_ALPHA)]
+    assert [b2b, one_in, nope] == ["Rest: Alpha Player b2b", "Rest: Alpha Player 1 in 4", "Rest: Alpha Player no entry"]
+    assert lines(a) == [f"{b2b} permanent", f"{b2b} temporary", f"{one_in} permanent", nope]
+    assert [x["label"] for x in a["choices"]] == ["Every second night, for good", "Every second night, for now",
+                                                  "Now and then, for good", "Not a pattern: stop asking"]
     assert a["why"] == "Sat 2 of his last 2 back-to-back second nights." and a["subject"] == "rest"
     # a review: keep it with a review date (the default period from today), change it, stop it
     from modules.absence import rest_config
@@ -442,7 +445,8 @@ def test_the_cards_lines_are_the_flags_own_entries():
     src = (ROOT / "modules" / "flag_cards.py").read_text(encoding="utf-8")
     assert "of.entries(issue)" in src and "Injury: {" not in src and "Rest: {" not in src   # no second copy
     assert src.isascii() and "LEAGUE_LORE" not in src
-    assert set(idr.CARD_FORMS) == {"set-return", "remove", "rest", "rest-remove", "rest-no-entry"}
+    assert set(idr.CARD_FORMS) == {"set-return", "remove", "rest", "rest-remove", "rest-no-entry", "rest-term",
+                                   "minutes", "minutes-remove"}      # IS1: the last three
 
 
 def test_the_flag_cards_key_is_required_and_checked(tmp_path):

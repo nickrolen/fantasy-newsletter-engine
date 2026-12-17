@@ -951,10 +951,12 @@ def _week_plan(data, team_projections, week_data, managers):
                 if (player.return_week == week_num and not player.return_date
                         and player.return_games and player.total_week_games):
                     rate = player.return_games / player.total_week_games
-                mean, std = game_fp_params(player)
+                mean, std = game_fp_params(player, game_date=game_date)      # IS1: his minutes limit's factor
                 entries.append((player.player_name, mean, std,
                                 _position_group(player.positions), rate,
-                                frozenset(player.positions or ()), float(player.projected_fppg),
+                                frozenset(player.positions or ()),
+                                # IS1: a limited player is started on his limited projection
+                                float(player.projected_fppg) * (player.minutes_factors or {}).get(game_date, 1.0),
                                 absence.baseline_applies(week_num, game_date, dates, player.out_weeks,
                                                          player.return_week, player.return_date,
                                                          player.out_from, player=player.player_name),

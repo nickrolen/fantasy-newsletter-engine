@@ -89,6 +89,20 @@ no-entry    stored in the file's "rest_no_entry" list ({"player_name", "on",
             that day. A new one replaces the old; a rest entry for him replaces
             it; one while he has a rest entry refuses (`Rest remove:` stops that).
 
+IS1 (Nick, 12-17), how long a rest pattern lasts, and minutes limits:
+
+    python scripts/overrides.py rest "Kyrie Irving" --b2b --term temporary
+    python scripts/overrides.py rest-term "Kyrie Irving" permanent
+    python scripts/overrides.py minutes "Jalen Duren" --limit 17 --games 3     (or --until; no --limit: no number)
+    python scripts/overrides.py remove-minutes "Jalen Duren"
+
+rest-term   "permanent" (a standing pattern) or "temporary" (a comeback or a stated
+            plan: the nightly re-checks it), on the rest entry he has ("term");
+            nothing else in it changes, and no price does.
+minutes     the file's "minutes" list (modules/minutes_limits): the first game it
+            covers is his injury entry's return date, else today. A new one
+            replaces the old; a new injury entry for him drops it.
+
 NAMES: a full name as PlayerIndex matches it (accents, suffixes, initials),
 else a UNIQUE last name ("Tatum"); two or more refuse listing the candidates,
 none refuses with the nearest names (modules/move_ledger.resolve_name, the
@@ -124,6 +138,7 @@ from modules import nba_reference as nr  # noqa: E402
 from modules import override_history as oh  # noqa: E402
 from modules.data_loader import PlayerIndex, atomic_write_json  # noqa: E402
 from modules.league_clock import league_now, league_today  # noqa: E402
+from modules.rest_patterns import rest_since  # noqa: E402
 
 OVERRIDES = Path("config") / "INJURY_OVERRIDES.json"
 SCHEDULE = Path("config") / "SCHEDULE.json"
@@ -285,11 +300,18 @@ def change_row(blob: dict, new: dict, action: str, player: str, before, after, *
                        last_updated_after=new.get("last_updated"), by=by, issue=issue)
 
 
-def write_change(base: Path, new: dict, row: dict) -> None:
-    """Write the file, then append its history row. The ONLY writer of
-    config/INJURY_OVERRIDES.json (tests/test_phone_entries.py pins it)."""
+def write_change(base: Path, new: dict, row: dict, also=()) -> None:
+    """Write the file, then append its history row (also: the rows of what else the same entry changed, a minutes
+    limit's). The ONLY writer of config/INJURY_OVERRIDES.json (tests/test_phone_entries.py pins it). IS1: then the
+    injury ledger takes the change (SOFT: the nightly's own sync makes up one that fails)."""
     atomic_write_json(base / OVERRIDES, new)
-    oh.append(base, row)
+    for r in (row, *also):
+        oh.append(base, r)
+    try:
+        from modules import injury_ledger
+        injury_ledger.sync(base, datetime.fromisoformat(row["at"]))
+    except Exception as e:                               # noqa: BLE001 -- the entry is saved
+        print(f"  note: the injury ledger wasn't updated ({type(e).__name__}); the next nightly does it.")
 
 
 def add_change(base: Path, name: str, *, back: date = None, season: bool = False, notes: str = None,
@@ -559,7 +581,11 @@ def remove_plays_change(base: Path, name: str, *, now: datetime = None, by: str,
 # date in the past or outside the season; N not a whole number >= 2. A second
 # rest entry for him replaces the first, and says so.
 
-REST_KEYS = ("player_name", "nba_team", "kind", "n", "review_on", "set_at", "set_by")
+# IS1: "term" ("permanent" | "temporary"; absent: the GM asks once) and "since" (the day this pattern began: a new review
+# date or term keeps it; a new shape starts it again).
+
+REST_KEYS = ("player_name", "nba_team", "kind", "n", "term", "review_on", "since", "set_at", "set_by")
+REST_TERMS = ("permanent", "temporary")
 
 
 def resolve_rest_entry(blob: dict, name: str) -> tuple:
@@ -578,7 +604,7 @@ def resolve_rest_entry(blob: dict, name: str) -> tuple:
 
 
 def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, now: datetime = None,
-                by: str, issue=None, reference=None, tag_now: str = None) -> dict:
+                by: str, issue=None, reference=None, tag_now: str = None, term: str = None) -> dict:
     """A rest entry: "<player> b2b" or "<player> 1 in N", reviewed on
     `review_on` (default: absence_rest_entry.review_after_days from today).
     Returns the change (apply() writes). tag_now: his Yahoo tag (default: the
@@ -618,12 +644,22 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
     entry = {"player_name": name, "nba_team": team, "kind": shape["kind"]}
     if shape["kind"] == "one_in":
         entry["n"] = shape["n"]
-    entry.update(review_on=review_on.isoformat(), set_at=now.isoformat(timespec="seconds"), set_by=str(by))
+    if term is not None and term not in REST_TERMS:
+        raise ie.EntryRefused(f"a rest entry is permanent or temporary, not {term!r}")
     blob = _read(base, OVERRIDES)
     rest = list(blob.get("rest") or [])
     idx = PlayerIndex({str(e.get("player_name")): i for i, e in enumerate(rest)})
     hit = idx.canonical(name)
     before = None
+    was = rest[dict.__getitem__(idx, hit)] if hit is not None else {}
+    same = {k: was[k] for k in ("kind", "n") if k in was} == shape
+    term = term or (was.get("term") if same else None)   # IS1: the same pattern keeps its term and its first day
+    if term:
+        entry["term"] = term
+    entry["review_on"] = review_on.isoformat()
+    if same and rest_since(was) != today:
+        entry["since"] = rest_since(was).isoformat()
+    entry.update(set_at=now.isoformat(timespec="seconds"), set_by=str(by))
     what = ("he sits the second night of every back-to-back his team plays" if shape["kind"] == "b2b"
             else f"each game he sits with probability 1 in {shape['n']}")
     shown = [f"Commissioner's call: {absence.rest_text(shape)} -- {what}, on the games nothing else "
@@ -647,6 +683,27 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
     row = change_row(blob, new, "rest", name, before, entry, now=now, by=by, issue=issue)
     return {"action": "rest", "player": name, "before": before, "after": entry, "new": new,
             "row": row, "shown": shown}
+
+
+def rest_term_change(base: Path, name: str, term: str, *, now: datetime = None, by: str, issue=None) -> dict:
+    """IS1: whether his rest entry's pattern lasts (REST_TERMS). Its shape, its review date and everything a price reads
+    stay as they are. Recorded as a "rest" change (the history's one action for a rest entry)."""
+    now = now or league_now()
+    if term not in REST_TERMS:
+        raise ie.EntryRefused(f"a rest entry is permanent or temporary, not {term!r}")
+    blob = _read(base, OVERRIDES)
+    i, hit = resolve_rest_entry(blob, name)
+    old = dict(blob["rest"][i])
+    entry = {**old, "term": term, "since": rest_since(old).isoformat(), "set_at": now.isoformat(timespec="seconds"),
+             "set_by": str(by)}
+    entry = {k: entry[k] for k in REST_KEYS if k in entry}
+    rest = [entry if j == i else e for j, e in enumerate(blob["rest"])]
+    new = dict(blob, rest=rest, last_updated=now.date().isoformat())
+    row = change_row(blob, new, "rest", hit, old, entry, now=now, by=by, issue=issue)
+    said = ("a standing pattern: nothing re-checks it but the box scores" if term == "permanent"
+            else "the nightly checks the news for when he plays both nights again")
+    return {"action": "rest", "player": hit, "before": old, "after": entry, "new": new, "row": row,
+            "shown": [f"{term}: {said}. No price changes."], "facts_only": True}
 
 
 NO_ENTRY_KEYS = ("player_name", "on", "set_at", "set_by")
@@ -705,9 +762,114 @@ def remove_rest_change(base: Path, name: str, *, now: datetime = None, by: str, 
             "row": row, "shown": []}
 
 
+# =============================================================================
+# IS1: minutes limits (modules/minutes_limits)
+# =============================================================================
+
+def resolve_minutes_entry(blob: dict, name: str) -> tuple:
+    """(index in minutes, the entry's own name), as resolve_entry for "minutes"."""
+    from modules import move_ledger as ml
+    names = [str(e.get("player_name")) for e in blob.get("minutes") or []]
+    try:
+        hit = ml.resolve_name(name, names, "(among the minutes limits)")
+    except ml.NameAmbiguous as e:
+        raise ie.EntryRefused(str(e)) from None
+    except ml.NameUnknown:
+        raise ie.EntryRefused(f"{name!r} has no minutes limit (limits: {', '.join(sorted(names)) or 'none'})") from None
+    return names.index(hit), hit
+
+
+def minutes_change(base: Path, name: str, limit, *, games: int = None, until: date = None, start: date = None,
+                   now: datetime = None, by: str, issue=None, reference=None, blob: dict = None,
+                   returned: bool = False) -> dict:
+    """A minutes limit: "<player> 17 for 3 games" (limit None: no number). start: the first game it covers, else his
+    injury entry's return date when that is still to come, else today; returned: his entry is being removed, so the
+    first game he played after it counts. blob: the file as another part of the same entry leaves it. Returns the
+    change (apply() writes)."""
+    from modules import injury_ledger as il, minutes_limits as mins
+    from modules.absence import parse_return_date
+    now = now or league_now()
+    today = now.date()
+    c = mins.config()
+    if games is not None and until is not None:
+        raise ie.EntryRefused("a minutes limit lasts a number of games or until a day, not both")
+    if limit is not None and not 1 <= int(limit) <= mins.MAX_LIMIT:
+        raise ie.EntryRefused(f"a minutes limit is 1 to {mins.MAX_LIMIT} minutes, not {limit}")
+    ref = reference or nr.Reference(base)
+    name = resolve_player(name, ref)
+    blob = _read(base, OVERRIDES) if blob is None else blob
+    file = _read(base, OVERRIDES)
+    inj = PlayerIndex({str(e.get("player_name")): e for e in blob.get("players") or []}).get(name)
+    if inj is not None and not inj.get("return_date"):
+        raise ie.EntryRefused(f"{name}'s injury entry has no return date, so there is no game for a limit to start on")
+    rd = parse_return_date((inj or {}).get("return_date"), name)
+    old = PlayerIndex({str(e.get("player_name")): e for e in blob.get("minutes") or []}).get(name)
+    if start is None and returned:
+        start = il.back_day(base, name, today)
+    start = start or (rd if rd is not None and rd > today else today)
+    if until is None and games is None:
+        games = c["default_games"]
+    if until is not None and until < max(start, today):
+        raise ie.EntryRefused(f"until {until} is before the first game the limit covers ({max(start, today)})")
+    if old is not None and old.get("usual"):             # his minutes before he was hurt: fixed at the first entry
+        usual, basis = old["usual"], old.get("usual_from")
+    else:
+        usual, basis = mins.usual_minutes(base, name, start, c["window_games"])
+    team, _source = ref.team_for(name)
+    entry = {"player_name": name, "nba_team": team, "limit": None if limit is None else int(limit),
+             "from": start.isoformat(), "games": games, "until": until.isoformat() if until else None, "usual": usual,
+             "usual_from": basis, "set_at": now.isoformat(timespec="seconds"), "set_by": str(by)}
+    rows = [e for e in blob.get("minutes") or [] if e is not old]
+    new = dict(blob, minutes=[*rows, entry], last_updated=today.isoformat())
+    how = f"{games} game{'' if games == 1 else 's'} from {start:%a %m-%d}" if games else f"{start:%a %m-%d} to {until:%a %m-%d}"
+    shown = [f"{mins.text(entry['limit'])}, {how}; his usual minutes: "
+             + (f"{usual:g} ({basis})" if usual else f"unknown ({basis})") + ".",
+             "His projection for those games is scaled." if c["apply"] == "on"
+             else "Recorded and shown; no projection is scaled (minutes_limits.apply is off)."]
+    if old is not None:
+        shown.append(f"REPLACES his {mins.text(old.get('limit'))} of {old.get('from')}")
+    row = change_row(file, new, "minutes", name, old, entry, now=now, by=by, issue=issue)
+    return {"action": "minutes", "player": name, "before": old, "after": entry, "new": new, "row": row, "shown": shown,
+            "facts_only": c["apply"] != "on"}
+
+
+def remove_minutes_change(base: Path, name: str, *, now: datetime = None, by: str, issue=None, blob: dict = None) -> dict:
+    """His minutes limit goes."""
+    from modules import minutes_limits as mins
+    now = now or league_now()
+    file = _read(base, OVERRIDES)
+    blob = file if blob is None else blob
+    i, hit = resolve_minutes_entry(blob, name)
+    old = dict(blob["minutes"][i])
+    new = dict(blob, minutes=[e for j, e in enumerate(blob["minutes"]) if j != i], last_updated=now.date().isoformat())
+    row = change_row(file, new, "minutes-remove", hit, old, None, now=now, by=by, issue=issue)
+    return {"action": "minutes-remove", "player": hit, "before": old, "after": None, "new": new, "row": row,
+            "shown": [], "facts_only": mins.config()["apply"] != "on"}
+
+
+def with_limit(base: Path, change: dict, limit: dict, *, until: date = None, now: datetime, by: str, issue=None,
+               reference=None) -> dict:
+    """An injury change and the minutes limit the same entry gives ("Injury remove: X, minutes 17 for 3 games"): one
+    write, two history rows."""
+    m = minutes_change(base, change["player"], limit["limit"], games=limit["games"], until=until, now=now, by=by,
+                       issue=issue, reference=reference, blob=change["new"], returned=change["action"] == "remove")
+    return {**change, "new": m["new"], "also": [*change.get("also", ()), m["row"]], "limit": m["after"],
+            "shown": [*change["shown"], *m["shown"]]}
+
+
+def without_limit(base: Path, change: dict, *, now: datetime, by: str, issue=None) -> dict:
+    """A new injury entry for a player with a minutes limit: the limit was the last comeback's, so it goes."""
+    old = PlayerIndex({str(e.get("player_name")): e for e in change["new"].get("minutes") or []}).get(change["player"])
+    if old is None:
+        return change
+    m = remove_minutes_change(base, old["player_name"], now=now, by=by, issue=issue, blob=change["new"])
+    return {**change, "new": m["new"], "also": [*change.get("also", ()), m["row"]],
+            "shown": [*change["shown"], "His minutes limit from before it is dropped."]}
+
+
 def apply(base: Path, change: dict) -> dict:
-    """Write a prepared change (the file, then its history row)."""
-    write_change(base, change["new"], change["row"])
+    """Write a prepared change (the file, then its history row, and any other part's)."""
+    write_change(base, change["new"], change["row"], change.get("also", ()))
     return change
 
 
@@ -760,7 +922,14 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
                 raise ie.EntryRefused("give one of --b2b and --one-in N")
             spec = {"kind": "b2b"} if a.b2b else {"kind": "one_in", "n": a.one_in}
             ch = rest_change(base, a.name, spec, review_on=_day(a.review, "--review") if a.review else None,
-                             now=now, by="overrides.py (desk)")
+                             now=now, by="overrides.py (desk)", term=a.term)
+        elif a.cmd == "rest-term":                      # IS1
+            ch = rest_term_change(base, a.name, a.term, now=now, by="overrides.py (desk)")
+        elif a.cmd == "minutes":
+            ch = minutes_change(base, a.name, a.limit, games=a.games, until=_day(a.until, "--until") if a.until else None,
+                                now=now, by="overrides.py (desk)")
+        elif a.cmd == "remove-minutes":
+            ch = remove_minutes_change(base, a.name, now=now, by="overrides.py (desk)")
         elif a.cmd == "remove-rest":
             ch = remove_rest_change(base, a.name, now=now, by="overrides.py (desk)")
         elif a.cmd == "no-entry":                       # HF1
@@ -938,7 +1107,21 @@ def main(argv=None) -> int:
     rs.add_argument("--b2b", action="store_true", help="he sits the second night of every back-to-back")
     rs.add_argument("--one-in", dest="one_in", type=int, help="each game he sits with probability 1/N")
     rs.add_argument("--review", help="the review date, YYYY-MM-DD (default: absence_rest_entry.review_after_days)")
+    rs.add_argument("--term", choices=REST_TERMS, help="IS1: whether the pattern lasts; a temporary one is re-checked")
     rs.add_argument("--yes", action="store_true")
+    rt = sub.add_parser("rest-term", help="IS1: whether his rest entry's pattern lasts")
+    rt.add_argument("name")
+    rt.add_argument("term", choices=REST_TERMS)
+    rt.add_argument("--yes", action="store_true")
+    mn = sub.add_parser("minutes", help="IS1: a minutes limit -- --limit N, and --games N or --until")
+    mn.add_argument("name")
+    mn.add_argument("--limit", type=int, help="minutes a game (leave out for a limit with no number)")
+    mn.add_argument("--games", type=int, help="how many games it covers (default: minutes_limits.default_games)")
+    mn.add_argument("--until", help="the last day it covers, YYYY-MM-DD")
+    mn.add_argument("--yes", action="store_true")
+    xm = sub.add_parser("remove-minutes", help="IS1: the limit is lifted")
+    xm.add_argument("name")
+    xm.add_argument("--yes", action="store_true")
     rr = sub.add_parser("remove-rest", help="IA2: remove one rest entry")
     rr.add_argument("name")
     rr.add_argument("--yes", action="store_true")
@@ -949,7 +1132,7 @@ def main(argv=None) -> int:
     base = Path(a.base_path)
     if a.cmd == "add":
         return cmd_add(a, base)
-    if a.cmd in ("plays", "remove-plays", "rest", "remove-rest", "no-entry"):
+    if a.cmd in ("plays", "remove-plays", "rest", "remove-rest", "no-entry", "rest-term", "minutes", "remove-minutes"):
         return cmd_edit(a, base)
     if a.cmd in ("set-return", "set-notes", "remove"):
         return cmd_edit(a, base)

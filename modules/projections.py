@@ -253,6 +253,10 @@ class PlayerProjection:
     # his projected_gp IS his durability prior, never looked up by name.
     standin: bool = False
 
+    # IS1: {game date: factor} while he is on a minutes limit (modules/minutes_limits.factors); None with no limit, and
+    # always with minutes_limits.apply "off". game_fp_params is its one reader.
+    minutes_factors: Optional[dict] = None
+
     def __post_init__(self):
         if self.out_weeks is None:
             self.out_weeks = []
@@ -435,6 +439,17 @@ def populate_actual_stats(
 # PROJECTION LOADING
 # =============================================================================
 
+def _minutes_factors(data: FantasyData):
+    """IS1: {player: {date: factor}} of the minutes limits on file, a PlayerIndex; None when there is nothing to scale
+    (no limit, or minutes_limits.apply "off"), so every projection is then exactly what it was."""
+    from . import minutes_limits as ml
+    over = getattr(data, "injury_overrides", None) or {}
+    if not over.get("minutes") or ml.config()["apply"] != "on":
+        return None
+    from .simulator_betting import team_season_dates
+    return PlayerIndex(ml.factors(over, team_season_dates(data))) or None
+
+
 def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
     """
     Load projections for all players from PLAYERLIST.
@@ -442,6 +457,7 @@ def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
     Returns dict mapping player_name -> PlayerProjection
     """
     projections = {}
+    limits = _minutes_factors(data)
 
     for _, row in data.playerlist.iterrows():
         name = row["player_name"]
@@ -472,6 +488,7 @@ def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
             total_week_games=return_info.get("total_week_games"),
             return_date=return_info.get("return_date"),
             out_from=parse_out_from(data.get_player_out_from(name)),
+            minutes_factors=limits.get(name) if limits else None,
         )
 
         projections[name] = proj
@@ -678,10 +695,12 @@ def get_historical_weekly_scores(data: FantasyData, manager: str) -> list[float]
 # get_player_availability_ros) fed title odds' old week model. Every
 # simulator now draws through modules/crn.py; only the parameters remain.
 
-def game_fp_params(player: PlayerProjection, variance_factor: float = 1.0) -> tuple[float, float]:
+def game_fp_params(player: PlayerProjection, variance_factor: float = 1.0,
+                   game_date: Optional[date] = None) -> tuple[float, float]:
     """(mean, std) of one game's fantasy points -- the one definition, used
     by the keyed week engine (simulator_betting). mean <= 0 means the player
-    scores 0.0.
+    scores 0.0. game_date (IS1): on a game his minutes limit covers, both are
+    scaled by its factor (PlayerProjection.minutes_factors).
     """
     # effective_fppg: the projection shrunk toward actuals by k/(k+k0).
     # Falls back to projected_fppg when there's no actual data yet.
@@ -693,6 +712,9 @@ def game_fp_params(player: PlayerProjection, variance_factor: float = 1.0) -> tu
     # effective_std: the projection-derived std_dev at every k (a player's
     # own measured spread is too noisy to use -- see effective_std).
     base_std = player.effective_std if player.effective_std else player.std_dev
+    k = (player.minutes_factors or {}).get(game_date)
+    if k is not None:
+        return mean * k, base_std * variance_factor * k
     return mean, base_std * variance_factor
 
 

@@ -299,6 +299,9 @@ kind `injury`, with `"card": "flag"` in `check_json`.
   flag closed, "No longer needed: ..."). A newer card supersedes an open one of the same player **and subject**
   (`injury` or `rest`), so a rest card never replaces an injury one. `GET /injury_drafts` returns each card's `choice`.
 - **His GM** lists the waiting cards with their choices in his block (never another manager's).
+- **IS1 (12-17):** four more kinds that are no flag on the hub's line (`rest-term`, `rest-end`, `rest-keep`, `limit-check`),
+  the subject `minutes`, and the lines `Minutes: <player> 17 for 3 games` / `Minutes remove: <player>`; a minutes limit may
+  also end an injury line. No new route, no D1 migration. `test/is1.test.js` (4).
 - **Tests:** `test/id2.test.js` (7), `test/id2_page.test.js` (the click-through).
 
 ## V5: each manager's team status (`claude/HANDOFF_V5_TEAM_STATUS_2026-12-10.md`)

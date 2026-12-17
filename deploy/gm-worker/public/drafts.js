@@ -15,12 +15,14 @@
 // with "Keep entry as is". Over the cards, one line from the engine ("card": "summary"; fileLineView): the injury file
 // is up to date, or what isn't, in red, with names; the page counts the cards still open into it.
 
+// IS1: a line may end in his minutes limit ("Injury remove: X, minutes 17 for 3 games"), or be one ("Minutes: X 17 for 3 games").
+
 export const savedNote = (code) => `Saved (GM #${code}).`;
 export const savedLineNote = (line, code) => `Saved: ${line} (GM #${code}).`;      // ID2
 export const keptNote = (code) => `Kept as is (GM #${code}).`;                       // ID2
 const KEEP_PREFIX = "Keep as is: ";
-const REMOVE_RE = /^Injury remove: (\S.*)$/;
-export const removedNote = (player, code) => `Removed ${player}'s injury entry (GM #${code}).`;                      // AF3
+const REMOVE_RE = /^Injury remove: (\S[^,]*)(, minutes \S.*)?$/;
+export const removedNote = (player, code, limit) => `Removed ${player}'s injury entry${limit ? " and recorded his minutes limit" : ""} (GM #${code}).`;   // AF3, IS1
 export const LINE_STALE_MS = 30 * 3600e3;          // AF3: the nightly writes a line a day; older than this, it didn't run
 
 const sentence = (s) => {
@@ -33,7 +35,7 @@ const sentence = (s) => {
 export function refusedWhy(reason, line = "") {
   const s = String(reason || "");
   if (REMOVE_RE.test(line) && /has no injury entry/.test(s)) return "there was no entry to remove";
-  return s.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => !/`|\bInjury( remove)?:|\bRest( remove)?:|phone entry|GitHub/i.test(x))
+  return s.split(/(?<=[.!?])\s+(?=[A-Z])/).filter((x) => !/`|\bInjury( remove)?:|\bRest( remove)?:|\bMinutes( remove)?:|phone entry|GitHub/i.test(x))
     .join(" ").trim() || "the engine refused it";
 }
 
@@ -65,7 +67,7 @@ export function flagCardView(v, nowS = Date.now() / 1000) {
   const kept = text.startsWith(KEEP_PREFIX);
   const st = v?.state;
   if (st === "applied") return { ...base, head: kept ? "Kept" : "Saved", note: kept ? keptNote(v.code)
-    : REMOVE_RE.test(text) ? removedNote(REMOVE_RE.exec(text)[1], v.code) : savedLineNote(text, v.code), tone: "ok" };
+    : REMOVE_RE.test(text) ? removedNote(REMOVE_RE.exec(text)[1], v.code, REMOVE_RE.exec(text)[2]) : savedLineNote(text, v.code), tone: "ok" };
   if (st === "refused" || st === "needs_nick") {
     return { ...base, head: "Not saved", line: kept ? "" : text, reason: `Not saved: ${sentence(refusedWhy(v.reason, text))}`, tone: "no" };
   }
@@ -95,7 +97,7 @@ export function draftCardView(v, nowS = Date.now() / 1000) {
     note: "", reason: "", spin: false, buttons: [], tone: "" };
   const st = v?.state;
   const remove = REMOVE_RE.exec(base.line);                                                // AF3
-  if (st === "applied") return { ...base, head: remove ? "Removed" : "Saved", note: remove ? removedNote(remove[1], v.code) : savedNote(v.code), tone: "ok" };
+  if (st === "applied") return { ...base, head: remove ? "Removed" : "Saved", note: remove ? removedNote(remove[1], v.code, remove[2]) : savedNote(v.code), tone: "ok" };
   if (st === "refused" || st === "needs_nick") {
     return { ...base, head: "Not saved", reason: `Not saved: ${sentence(refusedWhy(v.reason, base.line))}`, tone: "no" };
   }
@@ -109,6 +111,7 @@ export function draftCardView(v, nowS = Date.now() / 1000) {
   if (st === "checked" && (!v.expires || nowS <= v.expires)) {
     if (!v.saveable) return { ...base, head: "Nothing to save", reason: sentence(v.why_not || "no entry line"), buttons: ["dismiss"] };
     if (remove) return { ...base, head: "Remove his injury entry?", buttons: ["cancel", "remove"] };                     // AF3
+    if (/^Minutes: /.test(base.line)) return { ...base, head: "Save his minutes limit?", buttons: ["cancel", "save"] };   // IS1
     return { ...base, head: "Save this injury entry?", buttons: ["cancel", "save"] };
   }
   return { ...base, head: "Expired", reason: "This card expired.", tone: "off" };

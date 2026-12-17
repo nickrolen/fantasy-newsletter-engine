@@ -51,7 +51,7 @@ ATH = "https://www.nytimes.com/athletic/2/y"
 DRAFTS = {"mode": "on", "model": "claude-sonnet-5-5", "per_night": 6, "parallel_checks": 1, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
           "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
-          "reeval_buffer_days": 7,   # ID2's flag cards: tests/test_id2_flag_cards.py
+          "reeval_buffer_days": 7, "recheck_rest_days": 4, "rest_played_row": 2,   # IS1's two; ID2's flag cards: tests/test_id2_flag_cards.py
           "trusted_domains": ["nba.com", "espn.com", "nytimes.com", "sports.yahoo.com"]}   # tests/test_af2_trusted_sources.py
 
 

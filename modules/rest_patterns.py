@@ -52,6 +52,14 @@ AFTER the day of the "no entry" (the flag Nick answered counted through the
 day before). no_entry_holds is the one definition; the hub's "still open"
 filter (modules/open_flags) calls it. A rest entry for him replaces it.
 
+AN ENTRY'S TERM (IS1, Nick 12-17: "the minute it comes out that he's going to play, we need to make sure that the model
+understands that"). A rest entry is "permanent" (LeBron James rests back-to-backs for good) or "temporary" (Trey Murphy
+easing back from an injury): its "term", Nick's word; an entry without one is asked about once. A TEMPORARY one is
+re-checked in the news (modules/injury_drafts; check_day) and ends on the logs alone once he plays both nights of a
+back-to-back. A PERMANENT one costs no news check: entry_question asks whether to keep it once he plays both nights of
+the last injury_drafts.rest_played_row counted back-to-backs in a row. Only nights from the day the pattern's entry began
+(rest_since) count: the same second nights after a played first night as above.
+
 THE NBA REPORT'S REASON is context only (IA2 C): a second night he sat that a
 stored report listed him for shows its reason ("the report gave Rest on
 11-24"). It never sets or decides anything.
@@ -191,6 +199,38 @@ def last_count(c: Counts, cfg: dict) -> tuple:
     played first night: the flag's own count ("2 of his last 4")."""
     last = c.recent[-int(cfg["last_second_nights"]):]
     return sum(1 for _d, s in last if s), len(last)
+
+
+def rest_since(entry: dict) -> date:
+    """IS1: the day a rest entry's pattern began ("since", else the day it was set)."""
+    return date.fromisoformat(str(entry.get("since") or entry["set_at"])[:10])
+
+
+def entry_question(entry: dict, days: Optional[Dict[str, list]], team_dates: Iterable[date], through: date,
+                   played_row: int) -> Optional[tuple]:
+    """IS1: what the box scores ask about a live rest entry: ("rest-end", the second night) when it is temporary and
+    he has played both nights of a back-to-back since it began; ("rest-keep", the last one) when it is permanent and he
+    has played both nights of the last `played_row` in a row; else None. Only a b2b entry: a "1 in N" says nothing about
+    back-to-backs."""
+    if entry.get("kind") != "b2b" or not entry.get("term"):
+        return None
+    start = rest_since(entry)
+    nights = [(d, sat) for d, sat in season_counts(days or {}, team_dates, through).recent if d >= start]
+    both = [d for d, sat in nights if not sat]
+    if entry["term"] == "temporary":
+        return ("rest-end", both[-1]) if both else None
+    last = nights[-played_row:]
+    return ("rest-keep", last[-1][0]) if len(last) == played_row and not any(sat for _d, sat in last) else None
+
+
+def check_day(entry: dict, last: Optional[date], team_dates: Iterable[date], today: date, every: int) -> Optional[date]:
+    """IS1: the day a temporary entry's news is due: `every` days after its last check (or the day it began), and the day
+    after each of his team's back-to-backs since, whichever is first. None: never (every 0)."""
+    if not every:
+        return None
+    base = max(d for d in (last, rest_since(entry)) if d is not None)
+    nights = [d + timedelta(days=1) for d in absence.b2b_second_nights(team_dates) if base <= d < today]
+    return min([base + timedelta(days=every), *nights])
 
 
 def title(name: str) -> str:

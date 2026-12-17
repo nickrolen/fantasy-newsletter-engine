@@ -318,7 +318,8 @@ def test_the_cross_season_files_are_carried_and_the_week_keyed_moved():
     for p in ("config/PLAYER_AGES.json", "data/keepability/week05.json", "assets/headshots/x.webp",
               "archive/2025-26/config/RECORDS.json", "output/team_pictures/index.json",
               "data/nba_schedule_2026-27.refetched.json", "data/calibration/published_lines.json",
-              "output/nightly_runs.jsonl", "data/newsletter_usage.jsonl"):
+              "output/nightly_runs.jsonl", "data/newsletter_usage.jsonl",
+              "output/injury_ledger.jsonl"):           # IS1: "a grade 2 hamstring: how long?" needs every season
         assert sns.state_class(p)[0] == "carry", p
     for p in ("config/LEAGUE_LORE.json", "data/lore_backups/LEAGUE_LORE_2026-10-12.json"):
         assert sns.state_class(p)[0] == "lore", p

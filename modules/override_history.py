@@ -11,7 +11,7 @@ removal, decision 13b):
 
     {"schema": 1, "at": <league clock, with offset>, "action": "add" |
      "set-return" | "set-notes" | "remove" | "plays" | "plays-remove" (IA1) |
-     "rest" | "rest-remove" (IA2) | "rest-no-entry" (HF1),
+     "rest" | "rest-remove" (IA2) | "rest-no-entry" (HF1) | "minutes" | "minutes-remove" (IS1),
      "player": <the entry's name>,
      "before": <the entry, or null for an add>, "after": <the entry, or null
      for a remove>, ("replace": the desk's add --replace, before and after), "last_updated_before", "last_updated_after", "by": who
@@ -39,7 +39,7 @@ from pathlib import Path
 SCHEMA = 1
 HISTORY_FILE = Path("output") / "override_history.jsonl"
 ACTIONS = ("add", "replace", "set-return", "set-notes", "remove", "plays", "plays-remove", "rest",
-           "rest-remove", "rest-no-entry")
+           "rest-remove", "rest-no-entry", "minutes", "minutes-remove")
 # IA1: a "plays" entry lives in the file's "plays" list, not "players"; its rows
 # are history like any other, and as_of (the closing line's overrides at the
 # tip, which only reads "players") passes over them. "plays": set (before: the
@@ -52,7 +52,11 @@ PLAYS_ACTIONS = ("plays", "plays-remove")
 # HF1: a "no entry" lives in the file's "rest_no_entry" list ("rest-no-entry":
 # set, before = the one it replaces or null), passed over the same way.
 REST_ACTIONS = ("rest", "rest-remove", "rest-no-entry")
-SIDE_LIST_ACTIONS = PLAYS_ACTIONS + REST_ACTIONS
+# IS1: a minutes limit lives in the file's "minutes" list ("minutes": set, before = the one it replaces or null;
+# "minutes-remove": lifted). as_of undoes these: with minutes_limits.apply "on" the list scales projections, so a
+# limit entered after the tip must not reach the closing line.
+MINUTES_ACTIONS = ("minutes", "minutes-remove")
+SIDE_LIST_ACTIONS = PLAYS_ACTIONS + REST_ACTIONS + MINUTES_ACTIONS
 ROW_KEYS = ("schema", "at", "action", "player", "before", "after", "last_updated_before",
             "last_updated_after", "by", "issue")
 
@@ -86,6 +90,10 @@ def check_row(row: dict, where: str) -> None:
         raise OverrideHistoryError(f"{where}: a plays entry has an after")
     if row["action"] == "plays-remove" and (row["before"] is None or row["after"] is not None):
         raise OverrideHistoryError(f"{where}: a plays-remove has a before and no after")
+    if row["action"] == "minutes" and row["after"] is None:
+        raise OverrideHistoryError(f"{where}: a minutes limit has an after")
+    if row["action"] == "minutes-remove" and (row["before"] is None or row["after"] is not None):
+        raise OverrideHistoryError(f"{where}: a minutes-remove has a before and no after")
     if row["action"] == "rest" and row["after"] is None:
         raise OverrideHistoryError(f"{where}: a rest entry has an after")
     if row["action"] == "rest-remove" and (row["before"] is None or row["after"] is not None):
@@ -180,6 +188,14 @@ def as_of(blob: dict, rows: list, moment: datetime) -> tuple:
         else:
             players[dict.__getitem__(idx, hit)] = copy.deepcopy(r["before"])
     out["players"] = players
+    limits = {str(e.get("player_name")): e for e in out.get("minutes") or []}
+    for r in reversed(later):                            # IS1
+        if r["action"] in MINUTES_ACTIONS:
+            limits.pop(str(r["player"]), None)
+            if r["before"] is not None:
+                limits[str(r["player"])] = copy.deepcopy(r["before"])
+    if "minutes" in out:
+        out["minutes"] = list(limits.values())
     if later:
         out["last_updated"] = later[0]["last_updated_before"]
     return out, later

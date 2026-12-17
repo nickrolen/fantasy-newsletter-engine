@@ -44,6 +44,20 @@ flag fires because Yahoo still has him out today. Every line is pre-checked thro
 (injury_drafts.precheck: writes nothing); a choice refused tonight is left off the card, and the record says why. When every one is refused the card says why too,
 and "Keep it as is" is on it whatever the flag (AF3: every flag's card settles in one tap).
 
+QUESTIONS (IS1, Nick 12-17): cards that are no flag on the hub's line -- what a rest entry or a minutes limit asks. One at
+a time a player (questions: the box scores' or the news's first, then a flag on the hub, then the term):
+  rest-term    a rest entry that doesn't say whether it lasts: Permanent (Rest: X permanent) | Temporary (Rest: X temporary).
+               Once: the answer is in the entry.
+  rest-end     a TEMPORARY one he has outgrown: he played both nights of a back-to-back (the box scores, no call), or a
+               trusted outlet says he's cleared for both: End his rest pattern (Rest remove: X) | Keep it as is.
+  rest-keep    a PERMANENT one, and he played both nights of the last injury_drafts.rest_played_row in a row: Keep it as is
+               | End his rest pattern | Make it temporary.
+  limit-check  the games his minutes limit covers are over: Lifted (Minutes remove: X) | Keep it 3 more games | and, when he
+               played past it in his last game, Change it to that many minutes.
+They keep, quiet, renew and close as the flags do, by their own signature (question_key).
+A REST PATTERN'S CARD (rest-flag) says whether it lasts in the same tap: "Every second night, for good" | "... for now".
+A MINUTES LIMIT in a passed date's news ends the choice that takes the news's word (its date, or the removal).
+
 KEEP IT AS IS writes no entry. Its receipt's text is KEEP_PREFIX + the player; gm_moves.apply_injury records an
 acknowledgement (injury_drafts.record_ack: the flag's key, the code, the time) in output/injury_drafts.json. A kept
 flag is QUIET -- no hub row (open_flags.hub_view with the acknowledgements), no card, and with the nightly patch no
@@ -65,9 +79,12 @@ from pathlib import Path
 from typing import Optional
 
 KEEP_PREFIX = "Keep as is: "                 # a Keep receipt's text (not a phone entry: gm_moves.apply_injury)
-SUBJECTS = {"return-passed": "injury", "rest-flag": "rest", "rest-review": "rest", "rest-ofs": "rest"}
+SUBJECTS = {"return-passed": "injury", "rest-flag": "rest", "rest-review": "rest", "rest-ofs": "rest",
+            "rest-term": "rest", "rest-end": "rest", "rest-keep": "rest", "limit-check": "minutes"}
 TITLES = {"return-passed": "Return date passed", "rest-flag": "Rest pattern", "rest-review": "Rest entry to review",
-          "rest-ofs": "Rest entry, out for season"}
+          "rest-ofs": "Rest entry, out for season", "rest-term": "Rest pattern: for good or for now?",
+          "rest-end": "End his rest pattern?", "rest-keep": "Keep his rest pattern?", "limit-check": "Is his limit lifted?"}
+QUESTIONS = ("rest-term", "rest-end", "rest-keep", "limit-check")       # IS1: cards that are no flag of open_flags
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 OPEN_STATES = ("checked", "confirmed")      # the Worker's: waiting, or being saved
 PLAYS = ("Available", "Probable")
@@ -270,8 +287,11 @@ def choices(issue: dict, *, pushes=(), keep_first: bool = False, inert: bool = F
         remove = {"label": "Remove the entry", "line": remove}
         out = [keep] + out + [remove] if keep_first else out + [remove, keep]
         return [season] + out if season else out
-    if k == "rest-flag":
-        return [{"label": lab, "line": e} for lab, e in ent]
+    if k == "rest-flag":                                 # IS1: the pattern, and whether it lasts, in one tap
+        (night, b2b), (some, one_in), *rest = ent
+        return [{"label": f"{night}, for good", "line": f"{b2b} permanent"},
+                {"label": f"{night}, for now", "line": f"{b2b} temporary"},
+                {"label": f"{some}, for good", "line": f"{one_in} permanent"}] + [{"label": lab, "line": e} for lab, e in rest]
     if k == "rest-review":
         out = []
         for lab, e in ent:
@@ -290,7 +310,7 @@ def build(issue: dict, ctx: dict) -> dict:
     rec, team_dates, review_days, precheck (line -> refusal or None), checked_tonight (set of folded names)."""
     from . import open_flags as of
     from .data_loader import PlayerIndex
-    k, p = of.kind_of(issue), str(issue["player"])
+    k, p = kind_of(issue), str(issue["player"])
     today, fx = ctx["today"], ctx["fx"]
     pool = PlayerIndex(dict(fx["pool"]))
     hit = pool.get(p)
@@ -305,9 +325,11 @@ def build(issue: dict, ctx: dict) -> dict:
         scope, owner = "free agent", None
     else:
         scope, owner = "not rostered", None
-    card = {"card": "flag", "flag_kind": k, "flag_key": of.flag_key(issue), "subject": SUBJECTS[k], "player": p,
-            "scope": scope, "owner": owner, "title": TITLES[k], "why": of.why(issue), "news": None, "note": None,
-            "news_key": None, "signature": of.signature(issue), "refused_choices": []}
+    ask = k in QUESTIONS                                 # IS1
+    card = {"card": "flag", "flag_kind": k, "flag_key": key_of(issue), "subject": SUBJECTS[k], "player": p,
+            "scope": scope, "owner": owner, "title": TITLES[k], "why": issue["why"] if ask else of.why(issue),
+            "news": issue.get("news"), "note": issue.get("note"), "news_key": None,
+            "signature": signature_of(issue), "refused_choices": []}
     opts = {}
     news_date = None
     if k == "return-passed":
@@ -350,7 +372,13 @@ def build(issue: dict, ctx: dict) -> dict:
     elif k == "rest-review":
         opts["review_day"] = today + timedelta(days=int(ctx["review_days"]))
     out = []
-    for c in choices(issue, **opts):
+    tail = limit_tail(hit, d, today) if k == "return-passed" and not opts.get("inert") else None
+    for c in (issue["choices"] if ask else choices(issue, **opts)):
+        if tail and c.get("line") and (c.get("push_day") == (news_date.isoformat() if news_date else None)
+                                       if c.get("push_day") else opts.get("back")):
+            full = f"{c['line']}, minutes {tail[0]}"     # IS1: the limit the news gives, in the same tap
+            if ctx["precheck"](full) is None:
+                c = {**c, "line": full, "label": f"{c['label']} \N{MIDDLE DOT} {tail[1]}"[:80]}
         if c.get("keep"):
             out.append(c)
             continue
@@ -372,6 +400,141 @@ def build(issue: dict, ctx: dict) -> dict:
     return card
 
 
+def limit_tail(hit: Optional[dict], d: Optional[dict], today: date) -> Optional[tuple]:
+    """IS1: the minutes limit in a flag's news (injury_drafts.limit_of), when it is one he hasn't on file."""
+    from .injury_drafts import limit_news, limit_of
+    ck = (d or {}).get("checked") or {}
+    return limit_of(ck, today) if ck.get("minutes") and limit_news(hit or {}, ck) else None
+
+
+# =============================================================================
+# IS1: the questions a rest entry or a minutes limit asks
+# =============================================================================
+
+def kind_of(issue: dict) -> str:
+    from . import open_flags as of
+    return issue["kind"] if issue.get("kind") in QUESTIONS else of.kind_of(issue)
+
+
+def signature_of(issue: dict) -> dict:
+    """What the question rests on: its kind, the player and its "about" (the night he played, the news, the limit)."""
+    from . import open_flags as of
+    if issue.get("kind") in QUESTIONS:
+        return {"kind": issue["kind"], "player": _fold(issue["player"]), "about": issue["about"]}
+    return of.signature(issue)
+
+
+def question_key(issue: dict) -> str:
+    return hashlib.sha256(json.dumps(signature_of(issue), sort_keys=True).encode()).hexdigest()[:12]
+
+
+def key_of(issue: dict) -> str:
+    from . import open_flags as of
+    return question_key(issue) if issue.get("kind") in QUESTIONS else of.flag_key(issue)
+
+
+def _line(form: str, player: str, **kw) -> str:
+    from .phone_entries import format_title
+    return format_title({"kind": "injury", "form": form, "name": player, **kw})
+
+
+def _q(kind: str, player: str, about, why: str, choices_: list, note: Optional[str] = None, news: Optional[dict] = None) -> dict:
+    return {"kind": kind, "player": player, "about": about, "why": why, "note": note, "news": news, "choices": choices_}
+
+
+def _end(player: str) -> dict:
+    return {"label": "End his rest pattern", "line": _line("rest-remove", player)}
+
+
+def cleared_question(e: dict, check: dict) -> dict:
+    """A temporary rest entry whose news check found him cleared for both nights."""
+    p = str(e["player_name"])
+    return _q("rest-end", p, ["news", check["at"]], "The news says he's cleared to play both nights of a back-to-back.",
+              [_end(p), {"label": "Keep it as is", "keep": True}],
+              news={"status": "no-date", "return_text": "Cleared for both nights", "quote": check.get("quote"),
+                    "reason": check.get("reason"), "sources": check.get("sources") or [],
+                    "confidence": check.get("confidence"), "date": None})
+
+
+def limit_question(e: dict, days: list, minutes: list, default_games: int) -> dict:
+    """A minutes limit whose games are over. days: the games it covered; minutes: [(day, minutes)] he played since it
+    began."""
+    from . import minutes_limits as ml
+    p, lim = str(e["player_name"]), e.get("limit")
+    span = {"games": e.get("games") or default_games, "until": None}
+    n = span["games"]
+    cs = [{"label": "Lifted", "line": _line("minutes-remove", p)},
+          {"label": f"Keep it {n} more game{'' if n == 1 else 's'}", "line": _line("minutes", p, limit=ml.spec(lim, span))}]
+    if minutes and lim and lim < minutes[-1][1] <= ml.MAX_LIMIT:
+        m = int(minutes[-1][1])
+        cs.append({"label": f"Change it to {m} minutes, {n} more game{'' if n == 1 else 's'}",
+                   "line": _line("minutes", p, limit=ml.spec(m, span))})
+    why = (f"The {len(days)} game{'' if len(days) == 1 else 's'} his {ml.text(lim)} covered {'is' if len(days) == 1 else 'are'} over."
+           if days else f"The days his {ml.text(lim)} covered are over.")
+    note = ("He played " + ", ".join(f"{m} minutes {day_text(d)}" for d, m in minutes[-3:]) + " (box score)."
+            if minutes else "No box score has him playing since it began.")
+    return _q("limit-check", p, [e.get("from"), lim, e.get("games"), e.get("until"), e.get("set_at")], why, cs, note=note)
+
+
+def questions(base, now: datetime, blob: dict, rec: dict, fx: dict, cfg: dict) -> list:
+    """Tonight's questions (the docstring's QUESTIONS), a player's first only. A rest entry on a player Yahoo has out for
+    the season is the hub's own flag (rest-ofs)."""
+    from . import absence, minutes_limits as ml, player_actuals as pa, rest_patterns as rp
+    from .data_loader import PlayerIndex
+    from .injury_drafts import rest_checks_of
+    today, out = now.date(), []
+    rests, limits = blob.get("rest") or [], blob.get("minutes") or []
+    if not rests and not limits:
+        return out
+    dates, actuals = team_dates(base), pa.load(base, required=False)
+    yesterday = today - timedelta(days=1)
+
+    def team(e):
+        return dates.get(str(e.get("nba_team") or "").upper()) or []
+    for e in rests:
+        p = str(e["player_name"])
+        if absence.season_out(fx["tags"].get(p) or "HEALTHY"):
+            continue
+        days = pa.find_days(actuals, p) if actuals else None
+        hit = rp.entry_question(e, days, team(e), yesterday, cfg["rest_played_row"])
+        keep = {"label": "Keep it as is", "keep": True}
+        if hit and hit[0] == "rest-end":
+            out.append(_q("rest-end", p, ["played", hit[1].isoformat()],
+                          f"He played both nights of his last back-to-back ({day_text(hit[1] - timedelta(days=1))} and "
+                          f"{day_text(hit[1])}).", [_end(p), keep]))
+        elif hit:
+            n = cfg["rest_played_row"]
+            out.append(_q("rest-keep", p, ["played", hit[1].isoformat()],
+                          f"A permanent rest pattern, but he played both nights of his last {n} back-to-backs.",
+                          [keep, _end(p), {"label": "Make it temporary", "line": _line("rest-term", p, term="temporary")}]))
+        elif e.get("term") == "temporary":
+            checks = rest_checks_of(rec, e)
+            if checks and checks[-1]["status"] == "cleared":
+                out.append(cleared_question(e, checks[-1]))
+        elif not e.get("term"):
+            c = rp.season_counts(days or {}, team(e), yesterday)
+            note = f"This season he sat {c.text()} second nights after playing the first." if c.after_played else None
+            out.append(_q("rest-term", p, ["term"], f"Your entry: he {absence.rest_text({k: e[k] for k in ('kind', 'n') if k in e})}. "
+                          "Does it last? A temporary one is checked in the news until he plays both nights.",
+                          [{"label": "Permanent", "line": _line("rest-term", p, term="permanent")},
+                           {"label": "Temporary", "line": _line("rest-term", p, term="temporary")}], note=note))
+    inj = PlayerIndex({str(x.get("player_name")): x for x in blob.get("players") or []})
+    for e in limits:
+        mine = inj.get(str(e["player_name"])) or {}
+        rd = absence.parse_return_date(mine.get("return_date"), e["player_name"])
+        days = ml.limited_days(e, team(e), rd)
+        over = (days[-1] < today if days else False) if not e.get("until") else date.fromisoformat(e["until"]) < today
+        if over:
+            played = []
+            for r in ((actuals or {}).get("players") or {}).values():
+                if _fold(r.get("name")) == _fold(e["player_name"]):
+                    mins = r.get("min_days") or {}
+                    played = sorted((date.fromisoformat(d), mins[d]) for d, v in (r.get("days") or {}).items()
+                                    if d >= e["from"] and v[1] and mins.get(d))
+            out.append(limit_question(e, days, played, ml.config()["default_games"]))
+    return out
+
+
 def card_payload(c: dict) -> dict:
     """What the Worker stores for a flag card."""
     out = {k: c.get(k) for k in ("key", "card", "flag_kind", "flag_key", "subject", "player", "scope", "owner",
@@ -385,8 +548,9 @@ def card_payload(c: dict) -> dict:
 # =============================================================================
 
 def _gone_why(kind: str, answered: bool) -> str:
-    if answered:
-        return NO_LONGER + ("his entry was changed." if kind == "return-passed" else "his rest entry was changed.")
+    if answered or kind in QUESTIONS:
+        return NO_LONGER + ("his entry was changed." if kind == "return-passed" else "his minutes limit was changed."
+                            if kind == "limit-check" else "his rest entry was changed.")
     return NO_LONGER + {"return-passed": "the nightly no longer flags his return date.",
                         "rest-flag": "the data no longer flags a pattern.",
                         "rest-review": "his rest entry isn't due for review now.",
@@ -394,14 +558,21 @@ def _gone_why(kind: str, answered: bool) -> str:
 
 
 def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: dict, precheck, review_days: int,
-         checked_tonight=()) -> dict:
-    """The night's flag cards: {"new": [cards to push], "renew": [keys], "closed": [{key, why}], "notes": [...],
+         checked_tonight=(), questions=()) -> dict:
+    """The night's flag cards, and the questions' (IS1): {"new": [cards to push], "renew": [keys], "closed": [{key, why}], "notes": [...],
     "open": n open flags, "no_card": [players whose flag got no card], "acks_dropped": n}. Updates rec in place (rec["flag_cards"], rec["acks"])."""
     from . import open_flags as of
     today = now.date()
     cards, acks = rec.setdefault("flag_cards", []), rec.setdefault("acks", [])
     issues = of.open_now(block, blob, today, acks)
-    all_open = {of.flag_key(i) for i in of.flags(block) if of.still_open(i, blob, today)}
+    all_open = {of.flag_key(i) for i in of.flags(block) if of.still_open(i, blob, today)} | {question_key(q) for q in questions}
+    # IS1: one rest card a player: an end or a keep stands in for his review (it can end the entry too); a review or an
+    # OFS flag comes before the term
+    asked = [q for q in questions if not any(a.get("flag_key") == question_key(q) for a in acks)]
+    first = {_fold(q["player"]) for q in asked if q["kind"] in ("rest-end", "rest-keep")}
+    issues = [i for i in issues if not (of.kind_of(i) == "rest-review" and _fold(i["player"]) in first)]
+    flagged = {_fold(i["player"]) for i in issues if SUBJECTS[of.kind_of(i)] == "rest"}
+    issues += [q for q in asked if SUBJECTS[q["kind"]] != "rest" or _fold(q["player"]) not in flagged]
     before = len(acks)
     if block is not None:
         rec["acks"] = acks = [a for a in acks if a.get("flag_key") in all_open]
@@ -420,12 +591,12 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
     until = (now + timedelta(days=cfg["valid_days"])).isoformat(timespec="seconds")
     wanted = set()
     for i in issues:
-        fk = of.flag_key(i)
+        fk = key_of(i)
         wanted.add(fk)
         try:
             new = build(i, ctx)
         except Exception as e:                           # noqa: BLE001 -- one flag never stops the others
-            out["notes"].append(f"{i.get('player')} ({of.kind_of(i)}): no card ({type(e).__name__}: {e})")
+            out["notes"].append(f"{i.get('player')} ({kind_of(i)}): no card ({type(e).__name__}: {e})")
             out["no_card"].append(str(i.get("player")))
             continue
         cur = latest.get(fk)

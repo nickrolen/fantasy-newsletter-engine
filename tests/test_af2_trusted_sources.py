@@ -217,7 +217,7 @@ def test_the_prompt_names_the_configs_list_and_leaves_the_call_to_the_engine():
               "Never cite an outlet for a timeline it doesn't give"):
         assert s in flat, s
     assert idr.RULES.count("<TRUSTED>") == 1 and "nba.com" not in idr.RULES         # one definition: the config's
-    assert [i for i in range(1, 9) if f"\n{i}. " in idr.RULES] == [1, 2, 3, 4, 5, 6, 7]
+    assert [i for i in range(1, 11) if f"\n{i}. " in idr.RULES] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 
 def test_the_key_is_required_and_checked():

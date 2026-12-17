@@ -115,6 +115,21 @@ has an entry, an open card, a scheduled re-check or a ruling (coverage); anyone 
 goes to his page in its own POST (summary): "Injury file up to date as of ...", or the counts, and in red, with names,
 whatever was missed, not checked as scheduled (the cap, the time, a failed call) or not sent.
 
+THE INJURY'S SHAPE (IS1, Nick 12-17: the file becomes a ledger he can analyse later): the answer's "details" -- body part,
+side, type, grade -- each kept only when the quote given for them says it and a trusted outlet's page is cited
+(trusted_claim, injury_ledger.trace; what fails is in the checked answer's "dropped"). Nothing on a card and no price
+reads them: modules/injury_ledger does.
+
+A MINUTES LIMIT (IS1; modules/minutes_limits): the answer's "minutes", checked the same way. It ends the line he saves
+("Injury remove: X, minutes 17 for 3 games"; limit_line), is on the card ("Back Thu 12-18 / 17-minute limit"), and is news
+of its own: an entry whose date stands gets the card "Minutes: X 17 for 3 games" (limit_news).
+
+TEMPORARY REST ENTRIES (IS1; rest_due): re-checked in the same step, on the same model, caps and clock: one question, "is
+he still sitting back-to-backs, or cleared to play both nights?" (rest_prompt, check_rest). Their checks are the
+record's "rest_checks", apart from "drafts", so a rest check never counts as a look at his injury. "Cleared" from a
+trusted outlet, or both nights of a back-to-back in the box scores (no call), is a card: "End his rest pattern"
+(flag_cards.questions). The summary line counts the rest entries, and names an overdue one in red.
+
 THE CARD AND SAVE: the drafts go to the GM Worker (POST /injury_drafts, the upload token; the commissioner's
 only), and his GM shows one card per draft (deploy/gm-worker/public/drafts.js). Save is a GM4 receipt
 (a code and the Worker's time) applied by entry.yml -> run.yml -> scripts/apply_entry.py apply --gm ->
@@ -173,11 +188,13 @@ INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
 REQUIRED = ("mode", "model", "per_night", "parallel_checks", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
             "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days",
-            "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days", "trusted_domains")
+            "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days", "recheck_rest_days", "rest_played_row",
+            "trusted_domains")
 DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")         # a trusted domain: bare and lower case ("nba.com")
 EPISODE_GAP_DAYS = 7                      # a player Yahoo doesn't have O: checks further apart are two absences
-ID1_FORMS = ("add", "season", "set-return", "remove")             # a drafted entry (ID1); AF3: its removal ("he's back")
-CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry")   # a flag card's choices (ID2)
+ID1_FORMS = ("add", "season", "set-return", "remove", "minutes")  # a drafted entry (ID1); AF3: its removal; IS1: a limit
+CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry", "rest-term", "minutes",
+              "minutes-remove")                                   # a flag card's choices (ID2; IS1: the last three)
 CALL_GRACE_S = 150                        # AF3: past step_budget_s, a call in flight is waited for this long, then left
 PUSH_MAX = 30                             # AF3: cards a POST (the Worker takes 40, 200 KB)
 EXPIRING = timedelta(hours=36)            # AF3: a card that would lapse before the next night is sent again
@@ -224,7 +241,7 @@ def config(cfg: dict = None) -> dict:
     for k, lo, hi in (("per_night", 1, 100), ("parallel_checks", 1, 4), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
                       ("web_search_max_uses", 1, 10), ("step_budget_s", 30, 840), ("keep_days", 7, 365),
                       ("recheck_no_date_days", 0, 14), ("recheck_dated_days", 0, 30), ("recheck_entry_days", 0, 30),
-                      ("reeval_buffer_days", 0, 60)):
+                      ("reeval_buffer_days", 0, 60), ("recheck_rest_days", 0, 30), ("rest_played_row", 1, 10)):
         v = out[k]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise InjuryDraftsConfigError(f"injury_drafts.{k} must be an integer {lo}-{hi}, not {v!r}")
@@ -270,11 +287,11 @@ def read_record(base) -> dict:
     record from before ID2)."""
     p = Path(base) / RECORD_REL
     if not p.is_file():
-        return {"schema": SCHEMA, "drafts": [], "flag_cards": [], "acks": [], "confirmed": []}
+        return {"schema": SCHEMA, "drafts": [], "flag_cards": [], "acks": [], "confirmed": [], "rest_checks": []}
     blob = json.loads(p.read_text(encoding="utf-8"))
     if blob.get("schema") != SCHEMA or not isinstance(blob.get("drafts"), list):
         raise ValueError(f"{RECORD_REL.as_posix()} is not a schema-{SCHEMA} drafts record")
-    for k in ("flag_cards", "acks", "confirmed"):
+    for k in ("flag_cards", "acks", "confirmed", "rest_checks"):
         if not isinstance(blob.setdefault(k, []), list):
             raise ValueError(f"{RECORD_REL.as_posix()}: {k} is not a list")
     return blob
@@ -293,6 +310,8 @@ def write_record(base, rec: dict, now: datetime, keep_days: int) -> None:
                                                 "acks": list(rec.get("acks") or []),
                                                 "confirmed": [a for a in rec.get("confirmed") or []
                                                               if datetime.fromisoformat(a["at"]) >= cut],
+                                                "rest_checks": [a for a in rec.get("rest_checks") or []
+                                                                if datetime.fromisoformat(a["at"]) >= cut],
                                                 **({"last_run": rec["last_run"]} if rec.get("last_run") else {})})
 
 
@@ -458,6 +477,7 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
     blob = json.loads((base / "config" / "INJURY_OVERRIDES.json").read_text(encoding="utf-8"))
     entries = PlayerIndex({str(e["player_name"]): e for e in blob.get("players") or []})
     plays = PlayerIndex({str(e["player_name"]): e for e in blob.get("plays") or []})
+    limits = PlayerIndex({str(e["player_name"]): e for e in blob.get("minutes") or []})
     rosters = json.loads((base / "config" / "ROSTERS.json").read_text(encoding="utf-8")).get("rosters") or {}
     owner = PlayerIndex({str(n): m for m, names in rosters.items() for n in names})
     frame = pd.read_excel(base / "data" / "PLAYERLIST.xlsx")
@@ -496,7 +516,8 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
                       "fppg": fppg, "yahoo_note": str(nt.get("injury_note") or "") or None,
                       "yahoo_status": str(nt.get("status_full") or "") or None,
                       "report": sorted(rep_by.get(_fold(name), []), key=lambda x: x["game_date"]),
-                      "entry": entries.get(name), "plays": plays.get(name) is not None, "season_end": season_end}
+                      "entry": entries.get(name), "plays": plays.get(name) is not None, "season_end": season_end,
+                      "minutes": limits.get(name)}
     for n, tg in raw_r.items():
         add(n, tg, "rostered")
     for n, tg in raw_fa.items():
@@ -510,6 +531,7 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
     return {"today": today, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
             "all_entries": [str(e["player_name"]) for e in blob.get("players") or []],
             "untagged": sorted(str(n) for names in rosters.values() for n in names if tagged.get(str(n)) is None),
+            "rest": [dict(e) for e in blob.get("rest") or []], "tags": PlayerIndex({**raw_fa, **raw_r}), "entries": entries,
             "report_ok": rep is not None, "raw_rostered": list(raw_r),
             "raw_free_agents": list(raw_fa) if "free_agents" in t else None}
 
@@ -713,6 +735,8 @@ def is_news(c: dict, ck: dict, back: Optional[str] = None) -> bool:
     keeps ID1's own words for no change ("unchanged", "no-date"; asks() says which of them is a card).
     AF3: back (is_back's evidence) is news until he has seen the card that asks to remove the entry; an entry that rested
     on an untrusted outlet (rule "untrusted") is news unless a trusted one confirms its date."""
+    if c["kind"] == "update" and limit_news(c, ck):      # IS1: a minutes limit he hasn't seen
+        return True
     k, seen = ("back",) if back else news_key(ck), last_seen(c.get("context") or [])
     first = not c.get("context") and c.get("trigger") != "recheck-entry"
     if c["kind"] == "update":
@@ -726,6 +750,15 @@ def is_news(c: dict, ck: dict, back: Optional[str] = None) -> bool:
     if seen is not None:
         return k is not None and seen_key(seen) != k
     return k is not None or c["kind"] == "new" or first
+
+
+def limit_news(c: dict, ck: dict) -> bool:
+    """IS1: the answer gives a minutes limit other than the one he has on file or was last shown."""
+    m = ck.get("minutes")
+    if not m:
+        return False
+    shown = ((last_seen(c.get("context") or []) or {}).get("checked") or {}).get("minutes")
+    return not any(x and x.get("limit") == m["limit"] for x in (c.get("minutes"), shown))
 
 
 def rests_on_untrusted(c: dict, raw_hist: list, trusted_domains) -> bool:
@@ -850,6 +883,62 @@ def missed_candidates(fx: dict, missed: list, cands: list) -> list:
 
 
 # =============================================================================
+# IS1: temporary rest entries
+# =============================================================================
+
+def rest_due(base, fx: dict, rec: dict, cfg: dict, now: datetime) -> dict:
+    """Which temporary rest entries' news is checked tonight, by rest_patterns.check_day: {"due": [jobs for check_all, the
+    longest unchecked first], "later": {player: the day he is due}, "quiet": {player: why nothing checks him}}. Not
+    checked: one the box scores already answer, one whose "cleared" news has a card waiting, and a player who is out
+    (Yahoo's O or OFS, or an injury entry with a return to come): his injury is what's followed."""
+    from . import absence, flag_cards as fc, player_actuals as pa, rest_patterns as rp
+    from .data_loader import PlayerIndex
+    out = {"due": [], "later": {}, "quiet": {}}
+    today = now.date()
+    mine = [e for e in fx["rest"] if e.get("term") == "temporary"]
+    if not mine:
+        return out
+    dates, actuals = fc.team_dates(base), pa.load(base, required=False)
+    for e in mine:
+        n = str(e["player_name"])
+        tag, inj = _tag(fx["tags"].get(n)), fx["entries"].get(n)
+        rd = _date((inj or {}).get("return_date"))
+        team = dates.get(str(e.get("nba_team") or "").upper()) or []
+        checks = rest_checks_of(rec, e)
+        if tag in OUT_TAGS or (inj is not None and (rd is None or rd > today)):
+            out["quiet"][n] = "he's out: his injury is followed"
+            continue
+        days = pa.find_days(actuals, n) if actuals else None
+        if rp.entry_question(e, days, team, today - timedelta(days=1), cfg["rest_played_row"]):
+            out["quiet"][n] = "the box scores answer it"
+            continue
+        if checks and checks[-1]["status"] == "cleared" and not any(
+                a.get("flag_key") == fc.question_key(fc.cleared_question(e, checks[-1])) for a in rec.get("acks") or []):
+            out["quiet"][n] = "his card is open"
+            continue
+        last = _league_day(checks[-1]["at"], now) if checks else None
+        on = rp.check_day(e, last, team, today, cfg["recheck_rest_days"])
+        if on is None:
+            out["quiet"][n] = "re-checks are off in the config"
+        elif on > today:
+            out["later"][n] = on
+        else:
+            second = next((d for d in sorted(absence.b2b_second_nights(team)) if d > today), None)
+            out["due"].append({"player": n, "kind": "rest", "rest": e, "tag": tag, "since": rp.rest_since(e).isoformat(),
+                               "last": last, "nights": [second - timedelta(days=1), second] if second else None})
+    out["due"].sort(key=lambda j: (j["last"] or date.min, j["player"]))
+    return out
+
+
+def rest_checks_of(rec: dict, e: dict) -> list:
+    """The answered checks of this rest entry (this pattern: from the day it began), oldest first."""
+    from .rest_patterns import rest_since
+    f, since = _fold(e["player_name"]), rest_since(e).isoformat()
+    return sorted((x for x in rec.get("rest_checks") or [] if _fold(x["player"]) == f and x["since"] == since),
+                  key=lambda x: x["at"])
+
+
+# =============================================================================
 # the model
 # =============================================================================
 
@@ -886,15 +975,58 @@ RULES = """Rules:
    the reason.
 6. injury: the injury in a few words ("left hamstring strain"), no commas; null if no source names it.
 7. reason: one short sentence for the commissioner. confidence: "high", "medium" or "low".
+8. details: what the injury is, for the league's injury record. source: the number of the trusted outlet that describes it
+   best; quote: its exact words naming the injury (at most 25 words). Then, ONLY what that quote itself says, null for the
+   rest: body_part (one of <PARTS>); side ("left" or "right"); type (one of <TYPES>); grade (1, 2 or 3, a sprain's or a
+   strain's). Never infer one: "ankle injury" has no type. With two injuries, the one keeping him out longest. The
+   whole of details is null when no trusted outlet describes it.
+9. minutes: only when a trusted outlet says his minutes are, or will be, limited when he plays ("on a 17-minute restriction",
+   "limited to about 20 minutes", "he'll be on a minutes limit"), and nothing newer says it was lifted. source: its number;
+   quote: its exact words (at most 25 words); limit: the number in the quote (the higher of a range), null when it gives none;
+   for: the quote's own words for how long ("his first few games", "through the weekend"), null when it doesn't say.
+   Otherwise minutes is null.
 
 The JSON object:
 {"injury": "...", "return": {"kind": "back|date|range|season|reeval|unknown", "date": null, "low": null, "high": null, "unit": null,
  "from": null, "source": null, "quote": ""}, "reason": "...", "sources": [{"n": 1, "title": "...", "outlet": "...",
- "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium"}"""
+ "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium",
+ "details": {"body_part": null, "side": null, "type": null, "grade": null, "source": null, "quote": ""},
+ "minutes": null or {"limit": null, "for": null, "source": 1, "quote": "..."}}"""
+
+REST_RULES = """The league's file has him sitting out back-to-backs for now, while he eases back. Find whether that still holds.
+Rules:
+1. Use only what your search results say. Every source you list must be a page your search returned; number them 1, 2, ...
+2. rest.status, from the newest reporting:
+   - "cleared": a source says he is cleared, expected or planned to play BOTH nights of a back-to-back, or that the restriction
+     on back-to-backs is over. "Cleared to play" in one game, or off the injury report, is NOT enough.
+   - "resting": a source says he is still being held out of one night of back-to-backs.
+   - "unknown": no source says either.
+3. rest.source: the number of the source that says so; rest.quote: its exact words (at most 25). Both empty for "unknown".
+4. Trusted outlets: <TRUSTED> (and their subdomains). Cite one of them when any says so: only the source you cite is judged.
+5. reason: one short sentence for the commissioner. confidence: "high", "medium" or "low".
+
+The JSON object:
+{"rest": {"status": "cleared|resting|unknown", "source": null, "quote": ""}, "reason": "...", "sources": [{"n": 1, "title": "...",
+ "outlet": "...", "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium"}"""
+
+
+def rest_prompt(c: dict, today: date, trusted_domains) -> str:
+    """IS1: a temporary rest entry's question (rest_due's row)."""
+    from .absence import rest_text
+    e = c["rest"]
+    lines = [f"Today is {today.isoformat()} (US Pacific).", f"Player: {c['player']}"
+             + (f" ({e['nba_team']})" if e.get("nba_team") else ""), f"Yahoo's status: {c['tag']}",
+             f"The league's entry: he {rest_text({k: e[k] for k in ('kind', 'n') if k in e})}, since {c['since']}."]
+    if c.get("nights"):
+        lines.append("His team's next back-to-back: " + " and ".join(d.isoformat() for d in c["nights"]) + ".")
+    return "\n".join(lines) + "\n\n" + REST_RULES.replace("<TRUSTED>", ", ".join(trusted_domains))
 
 
 def prompt(c: dict, today: date, trusted_domains) -> str:
     """One player's question. trusted_domains: the config's (RULES names them: one definition)."""
+    if c.get("rest"):
+        return rest_prompt(c, today, trusted_domains)
+    from . import injury_ledger as il
     lines = [f"Today is {today.isoformat()} (US Pacific).", f"Player: {c['player']}"
              + (f" ({c['nba_team']})" if c.get("nba_team") else ""),
              f"Yahoo's status: {c.get('yahoo_status') or c['tag']}" + (f"; Yahoo's note: {c['yahoo_note']}"
@@ -909,7 +1041,8 @@ def prompt(c: dict, today: date, trusted_domains) -> str:
                      + (f" (notes: {e['notes']})" if e.get("notes") else "")
                      + ". Check whether the news still supports it.")
     lines.append(f"Why we're asking: {c['why']}.")
-    return "\n".join(lines) + "\n\n" + RULES.replace("<TRUSTED>", ", ".join(trusted_domains))
+    return "\n".join(lines) + "\n\n" + RULES.replace("<TRUSTED>", ", ".join(trusted_domains)).replace(
+        "<PARTS>", ", ".join(il.BODY_PARTS)).replace("<TYPES>", ", ".join(il.TYPES))
 
 
 def searched_results(messages: list) -> dict:
@@ -1002,19 +1135,9 @@ def by_trust(d: dict, trusted_domains) -> dict:
     return {**d, "checked": as_untrusted(ck, ck["cited"])}
 
 
-def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None,
-                 trusted_domains=None) -> dict:
-    """The model's answer, checked (the accuracy rules in the docstring). Returns {"injury", "kind",
-    "date" (ISO or None: the ENGINE's), "estimate" ("estimate" | "at least" | "re-eval" | None), "basis", "quote",
-    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool, "no_trusted_source":
-    bool}; a "reeval" also has "reeval_end" (ISO: the window's later end) and "buffer_days" (reeval_buffer_days, the
-    config's: required for one, never defaulted); one refused for its outlet has "outlet" (as_untrusted).
-    trusted_domains: the config's, always required (never defaulted)."""
-    if not trusted_domains:
-        raise InjuryDraftsConfigError("injury_drafts.trusted_domains is required to check an answer (AF2; never "
-                                      "defaulted)")
-    problems = []
-    srcs, by_n = [], {}
+def counted_sources(ans: dict, searched: dict) -> tuple:
+    """(the answer's sources the search really returned, {its number: source}, [what was dropped])."""
+    srcs, by_n, problems = [], {}, []
     for s in (ans.get("sources") or [])[:MAX_SOURCES * 2]:
         if not isinstance(s, dict):
             continue
@@ -1031,6 +1154,78 @@ def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: 
             srcs.append(row)
             if isinstance(s.get("n"), int):
                 by_n[s["n"]] = row
+    return srcs, by_n, problems
+
+
+def trusted_claim(claim, by_n: dict, trusted_domains, what: str) -> tuple:
+    """IS1: the source and quote a claim rests on, as a return date's are judged (AF2): (source, quote, None), or
+    (None, None, why it is dropped)."""
+    src = by_n.get(claim.get("source")) if isinstance(claim.get("source"), int) else None
+    quote = _quote(claim.get("quote"))
+    if src is None or not quote:
+        return None, None, f"{what}: no source from the search results, or no quote"
+    if not trusted_host(src["url"], trusted_domains):
+        return None, None, f"{what}: only {url_host(src['url']) or 'an unnamed site'} says it: not a trusted outlet"
+    return src, quote, None
+
+
+def check_details(ans: dict, by_n: dict, trusted_domains) -> tuple:
+    """IS1: ("details": {"body_part", "side", "type", "grade", "quote", "url", "outlet"} or None, "minutes":
+    minutes_limits.check's or None, [what was dropped and why])."""
+    from . import injury_ledger as il, minutes_limits as ml
+    dropped, details, minutes = [], None, None
+    d, m = ans.get("details"), ans.get("minutes")
+    if isinstance(d, dict) and any(d.get(f) is not None for f in il.FIELDS):
+        src, quote, why = trusted_claim(d, by_n, trusted_domains, "the injury's details")
+        if why:
+            dropped.append(why)
+        else:
+            fields, no = il.trace(d, quote)
+            dropped += no
+            if any(v is not None for v in fields.values()):
+                details = {**fields, "quote": quote, "url": src["url"], "outlet": src["outlet"]}
+    if isinstance(m, dict):
+        src, quote, why = trusted_claim(m, by_n, trusted_domains, "the minutes limit")
+        if why:
+            dropped.append(why)
+        else:
+            minutes, no = ml.check(m, quote, src)
+            dropped += no
+    return details, minutes, dropped
+
+
+def check_rest(ans: dict, searched: dict, trusted_domains) -> dict:
+    """IS1: a rest check's answer, checked: {"status": "cleared" | "resting" | "unknown", "quote", "url", "outlet",
+    "reason", "confidence", "sources", "problems"}. A status that isn't quoted from a trusted page is "unknown"."""
+    srcs, by_n, problems = counted_sources(ans, searched)
+    r = ans.get("rest") if isinstance(ans.get("rest"), dict) else {}
+    status = r.get("status") if r.get("status") in ("cleared", "resting") else "unknown"
+    out = {"status": status, "quote": None, "url": None, "outlet": None, "reason": _clean(ans.get("reason"), REASON_CHARS) or None,
+           "confidence": ans.get("confidence") if ans.get("confidence") in ("high", "medium", "low") else None,
+           "sources": srcs, "problems": problems}
+    if status != "unknown":
+        src, quote, why = trusted_claim(r, by_n, trusted_domains, f"\"{status}\"")
+        if why:
+            problems.append(why)
+            out["status"] = "unknown"
+        else:
+            out.update(quote=quote, url=src["url"], outlet=src["outlet"])
+    return out
+
+
+def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None,
+                 trusted_domains=None) -> dict:
+    """The model's answer, checked (the accuracy rules in the docstring). Returns {"injury", "kind",
+    "date" (ISO or None: the ENGINE's), "estimate" ("estimate" | "at least" | "re-eval" | None), "basis", "quote",
+    "sources" (counted only), "reason", "confidence", "problems": [str], "no_source": bool, "no_trusted_source":
+    bool}; a "reeval" also has "reeval_end" (ISO: the window's later end) and "buffer_days" (reeval_buffer_days, the
+    config's: required for one, never defaulted); one refused for its outlet has "outlet" (as_untrusted). IS1: and
+    "details", "minutes" and "dropped" (check_details), whatever its timeline.
+    trusted_domains: the config's, always required (never defaulted)."""
+    if not trusted_domains:
+        raise InjuryDraftsConfigError("injury_drafts.trusted_domains is required to check an answer (AF2; never "
+                                      "defaulted)")
+    srcs, by_n, problems = counted_sources(ans, searched)
     ret = ans.get("return") if isinstance(ans.get("return"), dict) else {}
     kind = ret.get("kind") if ret.get("kind") in KINDS else "unknown"
     if ret.get("kind") not in KINDS:
@@ -1041,6 +1236,7 @@ def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: 
            "reason": _clean(ans.get("reason"), REASON_CHARS) or None,
            "confidence": ans.get("confidence") if ans.get("confidence") in ("high", "medium", "low") else None,
            "problems": problems, "no_source": False, "no_trusted_source": False}
+    out["details"], out["minutes"], out["dropped"] = check_details(ans, by_n, trusted_domains)        # IS1
     if kind == "unknown":
         return out
     cited = by_n.get(ret.get("source")) if isinstance(ret.get("source"), int) else None
@@ -1156,6 +1352,34 @@ def entry_line(c: dict, ck: dict, today: date) -> tuple:
     if len(line) > LINE_CHARS:
         line = f"Injury: {c['player']}, back {d.month:02d}/{d.day:02d}"
     return "card", line, None, rt
+
+
+def limit_of(ck: dict, today: date) -> Optional[tuple]:
+    """IS1: the answer's minutes limit as (the phone grammar's words, the card's words), or None: no limit, or one whose
+    last day has passed. How long: the source's words read by the engine (minutes_limits.span_of)."""
+    from . import minutes_limits as ml, phone_entries as pe
+    m = ck.get("minutes")
+    if not m:
+        return None
+    span = ml.span_of(m.get("for"), _date(m.get("date")) or today, ml.config()["default_games"])
+    if span["until"] is not None and span["until"] < today:
+        return None
+    return pe.limit_text(ml.spec(m["limit"], span)), ml.text(m["limit"])
+
+
+def limit_line(c: dict, ck: dict, line: Optional[str], status: str, today: date) -> tuple:
+    """IS1: (the line with his minutes limit, the card's words for it), or (None, None): at the end of the entry's own
+    line, or, when the check changes nothing else about a dated entry, an entry of its own."""
+    from .phone_entries import format_title
+    got = limit_of(ck, today) if c["kind"] == "new" or limit_news(c, ck) else None
+    if got is None:
+        return None, None
+    if line and not line.endswith("out for season"):
+        return f"{line}, minutes {got[0]}", got[1]
+    if line is None and c["kind"] == "update" and status in ("unchanged", "no-date") and c["entry"].get("return_date"):
+        bare = format_title({"kind": "injury", "form": "minutes", "name": c["entry"]["player_name"], "limit": {}})
+        return bare.removesuffix("limited") + got[0], got[1]
+    return None, None
 
 
 def _apply_entry():
@@ -1274,6 +1498,7 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
       an entry, nothing to save      choices: "Keep entry as is" (no entry written: record_ack) and "Remove entry", and
                                      first "Out for the season" when the news says so
       no entry, nothing to save      why_not: "Dismiss"
+      a minutes limit (IS1)          ends the line, or is one of its own (limit_line)
     A routine no-change (asks) keeps entry_line's status and no card. WRITES NOTHING."""
     from .flag_cards import last_played
     e = c.get("entry")
@@ -1293,6 +1518,11 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
             out.update(refused_line=line, why_not=f"Not saveable: {refusal}" if d is None or d > today else
                        f"The news had him back {d:%a} {_md(d)} and he's still out, so there is no date to save.")
             line = None
+    if not out.get("refused_line"):                      # IS1: the minutes limit the news gives, in the same tap
+        full, words = limit_line(c, ck, line, status, today)
+        if full and precheck(base, full, now) is None:
+            status, line, out["why_not"] = "card", full, None
+            rt = rt.replace("He's back:", f"He's back, on a {words}:", 1) if out["back"] else f"{rt} \N{MIDDLE DOT} {words}"
     out.update(status=status, line=line, return_text=rt)
     if c["kind"] == "update" and line is None and (status == "card" or asks(c, status)):
         name = e["player_name"]
@@ -1597,10 +1827,11 @@ def _settled(c: Optional[dict], today: date) -> bool:
 
 
 def summary(now: datetime, *, entries: int, followed: int, unchecked: list, missed: list, confirmed: int = 0,
-            unfollowed=(), other=()) -> dict:
+            unfollowed=(), other=(), rest: int = 0, rest_late=()) -> dict:
     """AF3 3.3: the line over his cards, in the engine's words (the Worker and the page only count the open cards into
     it). unchecked: [(player, why)] due tonight and not checked; missed: [(player, why)] coverage's; other: [str], what
-    else went wrong. {"card": "summary", "key", "head", "tail", "red" (the parts in red, named), "clear" (the words when
+    else went wrong. rest (IS1): how many rest entries there are; rest_late: [(player, why)] the temporary ones due
+    tonight and not checked. {"card": "summary", "key", "head", "tail", "red" (the parts in red, named), "clear" (the words when
     every count is clear), "note", "stale" (the words once no later night has written a line), "built_at",
     "valid_until"}."""
     red = []
@@ -1612,12 +1843,14 @@ def summary(now: datetime, *, entries: int, followed: int, unchecked: list, miss
         red.extend(f"{len(ns)} {what} ({w}): {names_text(ns)}." for w, ns in by.items())
     part(missed, "missed")
     part(unchecked, "not checked as scheduled")
+    part(rest_late, "rest entry not checked as scheduled" if len(rest_late) == 1 else "rest entries not checked as scheduled")
     red.extend(other)
     at = time_text(now)
     ok = followed - len(unchecked) - sum(1 for _n, w in missed if w != UNTAGGED)
     out = {"card": "summary", "key": hashlib.sha256(f"summary {now.isoformat()}".encode()).hexdigest()[:12],
            "head": f"Injury file: {entries} {'entry' if entries == 1 else 'entries'} \N{MIDDLE DOT} {ok} checked on "
-                   "schedule" + (f" \N{MIDDLE DOT} {confirmed} confirmed by you" if confirmed else ""),
+                   "schedule" + (f" \N{MIDDLE DOT} {rest - len(rest_late)} rest {'entry' if rest - len(rest_late) == 1 else 'entries'} "
+                                 "checked" if rest else "") + (f" \N{MIDDLE DOT} {confirmed} confirmed by you" if confirmed else ""),
            "tail": f"{len(missed)} missed", "red": red, "clear": f"Injury file up to date as of {at}",
            "note": (f"Not re-checked (not in Yahoo's player list, or not O there): {names_text(list(unfollowed))}."
                     if unfollowed else None),
@@ -1700,6 +1933,15 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
         out["blocked"], out["blocked_list"] = len(rows), [{"player": n, "why": w} for n, w in rows]
         return ("; held back: " + ", ".join(f"{n} ({w})" for n, w in rows)) if rows else ""
     over = f"over tonight's limit of {cfg['per_night']}: next in line"       # the safety ceiling (AF3)
+    # IS1: the temporary rest entries due a look at the news, and what the box scores and the limits ask
+    rests, questions = {"due": [], "later": {}, "quiet": {}}, []
+    if block is not None:
+        try:
+            rests = rest_due(base, fx, rec, cfg, now)
+        except Exception as e:                           # noqa: BLE001 -- the rest entries never stop the drafts
+            out["notes"].append(f"the rest entries couldn't be read ({type(e).__name__}: {e})")
+    out["rest"] = {"entries": len(fx["rest"]), "due": [j["player"] for j in rests["due"]],
+                   "later": {n: d.isoformat() for n, d in rests["later"].items()}, "quiet": rests["quiet"], "checked": 0}
     held_text = hold([(c, over) for c in cands[cfg["per_night"]:]])
     review_days = None
 
@@ -1714,7 +1956,12 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
         if review_days is None:
             from .absence import rest_config
             review_days = int(rest_config()["review_after_days"])
+        try:                                             # IS1
+            questions[:] = fc.questions(base, now, blob, r, fx, cfg)
+        except Exception as e:                           # noqa: BLE001 -- named; the flags' own cards go on
+            out["notes"].append(f"the rest entries' and limits' cards couldn't be made ({type(e).__name__}: {e})")
         return fc.plan(base, now, r, block, blob, fx=fx, cfg=cfg, precheck=card_precheck, review_days=review_days,
+                       questions=questions,
                        checked_tonight=[_fold(c["player"]) for c in cands])
 
     if dry_run:
@@ -1729,6 +1976,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                          + "; ".join(f"{c['player']} ({c['kind']}: {c['trigger']})" for c in cands[:cfg["per_night"]])
                          + (f"; flag cards: {out['flags']['open']} open, {out['flags']['new']} new" if fl else "")
                          + held_text
+                         + (f"; rest entries due: {', '.join(out['rest']['due'])}" if rests["due"] else "")
                          + (f"; not covered: {names_text([m['player'] for m in out['coverage']['missed']])}"
                             if out["coverage"]["missed"] else ""))
         return out
@@ -1745,13 +1993,17 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     except ana.ApiError as e:
         out["notes"].append(f"no news calls: {e}")
         stopped = "no news calls tonight (no key)"
-    if key is not None and cands:
+    rest_jobs, rest_late = rests["due"], {j["player"]: "no news calls tonight (no key)" for j in rests["due"]}
+    if key is not None and (cands or rest_jobs):
         api = api_config(cfg, cfg_full)
         log = shared_log(base / ana.USAGE_REL)
         if client is None:
             client = ana.Client(key)
         week = fx["week"] if week is None else week
         tonight = cands[:cfg["per_night"]]               # the cap counts model calls only (ID2)
+        n_inj = len(tonight)
+        tonight = tonight + rest_jobs[:cfg["per_night"] - n_inj]                # IS1: after the injuries
+        rest_late = {j["player"]: over for j in rest_jobs[cfg["per_night"] - n_inj:]}
 
         def ask(c):
             return ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now, run_id=run_id, week=week,
@@ -1769,7 +2021,26 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                                 "tomorrow")
             stopped = "the step's time ran out: next in line"
         at = now
-        for i, c in enumerate(tonight):                  # in the candidates' order, whichever came back first
+        for i, j in enumerate(tonight[n_inj:], start=n_inj):                    # IS1: the rest checks
+            how, val = got.get(i, (None, stopped or "not reached tonight"))
+            if how != "ok":
+                rest_late[j["player"]] = ("the call failed" if how == "failed" else "no answer in time" if how == "late"
+                                          else "the spending cap: tried again the next night" if how == "cap" else val)
+                if how in ("failed", "cap"):
+                    out["notes"].append(f"{j['player']}'s rest check: {ana.redact(val, key)}")
+                continue
+            text, searched, usd = val
+            out["usd"] = round(out["usd"] + usd, 6)
+            try:
+                ck = check_rest(parse_json(text), searched, cfg["trusted_domains"])
+            except (ValueError, json.JSONDecodeError):
+                rest_late[j["player"]] = "its answer couldn't be read"
+                continue
+            rec["rest_checks"].append({"player": j["player"], "since": j["since"], "at": at.isoformat(timespec="seconds"),
+                                       "run_id": run_id, "usd": usd, **ck})
+            out["rest"]["checked"] += 1
+            out["drafts"].append({"player": j["player"], "status": f"rest: {ck['status']}", "saveable": False})
+        for i, c in enumerate(tonight[:n_inj]):          # in the candidates' order, whichever came back first
             if i not in got:
                 continue
             how, val = got[i]
@@ -1894,7 +2165,8 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                    unchecked=[(n, w) for n, w in reason.items() if n not in gone],
                    missed=[(m["player"], reason.get(m["player"]) or (
                        UNTAGGED if m["player"] in fx["untagged"] else "no entry, card or check")) for m in cov["missed"]],
-                   confirmed=conf, unfollowed=idle, other=other)
+                   confirmed=conf, unfollowed=idle, other=other, rest=len(fx["rest"]) if block is not None else 0,
+                   rest_late=[(n, "the night's safety limit" if w == over else LEFT.get(w, w)) for n, w in rest_late.items()])
     out["line"] = summary_text(line, waiting)
     try:                                                 # on its own, last: a line never costs the cards their push
         push(url, token, COMMISSIONER, [line], now.isoformat(timespec="seconds"))
@@ -1903,8 +2175,13 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     out["seconds"] = round(clock() - t0, 1)
     rec["last_run"] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "candidates": len(cands),
                        "drafted": out["drafted"], "same": out["same"], "usd": out["usd"], "held_back": out["blocked_list"],
-                       "seconds": out["seconds"], "coverage": out["coverage"], "line": out["line"]}
+                       "seconds": out["seconds"], "coverage": out["coverage"], "line": out["line"], "rest": out["rest"]}
     write_record(base, rec, now, cfg["keep_days"])
+    try:                                                 # IS1: tonight's news and last night's games, onto the ledger
+        from . import injury_ledger
+        out["ledger"] = injury_ledger.sync(base, now)
+    except Exception as e:                               # noqa: BLE001 -- named; the next night makes it up
+        out["notes"].append(f"the injury ledger wasn't updated ({type(e).__name__}: {e})")
     saved = sum(1 for x in out["drafts"] if x["saveable"])
     f = out["flags"]
     out["detail"] = (f"{out['line']} -- {len(cands)} candidate(s), {out['blocked']} held back; {out['drafted']} drafted "
@@ -1913,5 +2190,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                      + (f"; flag cards: {f['open']} open, {f['new']} new, {f['renewed']} renewed, {f['closed']} closed"
                         if cfg["flag_cards"] == "on" else "")
                      + held_text
+                     + (f"; rest entries: {out['rest']['checked']} of {len(rest_jobs)} due checked" if rest_jobs else "")
+                     + (f"; ledger: {', '.join(f'{n} {k}' for k, n in out['ledger'].items())}" if out.get("ledger") else "")
                      + ("; " + "; ".join(out["notes"]) if out["notes"] else ""))
     return out

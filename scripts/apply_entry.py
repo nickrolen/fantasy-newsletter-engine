@@ -188,12 +188,26 @@ def injury_change(base: Path, p: dict, *, created_at: datetime, now: datetime, b
         raise pe.TitleRefused(f"not an injury or rest entry ({p.get('kind')})")
     sched = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
     f = p["form"]
+    md = (p.get("limit") or {}).get("until")             # IS1: a minutes limit, alone or after an injury entry
+    until = pe.resolve_day(md, now.date(), sched) if md else None
+    if f == "minutes":
+        return ov.minutes_change(base, p["name"], p["limit"]["limit"], games=p["limit"]["games"], until=until, now=now,
+                                 by=by, issue=issue)
+    if f == "minutes-remove":
+        return ov.remove_minutes_change(base, p["name"], now=now, by=by, issue=issue)
+    if f == "rest-term":
+        return ov.rest_term_change(base, p["name"], p["term"], now=now, by=by, issue=issue)
+    if p.get("limit") is not None:
+        ch = injury_change(base, {k: v for k, v in p.items() if k != "limit"}, created_at=created_at, now=now, by=by,
+                           issue=issue)
+        return ov.with_limit(base, ch, p["limit"], until=until, now=now, by=by, issue=issue)
     if f in ("add", "season"):
         ref = __import__("modules.nba_reference", fromlist=["Reference"]).Reference(base)
         name, notes = pe.split_subject(p["subject"], lambda n: ov.resolve_player(n, ref))
         back = pe.resolve_day(p["md"], now.date(), sched) if f == "add" else None
-        return ov.add_change(base, name, back=back, season=(f == "season"), notes=notes, now=now,
-                             out_day=created_at.date(), by=by, issue=issue, reference=ref)
+        ch = ov.add_change(base, name, back=back, season=(f == "season"), notes=notes, now=now,
+                           out_day=created_at.date(), by=by, issue=issue, reference=ref)
+        return ov.without_limit(base, ch, now=now, by=by, issue=issue)
     if f == "set-return":
         back = pe.resolve_day(p["md"], now.date(), sched)
         return ov.set_return_change(base, p["name"], back, now=now, by=by, issue=issue)
@@ -206,7 +220,8 @@ def injury_change(base: Path, p: dict, *, created_at: datetime, now: datetime, b
         return ov.remove_plays_change(base, p["name"], now=now, by=by, issue=issue)
     if f == "rest":                                      # IA2
         review = pe.resolve_day(p["md"], now.date(), sched) if p.get("md") else None
-        return ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue)
+        return ov.rest_change(base, p["name"], p["spec"], review_on=review, now=now, by=by, issue=issue,
+                              term=p.get("term"))
     if f == "rest-remove":
         return ov.remove_rest_change(base, p["name"], now=now, by=by, issue=issue)
     if f == "rest-no-entry":                             # HF1: changes no price
@@ -290,7 +305,7 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
         comment = (f"**Applied:** {ch.get('action')} {ch.get('player')} (`config/INJURY_OVERRIDES.json`)."
                    f"\n\n(The full comment could not be written: {type(e).__name__}: {e}.) The hub "
                    f"refreshes now ({cause}); its effect follows in a second comment.")
-    if ch["action"] == "rest-no-entry":                   # HF1: nothing to price, the hub's flags only
+    if ch["action"] == "rest-no-entry" or ch.get("facts_only"):     # HF1, IS1: nothing to price, the flags only
         return {"verdict": "applied", "cause": cause, "comment": comment, "facts_only": True,
                 "no_entry": True}
     return {"verdict": "applied", "cause": cause, "comment": comment, "facts_only": False}

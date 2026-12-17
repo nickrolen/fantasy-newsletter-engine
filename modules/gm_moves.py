@@ -590,7 +590,7 @@ def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: da
             return {**out, "verdict": "already"}
         p = pe.parse_title(text)
         if p.get("kind") != "injury" or p.get("form") not in forms:
-            raise pe.TitleRefused("a flag card's choice is a return date, a removal or a rest entry" if flag
+            raise pe.TitleRefused("a flag card's choice is a return date, a removal, a rest entry or a minutes limit" if flag
                                   else "a drafted entry is a new injury entry, a return date or a removal")
         sp = str(Path(__file__).resolve().parent.parent / "scripts")
         if sp not in sys.path:
@@ -610,7 +610,8 @@ def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: da
     except Exception:                                # noqa: BLE001 -- the entry is saved
         cause = card_by(code) if flag else injury_by(code)
     return {**out, "verdict": "applied", "player": ch["player"], "action": ch["action"], "cause": cause,
-            "facts_only": ch["action"] == "rest-no-entry"}           # HF1: a "no entry" changes no price
+            # HF1: a "no entry" changes no price; IS1: nor does a rest entry's term, or a limit while they aren't applied
+            "facts_only": ch["action"] == "rest-no-entry" or bool(ch.get("facts_only"))}
 
 
 # =============================================================================
