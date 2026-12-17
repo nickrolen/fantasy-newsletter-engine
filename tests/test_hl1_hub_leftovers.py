@@ -425,3 +425,16 @@ def test_real_il_steps_replay_to_yahoos_own_il_slots():
             assert len(il) == len(want) and all(PlayerIndex({x: 1 for x in il}).get(p) for p in want), day
             n += 1
     assert n >= 4
+
+
+def test_moves_shows_only_the_il_steps_made_in_a_window():
+    """Nick 12-17: a step on a day that isn't a week's first Monday is against rule 4 and stays out of Moves."""
+    from datetime import date
+    sched = {"weeks": [{"week": 7, "start_date": "2026-11-30"}, {"week": 8, "start_date": "2026-12-14"}]}
+    steps = [{"day": date(2026, 11, 29), "manager": "Marcus", "player": "A", "to": "il"},
+             {"day": date(2026, 11, 30), "manager": "Marcus", "player": "B", "to": "il"},
+             {"day": date(2026, 12, 7), "manager": "Dana", "player": "C", "to": "active"},
+             {"day": date(2026, 12, 14), "manager": "Dana", "player": "D", "to": "active"}]
+    assert [s["player"] for s in hm.window_il_steps(steps, sched)] == ["B", "D"]
+    with pytest.raises(hm.MovesError):
+        hm.window_il_steps(steps, {})

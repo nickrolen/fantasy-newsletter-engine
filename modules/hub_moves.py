@@ -414,7 +414,19 @@ def build(base_path, schedule: dict, week: int, *, managers, budget: int, live_c
     return by_week(tlog.transactions(base), tr.load_all(base, schedule), schedule,
                    tr.ledger_by_mode(base), tr.adds_by_budget_week(base, schedule), week=week,
                    managers=managers, budget=budget, mode=ml.mode(), ledger_entries=ml.entries(rows),
-                   ledger_states=ml.read_states(base), live_claims=live_claims, il=read_il_steps(base))
+                   ledger_states=ml.read_states(base), live_claims=live_claims,
+                   il=window_il_steps(read_il_steps(base), schedule))
+
+
+def window_il_steps(steps: list, schedule: dict) -> list:
+    """Nick 12-17: Moves shows only the IL steps made in a window (LEAGUE_RULES rule 4: IL slots change only on the
+    Monday a fantasy week starts; weeks 7 and 17 have one). A step Yahoo's lineups show on any other day is left out
+    of the feed (read_il_steps keeps every step: its replay against Yahoo's own IL slots needs them all)."""
+    weeks = schedule.get("weeks") if isinstance(schedule, dict) else None
+    if not weeks:
+        raise MovesError("the schedule has no weeks: the IL steps' window days can't be told")
+    starts = {str(w["start_date"])[:10] for w in weeks}
+    return [s for s in steps if s["day"].isoformat() in starts]
 
 
 def read_il_steps(base_path) -> list:
