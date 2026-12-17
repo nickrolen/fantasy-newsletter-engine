@@ -47,7 +47,7 @@ import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_
 import { askFromHash } from "./ask.js";                                         // R2a: the hub's #ask= link
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
-import { draftCardView, draftsSummary, draftsBusy, draftsWaiting } from "./drafts.js";
+import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly } from "./drafts.js";
 import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offerCardView, sendView, offerCard, offersBusy, offersOpen }
   from "./offers.js";                                                          // T2
 
@@ -1111,21 +1111,31 @@ async function checkAgain(c, box) {
 function drawDrafts(err = {}) {
   const box = $("drafts");
   if (!box) return;
-  const head = draftsSummary(drafts);
-  if (!head) { box.hidden = true; box.textContent = ""; return; }
+  const cards = cardsOnly(drafts), file = fileLineView(drafts);                                        // AF3
+  const head = draftsSummary(cards);
+  if (!head && !file) { box.hidden = true; box.textContent = ""; return; }
   const first = !draftsDrawn;
   draftsDrawn = true;
   const wasOpen = box.querySelector("details")?.open ?? false;
   box.textContent = "";
+  box.hidden = false;
+  if (file) {                                                // AF3: the injury file's line, over the cards
+    const f = el("div", "pcard mcard dfile"), t = el("div");
+    t.append(el("p", file.red ? "perr" : "ph", file.text));
+    for (const x of file.parts) t.append(el("p", "perr", x));
+    if (file.note) t.append(el("p", "psm", file.note));
+    f.append(t);
+    box.append(f);
+  }
+  if (!head) return;
   const d = el("details", "dbox");
   d.open = wasOpen || (first && globalThis.location?.hash === "#cards");                               // ID2: the hub's link
   const sm = el("summary", "dsum", head);
   d.append(sm);
   const list = el("div", "dlist");
-  for (const v of drafts) list.append(draftEl(v, err[v.id] || ""));
+  for (const v of cards) list.append(draftEl(v, err[v.id] || ""));
   d.append(list);
   box.append(d);
-  box.hidden = false;
 }
 
 function draftEl(v, err) {
@@ -1174,7 +1184,7 @@ function draftEl(v, err) {
     const row = el("div", "pbtns");
     for (const b of view.buttons) {
       const [label, cls, fn] = { cancel: ["Cancel", "btn sec", cancelDraft], dismiss: ["Dismiss", "btn sec", cancelDraft],
-        save: ["Save", "btn", saveDraft] }[b];
+        save: ["Save", "btn", saveDraft], remove: ["Remove entry", "btn", saveDraft] }[b];              // AF3
       const x = el("button", cls, label);
       x.type = "button";
       x.addEventListener("click", () => fn(v, box));
@@ -1245,8 +1255,8 @@ async function mpoll(once = false) {
   if (once) return;
   if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed")
     || (v.kind === "queue" && v.state === "confirmed") || (v.kind === "status" && v.state === "confirmed"))
-    || draftsBusy(drafts)) mpollT = setTimeout(mpoll, MPOLL_MS);   // G3c, ID1, V5
-  else if (list.some((v) => v.state === "checked") || draftsWaiting(drafts)) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);
+    || draftsBusy(cardsOnly(drafts))) mpollT = setTimeout(mpoll, MPOLL_MS);   // G3c, ID1, V5
+  else if (list.some((v) => v.state === "checked") || draftsWaiting(cardsOnly(drafts))) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);   // AF3: the line is no card
 }
 
 // ------------------------------------------------------------ trade offers (T2)

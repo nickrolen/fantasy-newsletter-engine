@@ -4,7 +4,7 @@ injury_drafts.py -- ID1: drafted injury entries, on their own (modules/injury_dr
 same function as its step "injury_drafts").
 
     python scripts\\injury_drafts.py candidates [--now ISO]
-        READ ONLY: tonight's candidates and who is held back, from the latest tag record, the NBA report,
+        READ ONLY: tonight's candidates, who is held back and the coverage (AF3), from the latest tag record, the NBA report,
         INJURY_OVERRIDES and the drafts record. No API, no Worker, nothing written.
     python scripts\\injury_drafts.py run [--now ISO]
         The step itself: reads the Worker's card states, drafts (the API, ANTHROPIC_NEWSLETTER_KEY), pushes
@@ -45,7 +45,8 @@ def main(argv=None) -> int:
         print(f"CONFIG: {e}")
         return 2
     if a.cmd == "candidates":
-        print(json.dumps({k: out[k] for k in ("candidates", "blocked", "candidate_list", "blocked_list")},
+        print(json.dumps({k: out[k] for k in ("candidates", "blocked", "candidate_list", "blocked_list",
+                                             "coverage")},
                          indent=1, ensure_ascii=False))
     print(out["detail"])
     return 0

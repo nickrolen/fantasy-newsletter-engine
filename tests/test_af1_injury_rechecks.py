@@ -169,7 +169,7 @@ def test_a_no_date_card_never_sent_is_checked_again_and_the_new_one_goes(lg):
     assert lg.night(2).pushed == []                                     # ... and the old one never comes back
 
 
-@pytest.mark.parametrize("state", ["expired", "cancelled", "checked"])          # checked: ignored, still waiting
+@pytest.mark.parametrize("state", ["cancelled", "checked"])          # checked: ignored, still waiting (expired: AF3)
 def test_a_dated_card_not_saved_is_checked_again_after_three_days(lg, state):
     assert lg.night(0, on("2026-12-28")).pushed[0]["saveable"]
     lg.settle(state)
@@ -367,10 +367,10 @@ def test_the_prompt_asks_for_the_re_evaluation_and_orders_the_kinds():
     assert r.index('"date":') < r.index('"range":') < r.index('"season":') < r.index('"reeval":') < r.index('"unknown":')
     for s in ("A stated return date always beats a re-evaluation", "It is NOT a return date: do not add time to it",
               "only when no source gives any timeline at all", "or is probable for",
-              '"kind": "date|range|season|reeval|unknown"'):
+              '"kind": "back|date|range|season|reeval|unknown"'):
         assert s in r, s
     assert "answer\n     unknown" not in r and "re-evaluation date is NOT" not in r           # the old rule 2
-    assert set(idr.KINDS) == {"date", "range", "season", "reeval", "unknown"}
+    assert set(idr.KINDS) == {"back", "date", "range", "season", "reeval", "unknown"}
 
 
 def test_jj_re_evaluated_in_10_to_14_days_is_a_saveable_card_and_the_window_brings_the_real_date(lg):
@@ -472,7 +472,7 @@ def test_probable_for_his_next_game_is_the_next_game_first(tmp_path, monkeypatch
 def test_out_for_the_season_never_offers_his_next_game(tmp_path, monkeypatch):
     lg = flagged(tmp_path, monkeypatch, "2026-12-15")
     _c, labels = shown(lg.night(2, SEASON))
-    assert labels == ["Keep it as is", "Remove the entry"]
+    assert labels == ["Out for the season (back Sun 04-11, its last day)", "Keep it as is", "Remove the entry"]    # AF3
 
 
 def test_a_kept_flag_still_gets_its_re_checks_and_a_new_date_is_a_card(tmp_path, monkeypatch):

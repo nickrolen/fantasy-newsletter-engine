@@ -30,6 +30,17 @@
 // that quiets the flag). The push also renews open flag cards (renew: their valid_until) and closes the cards whose
 // flag closed (closed: "No longer needed: ..."). A newer card supersedes an open one of the same player and SUBJECT
 // ("injury": a drafted entry or a passed return date; "rest": a rest flag), so an injury card never replaces a rest one.
+//
+// AF3 (claude/HANDOFF_AF3_AIRTIGHT_INJURY_FILE_2026-12-17.md; Nick 12-17: "when I'm done, I'm fully confident that the
+// injury file is fully up to date and accurate"): EVERY CARD SETTLES IN ONE TAP, and one line over them says whether the
+// file is complete.
+//   A REMOVAL     a draft's line may be "Injury remove: X" (the news, the game logs or Yahoo say he's back): the same
+//                 Save and the same path as an entry (gm_moves.apply_injury, the phone path's remove).
+//   ENTRY-CHECK   a check that changes nothing about an entry is a flag card of kind "entry-check", with "Keep entry as
+//                 is" (a Keep receipt: the engine records Nick's confirmation) and "Remove entry".
+//   THE SUMMARY   {"card": "summary"}: the engine's words for the line (checkSummary), one row of kind "injury" and
+//                 subject "summary", so it needs no route and each night's replaces the last. It is never a card: the
+//                 page (public/drafts.js fileLineView) counts the open cards into it; nothing saves or cancels it.
 
 export const DRAFT_MAX_DAYS = 7;               // a card waits at most this long, whatever the push says
 export const DRAFT_LIST_DAYS = 2;              // a settled card stays on his page this long
@@ -38,7 +49,9 @@ export const DRAFTS_BYTES = 200_000;           // a POST /injury_drafts body
 export const DRAFTS_MAX = 40;                  // drafts a push (ID2: the flag cards ride it too)
 export const RENEW_MAX = 60;                   // ID2: open flag cards renewed, cards closed, a push
 export const KEEP_PREFIX = "Keep as is: ";     // ID2: a Keep receipt's text (= modules/flag_cards.KEEP_PREFIX; a test pins it)
-export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs"];
+export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs", "entry-check"];   // AF3: entry-check
+export const SUMMARY_PLAYER = "Injury file";   // AF3: the summary row's "player" (it supersedes by player and subject)
+export const RED_MAX = 12;                     // AF3: parts in red a summary
 export const CHOICES_MAX = 4;
 const CHOICE_RE = /^(Injury|Injury remove|Rest|Rest remove): \S/;
 export const DRAFTS_PROMPT = 8;                // open drafts named in his prompt
@@ -76,7 +89,7 @@ function checkNews(n) {
   if (n.confidence !== null && n.confidence !== undefined && !["high", "medium", "low"].includes(n.confidence)) {
     throw new DraftRefused("a card's confidence is malformed");
   }
-  return { status: n.status, return_text: str(n.return_text, 120, "return"), quote: str(n.quote, 400, "quote"),
+  return { status: n.status, return_text: str(n.return_text, 400, "return"), quote: str(n.quote, 400, "quote"),
     reason: str(n.reason, 600, "reason"), sources: sources.map(source), confidence: n.confidence || null,
     date: str(n.date, 10, "date") };
 }
@@ -113,14 +126,31 @@ export function checkFlagCard(d) {
   };
 }
 
+// AF3: the line over his cards, checked. RAISES DraftRefused.
+export function checkSummary(d) {
+  const key = str(d.key, 12, "key", { nullable: false });
+  if (!KEY_RE.test(key)) throw new DraftRefused("the summary's key is malformed");
+  if (!Array.isArray(d.red) || d.red.length > RED_MAX) throw new DraftRefused("the summary's red parts are malformed");
+  const until = Date.parse(String(d.valid_until || "")), built = Date.parse(String(d.built_at || ""));
+  if (!Number.isFinite(until) || !Number.isFinite(built)) throw new DraftRefused("the summary's times are malformed");
+  return {
+    key, card: "summary", subject: "summary", player: SUMMARY_PLAYER, line: null, saveable: false,
+    why_not: "The summary line has nothing to save.", head: str(d.head, 200, "summary", { nullable: false }),
+    tail: str(d.tail, 80, "summary", { nullable: false }), clear: str(d.clear, 200, "summary", { nullable: false }),
+    stale: str(d.stale, 200, "summary", { nullable: false }), note: str(d.note, 400, "note"),
+    red: d.red.map((x) => str(x, 400, "red part", { nullable: false })), built_ms: built, valid_until_ms: until,
+  };
+}
+
 // One pushed draft, checked: what the card and the apply need. RAISES DraftRefused (never quoting the draft).
 export function checkDraft(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) throw new DraftRefused("a draft is malformed");
   if (d.card === "flag") return checkFlagCard(d);                                         // ID2
+  if (d.card === "summary") return checkSummary(d);                                       // AF3
   const key = str(d.key, 12, "key", { nullable: false });
   if (!KEY_RE.test(key)) throw new DraftRefused("a draft's key is malformed");
   const line = str(d.line, 256, "line");
-  if (line !== null && !/^Injury: \S/.test(line)) throw new DraftRefused("a draft's line isn't an injury entry");
+  if (line !== null && !/^Injury( remove)?: \S/.test(line)) throw new DraftRefused("a draft's line isn't an injury entry");
   const saveable = d.saveable === true;
   if (saveable !== (line !== null)) throw new DraftRefused("a draft is saveable exactly when it has a line");
   const whyNot = str(d.why_not, 400, "reason it can't be saved");
@@ -138,7 +168,7 @@ export function checkDraft(d) {
     key, line, saveable, why_not: whyNot, subject: "injury",
     player: str(d.player, 80, "player", { nullable: false }), scope: d.scope, owner: str(d.owner, 40, "owner"),
     draft_kind: d.draft_kind, trigger: str(d.trigger, 300, "trigger"), injury: str(d.injury, 80, "injury"),
-    return_text: str(d.return_text, 120, "return"), quote: str(d.quote, 400, "quote"), reason: str(d.reason, 400, "reason"),
+    return_text: str(d.return_text, 400, "return"), quote: str(d.quote, 400, "quote"), reason: str(d.reason, 400, "reason"),
     sources: sources.map(source), confidence: d.confidence || null, drafted_at: str(d.drafted_at, 40, "time"),
     valid_until_ms: until,
   };
@@ -187,6 +217,10 @@ export function choiceText(c, i) {
 // What the page gets for one draft row (his own; never another manager's).
 export function draftView(r, check) {
   const c = check || {};
+  if (c.card === "summary") {                                                             // AF3
+    return { id: r.id, card: "summary", state: r.state, head: c.head || "", tail: c.tail || "", clear: c.clear || "",
+      stale: c.stale || "", note: c.note || null, red: Array.isArray(c.red) ? c.red : [], built_ms: c.built_ms || null };
+  }
   if (c.card === "flag") {                                                                // ID2
     return { id: r.id, card: "flag", state: r.state, code: r.code || null, reason: r.reason || null,
       expires: r.valid_until || null, confirmed_ms: r.confirmed_ms || null, line: r.text || null,
@@ -207,13 +241,16 @@ export function draftView(r, check) {
 
 // His GM's block: the drafts waiting for his Save (the commissioner's only; "" when there are none).
 export function draftsText(rows) {
-  const open = rows.filter((r) => r.state === "checked" || r.state === "confirmed");
+  const live = rows.filter((r) => r.state === "checked" || r.state === "confirmed");
+  const open = live.filter((r) => r.check?.card !== "summary");
+  const sum = live.find((r) => r.check?.card === "summary")?.check;                        // AF3
+  const file = sum ? `\nThe injury file, at the last nightly check: ${sum.red?.length ? [`${sum.head}, ${sum.tail}.`, ...sum.red].join(" ") : `${sum.clear}${open.length ? ", once the cards above are settled" : ""}.`}` : "";
   const head = "Cards waiting for him (the league's nightly run makes them: drafted injury entries from the news, and a "
     + "card for every open flag on the hub's Home line -- a passed return date, a rest pattern, a rest entry to review "
     + "-- each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
     + "checks as a phone entry; you can't save or change them -- talk about them, quote their sources, and say which "
     + "choice you'd take and why):";
-  if (!open.length) return `${head} none waiting.`;
+  if (!open.length) return `${head} none waiting.${file}`;
   const lines = open.slice(0, DRAFTS_PROMPT).map((r) => {
     const c = r.check || {};
     if (c.card === "flag") {                                                              // ID2
@@ -230,5 +267,5 @@ export function draftsText(rows) {
       + `${src.length ? ` Sources: ${src.join("; ")}.` : ""}`;
   });
   const more = open.length > DRAFTS_PROMPT ? `\n(${open.length - DRAFTS_PROMPT} more on his page.)` : "";
-  return `${head}\n${lines.join("\n")}${more}`;
+  return `${head}\n${lines.join("\n")}${more}${file}`;
 }

@@ -365,7 +365,7 @@ def test_no_key_no_calls_but_the_flag_cards_still_go(tmp_path, worker):
 def test_flag_cards_off_is_id1_alone(tmp_path, worker):
     base = flagged_league(tmp_path)
     night(base, c=cfg(flag_cards="off"))
-    assert not any(d.get("card") == "flag" for p in worker.pushed for d in p["drafts"])
+    assert not any(d.get("card") == "flag" and d["flag_kind"] != "entry-check" for p in worker.pushed for d in p["drafts"])
     assert idr.read_record(base)["flag_cards"] == []
 
 

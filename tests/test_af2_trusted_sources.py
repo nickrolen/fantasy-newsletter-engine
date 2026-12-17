@@ -188,7 +188,9 @@ def test_a_date_drafted_before_af2_counts_as_no_date(lg):
 def test_an_entry_is_never_moved_by_an_untrusted_outlet(tmp_path, monkeypatch):
     lg = League(tmp_path, monkeypatch, entries=[entry("2026-12-15")])
     out, cards, calls = night(lg, 0, cite(on("2027-01-02")))
-    assert calls == 1 and cards == [] and lg.drafts()[-1]["status"] == "no-date"
+    # AF3: his date is here and only an untrusted outlet gives a new one: he is asked, and nothing offers that date
+    assert calls == 1 and [x.get("line") for x in cards[0]["choices"]] == [None, f"Injury remove: {P}"]
+    assert cards[0]["news"]["return_text"] == "No return date from a trusted source"
     assert lg.entry()["return_date"] == "2026-12-15" and "only statz.ai" in out["detail"]
 
 

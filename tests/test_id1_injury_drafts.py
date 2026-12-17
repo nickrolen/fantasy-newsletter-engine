@@ -48,7 +48,7 @@ KEY = "sk-ant-api03-SECRETSECRETSECRET-abcdefghijklmnop"
 ENV = {"GM_WORKER_URL": "https://gm.test", "GM_UPLOAD_TOKEN": "up-test", "ANTHROPIC_NEWSLETTER_KEY": KEY}
 ESPN = "https://www.espn.com/nba/story/_/id/1/x"
 ATH = "https://www.nytimes.com/athletic/2/y"
-DRAFTS = {"mode": "on", "per_night": 6, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
+DRAFTS = {"mode": "on", "per_night": 6, "parallel_checks": 1, "due_days": 2, "valid_days": 3, "effort": "medium", "max_tokens": 8000,
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
           "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
           "reeval_buffer_days": 7,   # ID2's flag cards: tests/test_id2_flag_cards.py
@@ -243,6 +243,7 @@ def good_date(d, injury="left hamstring strain", src=1, url=ESPN):
 class Worker:
     def __init__(self, states=(), fail_push=False, fail_get=False):
         self.states, self.pushed, self.fail_push, self.fail_get = list(states), [], fail_push, fail_get
+        self.lines = []                                  # AF3: the summary lines (their own POST), kept apart
 
     def __call__(self, method, url, token, path, body=None, timeout=30.0):
         assert url == ENV["GM_WORKER_URL"] and token == ENV["GM_UPLOAD_TOKEN"] and path == "/injury_drafts"
@@ -252,6 +253,10 @@ class Worker:
             return {"drafts": self.states}
         if self.fail_push:
             raise gm_issue.JobError("the Worker answered 503")
+        if [d.get("card") for d in body["drafts"]] == ["summary"]:
+            self.lines += body["drafts"]
+            return {"stored": 1}
+        assert not any(d.get("card") == "summary" for d in body["drafts"])
         self.pushed.append(body)
         return {"stored": len(body["drafts"])}
 
@@ -314,8 +319,10 @@ def test_unknown_drafts_no_date(tmp_path, worker):
     upd = next(x for x in drafted(base) if x["player"] == "Coby White")
     assert new["status"] == "card" and new["line"] is None
     assert new["why_not"] == "No return date in the news yet: nothing to save."
-    assert upd["status"] == "no-date" and upd["line"] is None              # an update with no date: no card
-    assert [c["player"] for c in worker.pushed[0]["drafts"]] == ["Alpha Player"]
+    # AF3: Yahoo has him healthy, his entry keeps him out and the news has no date: he is asked (entry-check)
+    assert upd["status"] == "card" and upd["line"] is None and [x["label"] for x in upd["choices"]] == [
+        "Keep entry as is", "Remove entry"]
+    assert [c["player"] for c in worker.pushed[0]["drafts"]] == ["Alpha Player", "Coby White"]
 
 
 def test_no_source_no_date_and_a_source_the_search_never_returned_is_dropped(tmp_path, worker):
@@ -338,7 +345,8 @@ def test_the_prechecks_refusal_shows_its_words_and_cant_be_saved(tmp_path, worke
     run(base, Fake(lambda c: (good_date("2026-11-05"), [(ESPN, "Update")])), recs=records({"Alpha Player": "O"}))
     d = next(x for x in drafted(base) if x["player"] == "Alpha Player")
     assert d["line"] is None and d["refused_line"] == "Injury: Alpha Player left hamstring strain, back 11/05"
-    assert d["why_not"].startswith("Not saveable: ") and "is in the past" in d["why_not"]
+    assert d["why_not"] == "The news had him back Thu 11-05 and he's still out, so there is no date to save."    # AF3
+    assert "is in the past" in idr.precheck(base, d["refused_line"], NOW)
     assert "Accepted forms" not in d["why_not"]
     card = worker.pushed[0]["drafts"][0]
     assert card["saveable"] is False and card["line"] is None and card["why_not"] == d["why_not"]
@@ -348,7 +356,9 @@ def test_an_update_with_the_same_date_changes_nothing_and_a_new_date_is_set_retu
     base = league(tmp_path)                                               # Coby White back 11-18
     recs = records({"Coby White": "HEALTHY"})
     run(base, Fake(lambda c: (good_date("2026-11-18"), [(ESPN, "u")])), recs=recs)
-    assert drafted(base)[-1]["status"] == "unchanged" and not worker.pushed
+    # AF3: the news agrees with his entry but Yahoo doesn't: "Keep entry as is", never "nothing to save"
+    (c,) = worker.pushed[0]["drafts"]
+    assert drafted(base)[-1]["status"] == "card" and c["flag_kind"] == "entry-check" and c["choices"][0]["keep"]
     base2 = league(tmp_path / "b")
     run(base2, Fake(lambda c: (good_date("2026-11-14"), [(ESPN, "u")])), recs=recs)
     d = drafted(base2)[-1]

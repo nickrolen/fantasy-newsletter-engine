@@ -1871,16 +1871,18 @@ async function handleInjuryDraftStates(request, env) {
   await uploadAuth(request, env);
   await moveSweep(env);
   const rows = (await env.DB.prepare("SELECT state, code, reason, check_json FROM moves WHERE kind = 'injury' AND created > ? "
-    + "ORDER BY created LIMIT 500").bind(nowSec() - DRAFT_STATE_DAYS * 86400).all()).results || [];
+    + "ORDER BY created DESC LIMIT 2000").bind(nowSec() - DRAFT_STATE_DAYS * 86400).all()).results || [];
   return { drafts: rows.map((r) => { const c = checkOf(r);
     return { key: c.key || null, state: r.state, code: r.code || null, reason: r.reason || null,
       choice: Number.isInteger(c.chosen) ? c.chosen : null }; }) };
 }
 
-// His cards: open ones, and settled ones for DRAFT_LIST_DAYS (how they ended).
+// His cards: open ones first (AF3: with no nightly limit, none may fall off the list), and settled ones for
+// DRAFT_LIST_DAYS (how they ended).
 async function draftRows(env, m) {
   return (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND kind = 'injury' AND (state IN ('checked', 'confirmed') "
-    + "OR COALESCE(finished, applied_at, created) > ?) ORDER BY created DESC, id LIMIT 30").bind(m, nowSec() - DRAFT_LIST_DAYS * 86400).all())
+    + "OR COALESCE(finished, applied_at, created) > ?) ORDER BY CASE WHEN state IN ('checked', 'confirmed') THEN 0 ELSE 1 END, "
+    + "created DESC, id LIMIT 150").bind(m, nowSec() - DRAFT_LIST_DAYS * 86400).all())
     .results || [];
 }
 
@@ -1889,7 +1891,7 @@ export async function draftsFor(env, m) {
   const comm = commissioner(env);
   if (!comm || m !== comm) return "";
   const rows = (await env.DB.prepare("SELECT text, state, check_json FROM moves WHERE manager = ? AND kind = 'injury' "
-    + "AND (state = 'confirmed' OR (state = 'checked' AND valid_until >= ?)) ORDER BY created DESC LIMIT 20").bind(comm, nowSec()).all())
+    + "AND (state = 'confirmed' OR (state = 'checked' AND valid_until >= ?)) ORDER BY created DESC LIMIT 150").bind(comm, nowSec()).all())
     .results || [];
   return draftsText(rows.map((r) => ({ ...r, check: checkOf(r) })));
 }

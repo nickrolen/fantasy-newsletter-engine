@@ -591,7 +591,7 @@ def apply_injury(base_path, mid: str, code: str, manager: str, text: str, at: da
         p = pe.parse_title(text)
         if p.get("kind") != "injury" or p.get("form") not in forms:
             raise pe.TitleRefused("a flag card's choice is a return date, a removal or a rest entry" if flag
-                                  else "a drafted entry is a new injury entry or a return date")
+                                  else "a drafted entry is a new injury entry, a return date or a removal")
         sp = str(Path(__file__).resolve().parent.parent / "scripts")
         if sp not in sys.path:
             sys.path.insert(0, sp)

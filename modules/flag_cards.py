@@ -25,7 +25,10 @@ with the MM/DD filled -- or "Keep it as is". One Save each.
         no date to come and Yahoo still has him O or OFS                             "Keep it as is", then his next
                                                                                      game (the drafter looks again on
                                                                                      its schedule: check_due)
-        the news has him out for the season, or a date to come that can't be saved   "Keep it as is"; no next game
+        a date to come that can't be saved                                           "Keep it as is"; no next game
+        the news has him out for the season (AF3)                                    "Out for the season" (his return on
+                                                                                     the season's last day), then Keep
+        he's back (AF3: injury_drafts.is_back)                                       "Remove the entry", then Keep
       first_choice_problem is the guard: a card that would break it isn't made (the step's notes say so).
   return-passed, inert (on no roster and not in the fetched free agents: his entry moves no number): no news call.
       "His entry affects nothing now (not on a roster)", plus a game the engine knows he played since (the NBA
@@ -38,7 +41,8 @@ An open card whose choices have moved (his next game was played) is drawn again.
 already says (the draft's status "same") leaves the card as it is.
 "His next game" is his team's first game AFTER today in the NBA schedule file (real games only, no stand-ins): the
 flag fires because Yahoo still has him out today. Every line is pre-checked through the phone path's own checks
-(injury_drafts.precheck: writes nothing); a choice refused tonight is left off the card, and the record says why.
+(injury_drafts.precheck: writes nothing); a choice refused tonight is left off the card, and the record says why. When every one is refused the card says why too,
+and "Keep it as is" is on it whatever the flag (AF3: every flag's card settles in one tap).
 
 KEEP IT AS IS writes no entry. Its receipt's text is KEEP_PREFIX + the player; gm_moves.apply_injury records an
 acknowledgement (injury_drafts.record_ack: the flag's key, the code, the time) in output/injury_drafts.json. A kept
@@ -119,21 +123,30 @@ def next_game(dates, today: date) -> Optional[date]:
     return later[0] if later else None
 
 
-def played_since(base, name: str, since: date, today: date) -> Optional[str]:
-    """What the engine knows of a game he played on or after `since` (before today): a box score in the actuals
-    cache, else the NBA report's Available/Probable for a game. None when it knows of none. SOFT: never raises."""
+def last_played(base, name: str, since: date, today: date) -> Optional[date]:
+    """The last game he played on or after `since` (before today) by the game logs (data/player_actuals.json, the
+    engine's box scores), or None. SOFT: never raises."""
     try:
         from . import player_actuals as pa
-        f = _fold(name)
-        blob = pa.load(base, required=False) or {}
-        best = None
-        for rec in (blob.get("players") or {}).values():
+        f, best = _fold(name), None
+        for rec in ((pa.load(base, required=False) or {}).get("players") or {}).values():
             if _fold(rec.get("name")) != f:
                 continue
             for d, v in (rec.get("days") or {}).items():
                 dd = date.fromisoformat(d[:10])
                 if since <= dd < today and isinstance(v, list) and len(v) > 1 and (v[1] or 0) >= 1:
                     best = max(best, dd) if best else dd
+        return best
+    except Exception:                                    # noqa: BLE001 -- what it doesn't know, it doesn't say
+        return None
+
+
+def played_since(base, name: str, since: date, today: date) -> Optional[str]:
+    """What the engine knows of a game he played on or after `since` (before today): a box score (last_played), else
+    the NBA report's Available/Probable for a game. None when it knows of none. SOFT: never raises."""
+    try:
+        f = _fold(name)
+        best = last_played(base, name, since, today)
         if best:
             return f"He played {day_text(best)} (box score)."
         from . import nba_injury_report as nr
@@ -167,13 +180,13 @@ def is_open(c: dict, now: datetime) -> bool:
 # the news (ID1's draft about this very entry)
 # =============================================================================
 
-def news_for(rec: dict, player: str, entry_return) -> Optional[dict]:
+def news_for(rec: dict, player: str, entry_return, but: Optional[dict] = None) -> Optional[dict]:
     """The newest ID1 draft for him about his entry as it stands (its signature's entry_return), with an answer
-    (checked), or None. A re-check that found the same news ("same", AF1) is left out: the card keeps the one
+    (checked), or None. but: a draft to leave out (tonight's own). A re-check that found the same news ("same", AF1) is left out: the card keeps the one
     it was made from."""
     f, want = _fold(player), str(entry_return or "")[:10]
     hits = [d for d in rec.get("drafts") or [] if _fold(d.get("player")) == f and d.get("checked")
-            and d.get("status") != "same"
+            and d.get("status") != "same" and d is not but
             and str((d.get("signature") or {}).get("entry_return") or "")[:10] == want]
     return max(hits, key=lambda d: d["drafted_at"]) if hits else None
 
@@ -183,12 +196,13 @@ def news_view(d: Optional[dict], checked_tonight: bool) -> dict:
     "sources", "confidence", "date"}. "date": ISO, only when the news gave a saveable date."""
     if d is None:
         return {"status": "not-checked", "return_text": None, "quote": None, "sources": [], "confidence": None,
-                "reason": ("The news wasn't checked tonight (the night's limit, or the call failed): it's checked "
-                           "on a coming night." if checked_tonight else "The news wasn't checked for him."),
+                "reason": ("The news wasn't checked tonight: it's checked on the next one." if checked_tonight else "The news wasn't checked for him."),
                 "date": None}
     ck = d.get("checked") or {}
     base = {"return_text": d.get("return_text"), "quote": ck.get("quote"), "sources": ck.get("sources") or [],
             "confidence": ck.get("confidence"), "reason": ck.get("reason")}
+    if d.get("back"):                                    # AF3: "He's back: <quote>. Remove his entry?"
+        return {**base, "status": "no-date", "date": None, "quote": None}
     if d.get("status") == "card" and d.get("line") and ck.get("date"):
         return {**base, "status": "date", "date": ck["date"]}
     season = ck.get("kind") == "season" and not d.get("line")
@@ -209,10 +223,13 @@ def push_why(ck: dict) -> str:
 
 
 def return_choices(*, today: date, tag, news_date: Optional[date], news_ok: bool, why: str = "the news",
-                   season: bool = False, plays: bool = False, next_day: Optional[date] = None) -> dict:
+                   season: bool = False, plays: bool = False, next_day: Optional[date] = None,
+                   back: bool = False) -> dict:
     """AF1: a passed return date's pushes and whether Keep comes first (the docstring's THE FIRST CHOICE):
     {"pushes": [(label, day)], "keep_first"}. news_date: the news's date, saveable (news_ok) or not; plays: the NBA
     report has him Available or Probable for a coming game; tag: his Yahoo tag tonight (None: unknown)."""
+    if back:                                             # AF3: he's back: the removal first, no push
+        return {"pushes": [], "keep_first": False}
     nxt = [] if next_day is None else [(f"Push to his next game ({day_text(next_day)})", next_day)]
     ahead = news_date is not None and news_date > today
     if ahead and news_ok:
@@ -237,10 +254,10 @@ def first_choice_problem(card: dict, news_date: Optional[date], today: date) -> 
 
 
 def choices(issue: dict, *, pushes=(), keep_first: bool = False, inert: bool = False,
-            review_day: Optional[date] = None) -> list:
+            review_day: Optional[date] = None, season: Optional[dict] = None) -> list:
     """The card's choices, best first: [{"label", "line"}] or [{"label", "keep": True}]. Lines from
     open_flags.entries (the one definition), MM/DD filled. pushes: [(label, day)]; a push carries its "push_day"
-    (the guard's; not sent to the Worker)."""
+    (the guard's; not sent to the Worker). season (AF3): injury_drafts.season_choice's, first when the news says so."""
     from . import open_flags as of
     k, p = of.kind_of(issue), str(issue["player"])
     ent = of.entries(issue)
@@ -251,7 +268,8 @@ def choices(issue: dict, *, pushes=(), keep_first: bool = False, inert: bool = F
             return [{"label": "Remove it", "line": remove}, {"label": "Keep it", "keep": True}]
         out = [{"label": lab, "line": fill(ent[0][1], d), "push_day": d.isoformat()} for lab, d in pushes]
         remove = {"label": "Remove the entry", "line": remove}
-        return [keep] + out + [remove] if keep_first else out + [remove, keep]
+        out = [keep] + out + [remove] if keep_first else out + [remove, keep]
+        return [season] + out if season else out
     if k == "rest-flag":
         return [{"label": lab, "line": e} for lab, e in ent]
     if k == "rest-review":
@@ -325,7 +343,10 @@ def build(issue: dict, ctx: dict) -> dict:
                         for r in (hit or {}).get("report") or ())
             opts.update(return_choices(today=today, tag=(hit or {}).get("tag") or issue.get("tag"), news_date=news_date,
                                        news_ok=ok, why=push_why(ck), season=ck.get("kind") == "season", plays=plays,
-                                       next_day=ng))
+                                       next_day=ng, back=bool((d or {}).get("back"))))
+            if ck.get("kind") == "season":
+                from .injury_drafts import season_choice
+                opts["season"] = season_choice(ctx["base"], p)
     elif k == "rest-review":
         opts["review_day"] = today + timedelta(days=int(ctx["review_days"]))
     out = []
@@ -338,6 +359,12 @@ def build(issue: dict, ctx: dict) -> dict:
             out.append(c)
         else:
             card["refused_choices"].append({"line": c["line"], "why": why})
+    if card["refused_choices"] and not any(x.get("line") for x in out):
+        # AF3: nothing can be saved tonight: the card says why, and "Keep it as is" still settles it
+        card["note"] = " ".join(x for x in (card["note"], "Nothing else can be saved tonight: "
+                                            + str(card["refused_choices"][-1]["why"]).rstrip(".") + ".") if x)[:300]
+        if not any(x.get("keep") for x in out):
+            out.append({"label": "Keep it as is", "keep": True})
     card["choices"] = out
     bad = first_choice_problem(card, news_date, today)
     if bad:
@@ -369,7 +396,7 @@ def _gone_why(kind: str, answered: bool) -> str:
 def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: dict, precheck, review_days: int,
          checked_tonight=()) -> dict:
     """The night's flag cards: {"new": [cards to push], "renew": [keys], "closed": [{key, why}], "notes": [...],
-    "open": n open flags, "acks_dropped": n}. Updates rec in place (rec["flag_cards"], rec["acks"])."""
+    "open": n open flags, "no_card": [players whose flag got no card], "acks_dropped": n}. Updates rec in place (rec["flag_cards"], rec["acks"])."""
     from . import open_flags as of
     today = now.date()
     cards, acks = rec.setdefault("flag_cards", []), rec.setdefault("acks", [])
@@ -378,7 +405,8 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
     before = len(acks)
     if block is not None:
         rec["acks"] = acks = [a for a in acks if a.get("flag_key") in all_open]
-    out = {"new": [], "renew": [], "closed": [], "notes": [], "open": len(issues), "acks_dropped": before - len(acks)}
+    out = {"new": [], "renew": [], "closed": [], "notes": [], "open": len(issues), "no_card": [],
+           "acks_dropped": before - len(acks)}
     ctx = {"today": today, "now": now, "base": Path(base), "fx": fx, "rec": rec, "precheck": precheck,
            "review_days": review_days, "checked_tonight": set(checked_tonight)}
     try:
@@ -398,6 +426,7 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
             new = build(i, ctx)
         except Exception as e:                           # noqa: BLE001 -- one flag never stops the others
             out["notes"].append(f"{i.get('player')} ({of.kind_of(i)}): no card ({type(e).__name__}: {e})")
+            out["no_card"].append(str(i.get("player")))
             continue
         cur = latest.get(fk)
         # AF1: his next game was played, or the report changed: the card's choices moved, so it is drawn again
