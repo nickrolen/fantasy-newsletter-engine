@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Optional
 
 from .. import team_stats as ts
-from .text import pct0, pct_signed, md_text, day_text, stamp, chance1 # R4: the hub's formats
+from .text import share1, pct_signed1, num1, signed1, md_text, day_text, stamp, chance1 # R4, DEC1: the hub's formats
 
 MINUS = "−"
 ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}
@@ -66,21 +66,18 @@ def fmt(unit: str, v) -> str:
         return f"{v['w']}-{v['l']}" + (f"-{v['t']}" if v["t"] else "")
     if unit == "n":
         return f"{int(v):,}"
-    if unit == "n1":
-        return f"{v:,.1f}"
-    if unit == "pts":
-        s = f"{abs(v):,.1f}"
-        return (MINUS + s) if v < 0 else s
+    if unit in ("n1", "pts"):
+        return num1(v)
     if unit == "pts_signed":
-        return _sign(f"{abs(v):,.1f}", v) if round(v, 1) else "0.0"
+        return signed1(v)
     if unit == "rate":
-        return pct0(100 * v)                         # R4 (rule A.1): a share is a whole percent
+        return share1(100 * v)                         # DEC1: a share has one decimal
     if unit == "signed":
-        return pct_signed(100 * v)
-    if unit == "wins":
-        return f"{v:.2f}"
+        return pct_signed1(100 * v)
+    if unit == "wins":                                 # DEC1: expected wins, one decimal (was two)
+        return num1(v)
     if unit == "wins_signed":
-        return _sign(f"{abs(v):.2f}", v) if round(v, 2) else "0.00"
+        return signed1(v)
     raise ValueError(f"no format for unit {unit!r}")
 
 
@@ -205,7 +202,7 @@ def _row(s, m: str, st: dict, rr: dict, n: int) -> dict:
         rank = _neutral_rank(s, m, st, n)
     return {"key": s.key, "label": s.label, "value": "" if why else fmt(s.unit, v), "rank": rank,
             "tone": "" if neutral else _tone(rank, n),
-            "avg": "" if (why or rr[m]["league_avg"] is None or s.unit == "record") else fmt(s.unit, rr[m]["league_avg"]),
+            "avg": "" if (why or rr[m]["league_avg"] is None or s.unit == "record") else fmt("n1" if s.unit == "n" else s.unit, rr[m]["league_avg"]),   # DEC1: an average of counts has one decimal
             "better": s.better, "tip": f"ts_{s.key}", "why_not": why}
 
 

@@ -18,6 +18,7 @@
 // moves "result" card may carry status, the engine's team status line (gm_price.status_line), drawn under its table.
 
 import { moveCardText } from "./moves.js";
+import { pctOf, signedPctOf, signed1 } from "./numfmt.js";
 import { journalCardText } from "./journal.js";
 import { statusCardText } from "./status.js";
 import { offerCardText } from "./offers.js";
@@ -106,13 +107,9 @@ function tail(p) {
   return out;
 }
 
-const MINUS = "−";
-const pct = (x) => `${(100 * x).toFixed(1)}%`;
-const signed = (x, dp = 1, unit = "%") => {
-  const v = (unit === "%" ? 100 * x : x).toFixed(dp);
-  const s = Number(v) > 0 ? `+${v}` : Number(v) < 0 ? `${MINUS}${v.slice(1)}` : v.replace("-", "");
-  return s + (unit === "%" ? "%" : "");
-};
+// DEC1: every number through public/numfmt.js (the GM's one format): one decimal
+const pct = (x) => pctOf(x);
+const signed = (x, dp = 1, unit = "%") => (unit === "%" ? signedPctOf(x) : signed1(x));
 const cls = (x) => (x > 0.0005 ? "up" : x < -0.0005 ? "dn" : "");
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -179,7 +176,7 @@ export function resultCard(res, moves, pid = null, job = null) {
   for (const s of steps) {
     const d = s.move?.drop;
     if (d && typeof s.drop_keep === "number") {
-      const k = s.drop_keep > 0 && s.drop_keep < 0.005 ? "under 1%" : `${Math.round(100 * s.drop_keep)}%`;
+      const k = s.drop_keep > 0 && s.drop_keep < 0.0005 ? "under 0.1%" : pctOf(s.drop_keep);     // DEC1
       rows.push([`${d}'s keep chance`, "", k, ""]);
     }
   }

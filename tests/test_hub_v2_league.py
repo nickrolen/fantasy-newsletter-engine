@@ -222,7 +222,7 @@ def test_no_markers_the_causes_ride_on_their_runs_tap_text():
     assert "lh-c-event" not in svg and "v2-ev-hit" not in svg
     assert "Week 4 final:" in svg                                   # on a tap strip's data-head
     texts = re.findall(r"<text[^>]*>([^<]*)</text>", svg)
-    assert all(re.fullmatch(r"\d+%|Wk \d+|\d+|[A-Z][a-z]+ \d+\.\d%", t) for t in texts), texts       # axis ticks whole; odds one decimal
+    assert all(re.fullmatch(r"\d+\.\d%|Wk \d+|\d+|[A-Z][a-z]+ \d+\.\d%", t) for t in texts), texts   # DEC1: ticks and odds one decimal
 
 
 def test_a_cause_that_moved_nothing_is_not_named():
@@ -279,7 +279,7 @@ def test_champions_per_season_without_2015_16_and_the_records_only_seasons():
     r16 = rows["2016-17"]
     assert r16["team"] == "Tyler's Team"
     assert r16["lines"][0]["t"] == "Marcus"                  # R4: each season's team name is his card's Career table's
-    assert r16["lines"][1]["t"] == "Jordan, over Tyler, 1,500\u20131,400"
+    assert r16["lines"][1]["t"] == "Jordan, over Tyler, 1,500.0\u20131,400.2"
     assert r16["lines"][2] == {"k": "Standings and brackets only", "t": "no weekly scores or stats"}
     assert not any("Records only" in x["k"] for x in r16["lines"])
     assert rows["2014-15"]["kind"] == "records" and rows["2014-15"]["who"] == "Marcus"
@@ -338,7 +338,7 @@ def test_alltime_is_leaguehistory_plus_the_live_season():
         assert r["record"] == L._rec(w + lw, l + ll, t + lt)
         done = float(lh["total_points_scored_to_date"]) - float(lh["total_points_current_season"])
         live = sum(e["score"] for e in inp["weekly_scores"][r["m"]])
-        assert r["pf"] == f"{done + live:,.0f}"
+        assert r["pf"] == f"{done + live:,.1f}"
         assert r["titles"] == str(lh["titles_won"]) and r["playoff_titles"] == str(lh["playoff_championships"])
     assert h["alltime"]["note"].startswith("Every season with records, this one through Week")   # HC1 L15
     from modules.hub_v2.infotips import tip
@@ -447,7 +447,7 @@ def test_awards_show_the_races_and_player_of_the_week_with_its_backfilled_points
     assert aw["potw"][0]["rows"][0]["week"] == "Wk 8"
     # 4c5 (4c4 decision 14): week 1's points from the league log, his started games only (61.5 + 48.0)
     wk2, wk1 = aw["potw"][1]["rows"]
-    assert wk1["pts"] == "110" and wk1["sub"].startswith("2 games") and "from the league log" in wk1["sub"]
+    assert wk1["pts"] == "109.5" and wk1["sub"].startswith("2 games") and "from the league log" in wk1["sub"]
     assert wk2["pts"] == "\u2014" and "not recorded" in wk2["sub"]          # not in the log: never guessed
     assert set(aw) == {"potw", "potw_current", "potw_note", "races", "races_error", "par_note", "races_note",
                        "managers", "managers_error", "managers_note"}          # 4c7: the manager awards

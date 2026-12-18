@@ -72,7 +72,7 @@ def test_points_come_first_and_the_reason_leads_with_points_for_a_better_player(
                     show_title=True)
     assert [x["label"] for x in t] == ["Points", "Exp. starts", "Title odds"]
     assert al.v2_why({"dstarts": [0.2, 0.1], "dpts": [30.0, 31.0]}, {"weeks": [7, 8]}).startswith(
-        "+61 points over weeks 7\u20138, mostly a better player")
+        "+61.0 points over weeks 7\u20138, mostly a better player")
     assert "expected lineup starts" in al.v2_why({"dstarts": [1.5, 1.0], "dpts": [30.0, 31.0]}, {"weeks": [7, 8]})
 
 

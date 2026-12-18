@@ -287,10 +287,10 @@ def test_every_pick_row_prints_the_files_values(tips, inp, season):
         if p is None:                                                      # a keeper: no grade, and K
             assert pk["is_keeper"] and " K " in r[0] and [r[1], *r[4:]] == [DASH] * 6
             continue
-        pct = round(100 * p["vs_slot"])
+        from modules.hub_v2.text import num1, pct_signed1         # DEC1: one decimal
         assert r[0].startswith(p["slot"] + " ")
-        assert [r[1], *r[4:]] == [p["letter"], f"{p['points']:,.0f}", str(p["games"]),
-                                  ("+" if pct > 0 else M if pct < 0 else "±") + f"{abs(pct)}%", DASH, _kept_text(p)]
+        assert [r[1], *r[4:]] == [p["letter"], num1(p["points"]), str(p["games"]),
+                                  pct_signed1(100 * p["vs_slot"]), DASH, _kept_text(p)]
 
 
 def test_every_managers_card_prints_the_files_letter_line_and_chips_best_first(tips, inp):
@@ -341,7 +341,7 @@ def test_a_stored_vs_projection_shows_on_a_graded_draft(tips, inp):
     name = next(p["player"] for p in inp["grades"]["picks"] if p["season"] == "2025-26")
     inp["grades"]["vs_projection"]["2025-26"] = {name: {"actual": 1120.0, "projected": 1000.0, "pct": 0.12}}
     rows = _rows(PL._wide_draft_table(_season(inp, "2025-26")))
-    assert [r[7] for r in rows if name in r[0]] == ["+12%"] and Counter(r[7] for r in rows)[DASH] == 59
+    assert [r[7] for r in rows if name in r[0]] == ["+12.0%"] and Counter(r[7] for r in rows)[DASH] == 59
 
 
 def test_an_ungraded_draft_is_unchanged_by_the_grades(inp):

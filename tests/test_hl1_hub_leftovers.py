@@ -294,7 +294,7 @@ def test_the_box_total_is_the_cards_pill_recounted_from_the_logs(I):
                                  if p["start"]["pm"] is not None) == pytest.approx(want, abs=0.02)
                 # nothing removed: the share the total used to print is in the box's last line
                 exp = math.fsum(I.projection(r.player) for r in rs)
-                assert f"{text.pct_signed(100 * want / exp)} vs projection" in part["foot"]
+                assert f"{text.pct_signed1(100 * want / exp)} vs projection" in part["foot"]
                 n += 1
     assert n == 8
 

@@ -279,8 +279,8 @@ def cup(sm, week, season, cup_last, reg_last, rules) -> list[str]:
     finish = {m: i for i, m in enumerate(reg_order)}
     order = sorted(pts, key=lambda m: (-pts[m], finish.get(m, 99)))
     top = pts[order[0]]
-    state = " | ".join(f"{m} {pts[m]:.2f}" + ("" if i == 0 else
-                                              f" ({top - pts[m]:.2f} back)")
+    state = " | ".join(f"{m} {pts[m]:.1f}" + ("" if i == 0 else           # DEC1: one decimal
+                                              f" ({top - pts[m]:.1f} back)")
                        for i, m in enumerate(order))
     left = cup_last - upto
     out = [f"{head}: {state}" + (f"; {left} weeks left." if left else
@@ -369,7 +369,7 @@ def lines(sm: list, week: int, season: Optional[str], cup_last: Optional[int],
 
 MONEY_HEADER = "Money and Exposure"
 CONFIDENCE_NOTE = ("This early in the season the model runs a little confident: it takes "
-                   "today's projections and rosters as right, so the favourites' odds are "
+                   "today's projections and rosters as right, so the favorites' odds are "
                    "likely a few points high.")
 TOTALS_NOTE = ("Season totals hold every roster as it stands apart from the moves the "
                "league's rules force (IL stints and the replacement-level fill-ins they "

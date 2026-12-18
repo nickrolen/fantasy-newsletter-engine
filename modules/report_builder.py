@@ -1068,13 +1068,13 @@ def build_scoring_trends(records: dict, current_week: int) -> dict:
             
             if pct_diff >= 8:
                 trend = "hot"
-                trend_desc = f"averaging {last_3_avg:.0f} over last 3 weeks, {pct_diff:.0f}% above season average"
+                trend_desc = f"averaging {last_3_avg:.1f} over last 3 weeks, {pct_diff:.1f}% above season average"
             elif pct_diff <= -8:
                 trend = "cold"
-                trend_desc = f"averaging {last_3_avg:.0f} over last 3 weeks, {abs(pct_diff):.0f}% below season average"
+                trend_desc = f"averaging {last_3_avg:.1f} over last 3 weeks, {abs(pct_diff):.1f}% below season average"
             else:
                 trend = "stable"
-                trend_desc = f"averaging {last_3_avg:.0f} over last 3 weeks, in line with season average"
+                trend_desc = f"averaging {last_3_avg:.1f} over last 3 weeks, in line with season average"
         else:
             trend = "stable"
             trend_desc = "insufficient data"
@@ -2320,7 +2320,7 @@ def build_record_book(data) -> dict:
         all_time=all_time,
         value_field="total_fp",
         current_season=current_season,
-        detail_fn=lambda e: f"{e.get('gp', 0)} GP, {e.get('fppg', 0):.2f} FPPG",
+        detail_fn=lambda e: f"{e.get('gp', 0)} GP, {e.get('fppg', 0):.1f} FPPG",
         unit="FP",
     ))
 
@@ -2379,7 +2379,7 @@ def build_record_book(data) -> dict:
         all_time=all_time,
         value_field="count",
         current_season=current_season,
-        detail_fn=lambda e: f"{e.get('gp', 0)} GP, {100 * e.get('count', 0) / e.get('gp', 1):.0f}% rate",
+        detail_fn=lambda e: f"{e.get('gp', 0)} GP, {100 * e.get('count', 0) / e.get('gp', 1):.1f}% rate",
         unit="games",
         note="Started games scoring 40+ FP in a season",
     ))
@@ -2391,7 +2391,7 @@ def build_record_book(data) -> dict:
         all_time=all_time,
         value_field="under_20_count",
         current_season=current_season,
-        detail_fn=lambda e: f"{e.get('total_starts', 0)} starts, {e.get('pct', 0):.0f}% rate",
+        detail_fn=lambda e: f"{e.get('total_starts', 0)} starts, {e.get('pct', 0):.1f}% rate",
         unit="games",
         note="Started games scoring under 20 FP in a season (min 20 GP)",
     ))
@@ -2513,7 +2513,7 @@ def build_record_book(data) -> dict:
             all_time=all_time,
             value_field="total_fp",
             current_season=current_season,
-            detail_fn=lambda e: f"{e.get('gp', 0)} GP, {e.get('fppg', 0):.2f} FPPG",
+            detail_fn=lambda e: f"{e.get('gp', 0)} GP, {e.get('fppg', 0):.1f} FPPG",
             unit="FP",
         ))
 
@@ -2732,7 +2732,7 @@ def build_record_book(data) -> dict:
             value_field="fppg_per_week",
             current_season=current_season,
             detail_fn=lambda e: _season_detail(
-                e, f"{e.get('total_fp', 0):,.0f} total FP over {e.get('weeks', 0)} weeks played"),
+                e, f"{e.get('total_fp', 0):,.1f} total FP over {e.get('weeks', 0)} weeks played"),
             holder_fn=lambda e: e.get("manager", ""),
             unit="FP/week",
             note="Average fantasy points per matchup week in a season, over every week played -- a rate, so season length does not affect it",
@@ -2749,7 +2749,7 @@ def build_record_book(data) -> dict:
             value_field="fppg_per_week",
             current_season=current_season,
             detail_fn=lambda e: _season_detail(
-                e, f"{e.get('total_fp', 0):,.0f} total FP over {e.get('weeks', 0)} weeks played"),
+                e, f"{e.get('total_fp', 0):,.1f} total FP over {e.get('weeks', 0)} weeks played"),
             holder_fn=lambda e: e.get("manager", ""),
             unit="FP/week",
             note="Average fantasy points per matchup week in a season, over every week played -- a rate, so season length does not affect it",
@@ -2767,7 +2767,7 @@ def build_record_book(data) -> dict:
             value_field="fppg",
             current_season=current_season,
             detail_fn=lambda e: _season_detail(
-                e, f"{e.get('total_fp', 0):,.0f} total FP over {e.get('games', 0)} player games"),
+                e, f"{e.get('total_fp', 0):,.1f} total FP over {e.get('games', 0)} player games"),
             holder_fn=lambda e: e.get("manager", ""),
             unit="FP/game",
             note="Average fantasy points per game started in a season",
@@ -2784,7 +2784,7 @@ def build_record_book(data) -> dict:
             value_field="fppg",
             current_season=current_season,
             detail_fn=lambda e: _season_detail(
-                e, f"{e.get('total_fp', 0):,.0f} total FP over {e.get('games', 0)} player games"),
+                e, f"{e.get('total_fp', 0):,.1f} total FP over {e.get('games', 0)} player games"),
             holder_fn=lambda e: e.get("manager", ""),
             unit="FP/game",
             note="Average fantasy points per game started in a season",

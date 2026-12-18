@@ -154,7 +154,7 @@ test("the markets: by key from the snapshot only; even money on spread and total
   const mk = ml.market;
   assert.equal(describe(mk, "a"), "Marcus to beat Tyler");
   assert.equal(describe({ ...mk, kind: "spread" }, "a", -38.5), "Marcus −38.5");
-  assert.equal(describe({ ...mk, kind: "total" }, "over", 3410), "Over 3,410");
+  assert.equal(describe({ ...mk, kind: "total" }, "over", 3410), "Over 3,410.0");   // DEC1: one decimal
   assert.equal(describe({ k: "s", id: "title", m: "Dana" }, "no"), "Dana not to be League Champion");
   assert.equal(describe({ k: "s", id: "cup", m: "Dana" }, "yes"), "Dana to win the Cup");
 });
@@ -261,7 +261,7 @@ test("the line moved: the accept waits for the proposer to confirm at the new nu
   await putSnap(snapOf(m2));
   const dv = (await status("Dana")).bets.find((v) => v.id === id);
   assert.equal(dv.moved.line, 3455);
-  assert.match(betCardView(dv).note, /moved from Over 3,410 to Over 3,455 since Jordan sent it/);
+  assert.match(betCardView(dv).note, /moved from Over 3,410\.0 to Over 3,455\.0 since Jordan sent it/);
   const [s, a] = await act("/bet_accept", "Dana", id);
   assert.equal(s, 200); assert.equal(a.bet.state, "confirming");
   assert.equal((await act("/bet_confirm", "Dana", id))[0], 404);            // only the proposer confirms

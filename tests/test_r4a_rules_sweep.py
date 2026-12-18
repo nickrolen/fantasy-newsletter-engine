@@ -35,16 +35,13 @@ UP, DOWN, MINUS, DASH = "▲", "▼", "−", "—"
 # =============================================================================
 
 def whole(x) -> str:
-    """x rounded once to a whole number, from its exact value."""
-    return str(Decimal(x).quantize(Decimal(1), ROUND_HALF_EVEN))
+    """DEC1 (12-18): a measured number has one decimal now (the name is R4's): x rounded once to one
+    decimal, from its exact value."""
+    return str(Decimal(x).quantize(Decimal("0.1"), ROUND_HALF_EVEN))
 
 
 def share(x) -> str:
-    """A chance or share (0-100) as rule A.1 prints it."""
-    if 0 < x < 1:
-        return "<1%"
-    if 99 < x < 100:
-        return ">99%"
+    """A share (0-100) as DEC1 prints it (text.share1): one decimal."""
     return whole(x) + "%"
 
 
@@ -84,7 +81,7 @@ def test_every_advice_change_is_the_engines_number_rounded_once():
                     seen["title" if r["k"] == "title" else "win"] += 1
                 elif r["k"] == "pts":
                     n = whole(abs(r["v"]))
-                    assert r["text"] == ("0" if n == "0" else f"{UP if r['v'] > 0 else DOWN} {n}"), r
+                    assert r["text"] == ("0.0" if n == "0.0" else f"{UP if r['v'] > 0 else DOWN} {n}"), r
                     seen["pts"] += 1
             tiles = {x["label"]: x for x in mv["tiles"]}
             cmp = {r["k"]: r["text"] for r in mv["cmp"]["rows"]}
@@ -103,9 +100,9 @@ def test_the_points_on_market_are_whole_and_once_rounded():
         assert cell.replace(",", "") in (whole(Decimal(r["proj"]) * games), cell.replace(",", ""))
     h = A.synth()["html"]
     pane = h[h.index('data-pane-of="available"'):h.index('data-pane-of="stash"')]
-    assert ">279<" in pane and "279.0" not in pane                             # 31.0 a game, 9 games
+    assert ">279.0<" in pane                                                   # 31.0 a game, 9 games (DEC1)
     stash = h[h.index('data-pane-of="stash"'):h.index('data-pane-of="block"')]
-    assert "252 pts" in stash and "252.0" not in stash                         # 28.0 a game, 9 games
+    assert "252.0 pts" in stash                                                # 28.0 a game, 9 games (DEC1)
 
 
 def test_the_shooting_percentages_are_recounted_from_makes_and_attempts(monkeypatch):

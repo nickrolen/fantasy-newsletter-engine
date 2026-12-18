@@ -85,7 +85,7 @@ def test_the_proj_points_tile_is_the_engines_and_falls_back_on_an_old_file():
     assert ap._engine_pts({"target_pts": 5.0}, {"target": "wins"}, [7]) == 5.0
     assert ap._engine_pts({"dpts_grid": {"7": 1.0, "8": 2.0, "9": 3.0}}, {"target": "rs_title"}, [7, 8, 9]) == 6.0
     from modules.hub_v2 import grid as gd
-    assert gd.why_line([{"delta": 0, "pts": -25.0}], noise=False, pts=24.6) == "same starts, +25 proj points"
+    assert gd.why_line([{"delta": 0, "pts": -25.0}], noise=False, pts=24.6) == "same starts, +24.6 proj points"
 
 
 def test_one_moves_week_is_the_same_under_every_chip():

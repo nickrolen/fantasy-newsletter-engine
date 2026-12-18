@@ -94,10 +94,10 @@ def test_the_config_raises_on_a_missing_key():
 
 
 def test_the_printed_odds():
-    assert MO.pct(0.6123) == "61% to win"
-    assert MO.pct(0.004) == "under 1% to win" and MO.pct(0.0) == "under 1% to win"
-    assert MO.pct(0.996) == "over 99% to win" and MO.pct(1.0) == "over 99% to win"
-    assert MO.pct(0.005) == "1% to win" and MO.short_pct(0.41) == "41%" and MO.short_pct(0.001) == "<1%"
+    assert MO.pct(0.6123) == "61.2% to win"                                   # DEC1: one decimal, like every chance
+    assert MO.pct(0.0004) == "under 0.1% to win" and MO.pct(0.0) == "under 0.1% to win"
+    assert MO.pct(0.9996) == "over 99.9% to win" and MO.pct(1.0) == "over 99.9% to win"
+    assert MO.pct(0.005) == "0.5% to win" and MO.short_pct(0.41) == "41.0%" and MO.short_pct(0.0001) == "<0.1%"
     assert MO.pct(None) == ""
 
 
@@ -268,7 +268,7 @@ def test_the_history_line_gains_odds_only_on_the_weeks_last_day_and_old_lines_re
     back = A.read_history(tmp_path)
     assert len(back) == len(lines) and "odds" not in back[0] and any(isinstance(x.get("odds"), dict) for x in back)
     f = A.newsletter_facts(back, AF.SEASON, last)["mvp"]
-    assert f["favourite"] == "Marcus Star" and f["favourite_odds"] == 0.7 and f["favourite_odds_text"] == "70%"
+    assert f["favourite"] == "Marcus Star" and f["favourite_odds"] == 0.7 and f["favourite_odds_text"] == "70.0%"
     g = A.newsletter_facts(back, AF.SEASON, 1)["mvp"]
     assert g["favourite"] is None and g["favourite_why"]
 
@@ -308,7 +308,7 @@ def test_the_odds_chart_needs_two_weeks_with_odds():
     mvp = rec["races"]["awards"][0]
     ch = mvp["odds"]["chart"]
     assert ch is not None and len(ch["weeks"]) == 2 and ch["ymin"] == 0 and ch["ymax"] == 100
-    assert [t["t"] for t in ch["yticks"]] == ["0%", "25%", "50%", "75%", "100%"]
+    assert [t["t"] for t in ch["yticks"]] == ["0.0%", "25.0%", "50.0%", "75.0%", "100.0%"]
     assert len({s["end"] for s in ch["series"]}) == len(ch["series"])     # alike last names show first names
     one = [x for x in rec["pending"] if not (x["award"] == "mvp" and int(x["week"]) == int(ch["weeks"][0]))]
     assert A.odds_chart(A.races(res, [], i["cfg"])["awards"][0]["rows"], one, AF.SEASON) is None

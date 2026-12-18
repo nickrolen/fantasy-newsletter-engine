@@ -49,7 +49,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import hub_words, md_text, pct0
+from .text import hub_words, md_text, share1
 
 DASH = "\u2014"
 MINUS = "\u2212"
@@ -113,8 +113,8 @@ def _signed1(x: float) -> str:
 
 
 def _pct(x: float) -> str:
-    v = round(100.0 * x)
-    return f"{MINUS}{abs(v):.0f}%" if v < 0 else f"{v:.0f}%"
+    """A share of his points (0-1): DEC1's one decimal (text.share1)."""
+    return share1(100.0 * x)
 
 
 def _num(text: str) -> Optional[float]:
@@ -346,8 +346,8 @@ def build(base, payload: dict, ctx: dict) -> dict:
             for k, m_, a_ in (("b_fgp", "FGM", "FGA"), ("b_ftp", "FTM", "FTA")):
                 if t0[a_]:
                     v = t0[m_] / t0[a_]
-                    put(k, pct0(100.0 * v), v)               # R4 (rule A.1): whole percents
-                    tot[k].append(pct0(100.0 * v))
+                    put(k, share1(100.0 * v), v)               # DEC1: one decimal
+                    tot[k].append(share1(100.0 * v))
                 else:
                     put(k, DASH)
                     tot[k].append(DASH)

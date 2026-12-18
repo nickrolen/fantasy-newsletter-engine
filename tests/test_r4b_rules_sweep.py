@@ -58,15 +58,16 @@ def _card(h: str, section: str) -> str:
 # =============================================================================
 
 def test_a_percent_is_rounded_once_from_the_engines_own_value():
-    # 64.46 prints "64.5%" at one decimal, and "64.5" rounds to 64 or 65 by luck: the raw value decides
-    assert [T.pct0(x) for x in (0, 0.04, 0.96, 1, 17.46, 64.46, 64.54, 99, 99.2, 100)] == \
-        ["0%", "<1%", "<1%", "1%", "17%", "64%", "65%", "99%", ">99%", "100%"]
+    # DEC1 (12-18): a share has one decimal (text.share1; pct0 retired), rounded once from the raw value
+    assert [T.share1(x) for x in (0, 0.04, 0.96, 1, 17.46, 64.46, 64.54, 99, 99.2, 100)] == \
+        ["0.0%", "0.0%", "1.0%", "1.0%", "17.5%", "64.5%", "64.5%", "99.0%", "99.2%", "100.0%"]
     # a share below zero (turnovers' share of the points) keeps its sign: the real state has twelve
-    assert [T.pct0(x) for x in (-16.04, -0.04)] == [f"{MINUS}16%", "0%"] and P.fmt("rate", -0.1604) == f"{MINUS}16%"
-    assert T.pct_move(2.46) == ("▲ 2", "up") and T.pct_move(-2.54) == ("▼ 3", "down")
-    assert T.pct_move(0.44) == ("▲ 0.4", "up") and T.pct_move(-0.97) == ("▼ 1", "down")
-    assert T.pct_move(0.04) == ("", "flat")
-    assert [T.pct_signed(x) for x in (1.54, -1.2, 0.41, -0.04)] == ["+2%", f"{MINUS}1%", "+0.4%", "0%"]
+    assert [T.share1(x) for x in (-16.04, -0.04)] == [f"{MINUS}16.0%", "0.0%"] and \
+        P.fmt("rate", -0.1604) == f"{MINUS}16.0%"
+    assert T.pct_move1(2.46) == ("▲ 2.5", "up") and T.pct_move1(-2.54) == ("▼ 2.5", "down")
+    assert T.pct_move1(0.44) == ("▲ 0.4", "up") and T.pct_move1(-0.97) == ("▼ 1.0", "down")
+    assert T.pct_move1(0.04) == ("", "flat")
+    assert [T.pct_signed1(x) for x in (1.54, -1.2, 0.41, -0.04)] == ["+1.5%", f"{MINUS}1.2%", "+0.4%", "0.0%"]
 
 
 def test_the_dates_and_weeks_have_one_form():
@@ -153,7 +154,7 @@ def test_recount_the_team_stats():
                 v = st["values"][m].get(r["key"])
                 if r["why_not"] or v is None or unit.get(r["key"]) not in ("rate", "signed"):
                     continue
-                want = T.pct0(100 * v) if unit[r["key"]] == "rate" else T.pct_signed(100 * v)
+                want = T.share1(100 * v) if unit[r["key"]] == "rate" else T.pct_signed1(100 * v)
                 assert r["value"] == want, (m, r["key"])
                 n += 1
     assert n > 20
@@ -169,18 +170,18 @@ def test_recount_the_awards_lineup_from_its_own_counts(syn):
     assert a["rows"]
     for r in a["rows"]:
         n, of = (int(x.replace(",", "")) for x in re.match(r"([\d,]+) of ([\d,]+) slots", r["sub"]).groups())
-        assert r["value"] == r["shown"] == T.pct0(100.0 * n / of)
+        assert r["value"] == r["shown"] == T.share1(100.0 * n / of)
     with pytest.raises(L.LeagueError, match="no seat counts"):
         L.hub_mgr_award({"key": "lineup", "meta": "", "rows": [{"shown": "90.0%", "sub": "a full card"}]})
 
 
 def test_recount_the_whole_points(syn):
     _p, _h = syn
-    assert [H._pts(x) for x in (90.0, 76.4, 76.6, 1234.2)] == ["90", "76", "77", "1,234"]
+    assert [H._pts(x) for x in (90.0, 76.4, 76.6, 1234.2)] == ["90.0", "76.4", "76.6", "1,234.2"]   # DEC1
     inp = LF.inputs(T2.synth_payload())
     _lg, hist = L.build(inp)
     r16 = next(r for r in hist["champions"]["rows"] if r["season"] == "2016-17")
-    assert r16["lines"][1]["t"].endswith(f"1,500{NDASH}1,400")                # 1,500.00 and 1,400.25
+    assert r16["lines"][1]["t"].endswith(f"1,500.0{NDASH}1,400.2")            # 1,500.00 and 1,400.25 (DEC1)
 
 
 # =============================================================================

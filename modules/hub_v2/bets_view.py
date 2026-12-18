@@ -110,7 +110,7 @@ def strip_soft(base, now: datetime, mus: list, echo=print) -> dict:
 def build(inp: dict) -> dict:
     from .. import bets, lines_calibration
     from .data import gm_chat_url
-    base = inp["base"]
+    base = inp.get("base") or "."                 # reviewer 12-18: the made-up league has none (league.py's readers do the same)
     managers = list(inp["managers"])
     r = bets.rules()
     gm = gm_chat_url()

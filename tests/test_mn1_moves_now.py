@@ -196,14 +196,14 @@ def test_the_why_line_never_says_same_starts_when_the_engines_starts_differ():
     from modules.hub_v2 import grid as gd
     # a week the grid doesn't show: nothing counted; the engine's +1.45 starts (Nick's week-10 case)
     assert gd.why_line([], noise=False, pts=52.0, starts=1.453, counted=False) == \
-        "+1.5 expected starts, +52 proj points"
+        "+1.5 expected starts, +52.0 proj points"
     # the days counted no change, but the engine's starts differ: the engine's
     flat = [{"d": date(2026, 12, 14), "delta": 0, "lost": 0, "pts": 0.0}]
     assert "same starts" not in gd.why_line(flat, noise=False, pts=20.0, starts=-0.6)
     # both agree: "same starts" is true
-    assert gd.why_line(flat, noise=False, pts=20.0, starts=0.02) == "same starts, +20 proj points"
+    assert gd.why_line(flat, noise=False, pts=20.0, starts=0.02) == "same starts, +20.0 proj points"
     # nothing counted and the engine's starts unknown: the points alone, never "same starts"
-    assert gd.why_line([], noise=False, pts=20.0, starts=None, counted=False) == "+20 proj points"
+    assert gd.why_line([], noise=False, pts=20.0, starts=None, counted=False) == "+20.0 proj points"
 
 
 def test_the_page_never_says_same_starts_against_the_engine():
@@ -223,7 +223,7 @@ def test_the_page_never_says_same_starts_against_the_engine():
             g["managers"][x]["week:12"] = {"key": "week:12", "vs_balanced": "noise", "options": [], "plan": []}
     tv = _ar1_view(far)["teams"]["Marcus"]
     r12 = tv["panes"]["week:12"]["rows"][0]
-    assert "same starts" not in r12["why"] and r12["why"].endswith("+1.5 expected starts, +30 proj points")
+    assert "same starts" not in r12["why"] and r12["why"].endswith("+1.5 expected starts, +30.0 proj points")
     r9 = tv["panes"]["week:9"]["rows"][0]
     assert "same starts" not in r9["why"]
 

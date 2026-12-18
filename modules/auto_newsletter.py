@@ -112,7 +112,7 @@ EDITOR_INSTRUCTION = """You are now the newsletter's editor. Below is this week'
 Tighten and improve the writing in the league's voice (VOICE.md): cut padding, sharpen sentences, fix awkward phrasing and repetition, and keep every section's job.
 
 Hard rules. A program checks them, and an edit that breaks any one of them is thrown away whole:
-- Change no number. Every number in the draft stays exactly as written: no rounding, no spelling a number out, no number added or removed.
+- Change no number. Every number in the draft stays exactly as written: no rounding, no spelling a number out, no number added or removed. (The draft writes every measured number with one decimal -- points, margins, spreads, totals, averages, percents -- and counts, records, ranks, dates, odds and money as they are; keep it so.)
 - Add no fact. Say nothing the draft doesn't already say.
 - Remove no required element. Every table row stays exactly as it is, character for character. The two title lines, the **Dek:** line, every section heading and their order, every "On the hub:" line, any **Pull quote:** line (still word for word from its paragraph) and the closing line all stay. Every lore tag <!--lore:...--> stays, with the sentence it supports.
 - Do not search the web.

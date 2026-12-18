@@ -27,7 +27,7 @@ _e = html.escape
 
 
 def _pts(x: Optional[float]) -> str:
-    return "-" if x is None else f"{x:+.0f}"
+    return "-" if x is None else f"{x:+.1f}"
 
 
 def _since(item: dict, week: int) -> str:
@@ -112,17 +112,17 @@ def render_markdown(advice: Optional[dict], managers: list) -> str:
             tag = " [commissioner is a party]" if t.get("involves_commissioner") else ""
             out.append(f"{i}. {L['a']} sends {L['sends_a']} <-> {L['b']} sends "
                        f"{L['sends_b']}{tag}" + (f" ({'; '.join(L['drops'])})" if L["drops"] else ""))
-            out.append(f"   - Regular season: {L['a']} {_pts(t['gain_a'])} (+/-{t['se_a']:.0f}), "
-                       f"{L['b']} {_pts(t['gain_b'])} (+/-{t['se_b']:.0f}). "
-                       f"{L['lead']} moves {L['diff']:.0f} ahead of {L['behind']}; the other "
+            out.append(f"   - Regular season: {L['a']} {_pts(t['gain_a'])} (+/-{t['se_a']:.1f}), "
+                       f"{L['b']} {_pts(t['gain_b'])} (+/-{t['se_b']:.1f}). "
+                       f"{L['lead']} moves {L['diff']:.1f} ahead of {L['behind']}; the other "
                        f"two managers are unchanged, so both parties gain on them.")
             if t.get("cup"):
                 c = t["cup"]
                 out.append(f"   - Cup seeding: {L['a']} {_pts(c['gain_a'])}, {L['b']} {_pts(c['gain_b'])}.")
             if t.get("keepability_delta_a") is not None:
                 out.append(f"   - Keep chance of the players moving, at 5 keepers (separate, not added "
-                           f"to points): {L['a']} {t['keepability_delta_a']:+.0f}, "
-                           f"{L['b']} {t['keepability_delta_b']:+.0f} percentage points.")
+                           f"to points): {L['a']} {t['keepability_delta_a']:+.1f}, "
+                           f"{L['b']} {t['keepability_delta_b']:+.1f} percentage points.")
             for f in t.get("keeper_flags", []):
                 out.append(f"   - FLAG: {f}.")
             if L["since"]:
@@ -148,9 +148,9 @@ def render_markdown(advice: Optional[dict], managers: list) -> str:
 
 def _rec_text(r: dict, week: int, label: str) -> str:
     drop = f", drop {r['drop']}" if r.get("drop") else " (before your drop)"
-    per = f" ({r['per_week']:+.0f}/wk)" if label == "season" else ""
+    per = f" ({r['per_week']:+.1f}/wk)" if label == "season" else ""
     s = (f"{label} {r['step']}: add {r['add']}{drop}: {_pts(r['points'])}{per} "
-         f"(+/-{r['se']:.0f}), {r['starts']:+.1f} starts")
+         f"(+/-{r['se']:.1f}), {r['starts']:+.1f} starts")
     if r.get("contested_with"):
         s += f". Also recommended to {' and '.join(r['contested_with'])}"
         if r.get("runner_up"):
@@ -195,10 +195,10 @@ def render_html(advice: Optional[dict]) -> str:
                            f'<td>{_pts(t["cup"]["gain_b"])}</td></tr>')
             if t.get("keepability_delta_a") is not None:
                 out.append(f'<tr class="adv-dim"><td>Keep chance of the players moving, 5 keepers (percentage points)</td>'
-                           f'<td>{t["keepability_delta_a"]:+.0f}</td>'
-                           f'<td>{t["keepability_delta_b"]:+.0f}</td></tr>')
+                           f'<td>{t["keepability_delta_a"]:+.1f}</td>'
+                           f'<td>{t["keepability_delta_b"]:+.1f}</td></tr>')
             out.append('</table>')
-            out.append(f'<div class="adv-diff"><b>{_e(L["lead"])}</b> moves {L["diff"]:.0f} ahead '
+            out.append(f'<div class="adv-diff"><b>{_e(L["lead"])}</b> moves {L["diff"]:.1f} ahead '
                        f'of {_e(L["behind"])}. The other two are unchanged &mdash; both parties gain on them.</div>')
             for f in t.get("keeper_flags", []):
                 out.append(f'<div class="adv-flag">{_e(f)}</div>')
@@ -225,7 +225,7 @@ def render_html(advice: Optional[dict]) -> str:
         for label, r in rows:
             out.append('<div class="adv-rec">')
             drop = f' for {_e(r["drop"])}' if r.get("drop") else ' <span class="adv-dim">(before your drop)</span>'
-            per = f' <span class="adv-dim">{r["per_week"]:+.0f}/wk</span>' if label == "Season" else ""
+            per = f' <span class="adv-dim">{r["per_week"]:+.1f}/wk</span>' if label == "Season" else ""
             out.append(f'<span class="adv-lbl">{label}</span> <b>{_e(r["add"])}</b>{drop}: '
                        f'<b>{_pts(r["points"])}</b>{per}')
             if r.get("contested_with"):

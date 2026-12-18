@@ -63,7 +63,7 @@ def test_the_viewer_is_remembered_in_the_browser_and_a_storage_error_is_caught()
 def test_a_pick_turns_on_value_to_you_and_the_light_days_chip(syn):
     p, h = syn
     fv = p["v2"]["fa_value"]["values"]["Free Guy"]
-    assert {m: x["tv"] for m, x in fv.items()} == {"Marcus": "+40", "Tyler": "+31", "Dana": "+22", "Jordan": "+13"}
+    assert {m: x["tv"] for m, x in fv.items()} == {"Marcus": "+40.0", "Tyler": "+31.0", "Dana": "+22.0", "Jordan": "+13.0"}
     for m, x in fv.items():                                              # one string per manager, each tagged
         assert f'<span class="v2-vu-v" data-m="{m}">{x["tv"]}</span>' in h
     assert 'class="v2-fchip v2-vu-chip" data-mklight' in h                # Market: plays on my light days
@@ -81,7 +81,7 @@ def test_value_to_you_orders_per_manager(syn):
         assert f"vtv@{m}" in g["orders"] and f"vtd@{m}" in g["orders"]
     rows = p["v2"]["players"]["rows"]
     i = next(k for k, z in enumerate(rows) if z["name"] == "Free Guy")
-    assert g["vu"]["vtv"][i]["Marcus"] == "+40"
+    assert g["vu"]["vtv"][i]["Marcus"] == "+40.0"
     j = next(k for k, z in enumerate(rows) if z["kind"] == "rostered")
     assert g["vu"]["vtv"][j] is None and g["cells"]["vtv"][j] == "—"   # rostered: a dash, with its why
     assert "vtv" in pcols.WHY and "vtd" in pcols.WHY
@@ -113,7 +113,7 @@ def test_the_fa_value_view_is_soft_and_carries_title_delta_at_each_price():
     tv = {"weeks": [6, 7], "fa_values": {"M": {"F": {"pts": 10.0, "by_week": {}, "drop": "C"}}},
           "fa_error": None, "fa_seconds": 0.5}
     v = D.fa_value_view(tv, ({"M": 0.05}, "title", None), ["M"], ["F"])
-    assert v["values"]["F"]["M"]["tv"] == "+10" and v["values"]["F"]["M"]["td"] == "+0.5"
+    assert v["values"]["F"]["M"]["tv"] == "+10.0" and v["values"]["F"]["M"]["td"] == "+0.5"
     v = D.fa_value_view(dict(tv, fa_error="boom"), ({}, "title", None), ["M"], ["F"])
     assert v["error"] == "boom" and v["values"] == {}
     v = D.fa_value_view(tv, ({}, "title", "no stakes"), ["M"], ["F"])
@@ -240,7 +240,7 @@ def test_last_nights_top_5_games_across_the_nba_with_top_and_bench(syn):
     n = p["v2"]["home"]["nightly"]
     best = n["last"]["best"]
     assert [x["name"] for x in best] == ["Free Guy", "Jordan Bench", "Dana Bench", "Deep Bench Guy", "Tyler Bench"]
-    assert [x["fp_text"] for x in best] == ["90", "85", "79", "76", "73"]                       # R4: whole points, no "FP"
+    assert [x["fp_text"] for x in best] == ["90.0", "85.0", "79.0", "76.5", "73.0"]           # DEC1: one decimal, no "FP"
     assert [x["m"] for x in best] == [None, "Jordan", "Dana", None, "Tyler"]
     assert [x["top"] for x in best] == [True, False, False, False, False]
     assert [x["bench"] for x in best] == [False, True, True, False, True]
@@ -268,9 +268,9 @@ def test_on_a_weeks_first_day_last_weeks_finals():
     sun = datetime(2026, 11, 29, 0, 0, tzinfo=tz)
     pts = [((sun - timedelta(hours=1)).isoformat(), 59.0, 41.0), ((sun + timedelta(hours=20)).isoformat(), 30.0, 70.0)]
     s = H.final_swing("Tyler", "Jordan", H._pts_of(pts), sun + timedelta(hours=12), 1500.0, 1522.0)
-    assert s["text"] == "Jordan v Tyler: Jordan 41.0% → won by 22"
+    assert s["text"] == "Jordan v Tyler: Jordan 41.0% → won by 22.0"
     s = H.final_swing("Tyler", "Jordan", H._pts_of(pts), sun + timedelta(hours=12), 1600.0, 1522.0)
-    assert s["text"] == "Tyler v Jordan: Tyler 59.0% → won by 78"
+    assert s["text"] == "Tyler v Jordan: Tyler 59.0% → won by 78.0"
 
 
 def _world_ctx(today, now_h=1):

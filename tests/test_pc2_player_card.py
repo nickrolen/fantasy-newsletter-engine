@@ -616,7 +616,7 @@ def test_the_calendar_agrees_with_the_chart(syn, fx):
     cur = v[fx["one"]["key"]]["career"]["cal"]["rows"][-1]
     fut = sorted(d for d in fx["world"]["team_dates"][fx["one"]["nba"]] if d > GF.THROUGH)
     assert sum(1 for c in cur["cells"] if c["c"] == "f") == len(fut)
-    assert v[fx["one"]["key"]]["career"]["cal"]["key"] == [("l", "Under 20"), ("m", "20–35"), ("h", "35+"),
+    assert v[fx["one"]["key"]]["career"]["cal"]["key"] == [("l", "Under 20.0"), ("m", "20.0–35.0"), ("h", "35.0+"),
                                                            ("x", "Missed"), ("f", "To come")]
     h = _html(syn)[fx["one"]["key"]]
     assert ">Career calendar<" in h and "FPPG by season" not in h and "v2-cline" not in h   # the line chart is gone

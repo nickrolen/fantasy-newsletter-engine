@@ -1003,7 +1003,9 @@ def _nice(lo: float, hi: float) -> list:
 
 
 def _tick(v: float) -> str:
-    return (MINUS if v < 0 else "") + (f"{abs(v):,.0f}" if abs(v) >= 10 or v == int(v) else f"{abs(v):.1f}")
+    """A chart tick: DEC1's one decimal (hub_v2/text.num1)."""
+    from .hub_v2.text import num1
+    return num1(v)
 
 
 def race_chart(award: str, rows: list, lines: list, season: str) -> Optional[dict]:
@@ -1075,7 +1077,7 @@ def odds_chart(rows: list, lines: list, season: str) -> Optional[dict]:
         bits = [f"{s['end']} {s['texts'][i]}" for s in series if s["texts"][i] is not None]
         points.append({"head": f"Week {w}", "body": DOT.join(bits) if bits else "none of today's contenders priced"})
     return {"weeks": [str(w) for w in wks], "ticks": [{"x": i / (len(wks) - 1), "t": f"W{w}"} for i, w in enumerate(wks)],
-            "yticks": [{"v": v, "t": f"{v}%"} for v in (0, 25, 50, 75, 100)], "ymin": 0, "ymax": 100,
+            "yticks": [{"v": v, "t": f"{v:.1f}%"} for v in (0, 25, 50, 75, 100)], "ymin": 0, "ymax": 100,   # DEC1
             "series": series, "points": points,
             "aria": f"MVP odds: today's contenders' chance to win, week by week ({len(wks)} weeks)"}
 
@@ -1336,24 +1338,24 @@ def award_moves(lines: list, season: str, week: int, rules: dict) -> dict:
             was = ptop[0]
             now_was = cur_rank.get(was["key"])
             tail = (f"; {_short(was['label'])} is now {int(now_was['rank'])}{_th(int(now_was['rank']))} "
-                    f"at {now_was['value']:.2f}" if now_was else
+                    f"at {now_was['value']:.1f}" if now_was else
                     f"; {_short(was['label'])} is out of the top {len(top)}")
             moves.append({"award": k, "name": name, "kind": "new_leader", "unit": unit,
                           "before": dict(who(was), week=week - 1), "after": dict(who(top[0]), week=week),
                           "text": f"**{name}: new leader.** {top[0]['label']} ({top[0]['m']}) leads at "
-                                  f"{top[0]['value']:.2f} {unit} after week {week}; {was['label']} "
-                                  f"({was['m']}) led after week {week - 1} at {was['value']:.2f}{tail}."})
+                                  f"{top[0]['value']:.1f} {unit} after week {week}; {was['label']} "
+                                  f"({was['m']}) led after week {week - 1} at {was['value']:.1f}{tail}."})
         elif top and not ptop:
             moves.append({"award": k, "name": name, "kind": "first_leader", "unit": unit,
                           "before": None, "after": dict(who(top[0]), week=week),
                           "text": f"**{name}: first leader.** {top[0]['label']} ({top[0]['m']}) leads at "
-                                  f"{top[0]['value']:.2f} {unit} after week {week}"
+                                  f"{top[0]['value']:.1f} {unit} after week {week}"
                                   + (f"; nobody qualified after week {week - 1}." if prev else ".")})
         elif ptop and not top:
             moves.append({"award": k, "name": name, "kind": "no_leader", "unit": unit,
                           "before": dict(who(ptop[0]), week=week - 1), "after": None,
                           "text": f"**{name}: no leader.** {ptop[0]['label']} ({ptop[0]['m']}) led after "
-                                  f"week {week - 1} at {ptop[0]['value']:.2f} {unit}; nobody qualifies "
+                                  f"week {week - 1} at {ptop[0]['value']:.1f} {unit}; nobody qualifies "
                                   f"after week {week}."})
         elif top and len(top) > 1 and len(ptop) > 1:
             g0 = round(ptop[0]["value"] - ptop[1]["value"], 2)
@@ -1368,9 +1370,9 @@ def award_moves(lines: list, season: str, week: int, rules: dict) -> dict:
                                         "gap": g1, "week": week},
                               "text": f"**{name}: the lead {'grew' if g1 > g0 else 'shrank'}.** "
                                       f"{top[0]['label']} ({top[0]['m']}) leads {top[1]['label']} "
-                                      f"({top[1]['m']}) by {g1:.2f} {GAP_UNITS[k]} after week {week} "
-                                      f"({top[0]['value']:.2f} to {top[1]['value']:.2f}); after week "
-                                      f"{week - 1} the lead over {ptop[1]['label']} was {g0:.2f}."})
+                                      f"({top[1]['m']}) by {g1:.1f} {GAP_UNITS[k]} after week {week} "
+                                      f"({top[0]['value']:.1f} to {top[1]['value']:.1f}); after week "
+                                      f"{week - 1} the lead over {ptop[1]['label']} was {g0:.1f}."})
         if k != "mvp" or not top:
             continue
         o1, o0 = _odds_of(ln), _odds_of(prev)
@@ -1385,8 +1387,8 @@ def award_moves(lines: list, season: str, week: int, rules: dict) -> dict:
             moves.append({"award": k, "name": name, "kind": "new_favourite", "unit": "%",
                           "before": {"label": fav0["label"], "m": fav0["m"], "odds": _pp(fav0["p"]), "week": week - 1},
                           "after": {"label": fav1["label"], "m": fav1["m"], "odds": _pp(fav1["p"]), "week": week},
-                          "text": f"**MVP odds: new favourite.** {fav1['label']} ({fav1['m']}) is the "
-                                  f"favourite at {_pp(fav1['p']):.1f}% after week {week}; {fav0['label']} "
+                          "text": f"**MVP odds: new favorite.** {fav1['label']} ({fav1['m']}) is the "
+                                  f"favorite at {_pp(fav1['p']):.1f}% after week {week}; {fav0['label']} "
                                   f"({fav0['m']}) was at {_pp(fav0['p']):.1f}% after week {week - 1}."})
         lk = top[0]["key"]
         if lk in o1 and lk in o0:
@@ -1413,7 +1415,7 @@ def render_award_moves(res: dict, rules: dict) -> str:
     w = res["week"]
     rule = (f"_A race moved: a new leader; the same leader's lead over 2nd changed by at least "
             f"{int(round(100 * rules['lead_change_share']))}% of last week's lead; or the MVP leader's "
-            f"odds moved {rules['mvp_odds_swing_points']:g}+ points, or the MVP favourite changed "
+            f"odds moved {rules['mvp_odds_swing_points']:g}+ points, or the MVP favorite changed "
             f"(config awards.newsletter_moves). Source: {HISTORY_RELPATH.as_posix()}, the lines the "
             f"hub's Awards page reads, week {w} against week {w - 1}._")
     head = f"{MOVES_HEAD}WEEK {w}\n\n"

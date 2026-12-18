@@ -280,7 +280,7 @@ def test_a_t_ends_a_streak():
                                   "score_a": 3.0, "score_b": 4.0}], lambda s: 3 if s == "x" else 1)
     angles = A.matchup_angles(sm, 3, hist, 15)
     assert not any(a.family == "streak" for a in angles)
-    assert any("tied at 5.00" in a.text for a in angles)
+    assert any("tied at 5.0" in a.text for a in angles)   # DEC1: one decimal
 
 
 # ---------------------------------------------------------------------------

@@ -176,18 +176,22 @@ def config(league_config: dict = None) -> dict:
 # =============================================================================
 
 def pts(x: float) -> str:
-    """Fantasy points as the draft prints them: two decimals, thousands comma."""
-    return f"{float(x):,.2f}"
+    """Fantasy points as the issue prints them: DEC1's one decimal, thousands comma
+    (modules/hub_v2/text.num1, the one definition; was two decimals)."""
+    from .hub_v2.text import num1
+    return num1(x)
 
 
 def p1(x: float) -> str:
-    s = f"{float(x):,.1f}"
-    return s[:-2] if s.endswith(".0") else s
+    """A measured number, one decimal always (DEC1: "3.0", never "3")."""
+    from .hub_v2.text import num1
+    return num1(x)
 
 
 def signed(x: float) -> str:
-    s = p1(abs(x))
-    return f"+{s}" if x > 0 else (f"{MINUS}{s}" if x < 0 else "0")
+    """With its sign, one decimal: "+3.2", "\u22120.4", "0.0" (text.signed1)."""
+    from .hub_v2.text import signed1
+    return signed1(x)
 
 
 def poss(name: str) -> str:
@@ -435,14 +439,14 @@ def win_pct_path(mu, cfg, days, points, team, tz) -> dict:
         bits.append(f"{poss(team[w])} chance to win fell from {p1(s_from)}% to {p1(s_to)}% during the week, "
                     "and they won")
     if late_flip:
-        bits.append(f"{team[fav]} was the {p1(fav_p)}% favourite at the last update and lost")
+        bits.append(f"{team[fav]} was the {p1(fav_p)}% favorite at the last update and lost")
     aria = (f"{poss(team[who])} chance to win through the week: {p1(vals[0])}% at the start, as low as "
             f"{p1(min(vals))}% and as high as {p1(max(vals))}%, {p1(vals[-1])}% at the last update")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
                  measure={"swing_against_winner": swing, "range": _r2(max(vals) - min(vals)),
                           "last_favourite": fav, "last_favourite_pct": _r2(fav_p), "favourite_lost": late_flip},
                  why=f"the line swung {p1(swing)} points toward the loser (trigger {p1(cfg['swing_min'])}); "
-                     f"last favourite {fav or 'none'}{' lost' if late_flip else ''}",
+                     f"last favorite {fav or 'none'}{' lost' if late_flip else ''}",
                  caption=f"{poss(team[who])} chance to win {DOT} every priced line through the week",
                  finding=("; ".join(bits) + ".") if bits else "", aria=aria,
                  data={"manager": who, "t0": t0.isoformat(), "t1": t1.isoformat(),
@@ -643,8 +647,8 @@ def fallen_records(report: dict, week: int, days: list) -> list:
 
 
 def _num_text(v) -> str:
-    v = float(v)
-    return f"{int(v):,}" if v.is_integer() else (f"{v:,.2f}" if abs(v * 10 - round(v * 10)) > 1e-9 else p1(v))
+    """A record's value: a count (a JSON int) whole, a measured value one decimal (DEC1; was two)."""
+    return f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else p1(v)
 
 
 def record_falls(cfg, report, week, days) -> dict:
@@ -933,7 +937,7 @@ def glance(report: dict, prev_report: Optional[dict] = None) -> dict:
     if known:
         won = sum(1 for mu, p in known if mu["winner"] == p["favorite"])
         dogs = [p["spread_dog"] for mu, p in known if mu["winner"] == p["underdog"]]
-        ctx = "favourites won"
+        ctx = "favorites won"
         if len(dogs) == 1:
             ctx += f" {DOT} the {signed(dogs[0])} dog won"
         elif dogs:

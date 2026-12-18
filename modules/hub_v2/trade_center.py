@@ -175,7 +175,6 @@ def _picks(inp: dict, o: str) -> str:
 
 
 def scout(inp: dict, o: str) -> dict:
-    from .data import pct0
     row = next((r for r in inp["standings"] if r["m"] == o), None)
     if row is None:
         raise TradeCenterError(f"League > Standings has no row for {o}")

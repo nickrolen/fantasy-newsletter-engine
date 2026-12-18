@@ -1736,7 +1736,7 @@ def _compute_milestones(career: dict, current_season: dict) -> list[dict]:
                 "current": career_fp,
                 "remaining": remaining,
                 "games_needed": games_needed,
-                "label": f"{remaining:.0f} FP away from {ms:,} career fantasy points",
+                "label": f"{remaining:,.1f} FP away from {ms:,} career fantasy points",   # DEC1
             })
             break  # Only show next milestone
 

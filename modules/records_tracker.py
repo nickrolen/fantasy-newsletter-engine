@@ -986,7 +986,7 @@ def check_alltime_single_game_top10(
         if high_top10 and high_top10[0].get("fantasy_points") == round(fantasy_points, 2):
             all_time["highest_single_game"] = dict(entry)
             updates.append(
-                f"New all-time highest single game: {fantasy_points:.2f} by {player_name} ({manager})"
+                f"New all-time highest single game: {fantasy_points:.1f} by {player_name} ({manager})"
             )
 
     # Lowest single game top-10 (include negatives, skip exact 0 / DNPs)
@@ -996,7 +996,7 @@ def check_alltime_single_game_top10(
             if low_top10 and low_top10[0].get("fantasy_points") == round(fantasy_points, 2):
                 all_time["lowest_single_game"] = dict(entry)
                 updates.append(
-                    f"New all-time lowest single game: {fantasy_points:.2f} by {player_name} ({manager})"
+                    f"New all-time lowest single game: {fantasy_points:.1f} by {player_name} ({manager})"
                 )
 
     # Rookie single game top-10
@@ -1008,7 +1008,7 @@ def check_alltime_single_game_top10(
                 if rookie_top10 and rookie_top10[0].get("fantasy_points") == round(fantasy_points, 2):
                     all_time["best_rookie_single_game"] = dict(entry)
                     updates.append(
-                        f"New all-time best rookie single game: {fantasy_points:.2f} by {player_name}"
+                        f"New all-time best rookie single game: {fantasy_points:.1f} by {player_name}"
                     )
 
     return updates

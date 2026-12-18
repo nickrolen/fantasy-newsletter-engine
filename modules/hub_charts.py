@@ -80,7 +80,15 @@ def pct(x: float) -> str:
 
 
 def pts(x: float) -> str:
-    return f"{float(x):,.0f}"
+    """Points as the hub prints them: DEC1's one decimal (hub_v2/text.num1, the one definition)."""
+    from .hub_v2.text import num1
+    return num1(x)
+
+
+def _printed_gap(a: float, b: float) -> str:
+    """|a - b| of the two totals as printed (DEC1: a difference beside its parts is the printed parts')."""
+    from .hub_v2.text import num1, printed1
+    return num1(abs(printed1(a) - printed1(b)))
 
 
 def signed(x: float, nd: int = 1) -> str:
@@ -222,7 +230,7 @@ def title_odds_chart(points: dict, schedule: dict, managers: list, *, playoff_we
     for v in (0, 25, 50, 75, 100):
         grid.append({"x1": n(f.x0), "y1": n(f.Y(v)), "x2": n(f.x1), "y2": n(f.Y(v)),
                      "cls": "g-mid" if v == 50 else "g-line"})
-        texts.append({"x": n(f.x0 - 4), "y": n(f.Y(v) + 3), "t": f"{v}%", "anchor": "end", "cls": "ax",
+        texts.append({"x": n(f.x0 - 4), "y": n(f.Y(v) + 3), "t": f"{v:.1f}%", "anchor": "end", "cls": "ax",
                       "fill": ""})
     for i in range(ndays + 1):                                # a tick per day
         grid.append({"x1": n(f.X(i)), "y1": n(f.y1), "x2": n(f.X(i)), "y2": n(f.y1 + 3), "cls": "g-tick"})
@@ -354,7 +362,7 @@ def winprob_chart(entry: dict, a: str, b: str, points: list, tz) -> dict:
     for v in (0, 25, 50, 75, 100):
         grid.append({"x1": n(f.x0), "y1": n(f.Y(v)), "x2": n(f.x1), "y2": n(f.Y(v)),
                      "cls": "g-mid" if v == 50 else "g-line"})
-        texts.append({"x": n(f.x0 - 4), "y": n(f.Y(v) + 3), "t": f"{v}%", "anchor": "end", "cls": "ax", "fill": ""})
+        texts.append({"x": n(f.x0 - 4), "y": n(f.Y(v) + 3), "t": f"{v:.1f}%", "anchor": "end", "cls": "ax", "fill": ""})
     _day_axis(f, days, t0, grid, texts)
     ca, cb = colour_of(a), colour_of(b)
     if not points:
@@ -465,7 +473,7 @@ def gameflow_chart(entry: dict, a: str, b: str, banked: dict, expected: Optional
     if nb:
         ma, mb = cum[a][0][-1], cum[b][0][-1]
         lead = a if ma > mb else b if mb > ma else None
-        txt = f"{lead} +{pts(abs(round(ma) - round(mb)))}" if lead else "Tied"   # of the printed totals
+        txt = f"{lead} +{_printed_gap(ma, mb)}" if lead else "Tied"   # of the printed totals
         grid.append({"x1": n(f.X(nb)), "y1": n(f.y0), "x2": n(f.X(nb)), "y2": n(f.y1), "cls": "g-now"})
         left = nb > len(days) / 2                            # the open side of the line
         texts.append({"x": n(f.X(nb) + (-3 if left else 3)), "y": n(f.y0 + 9), "t": txt,

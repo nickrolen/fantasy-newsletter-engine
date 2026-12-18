@@ -177,6 +177,7 @@ carries it, and the run summary prints ADVICE FAILED.
 
 from __future__ import annotations
 
+from .hub_v2.text import signed1, printed1     # DEC1: one decimal on Advice's points
 import json
 import time
 import traceback
@@ -773,7 +774,7 @@ def reason_text(m: dict, horizon: dict) -> str:
     word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
     parts = [f"{tot:+.1f} {word} ({names[0]} {st[0]:+.1f}, {names[1]} {st[1]:+.1f})".replace("-", "\u2212")]
     pts = m["dpts"][0] + m["dpts"][1]
-    parts.append(f"{pts:+.0f} pts".replace("-", "\u2212"))
+    parts.append(f"{signed1(pts)} pts".replace("-", "\u2212"))
     if m["flat"]:
         parts.append("the matchups are as good as decided, so it is ranked on points")
     return "; ".join(parts)
@@ -893,7 +894,7 @@ def v2_tiles(m: dict, *, show_title: bool) -> list:
     tile's InfoTip ("sim")."""
     st = m["dstarts"][0] + m["dstarts"][1]
     pts = m["dpts"][0] + m["dpts"][1]
-    out = [{"label": "Points", "value": f"{pts:+.0f}".replace("-", "\u2212"), "dir": _dir(pts, 0, 1.0)},
+    out = [{"label": "Points", "value": f"{signed1(pts)}".replace("-", "\u2212"), "dir": _dir(pts, 0, 1.0)},
            {"label": "Exp. starts", "value": f"{st:+.1f}".replace("-", "\u2212"), "dir": _dir(st, 1, 1.0),
             "sim": round(st, 3), "kind": "starts"}]
     if show_title:
@@ -1081,7 +1082,7 @@ def day_tiles(pts: Optional[float], win: Optional[list], title: Optional[dict]) 
     (None when advice.show_title_odds is off)."""
     out = []
     if pts is not None:
-        out.append({"label": "Proj points", "value": f"{pts:+.0f}".replace("-", "\u2212") if round(pts) else "0",
+        out.append({"label": "Proj points", "value": signed1(pts) if printed1(pts) else "0.0",
                     "dir": "up" if round(pts) > 0 else "down" if round(pts) < 0 else "flat"})
     if win:
         out.append({"label": "Win %", "value": "", "dir": "flat",
@@ -1158,12 +1159,12 @@ def v2_why(m: dict, horizon: dict) -> str:
     span = [w for w in ws if w is not None]
     wtxt = f"week {span[0]}" if len(span) == 1 else f"weeks {span[0]}\u2013{span[-1]}"
     if pts is not None and pts > 0 and abs(tot) < POINTS_FIRST_STARTS:
-        s = f"{pts:+.0f} points over {wtxt}, mostly a better player in the same slots."
+        s = f"{signed1(pts)} points over {wtxt}, mostly a better player in the same slots."
     else:
         word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
         by = ", ".join(f"{st[k]:+.1f} in week {w}" for k, w in enumerate(ws) if w is not None)
         s = f"{tot:+.1f} expected lineup {word}: {by}"
-        s += f", worth {pts:+.0f} points." if pts is not None else "."
+        s += f", worth {signed1(pts)} points." if pts is not None else "."
     s = s.replace("-", "\u2212")
     if m.get("flat"):
         s += " The matchups are as good as decided, so it is ranked on points."
@@ -1989,7 +1990,7 @@ def goal_why(goal, d: dict, hz_d: dict) -> str:
     if goal.target == "rs_title":
         if pts is None:
             raise AdviceInputError(f"the {goal.key} goal's step has no target_pts")
-        return f"{pts:+.0f} points over the rest of the season.".replace("-", "\u2212")
+        return f"{signed1(pts)} points over the rest of the season.".replace("-", "\u2212")
     if goal.target not in ("wins",) + tuple(_bracket_targets()):
         raise AdviceInputError(f"no sentence for a goal of target {goal.target!r}")
     if pts is None:
@@ -2001,9 +2002,9 @@ def goal_why(goal, d: dict, hz_d: dict) -> str:
         word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
         by = ", ".join(f"{x:+.1f} in week {w}" for w, x in st)
         s = (f"{tot:+.1f} expected lineup {word}: {by}" if len(st) > 1
-             else f"{tot:+.1f} expected lineup {word} in {span}") + f", worth {pts:+.0f} points."
+             else f"{tot:+.1f} expected lineup {word} in {span}") + f", worth {signed1(pts)} points."
     else:
-        s = f"{pts:+.0f} points in {span}."
+        s = f"{signed1(pts)} points in {span}."
     s = s.replace("-", "\u2212")
     if not goal.near and goal.target == "wins":
         s += " Against the scheduled opponent; he stays on your roster until then."
@@ -2016,14 +2017,14 @@ def goal_reason(goal, d: dict, hz_d: dict) -> str:
     if pts is None:
         raise AdviceInputError(f"the {goal.key} goal's step has no target_pts")
     if goal.target == "rs_title":
-        return f"{pts:+.0f} pts over the rest of the season".replace("-", "\u2212")
+        return f"{signed1(pts)} pts over the rest of the season".replace("-", "\u2212")
     st = _goal_starts(goal, d, hz_d)
     parts = []
     if st is not None:
         tot = sum(x for _w, x in st)
         word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
         parts.append(f"{tot:+.1f} {word} ({', '.join(f'week {w} {x:+.1f}' for w, x in st)})")
-    parts.append(f"{pts:+.0f} pts in {_goal_span(goal.weeks)}")
+    parts.append(f"{signed1(pts)} pts in {_goal_span(goal.weeks)}")
     return "; ".join(parts).replace("-", "\u2212")
 
 

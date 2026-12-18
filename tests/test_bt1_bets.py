@@ -194,7 +194,7 @@ def test_the_words_are_the_workers():
     assert bets.describe(MK, "a") == "Marcus to beat Tyler"
     assert bets.describe({**MK, "kind": "spread"}, "a", -38.5) == "Marcus \u221238.5"
     assert bets.describe({**MK, "kind": "spread"}, "b", 38.5) == "Tyler +38.5"
-    assert bets.describe({**MK, "kind": "total"}, "over", 3410) == "Over 3,410"
+    assert bets.describe({**MK, "kind": "total"}, "over", 3410) == "Over 3,410.0"
     assert bets.describe({"k": "s", "id": "title", "m": "Dana"}, "no") == "Dana not to be League Champion"
     assert bets.describe({"k": "s", "id": "cup", "m": "Dana"}, "yes") == "Dana to win the Cup"
 

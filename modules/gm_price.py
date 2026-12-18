@@ -1329,7 +1329,7 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
                 L.append(x)
         if mo.get("drop"):
             k = s.get("drop_keep")
-            kt = "\u2014" if k is None else ("under 1%" if 0 < k < 0.005 else f"{100 * k:.0f}%")
+            kt = "\u2014" if k is None else ("under 0.1%" if 0 < k < 0.0005 else f"{100 * k:.1f}%")   # DEC1
             L.append(f"  {mo['drop']}'s keep chance: {kt}")
         if mo.get("kind") == "il_stash":
             L.append("  To IL \u00b7 no drop" + (f" \u00b7 back week {s['back_week']}" if s.get("back_week") else

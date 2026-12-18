@@ -72,6 +72,14 @@ CSS = """
 .v2-bx-ls .v2-bx-dim{color:var(--ink-3)}
 .v2-bx-ls .v2-bx-tot{font-weight:800}
 .v2-bx-ls td.v2-bx-hot{color:var(--status-out);font-weight:800}
+.v2-bx-ls.v2-bx-lsd{font-size:var(--type-small-size)}
+.v2-bx-ls.v2-bx-lsd th,.v2-bx-ls.v2-bx-lsd td{padding-left:var(--hairline);padding-right:var(--hairline)}
+.v2-bx-lsd td:first-child .lh-swatch{margin-right:0}
+.v2-bx-lsn{position:absolute;width:var(--hairline);height:var(--hairline);overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (min-width:{{bp-mid}}){.v2-bx-ls.v2-bx-lsd{font-size:var(--type-meta-size)}
+.v2-bx-ls.v2-bx-lsd th,.v2-bx-ls.v2-bx-lsd td{padding-left:var(--space-2);padding-right:var(--space-2)}
+.v2-bx-lsd td:first-child .lh-swatch{margin-right:var(--space-4)}
+.v2-bx-lsn{position:static;width:auto;height:auto;overflow:visible;clip:auto}}
 .v2-bx-lsh{font-size:var(--type-small-size);color:var(--ink-3);font-weight:700;margin:var(--space-6) 0 0}
 .v2-bx-mini{display:flex;gap:var(--space-8);align-items:center;padding:var(--space-6) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
 .v2-bx-mini:first-of-type{border-top:0}
@@ -221,7 +229,10 @@ def _lines(tabs: list, teams: dict) -> str:
     for t in tabs:
         if t["title"]:
             o.append(f'<p class="v2-bx-lsh">{clean(t["title"])}</p>')
-        o.append('<table class="v2-bx-ls"><thead><tr><td></td>')
+        # DEC1 (reviewer 12-18): seven nights and a total at one decimal fit a phone only with the
+        # names left to the swatch (each team's colour, as on the card above) and the small type, below
+        # bp-mid; a screen reader still reads them (v2-bx-lsn); bp-mid and up shows the names
+        o.append('<table class="v2-bx-ls v2-bx-lsd"><thead><tr><td></td>')
         for c in t["cols"]:
             o.append(f'<th aria-label="{clean(c["aria"])}">'
                      + colh_btn("box_line", "day", f'{clean(c["label"])}<small>{clean(c["sub"])}</small>') + "</th>")
@@ -229,7 +240,8 @@ def _lines(tabs: list, teams: dict) -> str:
                  + "</tr></thead><tbody>")
         for r in t["rows"]:
             tm = teams[r["m"]]
-            o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>{clean(r["m"])}</td>')
+            o.append(f'<tr class="{tm["cls"]}"><td><span class="lh-swatch"></span>'
+                     f'<span class="v2-bx-lsn">{clean(r["m"])}</span></td>')
             for c in r["cells"]:
                 t_ = clean(c["t"])
                 o.append(f'<td class="v2-bx-dim">{t_}</td>' if c["dim"] else

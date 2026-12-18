@@ -43,7 +43,7 @@ from typing import Dict, List, Optional
 from .ranges import rng, SEATS
 from . import grid as gd
 from . import tones
-from .text import pct0, day_text, span_text, hub_words, chance1 # R4: the hub's formats
+from .text import day_text, span_text, hub_words, chance1, num1, signed1, printed1 # R4, DEC1: the hub's formats
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -552,13 +552,13 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 # Moneyline (the engine's one conversion, simulator_betting.probability_to_american_odds)
                 from ..simulator_betting import probability_to_american_odds as _ml
                 from ..hub_state import _odds
-                mg = round(abs(mm))
+                mg = printed1(abs(mm))                                 # DEC1: one decimal
                 look = {"win_a": chance1(pa), "win_b": chance1(pb_), "bar_a": f"{pa:.1f}%",
-                        "spread": f"{fav} {MINUS}{mg:.0f}" if mg else "Pick\u2019em",
+                        "spread": f"{fav} {signed1(-mg)}" if mg else "Pick\u2019em",
                         "ml": f"{_odds(_ml(pa / 100.0))} / {_odds(_ml(pb_ / 100.0))}",
-                        "margin": f"{fav} by {abs(mm):.0f}",
+                        "margin": f"{fav} by {num1(abs(mm))}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
-                        "line": f"Early look: {fav} by {abs(mm):.0f} {DOT} {chance1(pa if fav == m else pb_)}",
+                        "line": f"Early look: {fav} by {num1(abs(mm))} {DOT} {chance1(pa if fav == m else pb_)}",
                         "run": _clock(stakes["as_of"])}                 # HC1 M6: no method line
         cards.append({"id": f"n{w}-{len(cards)}", "route": f"matchups/next/{len(cards)}",
                       "a": sides[0], "b": sides[1], "look": look, "pane": pane_i})

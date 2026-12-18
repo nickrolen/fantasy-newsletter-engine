@@ -60,7 +60,7 @@ from datetime import date, datetime, time as _time, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import pct0, pct_move, day_text, md_text, stamp, span_text, hub_words, win_pct1, chance1, pct_move1 # R4: the hub's formats
+from .text import share1, pct_move1, num1, signed1, day_text, md_text, stamp, span_text, hub_words, win_pct1, chance1 # R4: the hub's formats
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -90,17 +90,16 @@ class LeagueError(RuntimeError):
 # =============================================================================
 
 def _int(x) -> str:
-    return f"{float(x):,.0f}"
+    """A measured number (points, a margin): DEC1's one decimal (text.num1). The name is history."""
+    return num1(x)
 
 
 def _d1(x) -> str:
-    return f"{float(x):,.1f}"
+    return num1(x)
 
 
 def _signed1(x) -> str:
-    v = round(float(x), 1)
-    s = f"{abs(v):,.1f}"
-    return ("+" + s) if v > 0 else (MINUS + s) if v < 0 else s
+    return signed1(x)
 
 
 def _slug(name: str) -> str:
@@ -534,7 +533,7 @@ def chart(inp: dict, results: dict, tz, race: str = "title") -> dict:
             + (", each run's tap text naming a week's result, a closing line or a trade that moved them"
                if causes else "")
             + ".")
-    yticks = [{"v": float(v), "t": f"{v}%"} for v in (0, 25, 50, 75, 100)]
+    yticks = [{"v": float(v), "t": share1(v)} for v in (0, 25, 50, 75, 100)]           # DEC1
     return {"points": out, "events": events, "ticks": ticks, "yticks": yticks, "aria": aria,
             "note": "",                                  # HC1 L3: the markers are in the title_odds InfoTip
             # HL1: a race the history holds only from some run on says so where a tap's text goes
@@ -794,12 +793,12 @@ def _mvalue(k: str, v: float) -> str:
     """A manager award's measure: the lineup's share of seats a whole percent
     (rule A.1), the rest as the award prints it."""
     from ..manager_awards import value_text
-    return pct0(100.0 * float(v)) if k == "lineup" else value_text(k, v)
+    return share1(100.0 * float(v)) if k == "lineup" else value_text(k, v)
 
 
 def _mshown(k: str, t: dict) -> str:
     """Its shown-with line; the lineup's is the value again, so it says it the same way."""
-    return pct0(100.0 * float(t["value"])) if k == "lineup" and str(t["shown"]).endswith("%") else hub_words(t["shown"])
+    return share1(100.0 * float(t["value"])) if k == "lineup" and str(t["shown"]).endswith("%") else hub_words(t["shown"])
 
 
 def _managers_past(blob: dict) -> dict:
@@ -916,7 +915,7 @@ def _seat_share(sub: str) -> str:
     if not m:
         raise LeagueError(f"the lineup award's row has no seat counts: {sub[:60]!r}")
     n, of = (int(x.replace(",", "")) for x in m.groups())
-    return pct0(100.0 * n / of)
+    return share1(100.0 * n / of)
 
 
 def trophy_what(inp: dict, k: str, x: dict) -> str:
@@ -1028,7 +1027,7 @@ def _match(x, where: str, managers) -> dict:
         raise LeagueError(f"{where}: {a} and {b} tie at {pa:,.2f}; no rule on file settles it here")
     w, l = (a, b) if pa > pb else (b, a)
     return {"a": a, "a_pts": pa, "b": b, "b_pts": pb, "winner": w, "loser": l,
-            "score": _int(max(pa, pb)) + NDASH + _int(min(pa, pb))}                # R4 (rule A.10): whole points
+            "score": _int(max(pa, pb)) + NDASH + _int(min(pa, pb))}                # DEC1: one decimal
 
 
 def _pre_era_one(season: str, v: dict) -> dict:

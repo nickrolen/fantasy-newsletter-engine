@@ -76,7 +76,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
-from .text import pct0, day_text, chance1 # R4: the hub's formats
+from .text import day_text, chance1, num1, printed1 # R4, DEC1: the hub's formats
 
 DOT = " \u00b7 "
 ARROW = " \u2192 "
@@ -96,8 +96,8 @@ def clock(dt: datetime) -> str:
 
 
 def _pts(x: float) -> str:
-    """A game's points on Home's card: whole (rule A.10)."""
-    return f"{float(x):,.0f}"
+    """A game's points on Home's card: DEC1's one decimal (text.num1)."""
+    return num1(x)
 
 
 def _last(name: str) -> str:
@@ -129,13 +129,13 @@ def final_swing(a: str, b: str, pts: list, cutoff: datetime, fa: float, fb: floa
     pts = sorted(pts, key=lambda p: p[0])
     before = [p for p in pts if p[0] < cutoff] or pts[:1]
     s = before[-1] if before else None
-    if round(fa) == round(fb):
+    if printed1(fa) == printed1(fb):                 # DEC1: tied as printed
         w0 = chance1(s[1]) if s else "\u2014"
         return {"who": a, "other": b, "text": f"{a} v {b}: tied ({a} was {w0})", "delta": 0.0}
     who, other = (a, b) if fa > fb else (b, a)
     w0 = (chance1(s[1] if who == a else s[2])) if s else "\u2014"
     return {"who": who, "other": other, "delta": 100.0 - float((s[1] if who == a else s[2]) if s else 0.0),
-            "text": f"{who} v {other}: {who} {w0}{ARROW}won by {round(abs(fa - fb)):,}"}
+            "text": f"{who} v {other}: {who} {w0}{ARROW}won by {num1(abs(printed1(fa) - printed1(fb)))}"}
 
 
 # =============================================================================

@@ -436,7 +436,7 @@ def record_block(rec: dict) -> str:
     head = (f"Season {rec['season']} to date: {rec['settled']} line(s) settled, weeks {ranges(ws)}; "
             "each is the line the issue printed.")
     if rec["decided"]:
-        head += (f" The favourite won {rec['favourite_right']} of {rec['decided']} decided matchups"
+        head += (f" The favorite won {rec['favourite_right']} of {rec['decided']} decided matchups"
                  + (f" ({rec['ties']} tied, not counted)" if rec["ties"] else "")
                  + f". Brier score {rec['brier']:.3f} (0.250 is always saying 50%; lower is better).")
     elif rec["decided"] == 0:

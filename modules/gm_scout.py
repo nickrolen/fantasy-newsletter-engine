@@ -352,7 +352,7 @@ def summary_text(res: dict) -> str:
     L.append("Roster (as of the window; FPPG, keep chance, tag):")
     for p in r["players"]:
         bits = [f"{p['fppg']:.1f}" if p["fppg"] is not None else "\u2014",
-                "keep \u2014" if p["keep"] is None else f"keep {100 * p['keep']:.0f}%"]
+                "keep \u2014" if p["keep"] is None else f"keep {100 * p['keep']:.1f}%"]   # DEC1
         if p["tag"] and p["tag"] != "HEALTHY":
             bits.append(p["tag"])
         if p.get("return_date"):

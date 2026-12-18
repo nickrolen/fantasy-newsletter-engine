@@ -351,7 +351,7 @@ def test_every_goals_reason_names_only_its_own_weeks(goal, hz_weeks):
     allowed = set(range(min(goal.weeks), max(goal.weeks) + 1))
     for t in (why, reason):
         assert _weeks_named(t) <= allowed, (goal.key, t)
-    assert "+22 points" in why or "+21 points" in why or "worth +22 points" in why
+    assert re.search(r"\+2[12]\.\d points", why), why            # DEC1: one decimal
     v2w = al.goal_weeks_v2(goal, d)
     assert {int(x["label"].split()[1]) for x in v2w} <= allowed
 
@@ -360,8 +360,8 @@ def test_a_week_10_goal_no_longer_speaks_of_week_11():
     """The 11-25 bug: the week-10 goal's card said '+29 points over weeks 10-11'."""
     g = _goal("next", (10,))
     d = {"dstarts": [1.4, 0.6], "dpts": [20.0, 9.0], "target_pts": 20.0}
-    assert al.goal_why(g, d, {"weeks": [10, 11]}) == "+1.4 expected lineup starts in week 10, worth +20 points."
-    assert al.goal_reason(g, d, {"weeks": [10, 11]}) == "+1.4 starts (week 10 +1.4); +20 pts in week 10"
+    assert al.goal_why(g, d, {"weeks": [10, 11]}) == "+1.4 expected lineup starts in week 10, worth +20.0 points."
+    assert al.goal_reason(g, d, {"weeks": [10, 11]}) == "+1.4 starts (week 10 +1.4); +20.0 pts in week 10"
 
 
 @pytest.mark.slow

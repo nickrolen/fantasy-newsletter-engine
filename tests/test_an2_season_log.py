@@ -417,7 +417,7 @@ def test_the_record_hand_counted(tmp_path):
     assert by[5]["calls"] == ["Tyler 50.0% v Marcus: not settled yet"] and by[5]["source"] == "closing line"
     assert 6 not in by
     block = slog.record_block(rec)
-    assert "The favourite won 3 of 5 decided matchups (1 tied, not counted). Brier score 0.195" in block
+    assert "The favorite won 3 of 5 decided matchups (1 tied, not counted). Brier score 0.195" in block
     assert block.count("\n- Week ") == 4
 
 
@@ -472,7 +472,7 @@ def test_the_record_block_is_in_part_1_and_never_printed(tmp_path):
     (b / "data/calibration/published_lines.json").write_text(json.dumps({"schema": 1, "lines": RECORD_LINES}),
                                                               encoding="utf-8")
     p1 = ppt.part(ppt.build(b, week=2), 1)
-    assert "The favourite won 1 of 2 decided matchups" in p1                # weeks <= 2 only
+    assert "The favorite won 1 of 2 decided matchups" in p1                # weeks <= 2 only
 
 
 def test_the_templates_carry_the_lines():

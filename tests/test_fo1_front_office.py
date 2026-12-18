@@ -86,7 +86,7 @@ def test_the_title_chart_is_the_stakes_runs_leverage_and_win_chance(syn):
         top = max(100 * src[w]["lev"] for w in want)
         for x, w in zip(ch["weeks"], want):
             pts = 100 * src[w]["lev"]
-            assert x["val"] == (f"{pts:.0f}" if pts >= 1 else f"{pts:.1f}")
+            assert x["val"] == f"{pts:.1f}".replace("-", "\u2212")          # DEC1: one decimal
             assert x["h"] == f"{100 * pts / top:.1f}%"
             assert x["win"] == f"{100 * src[w]['win']:.1f}%"      # Nick 12-16: one decimal
             assert x["opp"] == FF.opponents([w])[m][w]

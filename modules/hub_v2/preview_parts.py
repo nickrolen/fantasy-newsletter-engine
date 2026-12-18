@@ -40,7 +40,7 @@ from datetime import date, datetime, time
 from typing import Callable, Dict, List, Optional
 
 from .ranges import rng, SEATS
-from .text import pct0, day_text, chance1 # R4: the hub's formats
+from .text import share1, day_text, chance1 # R4: the hub's formats
 
 V = 1
 DOT = " · "

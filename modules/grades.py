@@ -179,16 +179,15 @@ def phi(z: float) -> float:
 
 
 def signed(v: float) -> str:
-    """+1,240 / −1,240 / ±0, whole points."""
-    n = int(round(v))
-    if n == 0:
-        return "±0"
-    return ("+" if n > 0 else MINUS) + f"{abs(n):,}"
+    """+1,240.5 / −1,240.5 / 0.0: DEC1's one decimal (hub_v2/text.signed1; was whole, "±0")."""
+    from .hub_v2.text import signed1
+    return signed1(v)
 
 
 def pct_text(x: float) -> str:
-    n = int(round(100 * x))
-    return ("+" if n > 0 else MINUS if n < 0 else "±") + f"{abs(n)}%"
+    """+71.6% / −52.0% / 0.0%: DEC1's one decimal (hub_v2/text.pct_signed1; was whole, "±0%")."""
+    from .hub_v2.text import pct_signed1
+    return pct_signed1(100 * x)
 
 
 def numbers_in(text: str) -> List[str]:
@@ -334,7 +333,16 @@ def _money_chip(net_dollars: Optional[float], titles: tuple, w: float) -> Option
     v = w * float(net_dollars)
     word = ("League and Playoff Champion" if lc and pc else "League Champion" if lc
             else "Playoff Champion" if pc else "Money")
-    return {"key": "money", "value": v, "text": f"{word} {signed(v)}"}
+    return {"key": "money", "value": v, "text": f"{word} {_money_signed(v)}"}
+
+
+def _money_signed(v: float) -> str:
+    """The money chip's net, whole dollars (DEC1: money stays whole where it's a pot; the chip is his
+    net dollars that season, at money_points_per_dollar): "+90", "\u221275", "\u00b10"."""
+    n = int(round(v))
+    if n == 0:
+        return "\u00b10"
+    return ("+" if n > 0 else MINUS) + f"{abs(n):,}"
 
 
 def trade_side(t: dict, me: str, other: str, *, got: Dict[str, set], points: Dict[str, float],

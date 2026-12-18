@@ -108,7 +108,7 @@ from datetime import date, datetime
 from typing import Optional
 from urllib.parse import quote
 
-from .text import clean, pct0, chance1, pct_move1
+from .text import clean, chance1, pct_move1, num1
 
 DOT = " · "
 DASH = "—"
@@ -380,9 +380,9 @@ def chart(inp: dict, m: str) -> dict:
     out = []
     for x in weeks:
         h = 0.0 if top <= 0 else max(0.0, x["pts"]) / top
-        val = f"{x['pts']:.1f}" if abs(x["pts"]) < 1 else f"{x['pts']:.0f}"
+        val = num1(x["pts"])                                     # DEC1: one decimal
         out.append({"w": f"Wk {x['w']}", "opp": x["opp"] or DASH, "win": _pct0(x["win"]),
-                    "val": val.replace("-", MINUS), "h": f"{100 * h:.1f}%",
+                    "val": val, "h": f"{100 * h:.1f}%",
                     "big": top > 0 and x["pts"] >= cut and x["pts"] > low, "now": x["w"] == int(inp["week"]),
                     "aria": f"Week {x['w']} vs {x['opp'] or DASH}: a win is worth {val} title-odds points; "
                             f"win chance {_pct0(x['win'])}"})
@@ -434,11 +434,10 @@ RACE_TILE = {"title": "League Champion", "playoff": "Playoffs", "cup": "Cup"}   
 
 
 def _move(d) -> tuple:
-    """R2a (rule A.1): a change in odds points as R1's data.pct_move prints it ("▼ 6", "▲ 0.4");
+    """R2a: a change in odds points as text.pct_move1 prints it (DEC1: "▼ 6.0", "▲ 0.4");
     (DASH, "none") with no earlier run, ("", "flat") when it rounds to nothing."""
     if d is None:
         return DASH, "none"
-    from .data import pct_move
     t, dr = pct_move1(d)
     return t, dr
 

@@ -40,7 +40,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional, Sequence
 
 from .ranges import rng, SEATS
-from .text import day_text as dmd, span_text as _span          # R4 (rule A.10): "Mon Dec 14", "Nov 30–Dec 13"
+from .text import day_text as dmd, span_text as _span, signed1, printed1  # R4 (rule A.10): "Mon Dec 14", "Nov 30–Dec 13"
 
 DOT = "·"
 MINUS = "−"
@@ -388,7 +388,7 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None,
         return f"{_signed(net)} " + ("start" if abs(net) == 1 else "starts")
     if pts is None:
         pts = sum(float(x.get("pts") or 0.0) for x in xs)
-    ppts = f"{_signed(int(round(pts)))} proj points" if round(pts) != 0 else ""
+    ppts = f"{signed1(pts)} proj points" if printed1(pts) != 0 else ""        # DEC1: one decimal
     if starts is not None and round(float(starts), 1) != 0:
         s = round(float(starts), 1)
         est = f"{s:+.1f}".replace("-", MINUS) + " expected " + ("start" if abs(s) == 1.0 else "starts")

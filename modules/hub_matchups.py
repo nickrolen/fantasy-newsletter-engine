@@ -613,10 +613,10 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
 
 
 def _signed(x: float) -> str:
-    """A move in a win chance, in points: whole, one decimal only under 1 (the hub's rule A.1)."""
+    """A move in a win chance, in points: one decimal (DEC1; the hub's pct_move1)."""
     v = round(float(x), 1)
-    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(float(x)):.0f}"
-    u = "point" if t == "1" else "points"
+    t = f"{abs(v):.1f}"
+    u = "point" if t == "1.0" else "points"
     return f"up {t} {u}" if v > 0 else f"down {t} {u}" if v < 0 else "unchanged"
 
 
@@ -1087,7 +1087,7 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
                             flow_exp=None, sub="final")
             lead = a if fa > fb else b if fb > fa else None
             # the margin of the PRINTED scores, so the card's arithmetic checks out
-            result = (f"Final: {lead} by {hc.pts(abs(round(fa) - round(fb)))}" if lead else "Final: tied")
+            result = (f"Final: {lead} by {_margin(fa, fb)}" if lead else "Final: tied")      # DEC1: one decimal
             lcards.append({"a": {"team": MANAGER_TO_TEAM.get(a, a), "manager": a, "score": hc.pts(fa)},
                            "b": {"team": MANAGER_TO_TEAM.get(b, b), "manager": b, "score": hc.pts(fb)},
                            "result": result, "views": ids})

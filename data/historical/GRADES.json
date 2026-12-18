@@ -1144,12 +1144,12 @@
    "manager": "Benton",
    "letter": "A",
    "pct": 90.310975,
-   "line": "5 of 7 picks beat their slot; 2 kept (Cade Cunningham, Evan Mobley); best Evan Mobley (5.01, +92%).",
+   "line": "5 of 7 picks beat their slot; 2 kept (Cade Cunningham, Evan Mobley); best Evan Mobley (5.01, +92.2%).",
    "chips": [
     {
      "key": "per_pick",
      "value": 521.300258,
-     "text": "Per pick +521 vs slot"
+     "text": "Per pick +521.3 vs slot"
     },
     {
      "key": "beat",
@@ -1164,7 +1164,7 @@
     {
      "key": "best",
      "value": 0.921937,
-     "text": "Best: Evan Mobley 5.01 +92%"
+     "text": "Best: Evan Mobley 5.01 +92.2%"
     }
    ],
    "picks": 7,
@@ -1176,12 +1176,12 @@
    "manager": "Garrett",
    "letter": "C−",
    "pct": 19.944897,
-   "line": "2 of 7 picks beat their slot; 1 kept (Karl-Anthony Towns); best Karl-Anthony Towns (1.02, +30%).",
+   "line": "2 of 7 picks beat their slot; 1 kept (Karl-Anthony Towns); best Karl-Anthony Towns (1.02, +29.7%).",
    "chips": [
     {
      "key": "per_pick",
      "value": -185.779357,
-     "text": "Per pick −186 vs slot"
+     "text": "Per pick −185.8 vs slot"
     },
     {
      "key": "beat",
@@ -1196,7 +1196,7 @@
     {
      "key": "best",
      "value": 0.296705,
-     "text": "Best: Karl-Anthony Towns 1.02 +30%"
+     "text": "Best: Karl-Anthony Towns 1.02 +29.7%"
     }
    ],
    "picks": 7,
@@ -1208,12 +1208,12 @@
    "manager": "Hayden",
    "letter": "A−",
    "pct": 87.137496,
-   "line": "5 of 7 picks beat their slot; 3 kept (Paolo Banchero, Jalen Williams, Jalen Johnson); best Jaren Jackson Jr. (6.03, +117%).",
+   "line": "5 of 7 picks beat their slot; 3 kept (Paolo Banchero, Jalen Williams, Jalen Johnson); best Jaren Jackson Jr. (6.03, +117.5%).",
    "chips": [
     {
      "key": "per_pick",
      "value": 466.345211,
-     "text": "Per pick +466 vs slot"
+     "text": "Per pick +466.3 vs slot"
     },
     {
      "key": "beat",
@@ -1228,7 +1228,7 @@
     {
      "key": "best",
      "value": 1.174523,
-     "text": "Best: Jaren Jackson Jr. 6.03 +117%"
+     "text": "Best: Jaren Jackson Jr. 6.03 +117.5%"
     }
    ],
    "picks": 7,
@@ -1240,12 +1240,12 @@
    "manager": "Nick",
    "letter": "D",
    "pct": 7.902878,
-   "line": "2 of 7 picks beat their slot; none kept; best Damian Lillard (2.04, +59%).",
+   "line": "2 of 7 picks beat their slot; none kept; best Damian Lillard (2.04, +58.9%).",
    "chips": [
     {
      "key": "per_pick",
      "value": -373.198573,
-     "text": "Per pick −373 vs slot"
+     "text": "Per pick −373.2 vs slot"
     },
     {
      "key": "beat",
@@ -1260,7 +1260,7 @@
     {
      "key": "best",
      "value": 0.589295,
-     "text": "Best: Damian Lillard 2.04 +59%"
+     "text": "Best: Damian Lillard 2.04 +58.9%"
     }
    ],
    "picks": 7,
@@ -1272,12 +1272,12 @@
    "manager": "Benton",
    "letter": "B+",
    "pct": 76.991659,
-   "line": "6 of 7 picks beat their slot; 1 kept (Josh Giddey); best Derrick White (5.02, +122%).",
+   "line": "6 of 7 picks beat their slot; 1 kept (Josh Giddey); best Derrick White (5.02, +122.3%).",
    "chips": [
     {
      "key": "per_pick",
      "value": 336.236595,
-     "text": "Per pick +336 vs slot"
+     "text": "Per pick +336.2 vs slot"
     },
     {
      "key": "beat",
@@ -1292,7 +1292,7 @@
     {
      "key": "best",
      "value": 1.223178,
-     "text": "Best: Derrick White 5.02 +122%"
+     "text": "Best: Derrick White 5.02 +122.3%"
     }
    ],
    "picks": 7,
@@ -1304,12 +1304,12 @@
    "manager": "Garrett",
    "letter": "C",
    "pct": 32.867597,
-   "line": "2 of 7 picks beat their slot; 2 kept (Cooper Flagg, Jamal Murray); best Jamal Murray (4.01, +110%).",
+   "line": "2 of 7 picks beat their slot; 2 kept (Cooper Flagg, Jamal Murray); best Jamal Murray (4.01, +110.1%).",
    "chips": [
     {
      "key": "per_pick",
      "value": -53.797868,
-     "text": "Per pick −54 vs slot"
+     "text": "Per pick −53.8 vs slot"
     },
     {
      "key": "beat",
@@ -1324,7 +1324,7 @@
     {
      "key": "best",
      "value": 1.101409,
-     "text": "Best: Jamal Murray 4.01 +110%"
+     "text": "Best: Jamal Murray 4.01 +110.1%"
     }
    ],
    "picks": 7,
@@ -1336,12 +1336,12 @@
    "manager": "Hayden",
    "letter": "C+",
    "pct": 37.671053,
-   "line": "2 of 7 picks beat their slot; 1 kept (Alperen Sengun); best De'Aaron Fox (4.03, +66%).",
+   "line": "2 of 7 picks beat their slot; 1 kept (Alperen Sengun); best De'Aaron Fox (4.03, +66.1%).",
    "chips": [
     {
      "key": "per_pick",
      "value": -11.090503,
-     "text": "Per pick −11 vs slot"
+     "text": "Per pick −11.1 vs slot"
     },
     {
      "key": "beat",
@@ -1356,7 +1356,7 @@
     {
      "key": "best",
      "value": 0.661188,
-     "text": "Best: De'Aaron Fox 4.03 +66%"
+     "text": "Best: De'Aaron Fox 4.03 +66.1%"
     }
    ],
    "picks": 7,
@@ -1368,12 +1368,12 @@
    "manager": "Nick",
    "letter": "C+",
    "pct": 43.721515,
-   "line": "2 of 7 picks beat their slot; 1 kept (Trey Murphy III); best Deni Avdija (7.04, +145%).",
+   "line": "2 of 7 picks beat their slot; 1 kept (Trey Murphy III); best Deni Avdija (7.04, +145.3%).",
    "chips": [
     {
      "key": "per_pick",
      "value": 40.412173,
-     "text": "Per pick +40 vs slot"
+     "text": "Per pick +40.4 vs slot"
     },
     {
      "key": "beat",
@@ -1388,7 +1388,7 @@
     {
      "key": "best",
      "value": 1.453231,
-     "text": "Best: Deni Avdija 7.04 +145%"
+     "text": "Best: Deni Avdija 7.04 +145.3%"
     }
    ],
    "picks": 7,
@@ -1411,12 +1411,12 @@
      "letter": "B−",
      "pct": 54.861111,
      "value": 110.05,
-     "line": "Rudy Gobert: +185 season points against what he gave up.",
+     "line": "Rudy Gobert: +185.1 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 185.05,
-       "text": "Season points +185"
+       "text": "Season points +185.1"
       },
       {
        "key": "money",
@@ -1438,12 +1438,12 @@
      "letter": "C+",
      "pct": 36.805556,
      "value": -260.05,
-     "line": "Hassan Whiteside: −185 season points against what he gave up.",
+     "line": "Hassan Whiteside: −185.1 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -185.05,
-       "text": "Season points −185"
+       "text": "Season points −185.1"
       },
       {
        "key": "money",
@@ -1475,17 +1475,17 @@
      "letter": "C",
      "pct": 34.027778,
      "value": -412.6,
-     "line": "Draymond Green, Trevor Ariza: −338 season points against what he gave up.",
+     "line": "Draymond Green, Trevor Ariza: −337.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -337.6,
-       "text": "Season points −338"
+       "text": "Season points −337.6"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2018 4th (not valued) ±0"
+       "text": "Picks: Garrett's 2018 4th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1510,17 +1510,17 @@
      "letter": "B",
      "pct": 60.416667,
      "value": 262.6,
-     "line": "Kevin Love, LaMarcus Aldridge: +338 season points against what he gave up.",
+     "line": "Kevin Love, LaMarcus Aldridge: +337.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 337.6,
-       "text": "Season points +338"
+       "text": "Season points +337.6"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2018 6th (not valued) ±0"
+       "text": "Picks: Nick's 2018 6th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1555,12 +1555,12 @@
      "letter": "B+",
      "pct": 75.694444,
      "value": 783.9,
-     "line": "Kyrie Irving: +859 season points against what he gave up.",
+     "line": "Kyrie Irving: +858.9 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 858.9,
-       "text": "Season points +859"
+       "text": "Season points +858.9"
       },
       {
        "key": "money",
@@ -1582,12 +1582,12 @@
      "letter": "C−",
      "pct": 25.694444,
      "value": -633.9,
-     "line": "John Wall: −859 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "John Wall: −858.9 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -858.9,
-       "text": "Season points −859"
+       "text": "Season points −858.9"
       },
       {
        "key": "money",
@@ -1619,17 +1619,17 @@
      "letter": "C+",
      "pct": 42.361111,
      "value": -141.6,
-     "line": "Devin Booker: −67 season points against what he gave up.",
+     "line": "Devin Booker: −66.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -66.6,
-       "text": "Season points −67"
+       "text": "Season points −66.6"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 11th (not valued) ±0"
+       "text": "Picks: Benton's 2019 11th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1653,17 +1653,17 @@
      "letter": "B−",
      "pct": 52.083333,
      "value": -8.4,
-     "line": "Clint Capela: +67 season points against what he gave up.",
+     "line": "Clint Capela: +66.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 66.6,
-       "text": "Season points +67"
+       "text": "Season points +66.6"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 13th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 13th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1697,17 +1697,17 @@
      "letter": "C+",
      "pct": 38.194444,
      "value": -226.5,
-     "line": "Damian Lillard: −152 season points against what he gave up.",
+     "line": "Damian Lillard: −151.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -151.5,
-       "text": "Season points −152"
+       "text": "Season points −151.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 5th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 5th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1731,17 +1731,17 @@
      "letter": "B",
      "pct": 64.583333,
      "value": 376.5,
-     "line": "Karl-Anthony Towns: +152 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Karl-Anthony Towns: +151.5 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 151.5,
-       "text": "Season points +152"
+       "text": "Season points +151.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+       "text": "Picks: Benton's 2019 7th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1775,12 +1775,12 @@
      "letter": "C−",
      "pct": 20.138889,
      "value": -689.65,
-     "line": "Kawhi Leonard: −615 season points against what he gave up.",
+     "line": "Kawhi Leonard: −614.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -614.65,
-       "text": "Season points −615"
+       "text": "Season points −614.6"
       },
       {
        "key": "money",
@@ -1802,12 +1802,12 @@
      "letter": "B+",
      "pct": 71.527778,
      "value": 539.65,
-     "line": "Nikola Vucevic: +615 season points against what he gave up.",
+     "line": "Nikola Vucevic: +614.6 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 614.65,
-       "text": "Season points +615"
+       "text": "Season points +614.6"
       },
       {
        "key": "money",
@@ -1839,17 +1839,17 @@
      "letter": "C−",
      "pct": 24.305556,
      "value": -653.5,
-     "line": "Mike Conley: −578 season points against what he gave up.",
+     "line": "Mike Conley: −578.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -578.5,
-       "text": "Season points −578"
+       "text": "Season points −578.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2019 1st (not valued); Nick's 2019 9th (not valued) ±0"
+       "text": "Picks: Nick's 2019 1st (not valued); Nick's 2019 9th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1874,17 +1874,17 @@
      "letter": "B+",
      "pct": 77.083333,
      "value": 803.5,
-     "line": "James Harden: +578 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "James Harden: +578.5 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 578.5,
-       "text": "Season points +578"
+       "text": "Season points +578.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 10th (not valued); Garrett's 2019 11th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 10th (not valued); Garrett's 2019 11th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1919,17 +1919,17 @@
      "letter": "C",
      "pct": 31.25,
      "value": -503.75,
-     "line": "Kyrie Irving, Mike Conley: −729 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Kyrie Irving, Mike Conley: −728.8 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -728.75,
-       "text": "Season points −729"
+       "text": "Season points −728.8"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Hayden's 2019 2nd (not valued) ±0"
+       "text": "Picks: Hayden's 2019 2nd (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1954,17 +1954,17 @@
      "letter": "B+",
      "pct": 72.916667,
      "value": 653.75,
-     "line": "Jusuf Nurkic, Kevin Durant: +729 season points against what he gave up.",
+     "line": "Jusuf Nurkic, Kevin Durant: +728.8 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 728.75,
-       "text": "Season points +729"
+       "text": "Season points +728.8"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2019 4th (not valued) ±0"
+       "text": "Picks: Nick's 2019 4th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -1999,17 +1999,17 @@
      "letter": "D",
      "pct": 9.027778,
      "value": -1905.2,
-     "line": "Nikola Vucevic: −1,830 season points against what he gave up.",
+     "line": "Nikola Vucevic: −1,830.2 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -1830.2,
-       "text": "Season points −1,830"
+       "text": "Season points −1,830.2"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 12th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 12th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2033,17 +2033,17 @@
      "letter": "A",
      "pct": 90.972222,
      "value": 1755.2,
-     "line": "Jimmy Butler III, Rudy Gobert: +1,830 season points against what he gave up.",
+     "line": "Jimmy Butler III, Rudy Gobert: +1,830.2 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 1830.2,
-       "text": "Season points +1,830"
+       "text": "Season points +1,830.2"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 9th (not valued) ±0"
+       "text": "Picks: Benton's 2019 9th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2078,17 +2078,17 @@
      "letter": "A−",
      "pct": 81.25,
      "value": 999.1,
-     "line": "Aaron Gordon: +1,074 season points against what he gave up.",
+     "line": "Aaron Gordon: +1,074.1 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 1074.1,
-       "text": "Season points +1,074"
+       "text": "Season points +1,074.1"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 13th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 13th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2112,17 +2112,17 @@
      "letter": "D+",
      "pct": 15.972222,
      "value": -1149.1,
-     "line": "Otto Porter Jr.: −1,074 season points against what he gave up.",
+     "line": "Otto Porter Jr.: −1,074.1 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -1074.1,
-       "text": "Season points −1,074"
+       "text": "Season points −1,074.1"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Hayden's 2019 10th (not valued) ±0"
+       "text": "Picks: Hayden's 2019 10th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2156,12 +2156,12 @@
      "letter": "C−",
      "pct": 22.916667,
      "value": -664.35,
-     "line": "Nikola Mirotic: −889 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Nikola Mirotic: −889.4 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -889.35,
-       "text": "Season points −889"
+       "text": "Season points −889.4"
       },
       {
        "key": "money",
@@ -2183,12 +2183,12 @@
      "letter": "B+",
      "pct": 78.472222,
      "value": 814.35,
-     "line": "Devin Booker: +889 season points against what he gave up.",
+     "line": "Devin Booker: +889.4 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 889.35,
-       "text": "Season points +889"
+       "text": "Season points +889.4"
       },
       {
        "key": "money",
@@ -2220,17 +2220,17 @@
      "letter": "A−",
      "pct": 84.027778,
      "value": 1168.45,
-     "line": "DeMar DeRozan, Jrue Holiday: +943 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "DeMar DeRozan, Jrue Holiday: +943.5 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 943.45,
-       "text": "Season points +943"
+       "text": "Season points +943.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Hayden's 2019 6th (not valued) ±0"
+       "text": "Picks: Hayden's 2019 6th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2255,17 +2255,17 @@
      "letter": "D+",
      "pct": 17.361111,
      "value": -1018.45,
-     "line": "Hassan Whiteside, Kyle Lowry: −943 season points against what he gave up.",
+     "line": "Hassan Whiteside, Kyle Lowry: −943.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -943.45,
-       "text": "Season points −943"
+       "text": "Season points −943.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+       "text": "Picks: Benton's 2019 7th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2300,12 +2300,12 @@
      "letter": "B−",
      "pct": 47.916667,
      "value": -95.2,
-     "line": "Nikola Mirotic: −20 season points against what he gave up.",
+     "line": "Nikola Mirotic: −20.2 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -20.2,
-       "text": "Season points −20"
+       "text": "Season points −20.2"
       },
       {
        "key": "money",
@@ -2327,12 +2327,12 @@
      "letter": "B",
      "pct": 59.027778,
      "value": 245.2,
-     "line": "Devin Booker: +20 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Devin Booker: +20.2 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 20.2,
-       "text": "Season points +20"
+       "text": "Season points +20.2"
       },
       {
        "key": "money",
@@ -2364,17 +2364,17 @@
      "letter": "B+",
      "pct": 74.305556,
      "value": 697.55,
-     "line": "De'Aaron Fox: +773 season points against what he gave up.",
+     "line": "De'Aaron Fox: +772.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 772.55,
-       "text": "Season points +773"
+       "text": "Season points +772.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2019 5th (not valued) ±0"
+       "text": "Picks: Nick's 2019 5th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2398,17 +2398,17 @@
      "letter": "C",
      "pct": 29.861111,
      "value": -547.55,
-     "line": "Nikola Mirotic: −773 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Nikola Mirotic: −772.5 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -772.55,
-       "text": "Season points −773"
+       "text": "Season points −772.5"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 7th (not valued) ±0"
+       "text": "Picks: Benton's 2019 7th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2442,17 +2442,17 @@
      "letter": "A−",
      "pct": 82.638889,
      "value": 1078.15,
-     "line": "Draymond Green: +853 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Draymond Green: +853.1 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 853.15,
-       "text": "Season points +853"
+       "text": "Season points +853.1"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Hayden's 2019 3rd (not valued) ±0"
+       "text": "Picks: Hayden's 2019 3rd (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2476,17 +2476,17 @@
      "letter": "C−",
      "pct": 18.75,
      "value": -928.15,
-     "line": "DeMar DeRozan: −853 season points against what he gave up.",
+     "line": "DeMar DeRozan: −853.1 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -853.15,
-       "text": "Season points −853"
+       "text": "Season points −853.1"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 4th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 4th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2520,17 +2520,17 @@
      "letter": "C+",
      "pct": 39.583333,
      "value": -215.85,
-     "line": "Damian Lillard, DeMar DeRozan: −441 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Damian Lillard, DeMar DeRozan: −440.9 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -440.85,
-       "text": "Season points −441"
+       "text": "Season points −440.9"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Garrett's 2019 4th (not valued); Garrett's 2019 5th (not valued) ±0"
+       "text": "Picks: Garrett's 2019 4th (not valued); Garrett's 2019 5th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2556,17 +2556,17 @@
      "letter": "B",
      "pct": 63.194444,
      "value": 365.85,
-     "line": "Marc Gasol, Nikola Vucevic: +441 season points against what he gave up.",
+     "line": "Marc Gasol, Nikola Vucevic: +440.9 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 440.85,
-       "text": "Season points +441"
+       "text": "Season points +440.9"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2019 3rd (not valued); Benton's 2019 3rd (not valued) ±0"
+       "text": "Picks: Nick's 2019 3rd (not valued); Benton's 2019 3rd (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2602,17 +2602,17 @@
      "letter": "D+",
      "pct": 13.194444,
      "value": -1298.25,
-     "line": "Eric Bledsoe, Kyle Lowry: −1,523 season points against what he gave up; League and Playoff Champion that season.",
+     "line": "Eric Bledsoe, Kyle Lowry: −1,523.2 season points against what he gave up; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -1523.25,
-       "text": "Season points −1,523"
+       "text": "Season points −1,523.2"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Benton's 2019 3rd (not valued) ±0"
+       "text": "Picks: Benton's 2019 3rd (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2637,17 +2637,17 @@
      "letter": "A−",
      "pct": 86.805556,
      "value": 1448.25,
-     "line": "Paul George, Victor Oladipo: +1,523 season points against what he gave up.",
+     "line": "Paul George, Victor Oladipo: +1,523.2 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 1523.25,
-       "text": "Season points +1,523"
+       "text": "Season points +1,523.2"
       },
       {
        "key": "picks",
        "value": 0.0,
-       "text": "Picks: Nick's 2019 6th (not valued) ±0"
+       "text": "Picks: Nick's 2019 6th (not valued) 0.0"
       },
       {
        "key": "money",
@@ -2682,22 +2682,22 @@
      "letter": "C",
      "pct": 35.416667,
      "value": -335.427266,
-     "line": "Bam Adebayo, Pascal Siakam: +482 season points against what he gave up; Benton kept Zion Williamson; picks −443 (est.); League Champion that season.",
+     "line": "Bam Adebayo, Pascal Siakam: +482.4 season points against what he gave up; Benton kept Zion Williamson; picks −442.8 (est.); League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 482.4,
-       "text": "Season points +482"
+       "text": "Season points +482.4"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": -442.827266,
-       "text": "Picks: Nick's 2021 2nd (est.) −443"
+       "text": "Picks: Nick's 2021 2nd (est.) −442.8"
       },
       {
        "key": "money",
@@ -2722,22 +2722,22 @@
      "letter": "B",
      "pct": 65.972222,
      "value": 385.427266,
-     "line": "Jerami Grant, Terry Rozier, Zion Williamson: −482 season points against what he gave up; kept Zion Williamson; picks +443 (est.).",
+     "line": "Jerami Grant, Terry Rozier, Zion Williamson: −482.4 season points against what he gave up; kept Zion Williamson; picks +442.8 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -482.4,
-       "text": "Season points −482"
+       "text": "Season points −482.4"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Zion Williamson +500"
+       "text": "Kept: Zion Williamson +500.0"
       },
       {
        "key": "picks",
        "value": 442.827266,
-       "text": "Picks: Nick's 2021 1st (est.) +443"
+       "text": "Picks: Nick's 2021 1st (est.) +442.8"
       },
       {
        "key": "money",
@@ -2775,12 +2775,12 @@
      "letter": "C",
      "pct": 28.472222,
      "value": -574.5,
-     "line": "Pascal Siakam: −500 season points against what he gave up.",
+     "line": "Pascal Siakam: −499.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -499.5,
-       "text": "Season points −500"
+       "text": "Season points −499.5"
       },
       {
        "key": "money",
@@ -2802,12 +2802,12 @@
      "letter": "B",
      "pct": 68.75,
      "value": 424.5,
-     "line": "Jamal Murray: +500 season points against what he gave up.",
+     "line": "Jamal Murray: +499.5 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": 499.5,
-       "text": "Season points +500"
+       "text": "Season points +499.5"
       },
       {
        "key": "money",
@@ -2839,17 +2839,17 @@
      "letter": "B−",
      "pct": 49.305556,
      "value": -52.610079,
-     "line": "Christian Wood: −161 season points against what he gave up; picks +184 (est.).",
+     "line": "Christian Wood: −161.4 season points against what he gave up; picks +183.8 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -161.4,
-       "text": "Season points −161"
+       "text": "Season points −161.4"
       },
       {
        "key": "picks",
        "value": 183.789921,
-       "text": "Picks: Benton's 2021 3rd (est.) +184"
+       "text": "Picks: Benton's 2021 3rd (est.) +183.8"
       },
       {
        "key": "money",
@@ -2873,17 +2873,17 @@
      "letter": "C+",
      "pct": 45.138889,
      "value": -97.389921,
-     "line": "Paul George: +161 season points against what he gave up; picks −184 (est.).",
+     "line": "Paul George: +161.4 season points against what he gave up; picks −183.8 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 161.4,
-       "text": "Season points +161"
+       "text": "Season points +161.4"
       },
       {
        "key": "picks",
        "value": -183.789921,
-       "text": "Picks: Hayden's 2021 4th (est.) −184"
+       "text": "Picks: Hayden's 2021 4th (est.) −183.8"
       },
       {
        "key": "money",
@@ -2917,17 +2917,17 @@
      "letter": "B",
      "pct": 61.805556,
      "value": 262.835804,
-     "line": "John Collins: −248 season points against what he gave up; picks +585 (est.).",
+     "line": "John Collins: −247.6 season points against what he gave up; picks +585.4 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -247.55,
-       "text": "Season points −248"
+       "text": "Season points −247.6"
       },
       {
        "key": "picks",
        "value": 585.385804,
-       "text": "Picks: Nick's 2021 2nd (est.) +585"
+       "text": "Picks: Nick's 2021 2nd (est.) +585.4"
       },
       {
        "key": "money",
@@ -2951,17 +2951,17 @@
      "letter": "C+",
      "pct": 40.972222,
      "value": -212.835804,
-     "line": "Malcolm Brogdon: +248 season points against what he gave up; picks −585 (est.); League Champion that season.",
+     "line": "Malcolm Brogdon: +247.6 season points against what he gave up; picks −585.4 (est.); League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 247.55,
-       "text": "Season points +248"
+       "text": "Season points +247.6"
       },
       {
        "key": "picks",
        "value": -585.385804,
-       "text": "Picks: Benton's 2021 5th (est.) −585"
+       "text": "Picks: Benton's 2021 5th (est.) −585.4"
       },
       {
        "key": "money",
@@ -2995,22 +2995,22 @@
      "letter": "B",
      "pct": 67.361111,
      "value": 390.162655,
-     "line": "Kyrie Irving, Shai Gilgeous-Alexander: +624 season points against what he gave up; kept Shai Gilgeous-Alexander; picks −259 (est.); Playoff Champion that season.",
+     "line": "Kyrie Irving, Shai Gilgeous-Alexander: +624.2 season points against what he gave up; kept Shai Gilgeous-Alexander; picks −259.0 (est.); Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 624.2,
-       "text": "Season points +624"
+       "text": "Season points +624.2"
       },
       {
        "key": "keepers",
        "value": 0.0,
-       "text": "Kept: Shai Gilgeous-Alexander ±0"
+       "text": "Kept: Shai Gilgeous-Alexander 0.0"
       },
       {
        "key": "picks",
        "value": -259.037345,
-       "text": "Picks: Benton's 2021 6th (est.) −259"
+       "text": "Picks: Benton's 2021 6th (est.) −259.0"
       },
       {
        "key": "money",
@@ -3037,22 +3037,22 @@
      "letter": "C",
      "pct": 32.638889,
      "value": -440.162655,
-     "line": "Trae Young: −624 season points against what he gave up; kept Trae Young; picks +259 (est.).",
+     "line": "Trae Young: −624.2 season points against what he gave up; kept Trae Young; picks +259.0 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -624.2,
-       "text": "Season points −624"
+       "text": "Season points −624.2"
       },
       {
        "key": "keepers",
        "value": 0.0,
-       "text": "Kept: Trae Young ±0"
+       "text": "Kept: Trae Young 0.0"
       },
       {
        "key": "picks",
        "value": 259.037345,
-       "text": "Picks: Hayden's 2021 4th (est.) +259"
+       "text": "Picks: Hayden's 2021 4th (est.) +259.0"
       },
       {
        "key": "money",
@@ -3088,22 +3088,22 @@
      "letter": "A+",
      "pct": 96.527778,
      "value": 2448.148459,
-     "line": "De'Aaron Fox, Julius Randle: +1,697 season points against what he gave up; kept Julius Randle; picks +326 (est.).",
+     "line": "De'Aaron Fox, Julius Randle: +1,696.8 season points against what he gave up; kept Julius Randle; picks +326.3 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 1696.8,
-       "text": "Season points +1,697"
+       "text": "Season points +1,696.8"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Julius Randle +500"
+       "text": "Kept: Julius Randle +500.0"
       },
       {
        "key": "picks",
        "value": 326.348459,
-       "text": "Picks: Benton's 2021 3rd (est.) +326"
+       "text": "Picks: Benton's 2021 3rd (est.) +326.3"
       },
       {
        "key": "money",
@@ -3130,22 +3130,22 @@
      "letter": "D−",
      "pct": 3.472222,
      "value": -2598.148459,
-     "line": "Deandre Ayton, Malcolm Brogdon: −1,697 season points against what he gave up; Garrett kept Julius Randle; picks −326 (est.).",
+     "line": "Deandre Ayton, Malcolm Brogdon: −1,696.8 season points against what he gave up; Garrett kept Julius Randle; picks −326.3 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -1696.8,
-       "text": "Season points −1,697"
+       "text": "Season points −1,696.8"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": -326.348459,
-       "text": "Picks: Garrett's 2021 5th (est.) −326"
+       "text": "Picks: Garrett's 2021 5th (est.) −326.3"
       },
       {
        "key": "money",
@@ -3180,17 +3180,17 @@
      "letter": "A+",
      "pct": 95.138889,
      "value": 2442.0,
-     "line": "Evan Mobley, Pascal Siakam, Zion Williamson: +1,517 season points against what he gave up; kept Evan Mobley, Zion Williamson.",
+     "line": "Evan Mobley, Pascal Siakam, Zion Williamson: +1,517.0 season points against what he gave up; kept Evan Mobley, Zion Williamson.",
      "chips": [
       {
        "key": "points",
        "value": 1517.0,
-       "text": "Season points +1,517"
+       "text": "Season points +1,517.0"
       },
       {
        "key": "keepers",
        "value": 1000.0,
-       "text": "Kept: Evan Mobley, Zion Williamson +1,000"
+       "text": "Kept: Evan Mobley, Zion Williamson +1,000.0"
       },
       {
        "key": "money",
@@ -3217,17 +3217,17 @@
      "letter": "D−",
      "pct": 4.861111,
      "value": -2292.0,
-     "line": "Russell Westbrook: −1,517 season points against what he gave up; Hayden kept Evan Mobley, Zion Williamson; League and Playoff Champion that season.",
+     "line": "Russell Westbrook: −1,517.0 season points against what he gave up; Hayden kept Evan Mobley, Zion Williamson; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -1517.0,
-       "text": "Season points −1,517"
+       "text": "Season points −1,517.0"
       },
       {
        "key": "keepers",
        "value": -1000.0,
-       "text": "Kept: none −1,000"
+       "text": "Kept: none −1,000.0"
       },
       {
        "key": "money",
@@ -3259,22 +3259,22 @@
      "letter": "B+",
      "pct": 70.138889,
      "value": 455.510235,
-     "line": "Cole Anthony, Jerami Grant: +816 season points against what he gave up; Nick kept Damian Lillard; picks +215 (est.).",
+     "line": "Cole Anthony, Jerami Grant: +815.5 season points against what he gave up; Nick kept Damian Lillard; picks +215.0 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 815.55,
-       "text": "Season points +816"
+       "text": "Season points +815.5"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": 214.960235,
-       "text": "Picks: Nick's 2022 5th (est.) +215"
+       "text": "Picks: Nick's 2022 5th (est.) +215.0"
       },
       {
        "key": "money",
@@ -3299,22 +3299,22 @@
      "letter": "C",
      "pct": 27.083333,
      "value": -605.510235,
-     "line": "Damian Lillard: −816 season points against what he gave up; kept Damian Lillard; picks −215 (est.).",
+     "line": "Damian Lillard: −815.5 season points against what he gave up; kept Damian Lillard; picks −215.0 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -815.55,
-       "text": "Season points −816"
+       "text": "Season points −815.5"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Damian Lillard +500"
+       "text": "Kept: Damian Lillard +500.0"
       },
       {
        "key": "picks",
        "value": -214.960235,
-       "text": "Picks: Hayden's 2022 7th (est.) −215"
+       "text": "Picks: Hayden's 2022 7th (est.) −215.0"
       },
       {
        "key": "money",
@@ -3350,17 +3350,17 @@
      "letter": "F",
      "pct": 2.083333,
      "value": -2922.1,
-     "line": "Anthony Davis, CJ McCollum: −2,347 season points against what he gave up; kept Anthony Davis.",
+     "line": "Anthony Davis, CJ McCollum: −2,347.1 season points against what he gave up; kept Anthony Davis.",
      "chips": [
       {
        "key": "points",
        "value": -2347.1,
-       "text": "Season points −2,347"
+       "text": "Season points −2,347.1"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: Anthony Davis −500"
+       "text": "Kept: Anthony Davis −500.0"
       },
       {
        "key": "money",
@@ -3385,17 +3385,17 @@
      "letter": "A+",
      "pct": 97.916667,
      "value": 3072.1,
-     "line": "Dejounte Murray, Jayson Tatum: +2,347 season points against what he gave up; kept Dejounte Murray, Jayson Tatum; League and Playoff Champion that season.",
+     "line": "Dejounte Murray, Jayson Tatum: +2,347.1 season points against what he gave up; kept Dejounte Murray, Jayson Tatum; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 2347.1,
-       "text": "Season points +2,347"
+       "text": "Season points +2,347.1"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Dejounte Murray, Jayson Tatum +500"
+       "text": "Kept: Dejounte Murray, Jayson Tatum +500.0"
       },
       {
        "key": "money",
@@ -3431,12 +3431,12 @@
      "letter": "B−",
      "pct": 56.25,
      "value": 124.0,
-     "line": "Miles Bridges: −1 season points against what he gave up; League Champion that season.",
+     "line": "Miles Bridges: −1.0 season points against what he gave up; League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -1.0,
-       "text": "Season points −1"
+       "text": "Season points −1.0"
       },
       {
        "key": "money",
@@ -3458,12 +3458,12 @@
      "letter": "B−",
      "pct": 53.472222,
      "value": 26.0,
-     "line": "CJ McCollum: +1 season points against what he gave up; Playoff Champion that season.",
+     "line": "CJ McCollum: +1.0 season points against what he gave up; Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 1.0,
-       "text": "Season points +1"
+       "text": "Season points +1.0"
       },
       {
        "key": "money",
@@ -3495,12 +3495,12 @@
      "letter": "B−",
      "pct": 46.527778,
      "value": -97.2,
-     "line": "Brandon Ingram: −22 season points against what he gave up.",
+     "line": "Brandon Ingram: −22.2 season points against what he gave up.",
      "chips": [
       {
        "key": "points",
        "value": -22.2,
-       "text": "Season points −22"
+       "text": "Season points −22.2"
       },
       {
        "key": "money",
@@ -3522,12 +3522,12 @@
      "letter": "B−",
      "pct": 57.638889,
      "value": 147.2,
-     "line": "Jarrett Allen: +22 season points against what he gave up; League Champion that season.",
+     "line": "Jarrett Allen: +22.2 season points against what he gave up; League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 22.2,
-       "text": "Season points +22"
+       "text": "Season points +22.2"
       },
       {
        "key": "money",
@@ -3559,22 +3559,22 @@
      "letter": "D−",
      "pct": 6.25,
      "value": -2163.95,
-     "line": "CJ McCollum, Kawhi Leonard: +522 season points against what he gave up; Benton kept Stephen Curry; picks −2,311; League Champion that season.",
+     "line": "CJ McCollum, Kawhi Leonard: +522.5 season points against what he gave up; Benton kept Stephen Curry; picks −2,311.4; League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 522.5,
-       "text": "Season points +522"
+       "text": "Season points +522.5"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": -2311.45,
-       "text": "Picks: Benton's 2024 3rd → Fred VanVleet −2,311"
+       "text": "Picks: Benton's 2024 3rd → Fred VanVleet −2,311.4"
       },
       {
        "key": "money",
@@ -3599,22 +3599,22 @@
      "letter": "A",
      "pct": 93.75,
      "value": 2213.95,
-     "line": "Stephen Curry: −522 season points against what he gave up; kept Stephen Curry; picks +2,311.",
+     "line": "Stephen Curry: −522.5 season points against what he gave up; kept Stephen Curry; picks +2,311.4.",
      "chips": [
       {
        "key": "points",
        "value": -522.5,
-       "text": "Season points −522"
+       "text": "Season points −522.5"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Stephen Curry +500"
+       "text": "Kept: Stephen Curry +500.0"
       },
       {
        "key": "picks",
        "value": 2311.45,
-       "text": "Picks: Nick's 2024 1st → Kevin Durant +2,311"
+       "text": "Picks: Nick's 2024 1st → Kevin Durant +2,311.4"
       },
       {
        "key": "money",
@@ -3650,22 +3650,22 @@
      "letter": "F",
      "pct": 0.694444,
      "value": -3030.45,
-     "line": "James Harden, Stephen Curry: +1,205 season points against what he gave up; Benton kept Donovan Mitchell; picks −3,960; League and Playoff Champion that season.",
+     "line": "James Harden, Stephen Curry: +1,204.9 season points against what he gave up; Benton kept Donovan Mitchell; picks −3,960.3; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 1204.9,
-       "text": "Season points +1,205"
+       "text": "Season points +1,204.9"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": -3960.35,
-       "text": "Picks: Benton's 2025 6th → Joel Embiid; Benton's 2025 7th → Walker Kessler −3,960"
+       "text": "Picks: Benton's 2025 6th → Joel Embiid; Benton's 2025 7th → Walker Kessler −3,960.3"
       },
       {
        "key": "money",
@@ -3691,22 +3691,22 @@
      "letter": "A+",
      "pct": 99.305556,
      "value": 3180.45,
-     "line": "Donovan Mitchell: −1,205 season points against what he gave up; kept Donovan Mitchell; picks +3,960.",
+     "line": "Donovan Mitchell: −1,204.9 season points against what he gave up; kept Donovan Mitchell; picks +3,960.3.",
      "chips": [
       {
        "key": "points",
        "value": -1204.9,
-       "text": "Season points −1,205"
+       "text": "Season points −1,204.9"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Donovan Mitchell +500"
+       "text": "Kept: Donovan Mitchell +500.0"
       },
       {
        "key": "picks",
        "value": 3960.35,
-       "text": "Picks: Nick's 2025 1st → James Harden; Nick's 2025 2nd → Jaylen Brown +3,960"
+       "text": "Picks: Nick's 2025 1st → James Harden; Nick's 2025 2nd → Jaylen Brown +3,960.3"
       },
       {
        "key": "money",
@@ -3743,22 +3743,22 @@
      "letter": "A",
      "pct": 89.583333,
      "value": 1658.05,
-     "line": "Donovan Mitchell, LeBron James: +688 season points against what he gave up; Garrett kept Scottie Barnes; picks +1,245; League and Playoff Champion that season.",
+     "line": "Donovan Mitchell, LeBron James: +687.6 season points against what he gave up; Garrett kept Scottie Barnes; picks +1,245.5; League and Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 687.6,
-       "text": "Season points +688"
+       "text": "Season points +687.6"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": 1245.45,
-       "text": "Picks: Garrett's 2025 5th → Brandon Miller +1,245"
+       "text": "Picks: Garrett's 2025 5th → Brandon Miller +1,245.5"
       },
       {
        "key": "money",
@@ -3783,22 +3783,22 @@
      "letter": "D",
      "pct": 11.805556,
      "value": -1508.05,
-     "line": "Fred VanVleet, Scottie Barnes: −688 season points against what he gave up; kept Scottie Barnes; picks −1,245.",
+     "line": "Fred VanVleet, Scottie Barnes: −687.6 season points against what he gave up; kept Scottie Barnes; picks −1,245.5.",
      "chips": [
       {
        "key": "points",
        "value": -687.6,
-       "text": "Season points −688"
+       "text": "Season points −687.6"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Scottie Barnes +500"
+       "text": "Kept: Scottie Barnes +500.0"
       },
       {
        "key": "picks",
        "value": -1245.45,
-       "text": "Picks: Nick's 2025 3rd → Josh Hart −1,245"
+       "text": "Picks: Nick's 2025 3rd → Josh Hart −1,245.5"
       },
       {
        "key": "money",
@@ -3835,22 +3835,22 @@
      "letter": "B+",
      "pct": 79.861111,
      "value": 828.054412,
-     "line": "Karl-Anthony Towns: +882 season points against what he gave up; kept Karl-Anthony Towns; picks −679 (est.); League Champion that season.",
+     "line": "Karl-Anthony Towns: +882.1 season points against what he gave up; kept Karl-Anthony Towns; picks −679.0 (est.); League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 882.1,
-       "text": "Season points +882"
+       "text": "Season points +882.1"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Karl-Anthony Towns +500"
+       "text": "Kept: Karl-Anthony Towns +500.0"
       },
       {
        "key": "picks",
        "value": -679.045588,
-       "text": "Picks: Garrett's 2026 7th → Jaylen Brown (est.) −679"
+       "text": "Picks: Garrett's 2026 7th → Jaylen Brown (est.) −679.0"
       },
       {
        "key": "money",
@@ -3876,22 +3876,22 @@
      "letter": "C−",
      "pct": 21.527778,
      "value": -678.054412,
-     "line": "Austin Reaves: −882 season points against what he gave up; Nick kept Karl-Anthony Towns; picks +679 (est.); Playoff Champion that season.",
+     "line": "Austin Reaves: −882.1 season points against what he gave up; Nick kept Karl-Anthony Towns; picks +679.0 (est.); Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -882.1,
-       "text": "Season points −882"
+       "text": "Season points −882.1"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": 679.045588,
-       "text": "Picks: Nick's 2026 2nd → Bam Adebayo (est.) +679"
+       "text": "Picks: Nick's 2026 2nd → Bam Adebayo (est.) +679.0"
       },
       {
        "key": "money",
@@ -3925,22 +3925,22 @@
      "letter": "D",
      "pct": 10.416667,
      "value": -1538.259349,
-     "line": "Devin Booker: −885 season points against what he gave up; Benton kept Trey Murphy III; picks −278 (est.); League Champion that season.",
+     "line": "Devin Booker: −885.1 season points against what he gave up; Benton kept Trey Murphy III; picks −278.1 (est.); League Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -885.15,
-       "text": "Season points −885"
+       "text": "Season points −885.1"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": -278.109349,
-       "text": "Picks: Benton's 2026 2nd → Trae Young (est.) −278"
+       "text": "Picks: Benton's 2026 2nd → Trae Young (est.) −278.1"
       },
       {
        "key": "money",
@@ -3964,22 +3964,22 @@
      "letter": "A",
      "pct": 88.194444,
      "value": 1588.259349,
-     "line": "Trey Murphy III: +885 season points against what he gave up; kept Trey Murphy III; picks +278 (est.).",
+     "line": "Trey Murphy III: +885.1 season points against what he gave up; kept Trey Murphy III; picks +278.1 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 885.15,
-       "text": "Season points +885"
+       "text": "Season points +885.1"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Trey Murphy III +500"
+       "text": "Kept: Trey Murphy III +500.0"
       },
       {
        "key": "picks",
        "value": 278.109349,
-       "text": "Picks: Nick's 2026 1st → Kevin Durant (est.) +278"
+       "text": "Picks: Nick's 2026 1st → Kevin Durant (est.) +278.1"
       },
       {
        "key": "money",
@@ -4015,17 +4015,17 @@
      "letter": "A",
      "pct": 92.361111,
      "value": 1858.728035,
-     "line": "VJ Edgecombe: +355 season points against what he gave up; picks +1,579 (est.).",
+     "line": "VJ Edgecombe: +354.6 season points against what he gave up; picks +1,579.1 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 354.65,
-       "text": "Season points +355"
+       "text": "Season points +354.6"
       },
       {
        "key": "picks",
        "value": 1579.078035,
-       "text": "Picks: Garrett's 2026 1st → Stephen Curry (est.); Garrett's 2026 5th → Stephon Castle (est.) +1,579"
+       "text": "Picks: Garrett's 2026 1st → Stephen Curry (est.); Garrett's 2026 5th → Stephon Castle (est.) +1,579.1"
       },
       {
        "key": "money",
@@ -4050,17 +4050,17 @@
      "letter": "D",
      "pct": 7.638889,
      "value": -1908.728035,
-     "line": "Stephen Curry: −355 season points against what he gave up; picks −1,579 (est.); Playoff Champion that season.",
+     "line": "Stephen Curry: −354.6 season points against what he gave up; picks −1,579.1 (est.); Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": -354.65,
-       "text": "Season points −355"
+       "text": "Season points −354.6"
       },
       {
        "key": "picks",
        "value": -1579.078035,
-       "text": "Picks: Hayden's 2026 7th → VJ Edgecombe (est.); Hayden's 2026 8th → Jalen Williams (est.) −1,579"
+       "text": "Picks: Hayden's 2026 7th → VJ Edgecombe (est.); Hayden's 2026 8th → Jalen Williams (est.) −1,579.1"
       },
       {
        "key": "money",
@@ -4095,22 +4095,22 @@
      "letter": "C+",
      "pct": 43.75,
      "value": -100.284726,
-     "line": "Lauri Markkanen: −272 season points against what he gave up; kept Lauri Markkanen; picks −253 (est.).",
+     "line": "Lauri Markkanen: −272.4 season points against what he gave up; kept Lauri Markkanen; picks −252.8 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -272.45,
-       "text": "Season points −272"
+       "text": "Season points −272.4"
       },
       {
        "key": "keepers",
        "value": 500.0,
-       "text": "Kept: Lauri Markkanen +500"
+       "text": "Kept: Lauri Markkanen +500.0"
       },
       {
        "key": "picks",
        "value": -252.834726,
-       "text": "Picks: Benton's 2026 5th → Matas Buzelis (est.); Benton's 2027 5th (est.) −253"
+       "text": "Picks: Benton's 2026 5th → Matas Buzelis (est.); Benton's 2027 5th (est.) −252.8"
       },
       {
        "key": "money",
@@ -4137,22 +4137,22 @@
      "letter": "B−",
      "pct": 50.694444,
      "value": -49.715274,
-     "line": "Michael Porter Jr.: +272 season points against what he gave up; Hayden kept Lauri Markkanen; picks +253 (est.).",
+     "line": "Michael Porter Jr.: +272.4 season points against what he gave up; Hayden kept Lauri Markkanen; picks +252.8 (est.).",
      "chips": [
       {
        "key": "points",
        "value": 272.45,
-       "text": "Season points +272"
+       "text": "Season points +272.4"
       },
       {
        "key": "keepers",
        "value": -500.0,
-       "text": "Kept: none −500"
+       "text": "Kept: none −500.0"
       },
       {
        "key": "picks",
        "value": 252.834726,
-       "text": "Picks: Hayden's 2026 9th → Pascal Siakam (est.); Hayden's 2027 2nd (est.) +253"
+       "text": "Picks: Hayden's 2026 9th → Pascal Siakam (est.); Hayden's 2027 2nd (est.) +252.8"
       },
       {
        "key": "money",
@@ -4187,22 +4187,22 @@
      "letter": "D+",
      "pct": 14.583333,
      "value": -1286.12327,
-     "line": "Scottie Barnes: −89 season points against what he gave up; kept Scottie Barnes; picks −1,122 (est.).",
+     "line": "Scottie Barnes: −88.8 season points against what he gave up; kept Scottie Barnes; picks −1,122.3 (est.).",
      "chips": [
       {
        "key": "points",
        "value": -88.85,
-       "text": "Season points −89"
+       "text": "Season points −88.8"
       },
       {
        "key": "keepers",
        "value": 0.0,
-       "text": "Kept: Scottie Barnes ±0"
+       "text": "Kept: Scottie Barnes 0.0"
       },
       {
        "key": "picks",
        "value": -1122.27327,
-       "text": "Picks: Garrett's 2026 8th → Cameron Boozer (est.); Garrett's 2027 8th (est.) −1,122"
+       "text": "Picks: Garrett's 2026 8th → Cameron Boozer (est.); Garrett's 2027 8th (est.) −1,122.3"
       },
       {
        "key": "money",
@@ -4229,22 +4229,22 @@
      "letter": "A−",
      "pct": 85.416667,
      "value": 1236.12327,
-     "line": "Alperen Sengun: +89 season points against what he gave up; kept Alperen Sengun; picks +1,122 (est.); Playoff Champion that season.",
+     "line": "Alperen Sengun: +88.8 season points against what he gave up; kept Alperen Sengun; picks +1,122.3 (est.); Playoff Champion that season.",
      "chips": [
       {
        "key": "points",
        "value": 88.85,
-       "text": "Season points +89"
+       "text": "Season points +88.8"
       },
       {
        "key": "keepers",
        "value": 0.0,
-       "text": "Kept: Alperen Sengun ±0"
+       "text": "Kept: Alperen Sengun 0.0"
       },
       {
        "key": "picks",
        "value": 1122.27327,
-       "text": "Picks: Hayden's 2026 4th → Payton Pritchard (est.); Hayden's 2027 3rd (est.) +1,122"
+       "text": "Picks: Hayden's 2026 4th → Payton Pritchard (est.); Hayden's 2027 3rd (est.) +1,122.3"
       },
       {
        "key": "money",

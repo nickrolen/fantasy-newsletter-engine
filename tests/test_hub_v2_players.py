@@ -98,7 +98,7 @@ def test_free_agents_get_ovr_pot_and_the_grades_5b(syn):
     p, _ = syn
     fa = _row(p, FA_NAME)
     assert fa["kind"] == "fa" and fa["ovr"] == "71" and fa["pot"] == "72" and fa["ring"] is not None
-    assert fa["ovr_k"] == 71 and fa["pot_k"] == 72 and len(fa["grades"]) == 9 and fa["avail"] == "90%"
+    assert fa["ovr_k"] == 71 and fa["pot_k"] == 72 and len(fa["grades"]) == 9 and fa["avail"] == "90.0%"
     assert fa["ovr_d"]["t"] == "\u25b21" and fa["fppg"] == "31.5"
     assert "fa_pct" not in fa and "fa_note" not in p["v2"]["ratings"] and not hasattr(P, "FA_PCT_NOTE")
     for z in _rows(p):
@@ -334,7 +334,7 @@ def test_the_risers_reason_names_the_term_that_moved_most():
     now = {"A": [43.0, 0.80, 57], "B": [41.0, 0.90, 57], "C": [42.0, 0.85, 57]}
     assert P.riser_reason("A", now, then) == "scoring level 40.0 \u2192 43.0"
     now2 = {"A": [40.0, 0.95, 57], "B": [41.0, 0.90, 57], "C": [42.0, 0.85, 57]}
-    assert P.riser_reason("A", now2, then) == "playing more: 80% \u2192 95% of games"
+    assert P.riser_reason("A", now2, then) == "playing more: 80.0% \u2192 95.0% of games"
     now3 = {"A": [40.0, 0.80, 59], "B": [41.0, 0.90, 56], "C": [42.0, 0.85, 56]}
     assert P.riser_reason("A", now3, then) == "more games left than most: 59"
     assert P.riser_reason("A", {k: list(v) for k, v in then.items()}, then).startswith("held steady")
@@ -506,7 +506,7 @@ def test_compare_keys_are_integers_age_has_none_and_a_free_agent_has_no_keep(syn
     fa = _row(p, FA_NAME)                    # 5b: rated, so he competes on POT, Avail % and the grades
     assert fa["cmp"][labels.index("Keep %")] == {"t": DASH, "k": None}
     assert fa["cmp"][labels.index("POT")] == {"t": "72", "k": 72}
-    assert fa["cmp"][labels.index("Avail %")] == {"t": "90%", "k": 90}
+    assert fa["cmp"][labels.index("Avail %")] == {"t": "90.0%", "k": 90}
     assert fa["cmp"][labels.index("Scoring")]["t"] == "B" and fa["cmp"][labels.index("Shooting")]["k"] is None
 
 

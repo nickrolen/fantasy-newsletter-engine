@@ -67,7 +67,7 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
-from .text import day_text, hub_words
+from .text import day_text, hub_words, num1, share1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -259,7 +259,7 @@ def riser_reason(name: str, now: Dict[str, list], then: Dict[str, list], pool=No
     if term == "level":
         return f"scoring level {float(a[0]):.1f} \u2192 {float(b[0]):.1f}"
     if term == "availability":
-        return f"playing more: {float(a[1]) * 100:.0f}% \u2192 {float(b[1]) * 100:.0f}% of games"
+        return f"playing more: {share1(float(a[1]) * 100)} \u2192 {share1(float(b[1]) * 100)} of games"
     return f"more games left than most: {int(b[2])}"
 
 
@@ -540,7 +540,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
                "keep": keep, "keep_rank": keep_rank, "g3": g3, "chips": chips,
                "healthy": healthy, "ini": initials(n), "gp": str(x["gp"]),
                "team_gp": DASH if team_gp is None else str(team_gp),
-               "total": f"{x['pts']:,.0f}" if x["covered"] else DASH,
+               "total": num1(x['pts']) if x["covered"] else DASH,
                "season_note": "" if x["covered"] else x["note"],
                "l14_ctx": "", "l14_dir": "",
                "f": {"pos": positions, "nba": nba or "", "age": age_band(age),
@@ -591,7 +591,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         else:
             row.update(dur=DASH, dur_k=None, dur_d=None)
         comps = (r or {}).get("components") or {}
-        row["avail"] = (f"{float(comps['availability']) * 100:.0f}%" if r is not None
+        row["avail"] = (share1(float(comps['availability']) * 100) if r is not None
                         and comps.get("availability") is not None else DASH)
         # the grade tiles (every rated player; 5b: free agents too; 4a4: nine)
         if r is not None:

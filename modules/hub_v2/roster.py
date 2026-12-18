@@ -48,7 +48,7 @@ import math
 from datetime import date, timedelta
 from typing import Dict, List, Optional
 
-from .text import pct0, md_text                      # R4: the hub's formats
+from .text import share1, md_text, num1, signed1         # R4, DEC1: the hub's formats
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -128,12 +128,12 @@ def _signed1(x: float) -> str:
 
 
 def _signed0(x: float) -> str:
-    v = int(round(float(x)))
-    return f"+{v:,}" if v > 0 else (f"{MINUS}{abs(v):,}" if v < 0 else "0")
+    """A signed measured number: DEC1's one decimal (text.signed1). The name is history."""
+    return signed1(x)
 
 
 def _pct0(x: float) -> str:
-    return pct0(100.0 * float(x))
+    return share1(100.0 * float(x))
 
 
 def nearest_rank(vals: List[float], p: float) -> float:
@@ -189,15 +189,15 @@ def form_spread(pts: List[float], fppg: Optional[float]) -> Optional[tuple]:
 
 
 def best_game(games: List[tuple], team: str, opp: dict, worst: bool = False) -> Optional[tuple]:
-    """(text, points) of his best (or worst) game: "120 vs DEN", or "79 on
-    11-03" when the schedule has no opponent that day. 5d2: one function for
+    """(text, points) of his best (or worst) game: "120.0 vs DEN", or "79.5 on
+    Nov 3" when the schedule has no opponent that day. 5d2: one function for
     the roster table and the Players tab."""
     if not games:
         return None
     g = (min(games, key=lambda g: (g[1], g[0].toordinal())) if worst
          else max(games, key=lambda g: (g[1], -g[0].toordinal())))
     o = opp.get((team, g[0]))
-    return (f"{g[1]:.0f} {o}" if o else f"{g[1]:.0f} on {md_text(g[0])}"), g[1]
+    return (f"{num1(g[1])} {o}" if o else f"{num1(g[1])} on {md_text(g[0])}"), g[1]
 
 
 def back_to_backs(dates: List[date]) -> List[tuple]:
@@ -431,7 +431,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             # --- Health
             r["gp"], v["gp"] = str(gp), gp
             r["avail"], v["avail"] = z["avail"], (None if z["avail"] == DASH else
-                                                   int(str(z["avail"]).rstrip("%")))
+                                                   float(str(z["avail"]).rstrip("%")))
             played = {g[0] for g in games}
             missed = sum(1 for d in tdates if d not in played)
             r["missed"], v["missed"] = str(missed), missed
@@ -471,7 +471,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             mine_pts = float(mine.loc[started_slots.loc[mine.index], "fantasy_points"].fillna(0.0).sum())
             if team_pts > 0:
                 sh = mine_pts / team_pts
-                r["share"], v["share"] = pct0(100.0 * sh), sh
+                r["share"], v["share"] = share1(100.0 * sh), sh
             else:
                 r["share"], v["share"] = DASH, None
             if games:

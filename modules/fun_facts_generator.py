@@ -171,7 +171,7 @@ def generate_historical_h2h_facts(
                 facts.append(FunFact(
                     category="historical",
                     subcategory="h2h_dominance",
-                    text=f"{dominant} has now won {dom_wins} of {total} all-time meetings against {dominated} ({win_pct:.0f}%).",
+                    text=f"{dominant} has now won {dom_wins} of {total} all-time meetings against {dominated} ({win_pct:.1f}%).",
                     interestingness=72,
                     details={"dominant": dominant, "dominated": dominated, "record": f"{dom_wins}-{sub_wins}"},
                 ))
@@ -357,7 +357,7 @@ def generate_points_race_facts(
             facts.append(FunFact(
                 category="season",
                 subcategory="points_leader",
-                text=f"{leader} leads the season scoring race by {gap:.0f} fantasy points over {second}.",
+                text=f"{leader} leads the season scoring race by {gap:.1f} fantasy points over {second}.",
                 interestingness=66,
                 details={"leader": leader, "gap": gap},
             ))
@@ -365,7 +365,7 @@ def generate_points_race_facts(
             facts.append(FunFact(
                 category="season",
                 subcategory="points_race_tight",
-                text=f"The scoring race is tight: {leader} leads {second} by just {gap:.0f} fantasy points.",
+                text=f"The scoring race is tight: {leader} leads {second} by just {gap:.1f} fantasy points.",
                 interestingness=70,
                 details={"leader": leader, "second": second, "gap": gap},
             ))
@@ -529,7 +529,7 @@ def generate_player_performance_facts(report: WeeklyReport) -> list[FunFact]:
                         facts.append(FunFact(
                             category="weekly",
                             subcategory="carry_job",
-                            text=f"{player_name} accounted for {pct:.0f}% of {manager}'s scoring this week.",
+                            text=f"{player_name} accounted for {pct:.1f}% of {manager}'s scoring this week.",
                             interestingness=68,
                             details={"player": player_name, "pct": pct, "manager": manager},
                         ))
@@ -698,7 +698,7 @@ def generate_positional_dominance_facts(report: WeeklyReport) -> list[FunFact]:
                 facts.append(FunFact(
                     category="weekly",
                     subcategory="positional_dominance",
-                    text=f"{winner}'s {pos_plural} outscored {loser}'s by {gap:.0f} FP this week.",
+                    text=f"{winner}'s {pos_plural} outscored {loser}'s by {gap:.1f} FP this week.",
                     interestingness=68 + min(gap - 100, 50) * 0.2,  # Higher gap = more interesting
                     details={"winner": winner, "loser": loser, "position": pos_name, "gap": gap},
                 ))
@@ -771,7 +771,7 @@ def generate_boom_bust_facts(report: WeeklyReport) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="boom_bust",
-            text=f"{manager} had the week's highest single-game score ({best_game['fp']:.2f} FP from {best_game['player']}) AND the lowest ({worst_game['fp']:.2f} FP from {worst_game['player']}).",
+            text=f"{manager} had the week's highest single-game score ({best_game['fp']:.1f} FP from {best_game['player']}) AND the lowest ({worst_game['fp']:.1f} FP from {worst_game['player']}).",
             interestingness=75,
             details={"manager": manager, "best": best_game, "worst": worst_game},
         ))
@@ -812,7 +812,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="blowout",
-            text=f"{widest.winner}'s {widest.margin:.0f}-point victory over {loser} was the week's most lopsided result.",
+            text=f"{widest.winner}'s {widest.margin:.1f}-point victory over {loser} was the week's most lopsided result.",
             interestingness=66 + min(widest.margin - 100, 100) * 0.1,
             details={"winner": widest.winner, "loser": loser, "margin": widest.margin},
         ))
@@ -836,7 +836,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
             facts.append(FunFact(
                 category="weekly",
                 subcategory="near_record_blowout",
-                text=f"{widest.winner}'s {widest.margin:.0f}-point win approached the all-time blowout record ({record_margin:.0f} points).",
+                text=f"{widest.winner}'s {widest.margin:.1f}-point win approached the all-time blowout record ({record_margin:.1f} points).",
                 interestingness=78,
                 details={"this_week": widest.margin, "record": record_margin},
             ))

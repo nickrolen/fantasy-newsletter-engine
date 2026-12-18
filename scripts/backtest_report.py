@@ -124,7 +124,7 @@ def render(summary: dict) -> str:
 
     fav = summary["favourite"]
     out.append("\n4. MONEYLINE (n=%d)" % fav["n"])
-    out.append("     favourite won      %d of %d (%.0f%%)"
+    out.append("     favorite won       %d of %d (%.0f%%)"
                % (fav["correct"], fav["n"], 100 * fav["rate"]))
     out.append("     Brier score        %.4f   (0.2500 = always saying 50%%)" % summary["brier"])
     out.append("     Brier skill        %+.1f%%" % (100 * summary["brier_skill"]))

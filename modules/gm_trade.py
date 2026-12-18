@@ -944,6 +944,7 @@ def public(res: dict) -> dict:
 # =============================================================================
 
 def _pct(x, signed=False, k=1) -> str:
+    """A chance, its change, a keep chance (0-1): DEC1's one decimal everywhere (k=1)."""
     if x is None:
         return "—"
     v = 100.0 * float(x)
@@ -1058,7 +1059,7 @@ def card(res: dict, first: str = None) -> dict:
         cells = []
         for m in cols:
             x = next((y for y in res["teams"][m]["weeks"] if y["week"] == w), None)
-            c = cell(x, lambda v: _pct(v, k=0), lambda c: _pct(c, True), True)
+            c = cell(x, lambda v: _pct(v), lambda c: _pct(c, True), True)
             if x is not None and x.get("opponent"):
                 c["sub"] = f"vs {x['opponent']}"
             cells.append(c)
@@ -1068,7 +1069,7 @@ def card(res: dict, first: str = None) -> dict:
             continue                     # a free agent has no keep chance: no row (Nick 12-09, G2b d1)
         cells = [{"v": "", "d": "", "dir": "", "noise": ""} for _ in cols]
         cells[cols.index(p["from"] if p.get("from") is not None else p["to"])] = {
-            "v": _pct(p["keep"], k=0) if p["keep"] is not None else "—", "d": "", "dir": "", "noise": ""}
+            "v": _pct(p["keep"]) if p["keep"] is not None else "—", "d": "", "dir": "", "noise": ""}
         lab = f"Keep chance: {p['player']}" + (" (dropped)" if p.get("dropped") else "") + \
             (" (added)" if p.get("added") else "")
         rows.append({"k": "keep", "label": lab, "cells": cells})

@@ -54,7 +54,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 ## CRITICAL RULES
 
 1. **NEVER write a stat that wasn't extracted** -> If it's not in your extraction, it doesn't exist
-2. **NEVER improvise numbers** -> "Lost by around 100" is WRONG. "Lost by 97.35" is RIGHT.
+2. **NEVER improvise numbers** -> "Lost by around 100" is WRONG. "Lost by 97.4" is RIGHT. **One decimal on every measured number** (Nick, 12-17): fantasy points, scores, margins, spreads, totals, averages and every percent are written with one decimal, as the stats report's tables print them ("1,756.0", "won by 97.4", "62.5%", "a 69.5-point underdog"). Counts (games, starts, adds, days, players), records, ranks, dates, American odds ("-140") and money ("$180") stay as they are.
 3. **NEVER guess player teams or managers** -> Verify against rosters data
 4. **If data is missing, say so** -> "Data not available" is better than fabrication
 5. **When in doubt, leave it out** -> An accurate newsletter with fewer details beats a fabricated one
@@ -246,7 +246,7 @@ SCORING TRENDS (from scoring_trends, for both managers in matchup):
   - WRONG: `**Luka my Balls 1455.95 - Big Nik Energy 1270.75**`
   - This format is critical for HTML rendering -- any variation breaks the scoreboard display.
 - Headers use TEAM NAMES ("Luka my Balls 1713.2"), not manager names
-- Every player mention needs their FP total AND games played from the extraction (e.g., "Brandon Miller (166.35 FP over 4 games)")
+- Every player mention needs their FP total AND games played from the extraction (e.g., "Brandon Miller (166.4 FP over 4 games)")
 - Reference positional breakdowns in narrative
 - **UPSET LANGUAGE -- USE SPORTSBOOK ODDS:** When describing an upset win, use the spread and/or moneyline from the previous week's betting lines (in the Week N-1 stats report under `looking_ahead`), NOT win probability percentages. Write it like an actual sportsbook:
   - CORRECT: "Coming in as a +140 underdog on the moneyline and getting 69.5 points on the spread, Luka my Balls flipped the script"

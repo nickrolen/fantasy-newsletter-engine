@@ -33,7 +33,7 @@ TIPS = {
                    "Points from the games your starters played this week, minus their projections for those "
                    "games at the start of the week. Games missed to injury or rest don't count against you."),
     "lines": ("The lines",
-              "Spread: the favourite's projected margin. Total: both teams' projected points added together. "
+              "Spread: the favorite's projected margin. Total: both teams' projected points added together. "
               "Moneyline: American odds; \u2212200 means risking 200 to win 100, +200 winning 200 on 100."),
     # 4c1: the ratings. OVR's words are 4a decision 1's; FG% & TOs' are 4a2
     # decision 5's; the rest are for Nick's approval.

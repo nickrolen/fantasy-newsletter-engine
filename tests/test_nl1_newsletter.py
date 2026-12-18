@@ -682,7 +682,7 @@ def test_the_glance_tiles_come_from_the_report(issue):
                        r'<span class="lh-kpi__ctx">([^<]+)</span>', html)
     assert tiles[0][:2] == ("High score", nf.pts(high))
     assert tiles[1][:2] == ("Closest game", f"{nf.pts(close)} pts")
-    assert tiles[2][:2] == ("The lines", "1 of 2") and "the +12 dog won" in tiles[2][2]
+    assert tiles[2][:2] == ("The lines", "1 of 2") and "the +12.0 dog won" in tiles[2][2]
     g = nf.glance(_report(), None)                                                 # no prior line: Biggest win
     assert g["tiles"][2]["label"] == "Biggest win"
 
@@ -716,7 +716,7 @@ def test_potw_has_no_podium_and_initials_without_a_photo(issue):
     assert "podium" not in html.lower() and "potw-img" not in html
     assert '<span class="nl-potw__ini" aria-hidden="true">DO</span>' in html
     assert "<h3 class=\"nl-potw__name\">Dev Okafor</h3>" in html and "C · POR" in html
-    for lab, v in (("Fantasy pts", "312.40"), ("Games", "4"), ("FPPG", "78.10")):
+    for lab, v in (("Fantasy pts", "312.4"), ("Games", "4"), ("FPPG", "78.1")):
         assert f'<span class="lh-label">{lab}</span><span class="lh-kpi__value">{v}</span>' in html
 
 
@@ -732,7 +732,7 @@ def test_stats_corner_has_no_panels_and_the_page_no_script_and_no_font_request(i
 def test_report_cards_and_rankings_in_the_hubs_components(issue):
     html = issue[2]
     assert 'lh-grade-badge lh-g-a' in html and 'lh-grade-badge lh-g-d' in html
-    assert '<span class="lh-delta lh-delta--up">▲ 14</span>' in html
+    assert '<span class="lh-delta lh-delta--up">▲ 14.0</span>' in html
     assert '<span class="lh-delta lh-delta--flat">steady</span>' in html
     assert 'class="nl-two"' in html and html.count('class="lh-card nl-card"') == 2
 

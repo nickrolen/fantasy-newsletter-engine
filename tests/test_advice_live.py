@@ -194,7 +194,7 @@ def test_the_display_strings():
     assert mv["text"]["move"] == "Add Free Guy, drop Yan Beta"
     assert mv["text"]["numbers"] == ("+5.0% vs Mgr Two this week, +3.0% vs Mgr Two next week "
                                      "\u00b7 title odds +1.5%")
-    assert mv["text"]["reason"].startswith("+1.5 starts (this week +1.0, next week +0.5); +62 pts")
+    assert mv["text"]["reason"].startswith("+1.5 starts (this week +1.0, next week +0.5); +62.0 pts")
     chat = dict(p["horizon"], kind="chat", label="Chat move (effective Mon 11-09)")
     assert "next week" in al.numbers_text(mv, chat, {"3": "X", "4": None}, show_title=True) and \
         "no matchup set the week after (week 4)" in al.numbers_text(mv, chat, {"3": "X", "4": None}, show_title=True)

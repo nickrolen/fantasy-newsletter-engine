@@ -399,12 +399,12 @@ def test_the_game_flow_chart_ends_at_the_inputs_and_checks_its_days():
     ch = hc.gameflow_chart(entry, "Nick", "Benton", banked, exp)
     assert ch["_ends"] == {"Nick": 620.0, "Benton": 610.0} and ch["_banked"] == {"Nick": 120.0, "Benton": 100.0}
     assert [p["dash"] for p in ch["paths"]] == ["", "4 3", "", "4 3"]
-    assert any(t["t"] == "Nick +20" for t in ch["texts"])                          # the margin at the last banked day
+    assert any(t["t"] == "Nick +20.0" for t in ch["texts"])                          # the margin at the last banked day
     with pytest.raises(hc.ChartError, match="expected days"):
         hc.gameflow_chart(entry, "Nick", "Benton", banked, {"Nick": {"2026-11-10": 1.0}, "Benton": exp["Benton"]})
     final = hc.gameflow_chart(entry, "Nick", "Benton", {m: {**banked[m], "2026-11-10": 1.0, "2026-11-11": 2.0}
                                                          for m in banked}, None)
-    assert all(p["dash"] == "" for p in final["paths"]) and "Nick 123" in [t["t"] for t in final["texts"]]
+    assert all(p["dash"] == "" for p in final["paths"]) and "Nick 123.0" in [t["t"] for t in final["texts"]]
 
 
 @pytest.mark.slow

@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from . import league as L
-from .text import pct0, md_text, hub_words, win_pct1, chance1 # R4: the hub's formats
+from .text import share1, md_text, hub_words, win_pct1, chance1, num1, signed1 # R4, DEC1: the hub's formats
 
 MINUS = "−"
 DASH = "—"
@@ -71,17 +71,17 @@ def _ord(n: int) -> str:
 
 
 def _signed0(x: float) -> str:
-    r = int(round(x))
-    return f"+{r:,}" if r > 0 else (f"{MINUS}{-r:,}" if r < 0 else "0")
+    """A signed measured number: DEC1's one decimal (text.signed1). The name is history."""
+    return signed1(x)
 
 
 def _signed1(x: float) -> str:
-    return f"+{x:,.1f}" if x > 0 else (f"{MINUS}{-x:,.1f}" if x < 0 else "0.0")
+    return signed1(x)
 
 
 def _pts(x: float) -> str:
-    """A margin on a card (rule A.10): whole points; under 1, one decimal (a win by 0.4 is not a win by 0)."""
-    return f"{x:,.1f}" if 0 < abs(x) < 1 else f"{x:,.0f}"
+    """A margin on a card: DEC1's one decimal (text.num1)."""
+    return num1(x)
 
 
 def _short(season: str) -> str:
@@ -99,8 +99,9 @@ def _rec3(w: int, l: int, t: int = 0) -> str:
 
 
 def _pct3(w: int, l: int, t: int = 0) -> str:
+    """A record's winning percentage: DEC1's one decimal, "57.8%" (text.win_pct1; was ".578")."""
     g = w + l + t
-    return f"{(w + 0.5 * t) / g:.3f}".lstrip("0") if g else DASH
+    return win_pct1((w + 0.5 * t) / g) if g else DASH
 
 
 # =============================================================================
@@ -333,7 +334,7 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
     for v in [25.0 * k for k in range(int(top // 25) + 1)]:
         out["grid"].append({"cls": "lh-c-base" if v == 0 else "lh-c-grid", "x1": _f(X0), "y1": _f(Y(v)),
                             "x2": _f(X1), "y2": _f(Y(v))})
-        out["labels"].append({"x": _f(X0 - 4), "y": _f(Y(v) + 3), "t": f"{v:.0f}%", "anchor": "end"})
+        out["labels"].append({"x": _f(X0 - 4), "y": _f(Y(v) + 3), "t": share1(v), "anchor": "end"})
     out["labels"].append({"x": _f(xs[0]), "y": _f(Y1 + 16), "t": pts[0][0], "anchor": "start" if n > 1 else "middle"})
     if n > 1:
         out["labels"].append({"x": _f(xs[-1]), "y": _f(Y1 + 16), "t": pts[-1][0], "anchor": "end"})
@@ -432,7 +433,7 @@ def fill_chart(series: List[tuple], me: str, cls_me: str) -> dict:
     for v in (lo, (lo + hi) / 2, hi):
         out["grid"].append({"cls": "lh-c-base" if v == lo else "lh-c-grid", "x1": _f(X0), "y1": _f(Y(v)),
                             "x2": _f(X1), "y2": _f(Y(v))})
-        out["labels"].append({"x": _f(X0 - 4), "y": _f(Y(v) + 3), "t": f"{v:.0f}%", "anchor": "end"})
+        out["labels"].append({"x": _f(X0 - 4), "y": _f(Y(v) + 3), "t": share1(v), "anchor": "end"})
     out["labels"].append({"x": _f(xs[0]), "y": _f(Y1 + 16), "t": _short(series[0][0]),
                           "anchor": "start" if n > 1 else "middle"})
     if n > 1:
@@ -443,11 +444,11 @@ def fill_chart(series: List[tuple], me: str, cls_me: str) -> dict:
                          "points": " ".join(f"{_f(x)},{_f(Y(a))}" for x, (_s, a, _b) in zip(xs, series))})
     la, lb = series[-1][1], series[-1][2]
     ya, yb = _spread([Y(la), Y(lb)], 12.0, Y0, Y1 - 2)
-    out["ends"] = [{"cls": cls_me, "x": _f(xs[-1] + 6), "y": _f(ya + 4), "t": pct0(la)},
-                   {"cls": "mc-lg", "x": _f(xs[-1] + 6), "y": _f(yb + 4), "t": f"league {pct0(lb)}"}]
+    out["ends"] = [{"cls": cls_me, "x": _f(xs[-1] + 6), "y": _f(ya + 4), "t": share1(la)},
+                   {"cls": "mc-lg", "x": _f(xs[-1] + 6), "y": _f(yb + 4), "t": f"league {share1(lb)}"}]
     out["dot"] = {"cls": cls_me, "cx": _f(xs[-1]), "cy": _f(Y(la))}
     for (a0, a1), x, (s, a, b) in zip(_hits_for(xs, X0, X1), xs, series):
-        body = f"{me} {pct0(a)}{DOT}the league {pct0(b)}"
+        body = f"{me} {share1(a)}{DOT}the league {share1(b)}"
         out["hits"].append({"x": _f(a0), "y": _f(Y0 - 6), "w": _f(a1 - a0), "h": _f(Y1 - Y0 + 12), "cx": _f(x),
                             "cy": _f(Y(a)), "head": s, "body": body, "label": f"{s}: {body}"})
     return out
@@ -700,15 +701,15 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
         d = r["ppw"] - r["lg_ppw"]
         bars.append({"x": _short(s), "v": d, "kind": "live" if r["kind"] == "live" else "", "t": _signed0(d),
                      "head": s + (" so far" if r["kind"] == "live" else ""),
-                     "body": f"{m} {r['ppw']:,.0f} a week{DOT}the league {r['lg_ppw']:,.0f}{DOT}{_signed0(d)}"})
+                     "body": f"{m} {num1(r['ppw'])} a week{DOT}the league {num1(r['lg_ppw'])}{DOT}{_signed0(d)}"})
     ppw = bar_chart(bars, f"{m}'s regular-season points a week against the league's average, by season",
-                    lambda v: _signed0(v) if v else "0", signed=True)
+                    lambda v: _signed0(v) if v else num1(0), signed=True)
     for s in reversed(seasons):
         r = mine[s]
         rows.append({"s": s, "team": r["team"] if r["kind"] != "pre" else f"{r['team']} (standings only)",
                      "fin": _ord(r["finish"]) + (f" {STAR}" if r["lc"] else ""),
                      "wl": _rec3(r["w"], r["l"], r["t"]),
-                     "ppw": DASH if r["ppw"] is None else f"{r['ppw']:,.0f}",
+                     "ppw": DASH if r["ppw"] is None else num1(r["ppw"]),
                      "gap": "" if r["ppw"] is None or r["lg_ppw"] is None else _signed0(r["ppw"] - r["lg_ppw"]),
                      "po": PO_SHORT[r["po"]], "pre": r["kind"] == "pre", "live": r["kind"] == "live"})
     pre = [s for s in seasons if mine[s]["kind"] == "pre"]
@@ -747,7 +748,7 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
              for s, n, live in adds]
     pick_ch = bar_chart(pbars, f"{m}'s pickups a season" + (", against the league's average" if lg_avg else ""),
                         lambda v: f"{v:.0f}", signed=False,
-                        ref=(lg_avg, f"avg {lg_avg:.0f}") if lg_avg is not None else None,
+                        ref=(lg_avg, f"avg {num1(lg_avg)}") if lg_avg is not None else None,
                         under=[("⇄" + str(tr_by[s])) if tr_by.get(s) else "·" for s, _n, _l in adds])
     # keepers' average age
     kept_ages, lg_ages, missing = [], [], 0
@@ -778,15 +779,15 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
              "picks": pick_ch,
              "picks_note": " ".join(x for x in (                                             # HC1 G7
                  f"This season: {n_now} so far (3 a week allowed)." if n_now is not None else "",
-                 f"Dashed: the league's average, {lg_avg:.0f} a season." if lg_avg else "",
+                 f"Dashed: the league's average, {num1(lg_avg)} a season." if lg_avg else "",
                  "⇄ = his trades.") if x),
              "tiles": [{"k": "Keepers' average age", "b": DASH if k_avg is None else f"{k_avg:.1f}",
                         "e": ("no keepers on record" if k_avg is None else
                               f"league {lg_k:.1f}{DOT}{lean}" + (f"{DOT}{missing} without an age" if missing else ""))},
                        {"k": "Trades", "b": f"{n_tr} in {len(tr_by)} season" + ("" if len(tr_by) == 1 else "s"),
                         "e": f"most with {most} ({with_[most]})" if most else "none on record"}],
-             "glance_b": (f"Lineup: {pct0(fill_last[1])}" if fill_last else f"{n_tr} trades"),
-             "glance_e": ((f"league {pct0(fill_last[2])}" if fill_last else "")
+             "glance_b": (f"Lineup: {share1(fill_last[1])}" if fill_last else f"{n_tr} trades"),
+             "glance_e": ((f"league {share1(fill_last[2])}" if fill_last else "")
                           + (f"{DOT}keepers {lean}" if lean else ""))}
     return {"ppw": ppw, "ppw_note": ("Hatched: standings and brackets only. " if pre else "") + "Faint: this season.",  # HC1 G5
             "rows": rows, "note": note, "style": style}
@@ -895,9 +896,9 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
         if how:
             bits.append(how)
         fp = {"name": b["player"], "card": L._slug(b["player"]), "ini": "".join(w[0] for w in b["player"].split()[:2]),
-              "pts": f"{float(b['total_fp']):,.0f}", "sub": DOT.join(bits),
+              "pts": num1(b['total_fp']), "sub": DOT.join(bits),
               "sub_short": (f"{int(b['seasons'])} seasons{DOT}" if b.get("seasons") else "")
-              + f"{float(b['total_fp']):,.0f} pts"}
+              + f"{num1(b['total_fp'])} pts"}
     # best pickups: the awards' season top-fives (AWARDS_PAST keeps five a season)
     pk = []
     for s, v in sorted(((past or {}).get("seasons") or {}).items()):
@@ -936,7 +937,7 @@ def _players(m, inp, rec_all, past, keepers, ages, trades) -> dict:
         top = v["managers"]["draft"]["top"]
         x = next((r for r in top if r["m"] == m), None)
         if x is not None:
-            dr.append({"s": s, "v": f"{float(x['value']):,.0f}", "_v": float(x["value"]),
+            dr.append({"s": s, "v": num1(x['value']), "_v": float(x["value"]),
                        "name": x.get("best") or "", "card": L._slug(x["best"]) if x.get("best") else None,
                        "won": m in (v["managers"]["draft"].get("winners") or [])})
     dr.sort(key=lambda x: -x["_v"])

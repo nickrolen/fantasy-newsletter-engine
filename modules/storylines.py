@@ -80,7 +80,7 @@ def compute_storylines(data: dict, predictions: Optional[dict],
                         mgr = ms[f"manager_{side}"]
                         add(Storyline(
                             "season_high_score", (mgr,),
-                            f" -> SEASON RECORD: {mgr} scored {val:.2f} FP -> "
+                            f" -> SEASON RECORD: {mgr} scored {val:.1f} FP -> "
                             f"the highest team score of the {season} season",
                             {"score": val}))
                         break
@@ -160,8 +160,8 @@ def compute_storylines(data: dict, predictions: Optional[dict],
                             f" -> STREAK SNAPPED: {winner} ends {sl}-game "
                             f"losing streak (weeks {a}-{b}) with Week {week} "
                             f"victory over {loser}, "
-                            f"{m.get(wkey, {}).get('total_fp', 0):.2f} -> "
-                            f"{m.get(lkey, {}).get('total_fp', 0):.2f}",
+                            f"{m.get(wkey, {}).get('total_fp', 0):.1f} -> "
+                            f"{m.get(lkey, {}).get('total_fp', 0):.1f}",
                             {"streak": sl}))
             except (ValueError, TypeError):
                 pass
@@ -188,18 +188,18 @@ def compute_storylines(data: dict, predictions: Optional[dict],
                 mag = {"underdog_prob": dp, "favorite_prob": fp_}
                 if fp_ >= 70:
                     add(Storyline("major_upset", (winner, loser),
-                                  f" -> MAJOR UPSET: {winner} ({dp:.0f}% win "
-                                  f"prob) stuns {loser} ({fp_:.0f}% favorite), "
-                                  f"{ws_:.2f} -> {ls_:.2f}", mag))
+                                  f" -> MAJOR UPSET: {winner} ({dp:.1f}% win "
+                                  f"prob) stuns {loser} ({fp_:.1f}% favorite), "
+                                  f"{ws_:.1f} -> {ls_:.1f}", mag))
                 elif fp_ >= 60:
                     add(Storyline("upset", (winner, loser),
-                                  f" -> UPSET: {winner} ({dp:.0f}% win prob) "
-                                  f"defeats favored {loser} ({fp_:.0f}%), "
-                                  f"{ws_:.2f} -> {ls_:.2f}", mag))
+                                  f" -> UPSET: {winner} ({dp:.1f}% win prob) "
+                                  f"defeats favored {loser} ({fp_:.1f}%), "
+                                  f"{ws_:.1f} -> {ls_:.1f}", mag))
                 else:
                     add(Storyline("upset", (winner, loser),
-                                  f" -> UPSET: {winner} wins as {dp:.0f}% "
-                                  f"underdog over {loser} ({fp_:.0f}% "
+                                  f" -> UPSET: {winner} wins as {dp:.1f}% "
+                                  f"underdog over {loser} ({fp_:.1f}% "
                                   f"favorite)", mag))
             elif winner == fav and spread and abs(spread) >= SPREAD_ALERT_MIN:
                 mag = {"spread": abs(spread), "margin": margin}
@@ -207,12 +207,12 @@ def compute_storylines(data: dict, predictions: Optional[dict],
                     add(Storyline("spread_covered", (winner, loser),
                                   f" -> SPREAD COVERED: {winner} beat the "
                                   f"{abs(spread):.1f}-point spread with "
-                                  f"{margin:.2f}-point victory", mag))
+                                  f"{margin:.1f}-point victory", mag))
                 elif margin < abs(spread) - CLOSE_CALL_SHORTFALL:
                     add(Storyline("close_call", (winner, loser),
                                   f" -> CLOSE CALL: {winner} was favored by "
                                   f"{abs(spread):.1f} but only won by "
-                                  f"{margin:.2f}", mag))
+                                  f"{margin:.1f}", mag))
 
     # === CAREER MILESTONES ===
     for mgr, c in career.items():
@@ -282,27 +282,27 @@ def compute_storylines(data: dict, predictions: Optional[dict],
         if margin > BLOWOUT_MARGIN:
             if bb.get("margin", 0) and margin > bb["margin"]:
                 add(Storyline("alltime_blowout", (winner, loser),
-                              f" -> ALL-TIME BLOWOUT: {winner}'s {margin:.2f}-"
+                              f" -> ALL-TIME BLOWOUT: {winner}'s {margin:.1f}-"
                               f"point victory over {loser} is the largest "
                               f"margin in league history!", mag))
             else:
                 add(Storyline("blowout", (winner, loser),
                               f" -> BLOWOUT: {winner} crushed {loser} by "
-                              f"{margin:.2f} points", mag))
+                              f"{margin:.1f} points", mag))
         elif margin < NAIL_BITER_MARGIN:
             if cg.get("margin", float("inf")) and margin < cg["margin"]:
                 add(Storyline("alltime_closest", (winner, loser),
-                              f" -> ALL-TIME CLOSEST: {winner}'s {margin:.2f}-"
+                              f" -> ALL-TIME CLOSEST: {winner}'s {margin:.1f}-"
                               f"point victory over {loser} is the closest game "
                               f"in league history!", mag))
             else:
                 add(Storyline("nail_biter", (winner, loser),
                               f" -> NAIL-BITER: {winner} edged {loser} by just "
-                              f"{margin:.2f} points", mag))
+                              f"{margin:.1f} points", mag))
         elif margin < CLOSE_GAME_MARGIN:
             add(Storyline("close_game", (winner, loser),
                           f" -> CLOSE GAME: {winner} held off {loser} by "
-                          f"{margin:.2f} points", mag))
+                          f"{margin:.1f} points", mag))
 
     # === STANDINGS ===
     st = data.get("current_standings", [])

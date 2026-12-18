@@ -14,19 +14,33 @@ call.
 R4 (12-16): THE HUB'S FORMATS live here too, once each (HUB_DESIGN_RULES A.1,
 A.10): the engine side of every screen calls them on the engine's own number or
 date, so a number is rounded once, at the print.
-    pct0(64.0) "64%"       pct_move(-2.2) ("\u25bc 2", "down")     pct_signed(-0.4) "\u22120.4%"
-    pct1(43.2) "43.2%"     pct_move1(3.2) ("\u25b2 3.2", "up"): a move's or a trade's effect on a chance only
-    chance1(68.4) "68.4%": title, playoff, Cup and seed odds and matchup win chances, everywhere (Nick 12-16);
-        their changes pct_move1. pct0 is for shares only (FG%, start rate, lineup fill)
+
+DEC1 (12-18, Nick 12-17: "every single number presented on both the hub and the newsletter should
+have one decimal point. FP, percents, all of it, everywhere"): EVERY MEASURED NUMBER HAS ONE DECIMAL,
+on the hub, in the newsletter and in the GM. Counts (games, starts, adds, days, players, weeks,
+picks), records, ranks and seeds, dates and times, American odds and money stay as they are.
+    num1(1756) "1,756.0": points, totals, projections, FPPG, minutes, PAR, a chart's tick
+    signed1(-181.53) "−181.5", signed1(51) "+51.0", signed1(-0.04) "0.0" (no sign on a zero)
+    share1(64) "64.0%": a share (FG%, start rate, lineup fill, out rate, keep chance)
+    pct_signed1(-0.4) "−0.4%": a signed gap in percent (vs projection)
+    chance1(68.4) "68.4%": title, playoff, Cup and seed odds and matchup win chances, everywhere (Nick 12-16)
+    pct1(43.2) "43.2%"     pct_move1(3.2) ("▲ 3.2", "up"): a chance's change, one decimal
+    win_pct1(.578) "57.8%": a record's winning percentage
+    printed1(181.53) 181.5: the number num1 prints, for a difference printed beside its parts
+        (change = after − before as printed: the 12-16 rule)
+    diff1(a, b): signed1 of printed1(a) − printed1(b)
     day_text(d) "Mon Dec 14"   md_text(d) "Dec 14"   stamp(dt) "Mon Dec 14, 12:05 AM"
     span_text(a, b) "Dec 14\u201320" / "Nov 30\u2013Dec 6"
     hub_words(text): an ENGINE SENTENCE from outside the hub (an award's line, a tag's "back 12-14", a
         run's cause) with its dates and weeks in those forms; its numbers are never touched.
+Retired by DEC1: pct0 (a whole share: share1), pct_move (whole points: pct_move1), pct_signed
+(whole: pct_signed1). Thousands separators stay; minus is U+2212.
 """
 from __future__ import annotations
 
 import re as _re
 from datetime import date, datetime
+from decimal import Decimal
 
 from ..live_lines_page import clean as _clean
 
@@ -65,37 +79,70 @@ def clean(value) -> str:
 # the hub's formats (R4; rules A.1 and A.10): one definition each
 # =============================================================================
 
-def pct0(x: float) -> str:
-    """A chance or a share as the hub prints it (rule A.1): a whole percent,
-    "<1%" under 1 and ">99%" over 99. A share can be below zero (a category
-    that costs points): "\u221216%". The engine's number is unchanged; only its
-    print."""
-    v = float(x)
-    if v < 0:
-        return pct_signed(v)
-    if v < 1:
-        return "<1%" if v > 0 else "0%"
-    if v > 99:
-        return ">99%" if v < 100 else "100%"
-    return f"{v:.0f}%"
+def _d1(x) -> Decimal:
+    """The number as one decimal prints it: Python's own f"{x:.1f}" (the rounding
+    every one-decimal print on the hub already used, so 43.25 -> 43.2 as before),
+    as a Decimal; "-0.0" is 0.0. Never a bool or None (a bug at its source).
+    A sum's float drift is taken off first (round to 9 places): Yahoo's points
+    have two decimals, and 866.55 summed night by night (866.5500000001) must
+    print as the line's own 866.55 does, or a check comparing the two prints fails."""
+    if isinstance(x, bool) or x is None:
+        raise NotAString(f"a number format was handed {x!r}")
+    v = Decimal(f"{round(float(x), 9):.1f}")
+    return v if v != 0 else Decimal("0.0")
 
 
-def pct_move(x: float) -> tuple:
-    """(text, dir) of a change in points of a percent (rule A.1: whole points,
-    one decimal only under 1): "\u25b2 3", "\u25bc 0.4"; ("", "flat") when it
-    rounds to nothing."""
-    v = round(float(x), 1)
+def printed1(x) -> float:
+    """The value num1 prints ("1,756.0" -> 1756.0): what a difference printed
+    beside its parts is computed from."""
+    return float(_d1(x))
+
+
+def num1(x) -> str:
+    """A measured number (DEC1): one decimal, thousands separators, minus
+    U+2212: "1,756.0", "\u221212.5", "0.0" (never "\u22120.0")."""
+    v = _d1(x)
+    t = f"{abs(v):,.1f}"
+    return MINUS + t if v < 0 else t
+
+
+def signed1(x) -> str:
+    """A measured number with its sign (DEC1): "+51.0", "\u2212181.5"; "0.0"
+    with no sign when it prints as zero."""
+    v = _d1(x)
+    if v == 0:
+        return "0.0"
+    return ("+" if v > 0 else MINUS) + f"{abs(v):,.1f}"
+
+
+def diff1(a, b) -> str:
+    """signed1 of a minus b AS PRINTED (12-16's rule: a change printed beside its
+    parts is after minus before as printed)."""
+    return signed1(_d1(a) - _d1(b))
+
+
+def share1(x) -> str:
+    """A share in percent, 0-100 (DEC1: FG%, start rate, lineup fill, out rate, a
+    keep chance): one decimal, "64.0%", "0.4%", "100.0%". A share can be below
+    zero (a category that costs points): "\u221216.0%". The engine's number is
+    unchanged; only its print."""
+    return num1(x) + "%"
+
+
+def pct_move1(x: float) -> tuple:
+    """(text, dir) of a change in points of a percent (Nick 12-16; DEC1 everywhere):
+    one decimal, "\u25b2 3.2", "\u25bc 0.4"; ("", "flat") when it rounds to nothing."""
+    v = _d1(x)
     if v == 0:
         return "", "flat"
-    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(float(x)):.0f}"
-    return (f"{UP} {t}", "up") if v > 0 else (f"{DOWN} {t}", "down")
+    return (f"{UP} {abs(v):.1f}", "up") if v > 0 else (f"{DOWN} {abs(v):.1f}", "down")
 
 
 def chance1(x: float) -> str:
     """A title, playoff, Cup or seed chance, or a matchup's win chance (0-100), as the hub prints it:
     one decimal, "68.4%", everywhere (Nick 12-16: "both title odds and matchup win chance is one
     decimal EVERYWHERE"); "<0.1%" and ">99.9%" at the ends, "0.0%" and "100.0%" only when exact.
-    Its change is pct_move1's one decimal. Shares (FG%, start rate, lineup fill) stay pct0's whole."""
+    Its change is pct_move1's one decimal."""
     v = float(x)
     if v <= 0:
         return "0.0%"
@@ -110,33 +157,20 @@ def chance1(x: float) -> str:
 
 def win_pct1(frac: float) -> str:
     """A record's winning percentage (0-1: (W + T/2) / games), one decimal: "57.8%" (Nick 12-16: a
-    record stat, like Yahoo's .578, keeps its decimal; rule A.1's whole percents are for chances)."""
+    record stat, like Yahoo's .578, keeps its decimal)."""
     return f"{100.0 * float(frac):.1f}%"
 
 
 def pct1(x: float) -> str:
     """A chance before or after a move or a trade (Nick 12-16): one decimal, "43.2%", so it reads
-    beside its change (pct_move1). A chance that stands alone is pct0's whole percent."""
+    beside its change (pct_move1)."""
     return f"{float(x):.1f}%".replace("-", MINUS)
 
 
-def pct_move1(x: float) -> tuple:
-    """(text, dir) of a move's or a trade's change in a chance, in points (Nick 12-16): one
-    decimal, "\u25b2 3.2", "\u25bc 0.4"; ("", "flat") when it rounds to nothing."""
-    v = round(float(x), 1)
-    if v == 0:
-        return "", "flat"
-    return (f"{UP} {v:.1f}", "up") if v > 0 else (f"{DOWN} {-v:.1f}", "down")
-
-
-def pct_signed(x: float) -> str:
-    """A signed gap in percent (vs projection): "+2%", "\u22120.4%", "0%": whole,
-    one decimal only under 1 (rule A.1's change)."""
-    v = round(float(x), 1)
-    if v == 0:
-        return "0%"
-    t = f"{abs(v):.1f}" if abs(v) < 1 else f"{abs(float(x)):.0f}"
-    return ("+" if v > 0 else MINUS) + t + "%"
+def pct_signed1(x: float) -> str:
+    """A signed gap in percent (vs projection), DEC1: "+2.0%", "\u22120.4%",
+    "0.0%" (no sign on a zero)."""
+    return signed1(x) + "%"
 
 
 def md_text(d: date) -> str:

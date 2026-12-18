@@ -1319,8 +1319,8 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         
         # Result
         lines.append(f"- Winner: {matchup['winner']}")
-        lines.append(f"- Score: {matchup['score_a']:.2f} -> {matchup['score_b']:.2f}")
-        lines.append(f"- Margin: {matchup['margin']:.2f}")
+        lines.append(f"- Score: {matchup['score_a']:.1f} -> {matchup['score_b']:.1f}")
+        lines.append(f"- Margin: {matchup['margin']:.1f}")
         
         # Series
         season_a = matchup["season_series"].get(mgr_a, 0)
@@ -1338,7 +1338,7 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         
         # Team A stats
         lines.append(f"**Team A: {mgr_a} ({record_a})**")
-        lines.append(f"- Total FP: {stats_a['total_fp']:.2f}")
+        lines.append(f"- Total FP: {stats_a['total_fp']:.1f}")
         lines.append(f"- Starts: {ts_a.get('starts', '?')} | Points per start: {ts_a.get('points_per_start', '?')}")
         lines.append(f"- Vs projection: {stats_a['vs_projection_pct']:.1f}%")
         # Get positional breakdown from team_stats (includes games and FPPG)
@@ -1347,20 +1347,20 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
             g = pos_a.get("guard", {})
             f = pos_a.get("forward", {})
             c = pos_a.get("center", {})
-            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
+            lines.append(f"- Positional: G: {g.get('total_fp', 0):.1f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.1f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.1f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
         else:
-            lines.append(f"- Positional: G: {stats_a['guard_fp']:.2f} | F: {stats_a['forward_fp']:.2f} | C: {stats_a['center_fp']:.2f}")
+            lines.append(f"- Positional: G: {stats_a['guard_fp']:.1f} | F: {stats_a['forward_fp']:.1f} | C: {stats_a['center_fp']:.1f}")
         
         # Best performers
         if stats_a.get("best_performers"):
             lines.append("- Best performers:")
             for p in stats_a["best_performers"][:3]:
-                lines.append(f"  - {p['name']}: {p['fp']:.2f} FP ({p['games']} games)")
+                lines.append(f"  - {p['name']}: {p['fp']:.1f} FP ({p['games']} games)")
         
         # Worst performer
         if stats_a.get("worst_performer") and stats_a["worst_performer"].get("name"):
             wp = stats_a["worst_performer"]
-            lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.2f} FPPG, {wp['games']} games)")
+            lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.1f} FPPG, {wp['games']} games)")
         
         # Injury breakdown
         lines.append(f"- Missed games: {stats_a['missed_games']}")
@@ -1375,7 +1375,7 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         
         # Team B stats (same structure)
         lines.append(f"**Team B: {mgr_b} ({record_b})**")
-        lines.append(f"- Total FP: {stats_b['total_fp']:.2f}")
+        lines.append(f"- Total FP: {stats_b['total_fp']:.1f}")
         lines.append(f"- Starts: {ts_b.get('starts', '?')} | Points per start: {ts_b.get('points_per_start', '?')}")
         lines.append(f"- Vs projection: {stats_b['vs_projection_pct']:.1f}%")
         # Get positional breakdown from team_stats (includes games and FPPG)
@@ -1384,18 +1384,18 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
             g = pos_b.get("guard", {})
             f = pos_b.get("forward", {})
             c = pos_b.get("center", {})
-            lines.append(f"- Positional: G: {g.get('total_fp', 0):.2f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.2f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.2f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
+            lines.append(f"- Positional: G: {g.get('total_fp', 0):.1f} ({g.get('fppg', 0):.1f}/start, {g.get('games', 0)} starts) | F: {f.get('total_fp', 0):.1f} ({f.get('fppg', 0):.1f}/start, {f.get('games', 0)} starts) | C: {c.get('total_fp', 0):.1f} ({c.get('fppg', 0):.1f}/start, {c.get('games', 0)} starts)")
         else:
-            lines.append(f"- Positional: G: {stats_b['guard_fp']:.2f} | F: {stats_b['forward_fp']:.2f} | C: {stats_b['center_fp']:.2f}")
+            lines.append(f"- Positional: G: {stats_b['guard_fp']:.1f} | F: {stats_b['forward_fp']:.1f} | C: {stats_b['center_fp']:.1f}")
         
         if stats_b.get("best_performers"):
             lines.append("- Best performers:")
             for p in stats_b["best_performers"][:3]:
-                lines.append(f"  - {p['name']}: {p['fp']:.2f} FP ({p['games']} games)")
+                lines.append(f"  - {p['name']}: {p['fp']:.1f} FP ({p['games']} games)")
         
         if stats_b.get("worst_performer") and stats_b["worst_performer"].get("name"):
             wp = stats_b["worst_performer"]
-            lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.2f} FPPG, {wp['games']} games)")
+            lines.append(f"- Worst performer: {wp['name']} ({wp['fppg']:.1f} FPPG, {wp['games']} games)")
         
         lines.append(f"- Missed games: {stats_b['missed_games']}")
         if stats_b.get("missed_breakdown"):
@@ -1489,7 +1489,7 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
         else:
             lines.append(f"### {mgr} ({team}) -> {grade}")
         lines.append(f"- Record: {rc.get('record', '?-?')}")
-        lines.append(f"- Weekly FP: {rc['weekly_fp']:.2f}")
+        lines.append(f"- Weekly FP: {rc['weekly_fp']:.1f}")
         lines.append(f"- Vs projection: {rc['vs_projection_pct']:.1f}%")
         lines.append(f"- Missed games: {rc['missed_games']}")
         lines.append(f"- Bench games: {rc['bench_games']}")
@@ -1512,8 +1512,8 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
         # counts, the ADD BUDGET table's own counting (report_builder).
         if waiver_count > 0:
             joined = joined_label(rc, waiver_count, (data.get("metadata") or {}).get("week"))
-            lines.append(f"- New players: {joined}, {waiver_fp:.2f} total FP "
-                         f"over {waiver_games} games ({waiver_fppg:.2f} fppg, {fp_per_add:.1f} FP per player)")
+            lines.append(f"- New players: {joined}, {waiver_fp:.1f} total FP "
+                         f"over {waiver_games} games ({waiver_fppg:.1f} fppg, {fp_per_add:.1f} FP per player)")
         else:
             lines.append("- New players: none joined")
         
@@ -1628,9 +1628,9 @@ def format_section_3_betting_lines(data: dict, lookups: dict, player_projs: Opti
         lines.append(f"- Teams: {team_a} vs {team_b}")
         lines.append(f"- Spread: {mgr_a} {bl['spread_a']:+.1f} ({mgr_b} {bl['spread_b']:+.1f})")
         lines.append(f"- O/U: {bl['over_under']}")
-        lines.append(f"- Win Prob: {mgr_a} {bl['win_prob_a']:.2f}% | {mgr_b} {bl['win_prob_b']:.2f}%")
+        lines.append(f"- Win Prob: {mgr_a} {bl['win_prob_a']:.1f}% | {mgr_b} {bl['win_prob_b']:.1f}%")
         lines.append(f"- Moneyline: {mgr_a} {bl['moneyline_a']:+d} | {mgr_b} {bl['moneyline_b']:+d}")
-        lines.append(f"- Avg Score: {mgr_a} {bl['avg_score_a']:.2f} | {mgr_b} {bl['avg_score_b']:.2f}")
+        lines.append(f"- Avg Score: {mgr_a} {bl['avg_score_a']:.1f} | {mgr_b} {bl['avg_score_b']:.1f}")
         
         # Series
         lines.append(f"- Season series: {mgr_a} {preview.get('series_a_wins', 0)}, {mgr_b} {preview.get('series_b_wins', 0)}")
@@ -1699,7 +1699,7 @@ def format_section_3_betting_lines(data: dict, lookups: dict, player_projs: Opti
                 margin = pm["advantage_margin"]
                 players_a = ", ".join(pm.get("manager_a_players", [])[:3])
                 players_b = ", ".join(pm.get("manager_b_players", [])[:3])
-                lines.append(f"- {pos}: {mgr_a} {fp_a:.2f} vs {mgr_b} {fp_b:.2f} -> Advantage: {adv} (+{margin:.2f})")
+                lines.append(f"- {pos}: {mgr_a} {fp_a:.1f} vs {mgr_b} {fp_b:.1f} -> Advantage: {adv} (+{margin:.1f})")
                 lines.append(f"  - {mgr_a} players: {players_a}")
                 lines.append(f"  - {mgr_b} players: {players_b}")
         
@@ -1789,11 +1789,11 @@ def format_section_4_potw(data: dict, lookups: dict, potw_history: Optional[list
         lines.append(f"- Player: {winner['player_name']}")
         lines.append(f"- Manager: {winner['manager']}")
         lines.append(f"- NBA Team: {winner.get('nba_team', '?')}")
-        lines.append(f"- Total FP: {winner['total_fp']:.2f}")
+        lines.append(f"- Total FP: {winner['total_fp']:.1f}")
         lines.append(f"- Games: {winner['games']}")
-        lines.append(f"- FPPG: {winner['fppg']:.2f}")
-        lines.append(f"- vs Projection: {(winner.get('vs_projection') or 0):+.2f}%")
-        lines.append(f"- Team contribution: {winner.get('team_share', 0):.2f}%")
+        lines.append(f"- FPPG: {winner['fppg']:.1f}")
+        lines.append(f"- vs Projection: {(winner.get('vs_projection') or 0):+.1f}%")
+        lines.append(f"- Team contribution: {winner.get('team_share', 0):.1f}%")
         
         bg = winner.get("best_game", {})
         if bg:
@@ -1806,7 +1806,7 @@ def format_section_4_potw(data: dict, lookups: dict, potw_history: Optional[list
         for i, m in enumerate(mentions, 1):
             bg = m.get("best_game", {})
             best_str = f"Best game: {bg.get('fantasy_points', 0):.1f} FP on {bg.get('date', '?')} vs {bg.get('opponent', '?')}" if bg else ""
-            lines.append(f"{i}. {m['player_name']} ({m['manager']}, {m.get('nba_team', '?')}): {m['total_fp']:.2f} FP, {m['games']} games, {m['fppg']:.2f} FPPG")
+            lines.append(f"{i}. {m['player_name']} ({m['manager']}, {m.get('nba_team', '?')}): {m['total_fp']:.1f} FP, {m['games']} games, {m['fppg']:.1f} FPPG")
             if best_str:
                 lines.append(f"   - {best_str}")
         lines.append("")
@@ -2028,7 +2028,7 @@ def format_section_5_fun_facts(data: dict, lookups: dict) -> str:
                     f"| {m['manager']} "
                     f"| {m['actual_record']} "
                     f"| {m['win_pct']:.1f}% "
-                    f"| {m['expected_wins']:.0f}-{m['total_games']-m['expected_wins']:.0f} "
+                    f"| {m['expected_wins']:.1f}-{m['total_games']-m['expected_wins']:.1f} "   # DEC1: expected wins, one decimal
                     f"| {m['career_luck']:+.1f} |"
                 )
             lines.append("")
@@ -2527,7 +2527,7 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
             g_fppg = pos.get("guard", {}).get("fppg", 0)
             f_fppg = pos.get("forward", {}).get("fppg", 0)
             c_fppg = pos.get("center", {}).get("fppg", 0)
-            lines.append(f"| {mgr} | {overall:.2f} | {g_fppg:.2f} | {f_fppg:.2f} | {c_fppg:.2f} |")
+            lines.append(f"| {mgr} | {overall:.1f} | {g_fppg:.1f} | {f_fppg:.1f} | {c_fppg:.1f} |")
         lines.append("")
     
     # Consistency scores
@@ -2563,9 +2563,9 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
                 f"| {mgr} "
                 f"| {cs.get('cv', 0):.1f}% "
                 f"| {cs.get('rating', '?')} "
-                f"| {cs.get('mean_fppg', 0):.2f} "
-                f"| {cs.get('floor_fppg', 0):.2f} (Wk {cs.get('floor_week', '?')}) "
-                f"| {cs.get('ceiling_fppg', 0):.2f} (Wk {cs.get('ceiling_week', '?')}) "
+                f"| {cs.get('mean_fppg', 0):.1f} "
+                f"| {cs.get('floor_fppg', 0):.1f} (Wk {cs.get('floor_week', '?')}) "
+                f"| {cs.get('ceiling_fppg', 0):.1f} (Wk {cs.get('ceiling_week', '?')}) "
                 f"| {cs.get('boom_weeks', 0)} "
                 f"| {cs.get('bust_weeks', 0)} "
                 f"| {cs.get('recent_trend', 'Stable')} |"
@@ -2616,7 +2616,7 @@ def format_section_8_stats_corner(data: dict, lookups: dict) -> str:
         lines.append("| Rank | Player | NBA Team | Manager | FP | Date | Opponent |")
         lines.append("|------|--------|----------|---------|-----|------|----------|")
         for i, g in enumerate(best, 1):
-            lines.append(f"| {i} | {g['player_name']} | {g['nba_team']} | {g['manager']} | {g['fantasy_points']:.2f} | {g['date']} | {g['nba_opponent']} |")
+            lines.append(f"| {i} | {g['player_name']} | {g['nba_team']} | {g['manager']} | {g['fantasy_points']:.1f} | {g['date']} | {g['nba_opponent']} |")
         lines.append("")
 
     # Worst games
@@ -2626,7 +2626,7 @@ def format_section_8_stats_corner(data: dict, lookups: dict) -> str:
         lines.append("| Rank | Player | NBA Team | Manager | FP | Date | Opponent |")
         lines.append("|------|--------|----------|---------|-----|------|----------|")
         for i, g in enumerate(worst, 1):
-            lines.append(f"| {i} | {g['player_name']} | {g['nba_team']} | {g['manager']} | {g['fantasy_points']:.2f} | {g['date']} | {g['nba_opponent']} |")
+            lines.append(f"| {i} | {g['player_name']} | {g['nba_team']} | {g['manager']} | {g['fantasy_points']:.1f} | {g['date']} | {g['nba_opponent']} |")
         lines.append("")
 
     # Waiver pickups (weekly)
@@ -2636,7 +2636,7 @@ def format_section_8_stats_corner(data: dict, lookups: dict) -> str:
         lines.append("| Player | NBA Team | Manager | GP | Total FP | FPPG |")
         lines.append("|--------|----------|---------|-----|----------|------|")
         for w in waivers:
-            lines.append(f"| {w['player_name']} | {w['nba_team']} | {w['manager']} | {w['games']} | {w['total_fp']:.2f} | {w['fppg']:.2f} |")
+            lines.append(f"| {w['player_name']} | {w['nba_team']} | {w['manager']} | {w['games']} | {w['total_fp']:.1f} | {w['fppg']:.1f} |")
         lines.append("")
 
     # Positional Breakdown, Draft Value Tracker, Waiver ROI and the Record
@@ -2891,7 +2891,7 @@ def format_section_10_rumor_mill(data: dict, lookups: dict, trades_context: Opti
                                     if v.get("keep_k5") is not None else "no keep chance")
                                  + ")" for n, v in vals.items()))
             lines.append(f"   - Rationale: \"{t.get('rationale', '')}\"")
-            lines.append(f"   - Fit score: {t.get('fit_score', 0):.2f}")
+            lines.append(f"   - Fit score: {t.get('fit_score', 0):.2f}")   # an index (0-1), not a measured number: DEC1 leaves it
         lines.append("")
     
     # 4d: free agent targets moved to the hub's Advice (the report still

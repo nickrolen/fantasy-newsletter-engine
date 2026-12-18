@@ -58,7 +58,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional
 
 from . import grid as gd
-from .text import hub_words, pct_move1
+from .text import hub_words, pct_move1, num1, signed1, printed1
 
 DOT = " · "
 MINUS = "−"
@@ -144,7 +144,7 @@ def weak_line(k: int, gain: float, goal: dict) -> str:
     chance, so one decimal (Nick 12-16)."""
     ws = [int(w) for w in goal.get("weeks") or []]
     if goal.get("target") == "wins" and len(ws) > 1:
-        v = f"{gain:+.2f} wins".replace("-", MINUS)
+        v = f"{signed1(gain)} wins"                              # DEC1: one decimal (was two)
     else:
         v = _said(_pct(gain))
     nth = _ORD.get(int(k), f"{int(k)}th")
@@ -198,11 +198,11 @@ def _dir(x) -> str:
 
 
 def _points(v: float) -> tuple:
-    """(text, dir) of a points change: "▲ 35", "▼ 5", "0" (whole, rule A.10)."""
-    n = int(round(float(v)))
+    """(text, dir) of a points change: "▲ 35.0", "▼ 5.2", "0.0" (DEC1: one decimal)."""
+    n = printed1(v)
     if not n:
-        return "0", "flat"
-    return (f"▲ {n}", "up") if n > 0 else (f"▼ {-n}", "down")
+        return num1(0), "flat"
+    return (f"▲ {num1(n)}", "up") if n > 0 else (f"▼ {num1(-n)}", "down")
 
 
 def day_tiles(pts: Optional[float], win: list, title: Optional[dict]) -> list:
@@ -345,7 +345,7 @@ def _value(goal: dict, d: dict, show_title: bool, words: bool = False) -> tuple:
         return (DASH if pts is None else _points(pts)[0]), "proj points"
     ws = [int(w) for w in goal["weeks"]]
     if len(ws) > 1:
-        return (DASH if t is None else f"{t:+.2f} wins".replace("-", MINUS)), f"Wks {ws[0]}{NDASH}{ws[-1]}"
+        return (DASH if t is None else f"{signed1(t)} wins"), f"Wks {ws[0]}{NDASH}{ws[-1]}"
     return _pct(t), f"win % Wk {ws[0]}"
 
 

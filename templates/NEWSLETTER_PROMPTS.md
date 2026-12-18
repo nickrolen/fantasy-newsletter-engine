@@ -105,7 +105,7 @@ Write Sections 1-4 of the newsletter following the template's instructions for e
 
 **Betting Lines:** [FILL IN: where this issue's betting lines come from]
 
-Follow the extract -> cite -> write -> clean workflow internally, but **output ONLY the final cleaned prose.** No extraction blocks, no citations, no working notes. Every number must come directly from the stats report -- no rounding, no inventing.
+Follow the extract -> cite -> write -> clean workflow internally, but **output ONLY the final cleaned prose.** No extraction blocks, no citations, no working notes. Every number must come directly from the stats report -- no inventing. **One decimal on every measured number** (Nick, 12-17): fantasy points, scores, margins, spreads, totals, averages and every percent are written with one decimal, as the stats report's tables print them ("1,756.0", "won by 97.4", "62.5%", "a 69.5-point underdog"). Counts (games, starts, adds, days, players), records, ranks, dates, American odds ("-140") and money ("$180") stay as they are.
 
 Start with:
 ## **CHS Alumni Fantasy Basketball League — Week [FILL IN: N] Newsletter**

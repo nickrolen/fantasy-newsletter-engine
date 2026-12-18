@@ -767,7 +767,7 @@ def matchup_angles(season_matchups: list, week: int, hist: History,
         if m["score_a"] == m["score_b"]:
             # a T (tiebreaker_rules.regular_season_week) -- nobody "beat" anyone
             p = _two_sided(hist.margins, 0.0)
-            out.append(Angle("margin", (a, b), f"{a} and {b} tied at {m['score_a']:.2f}",
+            out.append(Angle("margin", (a, b), f"{a} and {b} tied at {m['score_a']:.1f}",
                              _u(p, len(hist.margins), len(this))))
             continue
         w, l = (a, b) if m["score_a"] > m["score_b"] else (b, a)
@@ -777,7 +777,7 @@ def matchup_angles(season_matchups: list, week: int, hist: History,
         side = " (one of the closest quarter of all games)" if q < 0.25 else (
             " (one of the widest quarter of all games)" if q > 0.75 else "")
         out.append(Angle("margin", (w, l),
-                         f"{w} beat {l} by {margin:.2f}{side}",
+                         f"{w} beat {l} by {margin:.1f}{side}",
                          _u(p, len(hist.margins), len(this))))
     scores = [(m["manager_a"], m["score_a"]) for m in this] + \
         [(m["manager_b"], m["score_b"]) for m in this]
@@ -786,7 +786,7 @@ def matchup_angles(season_matchups: list, week: int, hist: History,
         for mgr, s in scores:
             p = _two_sided(hist.rel_scores, s / mean)
             out.append(Angle("score", (mgr,),
-                             f"{mgr} scored {s:.2f}, {100 * (s / mean - 1):+.0f}% "
+                             f"{mgr} scored {s:.1f}, {100 * (s / mean - 1):+.1f}% "
                              f"against the week's average",
                              _u(p, hist.team_weeks, len(scores)),
                              direction="high" if s >= mean else "low",

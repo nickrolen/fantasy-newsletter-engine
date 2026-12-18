@@ -216,7 +216,7 @@ def test_the_keeper_watch_table_is_checked_too():
     html = "<html><body>" + render_keeper_watch(W._kw()) + "</body></html>"
     findings, unchecked = pt.check_document(html, {"season": None, "standings": {}})
     assert findings == [] and unchecked == []
-    broken = re.sub(r'(<td class="sc-kw3-p6">)\d+%', r"\g<1>0%", html, count=1)
+    broken = re.sub(r'(<td class="sc-kw3-p6">)\d+(?:\.\d)?%', r"\g<1>0.0%", html, count=1)
     findings, _ = pt.check_document(broken, {"season": None, "standings": {}})
     assert any(f.check == "5 vs 6 keepers" for f in findings)
 

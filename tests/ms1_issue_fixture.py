@@ -20,7 +20,7 @@ MARCUS_TYLER = [
     "It was the kind of week where the *second* unit did the talking.",
     f"{PULL} Marcus started 41 of a possible 42, and his three smallest nights still beat Tyler's average.",
     "Tyler can point at two missed games from his center and a cold Friday. He can't point at much else: "
-    "**he left one start on the table all week**, and it wasn't worth 158 points."]
+    "**he left one start on the table all week**, and it wasn't worth 158.0 points."]
 DANA_JORDAN = [
     "Jordan beat Dana the slow way, by a few points a night, with no single night worth more than 10.",
     "Dana had the lead once, after Tuesday, and gave it back by breakfast. Her guards were fine. "

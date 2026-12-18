@@ -42,7 +42,7 @@ def _players(m):
                 [{"text": "Q", "kind": "q"}] if q else [{"text": "since 11-09", "kind": "new"}] if j == 3 else [])
         out.append({"name": n, "pos": "PG,SG", "nba": "AAA", "fppg": f"{45 - j * 5}.{j}", "gp": 10 + j,
                     "proj": f"{44 - j * 4}.{j}", "l14": f"{43 - j * 3}.{j}", "gl": DASH if hurt else str(3 - j % 2),
-                    "keep": f"{90 - j * 17}%", "keep_strong": j < 2, "in_il": hurt, "tags": tags,
+                    "keep": f"{90 - j * 17}.0%", "keep_strong": j < 2, "in_il": hurt, "tags": tags,
                     "status": ({"source": "il_slot", "why": "IL slot"} if hurt else
                                {"source": "tag", "why": "Q tag, expected to miss ~0.6 of 3 games"} if q else
                                {"source": "healthy", "why": ""}),
@@ -59,14 +59,14 @@ def _win():
                     "when": f"Tue Dec {i + 1}, 12:06 AM", "cause": cause, "event": ev})
     return {"points": pts, "ticks": [{"x": (i + 0.5) / 7, "t": d} for i, d in
                                      enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])],
-            "yticks": [{"v": 0.0, "t": "0%"}, {"v": 50.0, "t": "50%"}, {"v": 100.0, "t": "100%"}],
-            "aria": "Marcus's chance to beat Tyler through the week: 64% now.", "empty": ""}
+            "yticks": [{"v": 0.0, "t": "0.0%"}, {"v": 50.0, "t": "50.0%"}, {"v": 100.0, "t": "100.0%"}],
+            "aria": "Marcus's chance to beat Tyler through the week: 64.0% now.", "empty": ""}
 
 
 def _flow(a, b):
     return {"n_days": 7, "nb": 3, "ticks": [{"i": i, "t": d} for i, d in
                                             enumerate(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])],
-            "ymax": 2000.0, "yticks": [{"v": 0.0, "t": "0"}, {"v": 1000.0, "t": "1,000"}, {"v": 2000.0, "t": "2,000"}],
+            "ymax": 2000.0, "yticks": [{"v": 0.0, "t": "0.0"}, {"v": 1000.0, "t": "1,000.0"}, {"v": 2000.0, "t": "2,000.0"}],
             "series": {a: {"banked": [0, 250, 500, 760], "exp": [760, 1000, 1200, 1400, 1612], "end": 1612,
                            "label": f"{a} 1,612", "kind": "exp."},
                        b: {"banked": [0, 240, 470, 700], "exp": [700, 950, 1150, 1350, 1548], "end": 1548,
@@ -123,8 +123,9 @@ def build_synth_payload() -> dict:
 
 # R1: week 9's nights (Mon Nov 30 to Wed Dec 2 banked, Thu to Sun to come); each card's banked
 # nights add up to its score (760-700, 690-720)
-SYN_NIGHTS = {0: ([250.4, 240.1, 269.6], [230.2, 259.9, 209.8], [231.5, 244.0, 236.2, 198.7], [221.0, 251.3, 228.4, 207.5]),
-              1: ([240.2, 209.9, 239.8], [279.7, 185.2, 255.1], [226.4, 248.8, 210.1, 199.3], [219.9, 233.0, 241.5, 188.0])}
+SYN_NIGHTS = {0: ([250.4, 240.1, 269.5], [230.2, 259.9, 209.9], [231.5, 244.0, 236.2, 198.7], [221.0, 251.3, 228.4, 207.5]),
+              1: ([240.2, 209.9, 239.9], [279.7, 185.2, 255.1], [226.4, 248.8, 210.1, 199.3], [219.9, 233.0, 241.5, 188.0])}
+# DEC1: the banked nights add up to the cards' one-decimal scores exactly (760.0-700.0, 690.0-720.0)
 SYN_W9 = [date(2026, 11, 30) + timedelta(days=k) for k in range(7)]
 
 
@@ -137,7 +138,7 @@ def synth_r1_week(i: int, a: str, b: str, paras: list) -> dict:
     nights += [{"iso": d.isoformat(), "k": "p", "a": pa[k], "b": pb[k], "sa": left[0][k], "sb": left[1][k]}
                for k, d in enumerate(SYN_W9[3:])]
     hist = [{"head": "Tonight's update \u00b7 Tue 12-01", "night": "2026-11-30", "framing": "close",
-             "text": f"{a} and {b} opened the week close: {a} won Monday by 20.",
+             "text": f"{a} and {b} opened the week close: {a} won Monday by 20.0.",
              "f": {"ba": ba[0], "bb": bb[0], "wa": 58.0, "wb": 42.0, "pa": None, "pb": None}}]
     now = dict(paras[0], night="2026-12-01",
                f={"ba": ba[0] + ba[1], "bb": bb[0] + bb[1], "wa": 64.0 if i == 0 else 48.0,
@@ -173,13 +174,13 @@ def _synth_payload_4b() -> dict:
     power_rows = [{"rank": str(i + 1), "manager": m, "team": TEAMS[m], "record": f"{3 - i % 3}-{i % 3}",
                    "odds": f"{40 - i * 8}.0%", "delta": ["\u25b2 6.0", "\u25bc 2.0", "\u2013 0.0", DASH][i],
                    "delta_dir": ["up", "down", "flat", "none"][i], "adds": "1 / 3", "adds_over": False,
-                   "pf": f"7,{412 - i * 100}", "seed": "seed 1"} for i, m in enumerate(MGRS)]
+                   "pf": f"7,{412 - i * 100}.0", "seed": "seed 1"} for i, m in enumerate(MGRS)]
     side = lambda m, now, proj, win: {"team": TEAMS[m], "manager": m, "now": now, "proj": proj, "win": win}
-    cards = [{"a": side("Marcus", "760", "1,612", "64.0%"), "b": side("Tyler", "700", "1,548", "36.0%"),
-              "bar_a": "64.0%", "spread": "Marcus \u221264", "total": "3,160", "moneyline": "\u2212178 / +178",
+    cards = [{"a": side("Marcus", "760.0", "1,612.0", "64.0%"), "b": side("Tyler", "700.0", "1,548.0", "36.0%"),
+              "bar_a": "64.0%", "spread": "Marcus \u221264.0", "total": "3,160.0", "moneyline": "\u2212178 / +178",
               "views": {"sum": "v-mu9-0-sum", "win": "v-mu9-0-win", "flow": "v-mu9-0-flow"}},
-             {"a": side("Dana", "690", "1,500", "48.0%"), "b": side("Jordan", "720", "1,520", "52.0%"),
-              "bar_a": "48.0%", "spread": "Jordan \u221220", "total": "3,020", "moneyline": "+110 / \u2212110",
+             {"a": side("Dana", "690.0", "1,500.0", "48.0%"), "b": side("Jordan", "720.0", "1,520.0", "52.0%"),
+              "bar_a": "48.0%", "spread": "Jordan \u221220.0", "total": "3,020.0", "moneyline": "+110 / \u2212110",
               "views": {"sum": "v-mu9-1-sum", "win": "v-mu9-1-win", "flow": "v-mu9-1-flow"}}]
     views = []
     for i, c in enumerate(cards):
@@ -187,7 +188,7 @@ def _synth_payload_4b() -> dict:
                       "title": f"{c['a']['team']} vs {c['b']['team']}", "sub": "Week 9 \u00b7 Summary \u00b7 3 of 7 days banked",
                       "kind": "summary", "paras": [
                           {"head": "Tonight's update \u00b7 Wed 12-02",
-                           "text": f"{c['a']['manager']} leads by 60, 760 to 700. The line gives 64%."},
+                           "text": f"{c['a']['manager']} leads by 60.0, 760.0 to 700.0. The line gives 64.0%."},
                           {"head": "Monday's preview", "text": "A close one on paper."}]})
     teams = {}
     for i, m in enumerate(MGRS):
@@ -197,15 +198,15 @@ def _synth_payload_4b() -> dict:
             "sub": f"{m} \u00b7 {power_rows[i]['record']} \u00b7 Power #{i + 1} \u00b7 {power_rows[i]['pf']} PF",
             "record": power_rows[i]["record"], "odds": f"{40 - i * 8}.0%",
             "odds_move": {"t": ["\u25b2 6.0", "\u25bc 2.0", "\u2013", DASH][i], "dir": power_rows[i]["delta_dir"]}, "injured": "2", "adds_left": "2",
-            "kpi": {"odds": {"label": "Title odds", "value": f"{40 - i * 8}.0%", "ctx": "\u25b2 6 pts since the last run",
+            "kpi": {"odds": {"label": "Title odds", "value": f"{40 - i * 8}.0%", "ctx": "\u25b2 6.0 pts since the last run",
                              "dir": "up"},
                     "win": {"label": "This week", "value": "64.0%", "ctx": "to beat Tyler", "dir": ""},
-                    "pf": {"label": "Points for", "value": power_rows[i]["pf"], "ctx": "1st of 4 \u00b7 +276 vs league avg",
+                    "pf": {"label": "Points for", "value": power_rows[i]["pf"], "ctx": "1st of 4 \u00b7 +276.0 vs league avg",
                            "dir": ""},
                     "adds": {"label": "Adds left", "value": "2", "ctx": "of 3 \u00b7 resets Mon Dec 7", "dir": ""}},
             "spark": {"values": [22.0, 27.0, 32.0, 40.0 - i * 8], "texts": ["22.0%", "27.0%", "32.0%", f"{40 - i * 8}.0%"],
                       "labels": ["Wk 6", "Wk 7", "Wk 8", "Wk 9"],
-                      "aria": "Title odds at the end of each week: Week 6 22%, Week 7 27%, Week 8 32%"},
+                      "aria": "Title odds at the end of each week: Week 6 22.0%, Week 7 27.0%, Week 8 32.0%"},
             "roster": {"extra": [{"gp": str(p["gp"]), "next": DASH if p["in_il"] else "3"} for p in ps],
                        "orders": {"gp": list(range(len(ps))), "next": list(range(len(ps)))},
                        "keepers": [0, 1, 2], "keep_line": "3", "keep_rank": [f"#{j + 1}" for j in range(len(ps))],
@@ -218,7 +219,7 @@ def _synth_payload_4b() -> dict:
     for i, c in enumerate(cards):
         a, b = c["a"]["manager"], c["b"]["manager"]
         mus.append({"id": f"w9-{i}", "a": a, "b": b, "fav": "a" if i == 0 else "b",
-                    "note": f"{a} leads by 60, 760 to 700.", "note_src": "night", "views": c["views"],
+                    "note": f"{a} leads by 60.0, 760.0 to 700.0.", "note_src": "night", "views": c["views"],
                     "win": _win(), "flow": _flow(a, b),
                     "starts": {"days": [{"dow": "Thu", "day": "3"}, {"dow": "Fri", "day": "4"}],
                                "rows": [{"m": a, "total": "17", "cells": [{"n": "8", "b": 4}, {"n": "9", "b": 4}]},
@@ -228,10 +229,10 @@ def _synth_payload_4b() -> dict:
                                  "sub": f"{a} \u00b7 IL slot"},
                                 {"m": a, "i": 1, "chip": {"text": "Q", "kind": "q"},
                                  "sub": f"{a} \u00b7 Q tag, expected to miss ~0.6 of 3 games"}],
-                    "lines": {"rows": [{"label": "Spread", "value": c["spread"], "ctx": "Was Marcus \u221250 at the close",
-                                        "close": "Marcus \u221250"},
-                                       {"label": "Total", "value": c["total"], "ctx": "\u25b2 40 since the close",
-                                        "close": "3,120"}],
+                    "lines": {"rows": [{"label": "Spread", "value": c["spread"], "ctx": "Was Marcus \u221250.0 at the close",
+                                        "close": "Marcus \u221250.0"},
+                                       {"label": "Total", "value": c["total"], "ctx": "\u25b2 40.0 since the close",
+                                        "close": "3,120.0"}],
                               "note": "The close is the official line."},
                     # MC1: the card's day line and win labels (data.day_line, data.win_labels's
                     # shape); "vsp" is the box score fixture's (data.vsp_soft, the real path)
@@ -243,7 +244,7 @@ def _synth_payload_4b() -> dict:
                     # formatters, on made-up nights that add up to the card's scores)
                     **synth_r1_week(i, a, b, views[i]["paras"])})
     v2 = {"schema": 1, "teams": teams, "team_order": MGRS,
-          "spark_scale": {"max": 50.0, "top": "50%", "note": "Title odds at the end of each week, and now; 0\u201350%."},
+          "spark_scale": {"max": 50.0, "top": "50.0%", "note": "Title odds at the end of each week, and now; 0\u201350%."},
           "grid3": {"cols": [{"label": "Wk 9", "sub": "rest"}, {"label": "Wk 10", "sub": ""}, {"label": "Wk 11", "sub": ""}],
                     "rows": [{"m": m, "cells": [{"n": "15" + ("\u2020" if j == 1 else ""), "b": 4 - j}, {"n": "45", "b": 2},
                                                 {"n": "44", "b": 3}], "idle": str(j)}
@@ -972,7 +973,7 @@ def test_flow_series_ends_at_banked_plus_expected():
     exp = {"A": {d: 50.0 for d in days[3:]}, "B": {d: 60.0 for d in days[3:]}}
     fs = v2data.flow_series(entry, "A", "B", banked, exp, {"A": "Team A", "B": "Team B"}, {"A": "TA", "B": "TB"})
     assert fs["series"]["A"]["end"] == 500.0 and fs["series"]["B"]["end"] == 510.0
-    assert fs["series"]["A"]["label"] == "A 500" and fs["nb"] == 3
+    assert fs["series"]["A"]["label"] == "A 500.0" and fs["nb"] == 3
     with pytest.raises(v2data.V2Error):
         v2data.flow_series(entry, "A", "B", banked, {"A": {}, "B": {}}, {"A": "a", "B": "b"}, {"A": "a", "B": "b"})
 
@@ -1281,26 +1282,26 @@ def add_synth_teams(p: dict) -> dict:
     p["matchups"]["last"] = {"cards": []}
     w8 = [date(2026, 11, 23) + timedelta(days=k) for k in range(7)]
     for i, (a, b, sa, sb, line, verdict) in enumerate([
-            ("Marcus", "Tyler", "1,702", "1,544", "Marcus \u221264 \u00b7 61% at the close",
-             "Marcus covered: won by 158"),
-            ("Dana", "Jordan", "1,480", "1,512", "No closing line that week", "")]):
+            ("Marcus", "Tyler", "1,702.0", "1,544.0", "Marcus \u221264.0 \u00b7 61.0% at the close",
+             "Marcus covered: won by 158.0"),
+            ("Dana", "Jordan", "1,480.0", "1,512.0", "No closing line that week", "")]):
         ids = {k: f"v-mu8-{i}-{k}" for k in ("sum", "win", "flow")}
         fparas = [{"head": "Final", "text": f"{a} and {b} are done.", "night": "2026-11-29",
                    "f": {"ba": 1702.0 if i == 0 else 1480.0, "bb": 1544.0 if i == 0 else 1512.0,
                          "wa": None, "wb": None, "pa": None, "pb": None}},
-                  {"head": "Monday's preview (newsletter line: " + ("Marcus \u221264)" if i == 0 else "Jordan \u221220)"),
-                   "text": "A close one on paper.", "line": "Marcus \u221264" if i == 0 else "Jordan \u221220"}]
+                  {"head": "Monday's preview (newsletter line: " + ("Marcus \u221264.0)" if i == 0 else "Jordan \u221220.0)"),
+                   "text": "A close one on paper.", "line": "Marcus \u221264.0" if i == 0 else "Jordan \u221220.0"}]
         p["matchup_views"].append({"id": ids["sum"], "title": "x", "sub": "Week 8 \u00b7 Summary \u00b7 final",
                                    "kind": "summary", "paras": fparas})
         pts_a = [243.1, 250.0, 240.4, 239.6, 250.2, 228.7, 250.0] if i == 0 else [210.0, 211.5, 212.0, 208.5, 211.0, 213.0, 214.0]
         pts_b = [220.6, 221.0, 220.4, 220.0, 221.0, 220.0, 221.0] if i == 0 else [216.0, 216.5, 216.0, 216.0, 215.5, 216.0, 216.0]
-        r1x = synth_r1_final(a, b, "a" if i == 0 else "b", "Marcus +158" if i == 0 else "Jordan +32",
-                             [61.0, 39.0] if i == 0 else None, "Marcus \u221264" if i == 0 else "",
+        r1x = synth_r1_final(a, b, "a" if i == 0 else "b", "Marcus +158.0" if i == 0 else "Jordan +32.0",
+                             [61.0, 39.0] if i == 0 else None, "Marcus \u221264.0" if i == 0 else "",
                              "Marcus" if i == 0 else "",
                              [{"iso": d.isoformat(), "k": "b", "a": pts_a[k], "b": pts_b[k]} for k, d in enumerate(w8)],
                              fparas)
         lw["cards"].append({"id": f"w8-{i}", "a": a, "b": b, "score_a": sa, "score_b": sb,
-                            "result": f"Final: {a if sa > sb else b} by {158 if i == 0 else 32}", "line": line,
+                            "result": f"Final: {a if sa > sb else b} by {'158.0' if i == 0 else '32.0'}", "line": line,
                             "verdict": verdict, "views": ids, "win_a": "100.0%" if i == 0 else "0.0%",
                             "win_b": "0.0%" if i == 0 else "100.0%", "won": "a" if i == 0 else "b",
                             "win": _win(), "flow": _flow(a, b), **r1x})

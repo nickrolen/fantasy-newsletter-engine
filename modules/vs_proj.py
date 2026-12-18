@@ -128,13 +128,14 @@ def _num(x: float, nd: int) -> str:
 
 def pill(v: dict, team_name: str) -> dict:
     """The card's strings for team(): {"dir": "up" | "down" | "even", "text",
-    "tip": {"h", "b", "f"}}. Whole points on the pill ("even with proj" when
-    that rounds to 0); one decimal in the tap text."""
-    n = _whole(v["diff"])
+    "tip": {"h", "b", "f"}}. DEC1: one decimal on the pill as in the tap text
+    ("even with proj" when that rounds to 0.0)."""
+    from .hub_v2.text import printed1
+    n = printed1(v["diff"])
     d = "up" if n > 0 else "down" if n < 0 else "even"
-    text = (f"{UP} {_num(n, 0)} vs proj" if d == "up" else f"{DOWN} {_num(n, 0)} vs proj" if d == "down"
+    text = (f"{UP} {_num(n, 1)} vs proj" if d == "up" else f"{DOWN} {_num(n, 1)} vs proj" if d == "down"
             else "even with proj")
-    sign = "+" if v["diff"] > 0 else MINUS if v["diff"] < 0 else ""
+    sign = "+" if n > 0 else MINUS if n < 0 else ""                 # DEC1: no sign on a printed 0.0
     s = v["starts"]
     body = (f"{sign}{_num(v['diff'], 1)}: {_num(v['points'], 1)} points in {s} start{'' if s == 1 else 's'}, "
             f"projected {_num(v['proj'], 1)}" if s else "No starts yet this week")

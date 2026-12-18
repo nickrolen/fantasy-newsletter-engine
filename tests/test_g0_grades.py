@@ -257,8 +257,8 @@ def test_a_trade_side_by_hand_with_every_part():
     o = _side("Dana", "Marcus", keepers, picks, money, titles)
     assert {c["key"]: c["value"] for c in o["chips"]} == {"points": pytest.approx(-32.0), "keepers": -500.0,
                                                            "picks": -1500.0, "money": -75.0}
-    assert "Marcus kept Ezra Quill" in o["line"] and "Kept: none " + M + "500" in [c["text"] for c in o["chips"]]
-    assert s["line"].startswith("Ezra Quill: +32 season points against what he gave up; kept Ezra Quill; picks +1,500")
+    assert "Marcus kept Ezra Quill" in o["line"] and "Kept: none " + M + "500.0" in [c["text"] for c in o["chips"]]
+    assert s["line"].startswith("Ezra Quill: +32.0 season points against what he gave up; kept Ezra Quill; picks +1,500.0")
     assert s["line"].endswith("League and Playoff Champion that season.")
 
 
@@ -318,8 +318,8 @@ def test_vs_projection_by_hand():
 
 
 def test_signed_and_pct_text():
-    assert G.signed(1240.4) == "+1,240" and G.signed(-1240.6) == M + "1,241" and G.signed(0.2) == "±0"
-    assert G.pct_text(0.716) == "+72%" and G.pct_text(-0.52) == M + "52%"
+    assert G.signed(1240.4) == "+1,240.4" and G.signed(-1240.6) == M + "1,240.6" and G.signed(0.02) == "0.0"   # DEC1
+    assert G.pct_text(0.716) == "+71.6%" and G.pct_text(-0.52) == M + "52.0%"
 
 
 # =============================================================================

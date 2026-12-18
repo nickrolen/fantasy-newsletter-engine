@@ -312,7 +312,7 @@ def describe(market: dict, side: str, line=None) -> str:
         sign = "+" if v > 0 else (MINUS if v < 0 else "")
         return f"{who} {sign}{abs(v):g}"
     if kind == "total":
-        return f"{'Over' if side == 'over' else 'Under'} {float(line):,.0f}"
+        return f"{'Over' if side == 'over' else 'Under'} {float(line):,.1f}"   # DEC1: one decimal, as the GM's numText
     if kind == "season":
         label = dict((k, v) for k, v, _a, _b in SEASON_MARKETS).get(market["id"], market["id"])
         return f"{market['m']} {'to be' if side == 'yes' else 'not to be'} {label}" if market["id"] != "cup" \

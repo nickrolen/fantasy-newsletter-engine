@@ -840,7 +840,7 @@ def format_curve(result: dict) -> list:
             out.append(f"      probs  brier {prob['brier']:.3f} vs 0.250 coin flip "
                        f"(skill {prob['brier_skill_vs_coin_flip']:+.3f}), "
                        f"log loss {prob['log_loss']:.3f} vs {prob['coin_flip_log_loss']:.3f}, "
-                       f"favourite {prob['hit_rate']['correct']}/{prob['hit_rate']['n']}")
+                       f"favorite {prob['hit_rate']['correct']}/{prob['hit_rate']['n']}")
     for key, h in sorted((result.get("history") or {}).items()):
         eng, _, src = key.rpartition(" / ")
         what = SOURCE_LABELS.get(src)
@@ -995,7 +995,7 @@ def _level_cell(st: dict) -> str:
     else:
         num = (f"{st['bias']:+.1f} +/- {st['se_bias']:.1f} pts ({st['bias_pct']:+.1f}% +/- {st['se_pct']:.1f}%), "
                f"{st['below']}/{st['n']} under projection")
-    return f"n {st['n']} ({span}), mean projected {st['mean_projected']:.0f}: actual - projected {num}"
+    return f"n {st['n']} ({span}), mean projected {st['mean_projected']:.1f}: actual - projected {num}"
 
 
 def format_level(result: dict) -> list:

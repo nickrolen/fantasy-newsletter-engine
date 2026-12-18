@@ -122,7 +122,7 @@ def test_the_text_carries_every_part():
            "seconds": {"total": 1.2}}
     txt = gs.summary_text(res)
     for s in ("Record 4-3", "Title odds (League Champion) 41.2%", "Playoff Champion 30.0%", "Cup 22.5%",
-              "A One (PG): 30.1, keep 50%, Q", "IL B Two (C): 25.0, keep —, O, back 12-10",
+              "A One (PG): 30.1, keep 50.0%, Q", "IL B Two (C): 25.0, keep —, O, back 12-10",
               "week 7 2 of 3", "Pending claims: Marcus move: +C Three -A One",
               "Wk 7 vs Tyler: starts 40–41 of 45–46 games", "empty seat-days C×4, Util×3",
               "Points lost: 120.5 (2nd)", "His Advice (Balanced): add C Three, drop A One",

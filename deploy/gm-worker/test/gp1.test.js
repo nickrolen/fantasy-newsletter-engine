@@ -471,7 +471,7 @@ test("the result card: rows from gm_price.public's JSON, formatted only", () => 
     ["Week 10", "no matchup", ""],
     ["Title odds", "", "+1.1%", "up"],
     ["Playoff Champion odds", "", "−0.2%", "dn"],
-    ["Marcus Vance's keep chance", "", "4%", ""],
+    ["Marcus Vance's keep chance", "", "4.0%", ""],     // DEC1
     ["Week 8 adds left", "", "3 → 2", ""]]);
   assert.deepEqual(c.flags, ["Also in Tyler's Advice: he may take Okoro first"]);
   const n = resultCard({ result: { ...PUB, total: { ...PUB.total, noise: { within: true } }, steps: [{ ...PUB.steps[0], kind: "claim", joins_week: 9, also_wanted_by: [] }] } }, "m");

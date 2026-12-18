@@ -229,7 +229,7 @@ def test_an_issue_not_published_yet_leaves_the_final_paragraph(monkeypatch, tmp_
     assert p["v2"]["last"]["cards"][0]["timeline"][0]["texts"] == ["Marcus finished 158.0 ahead."]
     tl = p["v2"]["box"]["past"]["7"]["cards"][0]["timeline"]
     assert [x["kind"] for x in tl] == ["final", "preview"] and tl[0]["eyebrow"] == "Final · Sun Nov 22"
-    assert "1,702.0" in tl[0]["texts"][0] and "158.0" in tl[0]["texts"][0] and tl[0]["chips"][0]["t"] == "Marcus +158"
+    assert "1,702.0" in tl[0]["texts"][0] and "158.0" in tl[0]["texts"][0] and tl[0]["chips"][0]["t"] == "Marcus +158.0"
 
 
 def test_what_cannot_be_shown_keeps_the_final_and_the_run_says_why(monkeypatch, tmp_path):

@@ -46,12 +46,12 @@ def test_the_card_line_never_says_adds():
     fmt = _fmt()
     rep = json.loads((ROOT / "output" / "stats_report_week4.json").read_text(encoding="utf-8"))
     md = fmt.format_section_2_report_cards(rep, fmt.build_lookup_tables(rep))
-    assert "Waiver adds" not in md and "- New players: 6 joined, 468.75 total FP over 13 games" in md
+    assert "Waiver adds" not in md and "- New players: 6 joined, 468.8 total FP over 13 games" in md
     nick = next(rc for rc in rep["report_cards"] if rc["manager"] == "Nick")
     nick.update(joined_week_adds=3, joined_claims=3, joined_claim_weeks={"3": 3}, joined_no_budget=0)
     md = fmt.format_section_2_report_cards(rep, fmt.build_lookup_tables(rep))
-    assert ("- New players: 6 joined (3 week-4 adds, 3 week-3 claims), 468.75 total FP over 13 games "
-            "(36.06 fppg, 78.1 FP per player)") in md
+    assert ("- New players: 6 joined (3 week-4 adds, 3 week-3 claims), 468.8 total FP over 13 games "
+            "(36.1 fppg, 78.1 FP per player)") in md
 
 
 def test_a_split_that_does_not_cover_the_cards_players_raises():

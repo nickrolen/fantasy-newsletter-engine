@@ -49,8 +49,8 @@ def _screen(h: str, route: str) -> str:
     return h[i:j if j > 0 else len(h)]
 
 
-def _num(s: str) -> int:
-    return int(str(s).replace(",", ""))
+def _num(s: str) -> float:
+    return float(str(s).replace(",", ""))
 
 
 # =============================================================================
@@ -216,10 +216,10 @@ def test_recount_this_weeks_nights_add_up_to_the_score(syn):
     for c, mu in zip(p["matchups"]["cards"], p["v2"]["matchups"]):
         banked = [n for n in mu["nights"] if n["k"] == "b"]
         for s in ("a", "b"):
-            assert f'{sum(n[s] for n in banked):,.0f}' == c[s]["now"]
-        for n in banked:                                # the margin on top: the two printed whole scores
-            ra, rb = round(n["a"]), round(n["b"])
-            assert n["top"] == (f"+{abs(ra - rb):,}" if ra != rb else ("even" if ra else ""))
+            assert f'{sum(n[s] for n in banked):,.1f}' == c[s]["now"]
+        for n in banked:                                # the margin on top: the two printed scores (DEC1: one decimal)
+            ra, rb = float(f'{n["a"]:.1f}'), float(f'{n["b"]:.1f}')
+            assert n["top"] == (f"+{abs(ra - rb):,.1f}" if ra != rb else ("even" if ra else ""))
             assert n["top_m"] == (mu["a"] if ra > rb else mu["b"] if rb > ra else "")
         for n in mu["nights"]:
             if n["k"] == "p" and (n.get("sa") or n.get("sb")):
@@ -236,11 +236,11 @@ def test_recount_last_weeks_margin_and_covered(syn):
     for lc in p["v2"]["last"]["cards"]:
         fa, fb = _num(lc["score_a"]), _num(lc["score_b"])
         lead = lc["a"] if fa > fb else lc["b"]
-        assert lc["margin"] == f"{lead} +{abs(fa - fb):,}"
+        assert lc["margin"] == f"{lead} +{abs(fa - fb):,.1f}"
         assert lc["r1"]["tiles"][1]["value"] == lc["margin"]
         nights = lc["nights"]
-        assert f'{sum(n["a"] for n in nights):,.0f}' == lc["score_a"]
-        assert f'{sum(n["b"] for n in nights):,.0f}' == lc["score_b"]
+        assert f'{sum(n["a"] for n in nights):,.1f}' == lc["score_a"]
+        assert f'{sum(n["b"] for n in nights):,.1f}' == lc["score_b"]
 
 
 @pytest.mark.parametrize("sa,fa,fb,want", [
@@ -381,9 +381,9 @@ def test_the_timeline_is_newest_first_with_its_chips(syn):
     assert [x.get("text") for x in tl[:2]] == ["Tuesday's.", "Monday's."]       # this build's night wins its night
     v = v2data.timeline_view(tl, "Dana", "Jordan", ("30", "29"))
     assert [x["eyebrow"] for x in v] == ["Tue Dec 1", "Mon Nov 30", "Monday’s preview"]
-    assert [c["t"] for c in v[0]["chips"]] == ["Dana +20", "Dana 60.0% ▲ 5.0", "Starts left 30 · 29"]
+    assert [c["t"] for c in v[0]["chips"]] == ["Dana +20.0", "Dana 60.0% ▲ 5.0", "Starts left 30 · 29"]
     assert v[0]["chips"][0]["m"] == "Dana" and v[0]["chips"][1]["dir"] == "up"
-    assert [c["t"] for c in v[1]["chips"]] == ["Dana +20", "Dana 60.0% ▲ 5.0"]     # starts left: the newest only
+    assert [c["t"] for c in v[1]["chips"]] == ["Dana +20.0", "Dana 60.0% ▲ 5.0"]     # starts left: the newest only
     assert v[2]["texts"] == ["A close one.", "More of the preview."]
     assert v[2]["chips"] == [{"t": "Newsletter line: Jordan −20", "m": "", "dir": ""}]
     # on the page: the managers' names in their colours, newest first, the preview last
@@ -423,10 +423,11 @@ def test_the_win_chip_is_the_viewers_side_in_his_game(syn):
 
 
 def test_a_moves_print_follows_rule_a1():
-    assert v2data.pct_move(3.04) == ("▲ 3", "up") and v2data.pct_move(-0.44) == ("▼ 0.4", "down")
-    assert v2data.pct_move(0.02) == ("", "flat")
-    assert [v2data.pct0(x) for x in (0.0, 0.4, 1.0, 48.5, 99.2, 99.7, 100.0)] == \
-        ["0%", "<1%", "1%", "48%", ">99%", ">99%", "100%"]
+    # DEC1 (12-18): one decimal (text.pct_move1, text.share1; pct_move and pct0 retired)
+    assert v2data.pct_move1(3.04) == ("▲ 3.0", "up") and v2data.pct_move1(-0.44) == ("▼ 0.4", "down")
+    assert v2data.pct_move1(0.02) == ("", "flat")
+    assert [v2data.share1(x) for x in (0.0, 0.4, 1.0, 48.5, 99.2, 99.7, 100.0)] == \
+        ["0.0%", "0.4%", "1.0%", "48.5%", "99.2%", "99.7%", "100.0%"]
 
 
 # =============================================================================

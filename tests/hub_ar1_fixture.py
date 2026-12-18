@@ -68,7 +68,7 @@ def advice(w: dict, packages: bool = True) -> dict:
     c_add = _fa_who_plays(w, ["C"], holes or days)
     fa = [n for n in w["fa"] if n != c_add]
     KEEP.clear()
-    KEEP.update({act["Marcus"][-1]: "4%", act["Marcus"][-2]: "11%", act["Marcus"][-3]: "2%"})
+    KEEP.update({act["Marcus"][-1]: "4.0%", act["Marcus"][-2]: "11.0%", act["Marcus"][-3]: "2.0%"})
 
     def mv(add, drop, *, target, g, title, rank=None, noise=False, also=(), pts=12.0):
         d = {"kind": "add_drop", "add": add, "drop": drop, "to_il": None, "followup_drop": None,

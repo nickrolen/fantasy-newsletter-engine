@@ -130,12 +130,12 @@ def inputs():
 def lines_pane(i: int) -> dict:
     if i == 1:
         return {"rows": [], "note": "No closing line that week."}
-    return {"rows": [{"label": "Spread", "value": "Marcus −64", "ctx": "Marcus covered: won by 158",
-                      "close": "Marcus −64"},
-                     {"label": "Total", "value": "3,160", "ctx": "Final total 3,246", "close": "3,160"},
+    return {"rows": [{"label": "Spread", "value": "Marcus −64.0", "ctx": "Marcus covered: won by 158.0",
+                      "close": "Marcus −64.0"},
+                     {"label": "Total", "value": "3,160.0", "ctx": "Final total 3,246.0", "close": "3,160.0"},
                      {"label": "Moneyline", "value": "−178 / +178", "ctx": "At the close",
                       "close": "−178 / +178"},
-                     {"label": "Win %", "value": "61%", "ctx": "Marcus at the close", "close": "61%"}],
+                     {"label": "Win %", "value": "61.0%", "ctx": "Marcus at the close", "close": "61.0%"}],
             "note": "The close is the official line."}                      # HC1 M14: the engine's own
 
 
@@ -185,20 +185,20 @@ def add_box(p: dict) -> dict:
                          else it for it in c["timeline"]]
     past_cards = []
     for i, (a, b) in enumerate(PAIRS[7]):
-        past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650", "score_b": "1,601",
-                           "result": f"Final: {a} by 49", "line": "No closing line that week", "verdict": "",
+        past_cards.append({"id": f"w7-{i}", "a": a, "b": b, "score_a": "1,650.0", "score_b": "1,601.0",
+                           "result": f"Final: {a} by 49.0", "line": "No closing line that week", "verdict": "",
                            "win_a": "100.0%", "win_b": "0.0%", "won": "a", "win": None,
                            "win_note": "No Win % chart that week (they start in Week 4).",     # HC1 M15
                            "vsp": v2data.week_pills(raw[f"w7-{i}"]),                  # HL1: None, as box_soft finds it
                            "flow": H._flow(a, b), "lines": {"rows": [], "note": "No closing line that week."},
                            # R1: the card family's strings (data.final_r1, the real path)
-                           **H.synth_r1_final(a, b, "a", f"{a} +49", None, "", "", [
+                           **H.synth_r1_final(a, b, "a", f"{a} +49.0", None, "", "", [
                                {"iso": (WEEKS[7][0] + timedelta(days=k)).isoformat(), "k": "b",
                                 "a": 236.0 + k, "b": 229.0 + k} for k in range(7)], [
                                {"head": "Final", "text": f"{a} finished 49.0 ahead of {b}, 1,650.0 to 1,601.0.",
                                 "night": "2026-11-22", "f": {"ba": 1650.0, "bb": 1601.0}},
                                {"head": "Monday's preview (newsletter line: x)", "text": "Too close to call.",
-                                "line": f"{a} −20"}])})
+                                "line": f"{a} −20.0"}])})
     for i, c in enumerate((p["v2"].get("last") or {}).get("cards") or []):
         c["lines"] = lines_pane(i)
         c["vsp"] = next(v2data.week_pills(x) for x in raw.values() if x["week"]["week"] == 8 and x["a"] == c["a"])

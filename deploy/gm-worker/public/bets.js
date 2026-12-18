@@ -14,6 +14,7 @@ export const CUSTOM_TEXT_MAX = 200;
 export const POLL_MS = 60000;             // the page's poll while a proposal of his is open
 export const OFF_TEXT = "Bets aren't on yet: the commissioner turns them on.";
 export const MINUS = "\u2212";
+import { num1 } from "./numfmt.js";
 
 export class BetRefused extends Error {}
 
@@ -52,7 +53,7 @@ export function oddsText(o) {
   return o > 0 ? `+${o}` : `${MINUS}${-o}`;
 }
 
-export const numText = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 });
+export const numText = (v) => num1(v);           // DEC1: a line's spread or total, one decimal ("3,330.0")
 export function lineText(v) {
   const x = Number(v);
   return `${x > 0 ? "+" : x < 0 ? MINUS : ""}${numText(Math.abs(x))}`;

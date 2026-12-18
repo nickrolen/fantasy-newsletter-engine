@@ -111,15 +111,15 @@ def _v(diff, points=100.0, starts=4, left=()):
 
 def test_the_pill_up_down_and_even():
     up = vp.pill(_v(41.34), "Glass Cannons")
-    assert up["dir"] == "up" and up["text"] == f"{UP} 41 vs proj"
+    assert up["dir"] == "up" and up["text"] == f"{UP} 41.3 vs proj"
     assert up["tip"] == {"h": "Glass Cannons \u00b7 vs proj",
                          "b": "+41.3: 100.0 points in 4 starts, projected 58.7", "f": ""}
     dn = vp.pill(_v(-12.5, points=1234.5), "Zone Defense")
-    assert dn["dir"] == "down" and dn["text"] == f"{DOWN} 13 vs proj"          # half away from zero
+    assert dn["dir"] == "down" and dn["text"] == f"{DOWN} 12.5 vs proj"        # DEC1: one decimal
     assert dn["tip"]["b"] == f"{MINUS}12.5: 1,234.5 points in 4 starts, projected 1,247.0"
-    ev = vp.pill(_v(0.4), "Zone Defense")
-    assert ev["dir"] == "even" and ev["text"] == "even with proj" and ev["tip"]["b"].startswith("+0.4:")
-    assert vp.pill(_v(-0.49), "x")["dir"] == "even"
+    ev = vp.pill(_v(0.04), "Zone Defense")                                  # DEC1: even only when it prints 0.0
+    assert ev["dir"] == "even" and ev["text"] == "even with proj" and ev["tip"]["b"].startswith("0.0:")
+    assert vp.pill(_v(0.4), "x")["text"] == f"{UP} 0.4 vs proj" and vp.pill(_v(-0.49), "x")["dir"] == "down"
     one = vp.pill(_v(3.0, points=30.0, starts=1), "x")
     assert "in 1 start," in one["tip"]["b"]
     none = vp.pill(_v(0.0, points=0.0, starts=0), "x")

@@ -137,22 +137,22 @@ def future_R(res: dict, rule: str) -> tuple:
 
 
 def pct(p: Optional[float]) -> str:
-    """The odds as printed: "61% to win"; "under 1%" and "over 99%" at the
-    ends (a sampled 0 or 1 is not a proof)."""
+    """The odds as printed (DEC1: one decimal, like every chance): "61.2% to win"; "under 0.1%" and
+    "over 99.9%" at the ends (a sampled 0 or 1 is not a proof)."""
     if p is None:
         return ""
     x = float(p) * 100
-    if x < 0.5:
-        return "under 1% to win"
-    if x >= 99.5:
-        return "over 99% to win"
-    return f"{int(x + 0.5)}% to win"
+    if x < 0.05:
+        return "under 0.1% to win"
+    if x >= 99.95:
+        return "over 99.9% to win"
+    return f"{x:.1f}% to win"
 
 
 def short_pct(p: Optional[float]) -> str:
-    """A chart label's odds: "61%", "<1%", ">99%"."""
+    """A chart label's odds: "61.2%", "<0.1%", ">99.9%"."""
     s = pct(p)
-    return {"under 1% to win": "<1%", "over 99% to win": ">99%"}.get(s, s.replace(" to win", ""))
+    return {"under 0.1% to win": "<0.1%", "over 99.9% to win": ">99.9%"}.get(s, s.replace(" to win", ""))
 
 
 # =============================================================================

@@ -238,7 +238,7 @@ def test_the_formatters_betting_lines_block_for_the_closing_line():
     text, _ = _section3(CLOSING_META)
     assert "*Lines: Monday's closing line for week 6 (output/closing_line_week6.json" in text
     assert "- Spread: Nick -28.5 (Garrett +28.5)" in text
-    assert "- Win Prob: Benton 55.58% | Hayden 44.42%" in text
+    assert "- Win Prob: Benton 55.6% | Hayden 44.4%" in text
 
 
 def test_the_formatters_betting_lines_block_for_an_own_line_after_the_close():

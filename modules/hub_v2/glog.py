@@ -58,7 +58,7 @@ import time
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional
 
-from .text import day_text, span_text
+from .text import day_text, span_text, num1
 
 DASH = "—"
 NDASH = "–"
@@ -662,7 +662,7 @@ def calendar_view(seasons: List[dict]) -> dict:
         rows.append({"s": sea["s"], "cells": cells,
                      "aria": f"{sea['s']}: played {n} of {len(sea['g'])} team games"
                              + (f", {len(fut)} to come" if fut else "")})
-    lo, hi = (f"{b:.0f}" for b in BANDS)
+    lo, hi = (num1(b) for b in BANDS)                             # DEC1: one decimal
     return {"rows": rows, "key": [("l", f"Under {lo}"), ("m", f"{lo}{NDASH}{hi}"), ("h", f"{hi}+"),
                                   ("x", "Missed"), ("f", "To come")]}
 

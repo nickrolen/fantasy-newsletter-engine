@@ -341,8 +341,8 @@ def test_rumor_mill_value_is_projected_production_with_keep_chance_beside():
 def test_the_card_shows_keep_chance_and_rank_on_his_team():
     from modules.player_card_builder import _keep_fields
     f = _keep_fields({"keep_k5": 0.4061, "keep_k6": 0.55, "rank": 4, "manager": "Garrett", "level": 43.9})
-    assert f["keep_text"] == "41% to be kept — 4th on Garrett's roster"
-    assert f["keep_k6_pct"] == "55%"
+    assert f["keep_text"] == "40.6% to be kept — 4th on Garrett's roster"
+    assert f["keep_k6_pct"] == "55.0%"
     assert _keep_fields({"keeper_tier": "Lock", "keepability_score": 70}) == {}
     modal = (ROOT / "modules" / "player_card_modal.py").read_text(encoding="utf-8")
     for w in ("Strong Hold", "On the Bubble", "keeper_tier"):

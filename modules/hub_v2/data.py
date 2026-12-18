@@ -72,7 +72,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import pct0, pct_move, day_text, stamp, hub_words, span_text, chance1, pct_move1 # R4: the hub's formats, once each
+from .text import (day_text, stamp, hub_words, span_text, chance1, pct_move1, num1, signed1, share1,
+                   printed1)  # R4, DEC1: the hub's formats, once each
 
 SLOTS = ("blue", "orange", "teal", "plum")
 DAGGER = "\u2020"
@@ -179,12 +180,13 @@ _ORD = {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}        # a team's rank in words 
 
 
 def _int(x: float) -> str:
-    return f"{float(x):,.0f}"
+    """A measured number: DEC1's one decimal (text.num1). The name is history."""
+    return num1(x)
 
 
 def _signed_int(x: float) -> str:
-    v = int(round(float(x)))
-    return (f"+{v:,}" if v > 0 else f"{MINUS}{abs(v):,}" if v < 0 else "0")
+    """A signed measured number: DEC1's one decimal (text.signed1)."""
+    return signed1(x)
 
 
 def night_cells(nights: list, a: str, b: str) -> list:
@@ -192,7 +194,7 @@ def night_cells(nights: list, a: str, b: str) -> list:
     (the page prints them): each night {"iso", "k" ("b" banked, "p" to come),
     "a", "b" (its points, the line's own), "ha", "hb" (each bar's height, a
     share of the chart's tallest night), "dow", "d", "top" (a banked night:
-    its winner's margin, "+40", on the two printed whole scores; a night to
+    its winner's margin, "+40.0", on the two printed scores (DEC1: one decimal); a night to
     come: each team's starts left, "8\u00b77"), "top_m" (the winner, for his
     colour), "aria"}. In place; returns the list."""
     vals = [x for n in nights for x in (n["a"], n["b"]) if x is not None]
@@ -203,17 +205,17 @@ def night_cells(nights: list, a: str, b: str) -> list:
         n["ha"] = f"{100.0 * max(0.0, n['a']) / top:.0f}%" if n["a"] is not None else "0%"
         n["hb"] = f"{100.0 * max(0.0, n['b']) / top:.0f}%" if n["b"] is not None else "0%"
         if n["k"] == "b":
-            ra, rb = int(round(n["a"])), int(round(n["b"]))
+            ra, rb = printed1(n["a"]), printed1(n["b"])              # DEC1: the printed scores
             w = a if ra > rb else b if rb > ra else ""
-            n["top"] = f"+{abs(ra - rb):,}" if w else ("even" if ra else "")
+            n["top"] = f"+{num1(abs(ra - rb))}" if w else ("even" if ra else "")
             n["top_m"] = w
-            n["aria"] = (f"{day_text(d)}: {a} {ra:,}, {b} {rb:,}" + (f", {w} by {abs(ra - rb):,}" if w else "")
+            n["aria"] = (f"{day_text(d)}: {a} {num1(ra)}, {b} {num1(rb)}" + (f", {w} by {num1(abs(ra - rb))}" if w else "")
                          + ". Open its box score")
         else:
             sa, sb = n.get("sa") or "", n.get("sb") or ""
             n["top"] = f"{sa}\u00b7{sb}" if (sa or sb) else ""
             n["top_m"] = ""
-            proj = (f"{a} {n['a']:,.0f}, {b} {n['b']:,.0f} projected" if n["a"] is not None and n["b"] is not None
+            proj = (f"{a} {num1(n['a'])}, {b} {num1(n['b'])} projected" if n["a"] is not None and n["b"] is not None
                     else "not projected yet")
             n["aria"] = (f"{day_text(d)}, to come: {proj}" + (f"; starts left: {a} {sa}, {b} {sb}" if sa or sb else "")
                          + ". Open its preview")
@@ -223,11 +225,11 @@ def night_cells(nights: list, a: str, b: str) -> list:
 def _lead_chip(f: dict, a: str, b: str) -> Optional[dict]:
     if not f or f.get("ba") is None:
         return None
-    ra, rb = int(round(f["ba"])), int(round(f["bb"]))
+    ra, rb = printed1(f["ba"]), printed1(f["bb"])                # DEC1: the printed scores
     if ra == rb:
-        return {"t": f"Tied {ra:,}", "m": "", "dir": ""}
+        return {"t": f"Tied {num1(ra)}", "m": "", "dir": ""}
     w = a if ra > rb else b
-    return {"t": f"{w} +{abs(ra - rb):,}", "m": w, "dir": ""}
+    return {"t": f"{w} +{num1(abs(ra - rb))}", "m": w, "dir": ""}
 
 
 def _win_chip(m: str, w: float, p) -> dict:
@@ -466,7 +468,7 @@ def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> t
                   "aria": f"{label} at the end of each week: "
                           + ", ".join(f"Week {w} {t}" for (w, _), t in zip(by_week, texts))}
     mx = 25.0 * max(1, math.ceil(top / 25.0))
-    scale = {"max": mx, "top": f"{mx:.0f}%"}         # HC1 H2: no standing scale note
+    scale = {"max": mx, "top": share1(mx)}         # HC1 H2: no standing scale note
     return out, scale
 
 
@@ -518,8 +520,8 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
     aria = (f"{a}'s chance to beat {b} through the week: "
             + (f"{last['ta']} now" if last else "no priced line yet")
             + ".")
-    return {"points": out, "ticks": ticks, "yticks": [{"v": 0.0, "t": "0%"}, {"v": 50.0, "t": "50%"},
-                                                      {"v": 100.0, "t": "100%"}],
+    return {"points": out, "ticks": ticks, "yticks": [{"v": 0.0, "t": share1(0)}, {"v": 50.0, "t": share1(50)},
+                                                      {"v": 100.0, "t": share1(100)}],              # DEC1
             "aria": aria, "empty": "" if out else "No priced line yet this week."}
 
 
@@ -557,7 +559,7 @@ def flow_series(entry: dict, a: str, b: str, banked: dict, expected: Optional[di
     step = 500 if top > 1000 else 250 if top > 400 else 100
     vmax = step * math.ceil(top / step)
     mid = vmax / 2
-    yticks = [{"v": 0.0, "t": "0"}, {"v": mid, "t": _int(mid)}, {"v": float(vmax), "t": _int(vmax)}]
+    yticks = [{"v": 0.0, "t": num1(0)}, {"v": mid, "t": _int(mid)}, {"v": float(vmax), "t": _int(vmax)}]
     tips = []
     for i, d in enumerate(days):
         if i < nb:
@@ -1602,10 +1604,10 @@ def _raw_pts(wpts: list) -> list:
 # last week (4c2; 4b decision 11)
 # =============================================================================
 
-def cover(close_ln: dict, a: str, b: str, fa: int, fb: int) -> dict:
+def cover(close_ln: dict, a: str, b: str, fa: float, fb: float) -> dict:
     """THE one rule for how a finished matchup did against its closing spread
     (line_verdict's, R1: the final card's Covered tile reads it too), on the
-    PRINTED final scores. {"fav" (None: a pick'em), "dog", "spread" (the
+    PRINTED final scores (DEC1: one decimal, text.printed1). {"fav" (None: a pick'em), "dog", "spread" (the
     favourite's, negative), "win_fav", "margin" (the favourite's, or a's in a
     pick'em), "need", "covered": the manager who covered, "push" or "" (a
     pick'em that tied)}. The favourite covers when his margin beats the
@@ -1625,7 +1627,7 @@ def cover(close_ln: dict, a: str, b: str, fa: int, fb: int) -> dict:
             "covered": covered}
 
 
-def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
+def line_verdict(close_ln: dict, a: str, b: str, fa: float, fb: float) -> tuple:
     """(line text, verdict) for a matchup's closing line against its printed
     final scores: the spread's favourite and how it went (cover(), the rule)."""
     from ..hub_state import _signed
@@ -1642,7 +1644,7 @@ def line_verdict(close_ln: dict, a: str, b: str, fa: int, fb: int) -> tuple:
     elif margin > 0:
         verdict = f"{fav} won by {pts(margin)}, short of the spread"
     elif margin == 0:
-        verdict = "Tied: the favourite did not win"
+        verdict = "Tied: the favorite did not win"
     else:
         verdict = f"Upset: {dog} won by {pts(-margin)}"
     return text, verdict
@@ -1675,7 +1677,7 @@ def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str
         raise V2Error(f"closing_line_week{close2.get('week')}.json has no card for {a} vs {b}")
     ml = cl["moneyline"] if cl["a"]["manager"] == a else " / ".join(reversed(cl["moneyline"].split(" / ")))
     ca = chance1(close_ln["win_prob_a"] if close_ln["manager_a"] == a else close_ln["win_prob_b"])
-    _t, verdict = line_verdict(close_ln, a, b, int(round(fa)), int(round(fb)))
+    _t, verdict = line_verdict(close_ln, a, b, printed1(fa), printed1(fb))       # DEC1: as printed
     rows = [{"label": "Spread", "value": cl["spread"], "ctx": verdict or "At the close", "close": cl["spread"]},
             {"label": "Total", "value": cl["total"], "ctx": f"Final total {pts(fa + fb)}", "close": cl["total"]},
             {"label": "Moneyline", "value": ml, "ctx": "At the close", "close": ml},
@@ -1706,7 +1708,7 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
     for i, mu in enumerate(e2.get("matchups", [])):
         a, b = mu["manager_a"], mu["manager_b"]
         fa_, fb_ = float(flow["total"][a]), float(flow["total"][b])
-        fa, fb = int(round(fa_)), int(round(fb_))
+        fa, fb = printed1(fa_), printed1(fb_)                     # DEC1: the printed final scores
         close_ln = None
         if close2 is not None:
             for x in close2["lines"]:
@@ -1733,12 +1735,12 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
         win_b = "100.0%" if fb > fa else "0.0%" if fb < fa else "50.0%"
         lead = a if fa_ > fb_ else b if fb_ > fa_ else None
         # the margin of the PRINTED scores (hub_matchups' last-week block's rule)
-        result = (f"Final: {lead} by {hc.pts(abs(round(fa_) - round(fb_)))}" if lead else "Final: tied")
+        result = (f"Final: {lead} by {hc.pts(abs(fa - fb))}" if lead else "Final: tied")
         lines_ = final_lines(close2, close_ln, a, b, fa_, fb_)
         if close_ln is not None:
             close_r1["close_spread"] = lines_["rows"][0]["value"]          # the Lines pane's own Spread
         # R1: the final card's Margin tile, the difference of the PRINTED scores (result's rule)
-        margin = (f"{lead} +{hc.pts(abs(round(fa_) - round(fb_)))}" if lead else "Tied")
+        margin = (f"{lead} +{hc.pts(abs(fa - fb))}" if lead else "Tied")
         days_ = [str(d)[:10] for d in sorted(set(flow["banked"][a]) | set(flow["banked"][b]))]
         cards.append({"id": f"w{w}-{i}", "a": a, "b": b, "score_a": hc.pts(fa_), "score_b": hc.pts(fb_),
                       "result": result, "line": ltext, "verdict": verdict,

@@ -41,7 +41,7 @@ from datetime import date
 from typing import Optional
 
 from .players import tiles
-from .text import day_text, hub_words, md_text
+from .text import day_text, hub_words, md_text, num1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -134,7 +134,7 @@ def game_line(games: list, fppg: Optional[float], opp: dict) -> dict:
     aria = (f"Fantasy points in each of his {len(played)} games this season"
             + (f", averaging {fppg:.1f}" if fppg is not None else "")
             + (f"; best {best['fp']:.1f}." if best else "."))
-    ch = line(pts, lambda v: f"{v:.0f}", aria, ref=None if fppg is None else (fppg, f"avg {fppg:.1f}"))
+    ch = line(pts, num1, aria, ref=None if fppg is None else (fppg, f"avg {fppg:.1f}"))
     axis = [_day(games[0]["date"])] + ([f"Best {best['fp']:.1f} ({_day(best['date'])})"] if best else []) \
         + [_day(games[-1]["date"])]
     return {"bars": [], "line": ch, "avg": None, "axis": axis, "aria": aria}
@@ -366,7 +366,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     k_gp = {"label": "Games", "value": gp_t,
             "ctx": f"of {row['team_gp']} team games" if row["team_gp"] != DASH else "No NBA team on record",
             "dir": ""}
-    k_tot = {"label": "Total FP", "value": DASH if cs is None else f"{float(cs['total_fp']):,.0f}",
+    k_tot = {"label": "Total FP", "value": DASH if cs is None else num1(cs['total_fp']),
              "ctx": row["total_rank"] or "No games this season yet", "dir": ""}
     k_l14 = {"label": "Last 14", "value": row["l14"], "ctx": row.get("l14_ctx") or "No games in the last 14 days",
              "dir": row.get("l14_dir") or ""}
@@ -451,7 +451,9 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     records = []
     for r in card.get("record_book") or []:
         v = r.get("value")
-        vt = DASH if v is None else (f"{float(v):,.1f}" if not float(v).is_integer() else f"{float(v):,.0f}")
+        # DEC1: a count (the record book's "count", "consecutive_seasons", "under_20_count": a JSON int)
+        # stays whole; a measured value (points, FPPG, a spread: a JSON float) has one decimal
+        vt = DASH if v is None else (f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else num1(v))
         records.append({"record": r["record"], "rank": f"#{r['rank']}", "value": vt,
                         "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
     history = {"own": own, "drafts": drafts, "trades": trades, "records": records}

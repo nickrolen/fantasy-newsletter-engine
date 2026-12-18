@@ -84,7 +84,7 @@ def test_a_leader_change_is_flagged_with_before_and_after():
     assert (m["after"]["label"], m["after"]["value"], m["after"]["week"]) == ("Victor Wembanyama", 210.0, 2)
     md = aw.render_award_moves(res, RULES)
     assert md.startswith(aw.MOVES_HEAD + "WEEK 2")
-    assert "**MVP: new leader.** Victor Wembanyama (Garrett) leads at 210.00 PAR after week 2" in md
+    assert "**MVP: new leader.** Victor Wembanyama (Garrett) leads at 210.0 PAR after week 2" in md
     assert aw.NO_MOVE not in md
 
 

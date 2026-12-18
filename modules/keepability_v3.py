@@ -515,8 +515,10 @@ def as_of_point_for(week: int, season: str) -> str:
 
 
 def pct(p: Optional[float]) -> str:
-    """A probability as a whole percent, half up (never banker's rounding)."""
-    return "-" if p is None else f"{int(math.floor(100.0 * float(p) + 0.5))}%"
+    """A keep chance as printed: DEC1's one decimal, "56.3%" (hub_v2/text.share1, the one definition;
+    was a whole percent, half up)."""
+    from .hub_v2.text import share1
+    return "-" if p is None else share1(100.0 * float(p))
 
 
 def line_for(kw: dict, manager: str) -> int:

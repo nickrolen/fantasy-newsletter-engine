@@ -150,17 +150,17 @@ def built(tmp_path, monkeypatch):
 def test_start_pct_counts_only_his_games_on_this_team(built):
     _s, _d, c = built
     # P One played days 1-12; on M from 11-05: 8 games, benched on 2 of them
-    assert c["P One"]["start"] == "75%"
-    assert c["P Two"]["start"] == "100%"
+    assert c["P One"]["start"] == "75.0%"
+    assert c["P Two"]["start"] == "100.0%"
 
 
 def test_floor_ceil_boom_bust_and_the_minimum(built):
     _s, _d, c = built
     one = c["P One"]
     assert (one["floor"], one["ceil"]) == ("20.0", "110.0")          # nearest rank of 12 games: 2nd, 11th
-    assert (one["boom"], one["bust"]) == ("33%", "33%")              # >= 81.25: 4 of 12; <= 48.75: 4 of 12
+    assert (one["boom"], one["bust"]) == ("33.3%", "33.3%")              # >= 81.25: 4 of 12; <= 48.75: 4 of 12
     assert all(c["P Two"][k] == DASH for k in ("floor", "ceil", "boom", "bust"))      # 9 games
-    assert c["P Three"]["floor"] == "40.0" and c["P Three"]["boom"] == "0%"           # exactly 10 games
+    assert c["P Three"]["floor"] == "40.0" and c["P Three"]["boom"] == "0.0%"           # exactly 10 games
     assert R.MIN_GAMES_SPREAD == 10
 
 
@@ -169,13 +169,13 @@ def test_b2b_missed_best_worst_since_and_share(built):
     assert c["P One"]["b2b"] == "3"                    # 11-23/24, 11-26/27, 11-27/28
     assert c["P Four"]["b2b"] == DASH                  # an IL slot
     assert c["P One"]["missed"] == "8" and c["P Two"]["missed"] == "11"
-    assert c["P One"]["best"] == "120 vs BBB" and c["P One"]["worst"] == "10 vs BBB"
+    assert c["P One"]["best"] == "120.0 vs BBB" and c["P One"]["worst"] == "10.0 vs BBB"
     assert c["P One"]["since"] == "85.0"               # games since 11-05: 50..120
     assert c["P Two"]["since"] == "30.0"               # on the team all season
     assert c["P One"]["vsproj"] == "+15.0"
     mine = 50 + 70 + 90 + 100 + 110 + 120              # started on M: benched 11-06 (60) and 11-08 (80)
     team = mine + 9 * 30 + 10 * 40 + 2 * 20
-    assert c["P One"]["share"] == f"{100.0 * mine / team:.0f}%" == "43%"
+    assert c["P One"]["share"] == f"{100.0 * mine / team:.1f}%" == "43.2%"
 
 
 def test_acquired_for_each_kind(built):
@@ -188,9 +188,9 @@ def test_acquired_for_each_kind(built):
 
 def test_title_delta_has_team_values_sign(built):
     _s, d, c = built
-    assert c["P One"]["tv"] == "+40" and c["P One"]["tdelta"] == "+0.8"
-    assert c["P Two"]["tv"] == f"{MINUS}15" and c["P Two"]["tdelta"] == f"{MINUS}0.3"
-    assert c["P Three"]["tv"] == "0" and c["P Three"]["tdelta"] == "0.0"
+    assert c["P One"]["tv"] == "+40.0" and c["P One"]["tdelta"] == "+0.8"
+    assert c["P Two"]["tv"] == f"{MINUS}15.0" and c["P Two"]["tdelta"] == f"{MINUS}0.3"
+    assert c["P Three"]["tv"] == "+0.4" and c["P Three"]["tdelta"] == "0.0"
     assert c["P Four"]["tv"] == DASH and c["P Four"]["tdelta"] == DASH           # an IL slot
     for name in ("P One", "P Two"):
         tv = float(c[name]["tv"].replace(MINUS, "-"))
@@ -491,12 +491,12 @@ def test_the_current_hub_page_changes_only_by_the_line_text():
 def test_the_closing_verdicts():
     ln = {"manager_a": "A", "manager_b": "B", "spread_a": -72.0, "spread_b": 72.0, "win_prob_a": 61.08,
           "win_prob_b": 38.92}
-    assert v2data.line_verdict(ln, "A", "B", 1800, 1600) == (f"A {MINUS}72 \u00b7 61.1% at the close",
-                                                             "A covered: won by 200")
-    assert v2data.line_verdict(ln, "A", "B", 1650, 1600)[1] == "A won by 50, short of the spread"
-    assert v2data.line_verdict(ln, "A", "B", 1672, 1600)[1] == "Push: A won by exactly 72"
-    assert v2data.line_verdict(ln, "A", "B", 1634, 1870)[1] == "Upset: B won by 236"
-    assert v2data.line_verdict(ln, "B", "A", 1870, 1634)[1] == "Upset: B won by 236"         # sides swapped
+    assert v2data.line_verdict(ln, "A", "B", 1800, 1600) == (f"A {MINUS}72.0 \u00b7 61.1% at the close",
+                                                             "A covered: won by 200.0")
+    assert v2data.line_verdict(ln, "A", "B", 1650, 1600)[1] == "A won by 50.0, short of the spread"
+    assert v2data.line_verdict(ln, "A", "B", 1672, 1600)[1] == "Push: A won by exactly 72.0"
+    assert v2data.line_verdict(ln, "A", "B", 1634, 1870)[1] == "Upset: B won by 236.0"
+    assert v2data.line_verdict(ln, "B", "A", 1870, 1634)[1] == "Upset: B won by 236.0"         # sides swapped
     even = dict(ln, spread_a=0.0, spread_b=0.0)
     assert v2data.line_verdict(even, "A", "B", 10, 10) == ("Pick'em at the close", "Tied")
 
@@ -507,8 +507,8 @@ def test_last_week_on_the_page_and_no_closing_line():
     m = re.search(r'data-route="matchups" hidden>(.*?)</section></div></div></section>', h, re.S).group(1)
     # R1 (rule B.2): the card family -- the result is the Margin tile, the closing line the Line tile
     # and its verdict the Covered tile; the full sentences moved to the page (its header, its Summary)
-    assert 'data-section="last"' in m and ">Marcus +158<" in m and ">Marcus \u221264<" in m
-    assert ">Marcus \u2713<" in m and ">Jordan +32<" in m and ">No line<" in m
+    assert 'data-section="last"' in m and ">Marcus +158.0<" in m and ">Marcus \u221264.0<" in m
+    assert ">Marcus \u2713<" in m and ">Jordan +32.0<" in m and ">No line<" in m
     assert '<span class="v2-mc-day">No closing line that week</span>' in m and "Closing line: No closing" not in m
     routes = set(re.findall(r'data-route="([^"]+)"', h))
     assert {"matchups/w8-0", "matchups/w8-1"} <= routes

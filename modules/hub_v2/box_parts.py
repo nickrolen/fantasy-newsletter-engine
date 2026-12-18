@@ -27,7 +27,7 @@ from datetime import date
 from typing import Callable, Optional
 
 from .. import box_score as bx, team_stats as ts
-from .text import pct0, pct_signed, day_text         # R4: the hub's formats
+from .text import share1, pct_signed1, num1, day_text   # R4, DEC1: the hub's formats
 
 MINUS = "−"
 DOT = " · "
@@ -50,16 +50,16 @@ def _s1(x: float) -> str:
 
 
 def _int(x: float) -> str:
-    v = round(x)
-    return (MINUS + f"{abs(v):,}") if v < 0 else f"{v:,}"
+    """Fantasy points (a score, points lost, bench points): DEC1's one decimal (text.num1)."""
+    return num1(x)
 
 
 def _pct(made: int, att: int) -> str:
-    return pct0(100 * made / att) if att else DASH
+    return share1(100 * made / att) if att else DASH
 
 
 def _sp(x: float) -> str:
-    return pct_signed(100 * x)
+    return pct_signed1(100 * x)
 
 
 def day_label(iso: str) -> str:
@@ -317,12 +317,12 @@ def abs_part(vw: dict, team_of: dict, card_of: Callable) -> dict:
         note = "Neither side lost points to absences."
     else:
         lead = a if sw > 0 else b if sw < 0 else None
-        v = round(abs(sw))
-        if lead is None or v == 0:
+        v = abs(sw)
+        if lead is None or num1(v) == "0.0":
             note = "Give each side back its points lost and it's about level."
         else:
             verb = "would have won by about" if vw.get("_final") else "would lead by about"
-            note = f"Give each side back its points lost and {lead} {verb} {v:,}."
+            note = f"Give each side back its points lost and {lead} {verb} {num1(v)}."
     return {"rows": rows, "who": who, "note": note}
 
 

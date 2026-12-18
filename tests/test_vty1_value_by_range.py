@@ -486,7 +486,7 @@ def test_the_teams_step_prices_with_the_out_dict_and_reuses_without():
     v = D.fa_value_view({"weeks": [2, 3], "fa_values": {"M": {"F": {"pts": 3.0, "drop": None}}}, "fa_error": None,
                          "fa_stale": {"all": D.NO_RANGE_LIST, "managers": {}, "ranges": {}}},
                         ({}, "title", None), ["M"], ["F"])
-    assert v["values"]["F"]["M"]["tv"] == "+3" and v["ranges"] == {}
+    assert v["values"]["F"]["M"]["tv"] == "+3.0" and v["ranges"] == {}
     assert market.vu_note(v, "ros", ["M"]) == {"all": market.VU_NOTE_ALL}
     assert any("passed no range list" in x for x in D.soft_notes({"v2": {"fa_value": v}}))
 

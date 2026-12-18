@@ -500,7 +500,7 @@ def test_the_race_chart_has_no_text_but_its_axes_and_end_labels():
     for svg in re.findall(r'<svg class="lh-chart".*?</svg>', h, re.S):
         for t in re.findall(r"<text[^>]*>([^<]*)</text>", svg):
             # 4c6: the MVP odds chart's axis reads 0%..100%
-            assert re.fullmatch(r"\u2212?[\d,]+(?:\.\d)?|Wk \d+|[A-Za-z' .\u21c4-]+|[A-Z][a-z]{2} \d+|\d+%", t), t
+            assert re.fullmatch(r"\u2212?[\d,]+(?:\.\d)?|Wk \d+|[A-Za-z' .\u21c4-]+|[A-Z][a-z]{2} \d+|\d+\.\d%", t), t
         assert "<rect class=\"lh-c-hit\"" in svg and "legend" not in svg.lower()
 
 

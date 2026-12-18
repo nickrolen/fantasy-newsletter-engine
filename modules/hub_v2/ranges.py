@@ -58,6 +58,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from .text import num1, printed1
+
 DASH = "\u2014"
 NDASH = "\u2013"
 
@@ -326,7 +328,7 @@ class TeamRange:
 
     def texts(self) -> dict:
         return {"games": rng(*self.games), "starts": rng(*self.starts), "idle": rng(*self.idle),
-                "empty": rng(*self.empty), "pts": rng(round(self.pts[0]), round(self.pts[1]), _int),
+                "empty": rng(*self.empty), "pts": rng(printed1(self.pts[0]), printed1(self.pts[1]), num1),   # DEC1
                 "light": str(self.light_days), "over": str(self.over_days), "days": str(self.days)}
 
 

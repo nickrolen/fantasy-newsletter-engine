@@ -116,13 +116,18 @@ def _pct(x: float) -> str:
     return f"{float(x):.1f}%"
 
 
-def _int(x: float) -> str:
-    return f"{float(x):,.0f}"
+def _num(x: float) -> str:
+    """A measured number (points, a projection, a total): DEC1's one decimal,
+    "1,756.0" (modules/hub_v2/text.num1, the one definition)."""
+    from .hub_v2.text import num1
+    return num1(x)
 
 
 def _signed(x: float) -> str:
-    s = f"{float(x):g}"
-    return s.replace("-", MINUS) if float(x) < 0 else ("+" + s if float(x) > 0 else s)
+    """A spread: DEC1's one decimal with its sign, "\u2212181.5", "+3.0"
+    (modules/hub_v2/text.signed1)."""
+    from .hub_v2.text import signed1
+    return signed1(x)
 
 
 def _odds(x) -> str:
@@ -233,10 +238,10 @@ def build_matchups(line: dict, mviews: dict = None) -> dict:
         else:
             spread_text = f"{fav} {_signed(spread)}"
         side = lambda s: {"team": ln[f"team_name_{s}"], "manager": ln[f"manager_{s}"],
-                          "now": _int(ln[f"banked_{s}"]), "proj": _int(ln[f"projected_final_{s}"]),
+                          "now": _num(ln[f"banked_{s}"]), "proj": _num(ln[f"projected_final_{s}"]),
                           "win": _pct(ln[f"win_prob_{s}"])}
         cards.append({"a": side("a"), "b": side("b"), "bar_a": _pct(ln["win_prob_a"]),
-                      "spread": spread_text, "total": _int(ln["over_under"]),
+                      "spread": spread_text, "total": _num(ln["over_under"]),
                       "moneyline": f"{_odds(ln['moneyline_a'])} / {_odds(ln['moneyline_b'])}"})
     total = done + left
     clock = (f"{done} of {total} game days played" if total else "no game days this week")
@@ -371,7 +376,7 @@ def build_power(base: Path, data, managers, keeper_watch: dict, week: int, adds:
                      "record": shown_record(latest, m), "odds": _pct(shown[m]), "delta": delta,
                      "delta_dir": ddir, "adds": f"{used} / {budget}",
                      "adds_over": used > budget,
-                     "pf": _int(pf["points"][m]), "seed": f"seed {pf['seeds'][m]}"})
+                     "pf": _num(pf["points"][m]), "seed": f"seed {pf['seeds'][m]}"})
     as_of = datetime.fromisoformat(latest["as_of"])
     note = (f"Change is since the run before ({_clock_text(datetime.fromisoformat(prev['as_of']))})."
             if prev else "Change appears from the second run in the history.")

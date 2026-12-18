@@ -388,7 +388,7 @@ test("refText: the value isn't appended when the label already says it", () => {
   assert.equal(refText({ label: "floor −2", value: -2 }, ""), "floor −2");
   // the other case: the value is added
   assert.equal(refText({ label: "season avg", value: 40.1 }, "pts"), "season avg 40.1 pts");
-  assert.equal(refText({ label: "coin flip", value: 50 }, "%"), "coin flip 50%");
+  assert.equal(refText({ label: "coin flip", value: 50 }, "%"), "coin flip 50.0%");     // DEC1
   assert.equal(refText({ label: "140.1 line", value: 40.1 }, ""), "140.1 line 40.1");            // not inside another number
   assert.equal(refText({ label: "avg 40", value: 40.1 }, ""), "avg 40 40.1");
   assert.equal(refText({ label: "", value: 7 }, "games"), "7 games");
@@ -464,7 +464,7 @@ test("no room: no label on the chart, and the Numbers table has the line", () =>
   const out = svg(spec, 300);
   assert.equal(refBox(out), null);
   assert.ok(out.includes('class="gm-ref"'));                      // the line itself is drawn, with its <title>
-  assert.deepEqual(tableOf(spec).foot, [["season avg", "40 pts"]]);
+  assert.deepEqual(tableOf(spec).foot, [["season avg", "40.0 pts"]]);   // DEC1
   // refSpot directly: a box hemmed in everywhere is refused
   const F = { L: 40, R: 300, T: 20, B: 200 };
   const wall = [{ x1: 40, y1: 90, x2: 300, y2: 90 }, { x1: 40, y1: 110, x2: 300, y2: 110 }];

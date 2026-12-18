@@ -24,6 +24,8 @@
 //   refText(ref, unit) -> string    a ref's words: its label, plus its value unless the label already says it
 //   refSpot(w, yRef, frame, marks) -> {x, y, anchor} | null          clear space for a line chart's ref label
 
+import { num1, isCountUnit, MINUS } from "./numfmt.js";
+
 export const MAX_CHARTS = 2, MAX_SERIES = 4, MAX_POINTS = 30, LABEL = 24, TITLE = 70, UNIT = 12;
 
 export const KINDS = {
@@ -176,10 +178,9 @@ export function validate(spec) {
 
 export function fmt(v, unit = "") {
   if (v === null || v === undefined) return "—";
-  const a = Math.abs(v);
-  let s = a >= 1000 ? Math.round(v).toLocaleString("en-US") : a >= 100 || Number.isInteger(v) ? String(Math.round(v * 10) / 10)
-    : a >= 1 ? String(Math.round(v * 10) / 10) : String(Math.round(v * 1000) / 1000);
-  if (v < 0) s = "−" + s.replace("-", "");
+  // DEC1: one decimal (public/numfmt.js, the GM's one format); a count's unit ("games") keeps its whole number
+  const s = isCountUnit(unit) && Number.isInteger(Number(v)) ? Number(v).toLocaleString("en-US").replace("-", MINUS)
+    : num1(v);
   return unit ? (unit === "%" ? s + "%" : `${s} ${unit}`) : s;
 }
 

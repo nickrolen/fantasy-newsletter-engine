@@ -52,7 +52,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
-from .text import day_text, hub_words
+from .text import day_text, hub_words, num1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -211,7 +211,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
             cells = {k: gcells[k][i] for k in ("fppg", "l14", "l7", "l30", "ovr", "pot", "dur", "mind", "avail",
                                                  "status")}
             cells["age"] = pl["rows"][i]["age"]
-            cells["total"], cells["pts"] = str(tot), f"{pts:,.0f}"        # R4 (rule A.10): whole points
+            cells["total"], cells["pts"] = str(tot), num1(pts)            # DEC1: one decimal
             cells["pfppg"] = f"{float(pjv):.1f}"         # Nick 11-30: the rate beside the total
             fit = [m for m, ds in fit_days.items() if fa_av.playable(n, ds)]
             light = [m for m, ds in light_days.items() if ds and fa_av.playable(n, ds)]
@@ -225,7 +225,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                 row["games"] = [{"n": str(tot), "b": bucket(int(tot), ROS_GAME_EDGES),
                                  "tip": {"h": f"{n}: {r_.label}", "b": DOT.join(
                                      f"{x['label']} {g['n']}" for x, g in zip(weeks, games)),
-                                         "f": f"{tot} games {DOT.strip()} {pts:,.0f} proj pts"}}]
+                                         "f": f"{tot} games {DOT.strip()} {num1(pts)} proj pts"}}]
             rows.append(row)
             keys["pts"].append(pts)
             keys["pfppg"].append(float(pjv))
@@ -248,7 +248,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
             pjv = float((pj or {}).get("projectedFPPG") or 0.0)
             g = sum(len(fa_av.playable(n, x["days"])) for x in weeks) if n in fa_av.info else None
             st.append({"name": n, "games": DASH if g is None else str(g),
-                       "pts": DASH if g is None else f"{pjv * g:,.0f}"})
+                       "pts": DASH if g is None else num1(pjv * g)})
         out_st[r_.key] = st
     keys_l = [r.key for r in rl]
     default = DEFAULT_RANGE if DEFAULT_RANGE in keys_l else (keys_l[0] if keys_l else None)

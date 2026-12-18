@@ -15,6 +15,7 @@ Day 14" (.nl-ax-n) and weekdays (.nl-ax-w); the page's CSS shows one by width
 
 from __future__ import annotations
 
+from .hub_v2.text import num1            # DEC1: one decimal on the figures' labels
 import html
 from datetime import datetime
 from typing import Dict, List
@@ -98,7 +99,7 @@ def game_flow(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> str:
     body = [f'<line class="lh-c-base" x1="{n(x0)}" y1="{n(y1)}" x2="{n(x1)}" y2="{n(y1)}"/>']
     for v in (top / 2, top):
         body.append(f'<line class="lh-c-grid" x1="{n(x0)}" y1="{n(Y(v))}" x2="{n(x1)}" y2="{n(Y(v))}"/>'
-                    f'<text x="{n(x0 + 2)}" y="{n(Y(v) - 4)}">{_e(f"{v:,.0f}")}</text>')
+                    f'<text x="{n(x0 + 2)}" y="{n(Y(v) - 4)}">{_e(num1(v))}</text>')
     ends = [Y(d["cum"][a][-1]), Y(d["cum"][b][-1])]
     ly = spread(ends, 13, y0 + 4, y1)
     for j, m in enumerate((a, b)):
@@ -162,7 +163,7 @@ def title_odds_path(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> s
     for v in (0, top / 2, top):
         cls = "lh-c-base" if v == 0 else "lh-c-grid"
         body.append(f'<line class="{cls}" x1="{n(x0)}" y1="{n(Y(v))}" x2="{n(x1)}" y2="{n(Y(v))}"/>'
-                    f'<text x="{n(x0 - 4)}" y="{n(Y(v) + 3)}" text-anchor="end">{v:.0f}%</text>')
+                    f'<text x="{n(x0 - 4)}" y="{n(Y(v) + 3)}" text-anchor="end">{v:.1f}%</text>')
     ms = sorted(d["series"], key=lambda m: -(d["series"][m][-1] or 0))
     ends = [Y(d["series"][m][-1] or 0) for m in ms]
     ly = spread(ends, 12, y0 + 2, y1)
@@ -213,7 +214,7 @@ def daily_margins(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> str
         body.append(f'<g class="lh-t-{slot[who]}"><rect class="nl-bar" x="{n(x)}" y="{n(y)}" '
                     f'width="{n(bw * 0.7)}" height="{n(max(h, 0.8))}" rx="2"/>'
                     f'<text class="nl-val" x="{n(x + bw * 0.35)}" y="{n(ty)}" text-anchor="middle">'
-                    f'{_e(f"{abs(v):,.0f}")}</text></g>')
+                    f'{_e(num1(abs(v)))}</text></g>')
     body.append(_axis_days(d["axis"], lambda i: x0 + bw * (i + 0.5), H - 6))
     return _svg(H, pick["aria"], "".join(body))
 

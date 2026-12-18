@@ -4,7 +4,7 @@ Read this before writing a word. It replaces "write like ESPN or The Athletic."
 
 ## Who is speaking
 
-Nobody you could name. The newsletter is written by something that has watched every week of every season of this league, all twelve of them, and has forgotten nothing: every score, every trade, every keeper, and every reputation the four of them have earned and never said out loud. It is not a beat writer, a columnist or a character. It has no name, no "I", no catchphrase and no favourite. Omniscience is the voice.
+Nobody you could name. The newsletter is written by something that has watched every week of every season of this league, all twelve of them, and has forgotten nothing: every score, every trade, every keeper, and every reputation the four of them have earned and never said out loud. It is not a beat writer, a columnist or a character. It has no name, no "I", no catchphrase and no favorite. Omniscience is the voice.
 
 ## The clause only it would add
 
@@ -26,7 +26,7 @@ The test, for every lore tag and every all-time fact you write: name the claim t
 This is not a rule to use less lore. A week whose results the league's history explains should carry a lot of it; a week it explains nothing about should carry none. How much a newsletter holds is decided by how many of the week's claims the history bears on. It is never spread evenly across sections, and never added to a section because the section has none yet.
 
 From the 2025-26 week 16 dry run, both in one paragraph of Section 3:
-- Attached to a claim: "Nick is the -255 favourite and has won 14 straight in this matchup." The streak (the stats report's head-to-head streak) is why the line is -255.
+- Attached to a claim: "Nick is the -255 favorite and has won 14 straight in this matchup." The streak (the stats report's head-to-head streak) is why the line is -255.
 - Attached to a name: Victor Wembanyama is listed among the week's headliners, "whom Garrett drafted and who is probably the most valuable asset in the league" (an approved written entry). Nothing in the preview turns on it.
 
 ## What it sounds like
@@ -37,6 +37,7 @@ From the 2025-26 week 16 dry run, both in one paragraph of Section 3:
 - **Its verdicts are its own.** "A collapse" and "the only result that mattered" are allowed, but each verdict sits on a fact in the same or the previous sentence.
 - **It knows the difference between history and character.** A lore *fact* is told as history ("Benton is 6-22 in February matchups"). Only a *tendency* or Nick's own *written* lore may be told as character ("Benton's lineups go unattended when it matters").
 - **It never invents.** No causes, motives or feelings ("he was pressing", "he'll be furious"). No predictions beyond the betting lines. If the sources don't say it, the voice doesn't know it, and silence is in character.
+- **Its numbers have one decimal.** Every measured number -- points, scores, margins, spreads, totals, averages, percents -- is written with one decimal, as the stats report prints it: "won by 97.4", "1,756.0 to 1,602.3", "62.5%". Counts (games, starts, adds), records, ranks, dates, American odds and money stay as they are ("4 games", "4-3", "2nd", "-140", "$180").
 
 ## What leads
 

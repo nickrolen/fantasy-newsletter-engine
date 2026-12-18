@@ -25,6 +25,13 @@ definitions. claude/HUB_DESIGN_RULES_2026-12-12.md A.1, A.2, A.6, A.10, A.14.
               text: lh-mono is left out of what is read)
     weekweek  "Week Week"
     footer    "Engine abc1234 ..." anywhere but League > Archive
+    whole     DEC1 (Nick 12-17: "every single number ... should have one decimal point. FP, percents,
+              all of it, everywhere"): a MEASURED number printed whole -- a whole percent, fantasy
+              points ("760", "proj 1,612", "▲ 157 vs proj", "Spread Garrett −182", "Total 3,330"),
+              a margin, an average, a chart tick, a cell under a measured column. Allowed (Nick OK'd
+              12-17): counts (games, starts, adds, days, NBA box-score stats), records, ranks,
+              seeds, dates and times, American odds, money, ratings (OVR, POT, DUR: a 40-99
+              scale, like a grade) and a definition's own thresholds ("A+ from +20%")
 
 A finding names the screen: "league [standings] (text): ... '40.0%'".
 
@@ -88,6 +95,8 @@ class _Reader(HTMLParser):
                     heads.setdefault(i, t)
                 elif heads.get(i) in ("FG", "FT"):
                     tag = "shots"
+                elif heads.get(i):
+                    tag = f"td:{heads[i]}"                    # DEC1: the whole check reads a cell's column
             self.out.append(Line(self.where(), "text", tag, t))
 
     def handle_starttag(self, tag, attrs):
@@ -282,6 +291,42 @@ def _code(x):
     return [m.group(0) for m in re.finditer(r"\b(?:" + "|".join(codes()) + r")\b(?:\s+[−+-]?\d[\d.,]*%?)?", x.text)]
 
 
+# DEC1: a measured number printed whole. A number's start, a whole number, no decimal after it
+_W, _N, _E, _S = r"(?<![\w.,\d–-])", r"\d{1,3}(?:,\d{3})+|\d+", r"(?![\d,]*\.\d)(?![\d\w])", r"[+−±-]?"
+_WHOLE_PCT = re.compile(rf"{_W}{_S}(?:{_N}){_E}%")
+_WHOLE_BEFORE = re.compile(rf"{_W}{_S}(?:{_N}){_E}\s?(?:pts?\b|points?\b|proj\b|projected\b|vs proj\b|a week\b|PF\b|"
+                           rf"PA\b|FPPG\b|FPTS\b|PAR\b|exp\.|since the close|title-odds points?|Fantasy points|"
+                           rf"Bench points|Points lost|a season\b|per (?:game|start|week)\b)")
+_WHOLE_AFTER = re.compile(rf"(?:\bproj|\bTotal|\bby|\bavg|\bTied|\bleague|\bPoints for|\bPoints lost|\bscored|"
+                          rf"\bworth|\bSpread [A-Z][a-z]+) {_S}(?:{_N}){_E}(?!\s?(?:games?|starts?|teams?|players?|of\b|"
+                          rf"days?|weeks?|seasons?|picks?|adds?|-\d|[–-]\d|Q\b))")
+_WHOLE_SIGNED = re.compile(rf"{_W}[+−](?:{_N}){_E}(?!\s?(?:starts?\b|games?\b|adds?\b|days?\b|pickups?\b|/|"
+                           rf"B\b|Short\b|more\b|others?\b|for you\b|[MTWFS] \d))")
+# what stays whole on purpose (the handoff's s.1): a definition's thresholds, the box score's own counts
+# ("59 pts vs 77": NBA points), American odds ("+135 underdog", "at +600", "−178 / +178")
+_WHOLE_OK = re.compile(r"from [+−]?\d+%|[+−]?\d+% means \d+%|over \d+%|0-100%|\d+% (?:above|below)|more than \d+%|"
+                       r"\b\d+ pts vs \d+\b|\b\d+ pts, \d+ reb|(?:(?:Moneyline|ML) )?[+−]\d{3,} / [+−]\d{3,}|(?:at|is) [+−]\d{3,}|"
+                       r"[+−]\d{3,} (?:underdog|favou?rite)|\d+ a week allowed|less than \d+%|(?:top|bottom) \d+%|\d+ points? (?:per dollar|of credit)|[+−]\d+ (?:means|winning)|"
+                       r"(?:Money|Champion) [+−±]\d+|\+\d+ on grey|(?:activation|this move) [+−]\d+|"
+                       r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}\b|\d+ (?:point|points) (?:of|on) (?:grey|the)|\bavg \d+(?=[,.]\d)")
+# a cell under one of these heads is a measured number (case matters: "PTS" is the NBA's, a count)
+_WHOLE_HEADS = {"Pts", "FP", "FPTS", "FPPG", "Proj", "Proj FPPG", "Total", "Total FP", "PF", "PA", "L14", "L7", "L30",
+                "vs proj", "Pts/wk", "Margin", "Score", "Keep %", "Avail", "Bench pts", "Value", "Avg", "Points",
+                "Points for", "Tot FP", "Last 14", "Win %", "Proj pts"}
+
+
+def _whole(x):
+    """DEC1: a measured number printed whole (see the module's docstring)."""
+    t = _WHOLE_OK.sub(" ", x.text)
+    out = [m.group(0) for rx in (_WHOLE_PCT, _WHOLE_BEFORE, _WHOLE_AFTER, _WHOLE_SIGNED) for m in rx.finditer(t)]
+    head = x.tag.split(":", 1)[1] if x.tag.startswith("td:") else ""
+    if head.replace(" ▾", "") in _WHOLE_HEADS and re.fullmatch(rf"{_S}(?:{_N})%?", x.text):
+        out.append(x.text)
+    if x.tag == "text" and x.kind == "text" and re.fullmatch(rf"{_S}(?:{_N})%", x.text):
+        out.append(x.text)                                             # a chart's percent tick
+    return out
+
+
 CHECKS = {
     "percent": _pct,
     "move": lambda x: [m.group(0) for m in _MOVE.finditer(_no_effects(x))],
@@ -294,6 +339,7 @@ CHECKS = {
     "code": _code,
     "weekweek": lambda x: re.findall(r"\bWeek Week\b", x.text),
     "footer": lambda x: [] if x.where == "league [archive]" else _ENGINE.findall(x.text),
+    "whole": _whole,
 }
 
 
@@ -380,11 +426,24 @@ def test_the_audit_bites():
         assert not hit(check, text), (check, text)
     assert not hit("date", "12-14", where="league [standings]", tag="td")                # a record there
     shots = [x.tag for x in lines("<table><tr><th>Min</th><th>FG</th></tr><tr><td>12-14</td><td>10-14</td></tr></table>")]
-    assert shots == ["th", "th", "td", "shots"]                                         # a box score's made-attempted
+    assert shots == ["th", "th", "td:Min", "shots"]                                     # a box score's made-attempted
     assert not hit("date", "10-14", where="v2-bx-t1", tag="shots") and hit("date", "10-14", where="v2-bx-t1", tag="td")
     assert hit("date", "10-19", where="v2-lg-awards", tag="text")                        # a chart's end label
     assert not hit("week", "W1", where="league [standings]", tag="td")                   # a streak
     assert not hit("footer", "Engine abc1234", where="league [archive]")
+    # DEC1: a measured number printed whole fails; a count, record, rank, date, odds, money or a rating passes
+    for text, tag in (("760", "td:Pts"), ("Marcus 64% ▼ 1", ""), ("▲ 157 vs proj", ""), ("proj 1,612", ""),
+                      ("Spread Garrett −182", ""), ("Total 3,330", ""), ("Final: Marcus by 158", ""), ("0%", "text"),
+                      ("Keep chance 90%", ""), ("Marcus +34 a week", ""), ("league avg 857", ""), ("7,412 PF", ""),
+                      ("Garrett 75%", "")):
+        assert hit("whole", text, tag=tag), text
+    for text, tag in (("760.0", "td:Pts"), ("Marcus 64.0% ▼ 1.0", ""), ("▲ 157.3 vs proj", ""), ("proj 1,612.0", ""),
+                      ("Spread Garrett −181.5", ""), ("Total 3,330.0", ""), ("0.0%", "text"), ("23", "td:PTS"),
+                      ("1 game · 23 pts, 10 reb, 5 ast", ""), ("Points, shooting Marcus +6.5 155 pts vs 146", ""),
+                      ("Moneyline −178 / +178", ""), ("he is the +135 underdog", ""), ("3-0 · 2nd · #1 · seed 2", ""),
+                      ("Mon Dec 14 · 8 NBA games", ""), ("+1 start for you +0 starts", ""), ("$180", ""),
+                      ("A+ from +20%, A from +10%", ""), ("93", "td:OVR"), ("Wk 9 · 15 starts · 0 idle", "")):
+        assert not hit("whole", text, tag=tag), text
 
 
 def test_the_reader_leaves_out_the_monogram_and_reads_what_is_shown():

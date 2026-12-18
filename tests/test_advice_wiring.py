@@ -123,7 +123,7 @@ def _published():
 def test_a_published_trade_shows_both_gains_and_who_moves_ahead():
     md = rr.render_markdown(_published(), ["Nick", "Hayden", "Benton", "Garrett"])
     assert "Nick +200" in md and "Hayden +150" in md
-    assert "Nick moves 50 ahead of Hayden" in md
+    assert "Nick moves 50.0 ahead of Hayden" in md          # DEC1: one decimal
     assert "other two managers are unchanged" in md
     assert "commissioner is a party" in md
     assert "On the table since week 3" in md

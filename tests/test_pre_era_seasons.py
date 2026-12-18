@@ -31,7 +31,7 @@ def test_the_real_config_reads_as_league_rules_has_it():
     assert [(x["finish"], x["manager"], x["team"], x["record"], x["pts"]) for x in a["standings"]] == [
         (1, "Nick", "Russell Eastbrook", "15-6", 23092.85), (2, "Benton", "Serge I-Block-Ya", "12-9", 23200.5),
         (3, "Garrett", "The Birdmen", "10-11", 22540.2), (4, "Hayden", "Giant KIllers", "5-16", 20167.6)]
-    assert a["bracket"]["final"]["score"] == "1,296–1,249" and a["bracket"]["final"]["winner"] == "Nick"
+    assert a["bracket"]["final"]["score"] == "1,296.0–1,249.2" and a["bracket"]["final"]["winner"] == "Nick"
     assert a["bracket"]["third_place"]["winner"] == "Garrett"
     b = L.pre_era_season("2016-17")
     assert b["teams"] == {"Hayden": "Hayden's Rad Team", "Nick": "3Js", "Benton": "Serge I-Block-Ya",
@@ -148,9 +148,9 @@ def test_the_real_seasons_reconcile_with_leaguehistory_and_champions_shows_them(
     assert (a["who"], a["team"]) == ("Nick", "Russell Eastbrook")
     assert a["lines"] == [{"k": "Runner-up", "t": "Benton"},
                           {"k": "Playoff champion",
-                           "t": "Nick, over Benton, 1,296–1,249"},
+                           "t": "Nick, over Benton, 1,296.0–1,249.2"},
                           {"k": "Standings and brackets only", "t": "no weekly scores or stats"}]
     assert (b["who"], b["team"]) == ("Hayden", "Hayden's Rad Team")
-    assert b["lines"][1]["t"] == "Benton, over Garrett, 1,500–1,168"
+    assert b["lines"][1]["t"] == "Benton, over Garrett, 1,499.5–1,168.0"
     assert "2015-16" not in rows and "2015-16 was not played" in c["note"]
     assert "records only" not in c["note"].lower()
