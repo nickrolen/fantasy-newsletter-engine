@@ -282,6 +282,7 @@ def texts(card):
     return out
 
 
+@pytest.mark.slow     # 176 combinations: 8-15 s, over the fast tier's 8 s on busy machines (12-18)
 def test_no_card_sends_him_somewhere_else(tmp_path, monkeypatch):
     """Every answer x his tag x an entry or none x a passed-date flag, and every flag kind with its lines refused."""
     cards, n = [], 0
