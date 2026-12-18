@@ -378,9 +378,10 @@ def test_the_bot_never_prints_its_session_in_the_workflow():
             assert s == "YAHOO_BOT_SESSION: ${{ secrets.YAHOO_BOT_SESSION }}", s
 
 
-def test_the_real_config_ships_dry_run():
+def test_the_real_config_ships_on():
+    """Nick 12-17: real moves from the 12-21 window (was dry_run for 12-14)."""
     c = json.loads((ROOT / "config" / "league_config.json").read_text(encoding="utf-8"))
-    assert yb.auto_apply_mode(c) == "dry_run"
+    assert yb.auto_apply_mode(c) == "on"
     assert "_auto_apply" in c["roster_moves"] and c["commissioner"] == "Nick"
 
 
