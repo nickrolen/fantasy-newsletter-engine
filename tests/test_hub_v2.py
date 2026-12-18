@@ -1068,10 +1068,13 @@ def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
     for href in set(re.findall(r'href="#/([^"]*)"', h)):
         assert dyn_route(href) in routes
     gm = v2data.gm_chat_url()                      # 12-02: the GM chat's own address, the one external link
-    ext = h.replace(f'href="{gm}"', "") if gm else h
+    # the GM's own address, bare or with its #ask= question (R2a's "Price it in your GM" links)
+    ext = re.sub(r'href="' + re.escape(gm) + r'(?:#ask=[^"]*)?"', "", h) if gm else h
     from modules.open_flags import NEW_ISSUE_URL   # HF1: the flags' "New issue" link, the other known one
     ext = ext.replace(f'href="{NEW_ISSUE_URL}"', "")
-    assert "http://" not in ext and "https://" not in ext and "lore:" not in h
+    ext = ext.replace('xmlns="http://www.w3.org/2000/svg"', "")      # an inline SVG's namespace, not a link
+    left = sorted({m.group(0)[:90] for m in re.finditer(r'.{0,30}https?://[^"\s<]*', ext)})
+    assert not left and "lore:" not in h, left[:5]
     assert not tap_violations(h)
     for a in [a for a in re.findall(r"<svg\b([^>]*)>", h) if re.search(r'class="lh-(chart|spark)', a)]:
         assert re.search(r'aria-label="[^"]{10,}"', a), a
