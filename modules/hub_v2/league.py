@@ -1918,6 +1918,8 @@ def build(inp: dict) -> tuple:
               "awards": awards(inp), "archive": archive(inp),
               # MV1: League > Money, soft (its own one-line error; the run row names it)
               "money": money_view.build_soft(inp.get("latest"), list(inp["managers"]))}
+    from .bets_view import build_soft as _bets                # BT1: League > Money's bets (D, E, F), soft
+    league["money"]["bets"] = _bets(inp)
     history = {"chips": [list(x) for x in CHIPS], "champions": champions(inp), "alltime": alltime(inp, res),
                "h2h": h2h(inp, res), "records": records(inp, res), "draft": draft(inp), "trades": trades(inp),
                # 4c6: Awards' Past winners ride in the side file with the rest of the history

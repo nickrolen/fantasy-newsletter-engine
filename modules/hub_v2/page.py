@@ -195,6 +195,10 @@ button.v2-from{border:0;background:none;padding:0;font-family:inherit;cursor:poi
 .v2-mc-score{display:block;font-size:var(--type-display-hero-size);line-height:var(--type-display-hero-lh);font-weight:var(--type-display-hero-weight);letter-spacing:var(--type-display-hero-ls);color:var(--team)}
 .v2-mc-vs{align-self:start;padding-top:var(--space-10);font-family:var(--font-sans);font-size:var(--type-body-size);font-weight:800;letter-spacing:var(--type-eyebrow-ls);color:var(--ink-3)}
 .v2-mc-pill{all:unset;position:relative;cursor:pointer;pointer-events:auto;z-index:1;display:inline-block;font-family:var(--font-sans);font-size:var(--type-small-size);line-height:var(--type-small-lh);font-weight:800;white-space:nowrap;border-radius:var(--radius-pill);padding:var(--space-2) var(--space-6);background:var(--surface-sunken);color:var(--ink-3)}
+.v2-bet-tile{position:relative;z-index:1;text-decoration:none;color:inherit;border:var(--hairline) solid var(--accent);background:var(--surface)}
+.v2-bet-tile .v2-bet-go{font-size:var(--type-small-size);font-weight:800;color:var(--accent)}
+.v2-bet-strip{display:block;font-size:var(--type-small-size);font-weight:700;color:var(--up)}
+.v2-bet-line{display:block}
 .v2-mc-pill--up{color:var(--up);background:color-mix(in srgb,var(--up) 10%,var(--surface))}
 .v2-mc-pill--down{color:var(--down);background:color-mix(in srgb,var(--down) 10%,var(--surface))}
 .v2-mc-proj{font-weight:600}
@@ -685,11 +689,20 @@ def _matchup_card(mu: dict, i: int = 0) -> str:
              f'<span class="v2-mc-wlab"><span class="lh-team-text {a["team"]["cls"]}">{clean(a["wlab"])}</span>'
              f'<span class="lh-team-text {b["team"]["cls"]}">{clean(b["wlab"])}</span></span>'
              f'<span class="v2-mc-day">{clean(mu["day"])}</span>')
-    o.append('<span class="lh-tiles3">'
-             f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Spread</span><span class="lh-kpi__value">{clean(mu["spread"])}</span></span>'
-             f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Total</span><span class="lh-kpi__value">{clean(mu["total"])}</span></span>'
-             f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">Moneyline</span><span class="lh-kpi__value">{clean(mu["moneyline"])}</span></span>'
-             '</span>')
+    bt = mu.get("bet")                               # BT1: while bets are on, each tile opens the bet slip in his GM
+    if bt and bt.get("strip"):
+        o.append(f'<span class="v2-bet-strip">{clean(bt["strip"])}</span>')
+    o.append('<span class="lh-tiles3">')
+    for lab, key in (("Spread", "spread"), ("Total", "total"), ("Moneyline", "moneyline")):
+        inner = f'<span class="lh-label">{lab}</span><span class="lh-kpi__value">{clean(mu[key])}</span>'
+        if bt:
+            o.append(f'<a class="lh-kpi lh-kpi--nested v2-bet-tile v2-tap" href="{clean(bt["href"][key])}" '
+                     f'aria-label="Bet the {lab.lower()}: {clean(mu[key])}">{inner}<span class="v2-bet-go">Bet &rsaquo;</span></a>')
+        else:
+            o.append(f'<span class="lh-kpi lh-kpi--nested">{inner}</span>')
+    o.append('</span>')
+    for line in (bt or {}).get("matched") or []:     # BT1: this matchup's matched bets, under the tiles
+        o.append(f'<span class="lh-sub v2-bet-line">{clean(line)}</span>')
     o.append(f'<span class="lh-divider v2-mfoot"><span class="v2-note" data-note="{clean(mu["note_src"])}">'
              f'{clean(mu["note"])}</span><span class="v2-details">Details &rsaquo;</span></span></div>')
     return "".join(o)

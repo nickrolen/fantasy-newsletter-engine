@@ -105,6 +105,10 @@ import { DraftRefused, checkDraftPush, checkRenew, checkClosed, choiceText, draf
 import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHARS, MovesRefused, normMoves,
   whenLabel, dispatchRequest, rateLimited, readMessage, PROPOSE_TRADE, PROPOSE_TRADE_DEF, TradeShapeRefused, normTrade,
   isTrade, timeoutFor } from "./pricing.js";
+import { BET_ID_RE, OPEN as BETS_OPEN, OPEN_STATES as BETS_OPEN_STATES, LIST_DAYS as BETS_LIST_DAYS, GM_DAYS as BET_GM_DAYS,
+  OFF_TEXT as BETS_OFF_TEXT, BetRefused, betsLive, betView, visibleTo, hoursOf, checkProposal, expiryOf as betExpiry, marketOf, lineNow, moved,
+  kindOf, against, otherSide, netOf, clockText, BETS_RULES, marketsText, betsText, PROPOSE_BET, PROPOSE_BET_DEF, slipFromTool }
+  from "./bets.js";                                                            // BT1: bets on the lines
 import { OFFER_ID_RE, OPEN, LIST_DAYS as OFFER_LIST_DAYS, GM_DAYS, AGREED_DAYS, PAYLOAD_TTL_S, TEXT_TTL_DAYS, AGREED_PUBLIC,
   OfferRefused, tradesLive, partiesOf, pairOf, deadlineOf, pastDeadline, expiryOf, offerView, offerStateText, TRADES_RULES,
   offersText, agreedText } from "./offers.js";
@@ -380,9 +384,16 @@ async function handleSnapshot(request, env) {
   }
   const missing = managers(env).filter((m) => !snap.teams[m]);
   if (missing.length) throw new HttpError(400, `the snapshot has no team for ${missing.join(", ")}`);
+  // BT1: the bet markets (the engine's modules/bets.markets_part) go to their own key, never into the prompt: the
+  // Worker prices bets only from them, and the model never quotes a price the Worker owns. None: bets stay closed.
+  let core = text;
+  await env.KV.put("bets_markets", snap.bets && typeof snap.bets === "object" ? JSON.stringify(snap.bets) : "null");
+  if ("bets" in snap) {
+    delete snap.bets;
+    core = JSON.stringify(snap);
+  }
   // GT1: the free agents past the core's top ones (when the snapshot ran over its budget) stay out of the
   // prompt: the free_agents lookup reads them from here
-  let core = text;
   if (Array.isArray(snap.free_agents_more)) {
     await env.KV.put("snapshot_more", JSON.stringify(snap.free_agents_more));
     delete snap.free_agents_more;
@@ -753,8 +764,9 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     // G3c: propose_queue for the commissioner only, beside his journal tool
     // G2: propose_trade for every manager, whatever MOVES_LIVE says (a pricing records nothing)
     // V5: propose_status for every manager, whatever MOVES_LIVE says (his own team's status only)
+    // BT1: propose_bet while bets are live for him (BETS_LIVE): it opens his slip, never sends
     tools: [...toolDefs(managers(env)), STATUS_DEF, PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
-      ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : [])],
+      ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : []), ...(betsLive(env, m) ? [PROPOSE_BET_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
   };
@@ -891,7 +903,7 @@ export function converse(env, ctx, first, onEnd) {
             try {
               if (!movesLive(env, ctx.manager)) throw new ToolError("Not here: moves through the GM aren't live yet. Say: \"Moves through the GM start soon; for now, post it in the group chat as usual.\"");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a move.");
-              if (st.moveProposed || st.proposed || st.journalProposed || st.statusProposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
+              if (st.moveProposed || st.proposed || st.journalProposed || st.statusProposed || st.betProposed) throw new ToolError("One move a proposal, one proposal an answer: its card is already on his screen.");
               const row = await moveProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.moveProposed = true;
               await send("move", { mid: row.id, text: row.text, kind: row.kind });
@@ -912,7 +924,7 @@ export function converse(env, ctx, first, onEnd) {
               const comm = commissioner(env);
               if (!comm || ctx.manager !== comm) throw new ToolError("Not here: only the commissioner queues window moves.");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't queue a move.");
-              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed || st.betProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
               const row = await queueProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.moveProposed = true;
               await send("move", { mid: row.id, text: row.text, kind: row.kind });
@@ -933,7 +945,7 @@ export function converse(env, ctx, first, onEnd) {
               const comm = commissioner(env);
               if (!comm || ctx.manager !== comm) throw new ToolError("Not here: the journal is the commissioner's only.");
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a journal line.");
-              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed || st.betProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
               const row = await journalProposal(env, ctx.manager, u.input, ctx.chatId ?? null);
               st.journalProposed = true;
               await send("journal", { mid: row.id, text: row.text });
@@ -951,7 +963,7 @@ export function converse(env, ctx, first, onEnd) {
             let content, isError = false;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose a status.");
-              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed || st.betProposed) throw new ToolError("One proposal an answer: a card is already on his screen.");
               const row = await statusProposal(env, ctx.manager, u.input, ctx.chatId ?? null, await snapshot());
               st.statusProposed = true;
               const c = checkOf(row);
@@ -965,12 +977,38 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
+          if (u.name === PROPOSE_BET) {             // BT1: the bet slip on his screen, filled in; only his Send proposes
+            let content, isError = false;
+            try {
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't open a bet slip.");
+              if (!betsLive(env, ctx.manager)) throw new ToolError(BETS_OFF_TEXT);
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed || st.betProposed) {
+                throw new ToolError("One proposal an answer: a card is already on his screen.");
+              }
+              let slip;
+              try { slip = slipFromTool(await betMarkets(env), managers(env), ctx.manager, u.input); } catch (e) {
+                if (e instanceof BetRefused) throw new ToolError(e.message);
+                throw e;
+              }
+              st.betProposed = true;
+              await send("betslip", slip);
+              content = `The bet slip is on his screen: ${slip.name}, ${slip.terms}${slip.stake ? `, $${slip.stake}` : ""}, `
+                + `offered to ${slip.to || "anyone"}. Only his tap on Send makes the proposal; he can change the stake, the side `
+                + "or who it's for first. Say in a sentence what you filled in.";
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message : "the bet slip failed to open";
+              if (!(e instanceof ToolError)) console.error("gm-worker bet:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (u.name === PROPOSE || u.name === PROPOSE_TRADE) {   // GP1, G2: a proposal, never a lookup and never a pricing
             let content, isError = false;
             const trade = u.name === PROPOSE_TRADE;
             try {
               if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't propose another.");
-              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
+              if (st.proposed || st.moveProposed || st.journalProposed || st.statusProposed || st.betProposed) throw new ToolError("One proposal an answer: the card is already on his screen.");
               const p = await proposal(env, ctx.manager, u.input, await snapshot(), trade);
               st.proposed = true;
               await send("propose", p);
@@ -1072,7 +1110,8 @@ async function handleChat(request, env, ctx, body, ip) {
   const q = await queueFor(env, m);                            // G3c: likewise
   const dr = await draftsFor(env, m);                          // ID1: likewise
   const journal = [notes, q, dr].filter(Boolean).join("\n\n");
-  const offers = await offersFor(env, m);                      // T2: his offers (live), the league's agreed trades
+  // T2: his offers (live), the league's agreed trades; BT1: his bets, the markets and the hours (while live for him)
+  const offers = [await offersFor(env, m), await betsFor(env, m)].filter(Boolean).join("\n\n");
   const messages = [...turns, { role: "user", content: message }];
   const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal, offers }));
   if (!up.ok || !up.body) {
@@ -2199,6 +2238,281 @@ async function offerSettled(env, jid, state, resultText) {
   }
 }
 
+// ---------------------------------------------------------------- bets (BT1)
+
+function betIdOf(v) {
+  if (typeof v !== "string" || !BET_ID_RE.test(v)) throw new HttpError(400, "bad bet id");
+  return v;
+}
+function needBets(env, m) {
+  if (!betsLive(env, m)) throw new HttpError(403, BETS_OFF_TEXT);
+}
+function betRefused(e, status = 409) {
+  if (e instanceof BetRefused) return new HttpError(status, e.message);
+  return e;
+}
+// The snapshot's markets (the engine's modules/bets.markets_part), kept at /snapshot under their own key: never in a prompt.
+async function betMarkets(env) {
+  try { return JSON.parse((await env.KV.get("bets_markets")) || "null"); } catch { return null; }
+}
+async function betSweep(env) {
+  const now = nowSec();
+  await env.DB.prepare(`UPDATE bets SET state = 'expired', finished = ? WHERE state IN ${BETS_OPEN} AND expires <= ?`)
+    .bind(now, now).run();
+}
+// The rows he may see (src/bets visibleTo, in SQL first): his own, to him, taken by him, every matched or settled bet,
+// and every open proposal to anyone. Newest first.
+const BET_SEEN = `(proposer = ?1 OR receiver = ?1 OR accepter = ?1 OR state IN ('matched', 'settled') `
+  + `OR (receiver IS NULL AND state IN ${BETS_OPEN}))`;
+async function betRows(env, m, days) {
+  const rows = (await env.DB.prepare(`SELECT * FROM bets WHERE ${BET_SEEN} AND (state IN ${BETS_OPEN} OR state = 'matched' `
+    + "OR created > ?2 OR finished > ?2) ORDER BY created DESC, rowid DESC LIMIT 80").bind(m, nowSec() - days * 86400).all()).results || [];
+  return rows.filter((r) => visibleTo(r, m));
+}
+async function betOf(env, m, id) {
+  const r = await env.DB.prepare(`SELECT * FROM bets WHERE id = ?2 AND ${BET_SEEN}`).bind(m, id).first();
+  if (!r || !visibleTo(r, m)) throw new HttpError(404, "no such bet");
+  return r;
+}
+const viewOf = (env, r, m, bm) => betView(r, m, bm, Date.now(), { commissioner: commissioner(env) });
+
+// His GM's block (not cached): the rules, today's markets and hours, his bets. "" while bets aren't on for him.
+export async function betsFor(env, m) {
+  if (!betsLive(env, m)) return "";
+  await betSweep(env);
+  const bm = await betMarkets(env);
+  const h = hoursOf(bm);
+  const rows = (await betRows(env, m, BET_GM_DAYS)).filter((r) => r.proposer === m || r.receiver === m || r.accepter === m
+    || (r.receiver === null && BETS_OPEN_STATES.includes(r.state)));
+  const hours = h.open ? `Bets are open now${h.until ? ` until today's first tip (${clockText(h.until)} Pacific)` : ""}.` : h.why;
+  return [BETS_RULES, hours, marketsText(bm), betsText(rows.slice(0, 20), m)].join("\n\n");
+}
+
+async function handleBetStatus(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  if (!betsLive(env, m)) return { live: false, text: BETS_OFF_TEXT, bets: [] };
+  await betSweep(env);
+  const bm = await betMarkets(env);
+  return { live: true, hours: hoursOf(bm), markets: bm, managers: managers(env), commissioner: commissioner(env) === m,
+    bets: (await betRows(env, m, BETS_LIST_DAYS)).map((r) => viewOf(env, r, m, bm)) };
+}
+
+function needOpenHours(bm) {
+  const h = hoursOf(bm);
+  if (!h.open) throw new HttpError(409, h.why);
+}
+
+// His tap on Send (the slip): every price from the snapshot's markets; the proposer is the session's.
+async function handleBetPropose(env, body, ip, parent = null) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const bm = await betMarkets(env);
+  needOpenHours(bm);
+  let p, exp;
+  try {
+    p = checkProposal(bm, managers(env), m, { market: body.market, side: body.side, stake: body.stake, to: body.to,
+      custom_odds: body.custom_odds, text: body.text });
+    exp = betExpiry(bm, p.kind, marketOf(bm, p.mkey));
+  } catch (e) { throw betRefused(e); }
+  if (p.receiver && !betsLive(env, p.receiver)) throw new HttpError(403, `${p.receiver}'s GM doesn't take bets yet`);
+  const id = newChatId();
+  const now = nowSec();
+  await env.DB.prepare("INSERT INTO bets (id, mkey, market, side, line, odds, custom_odds, priced_run, stake_cents, proposer, "
+    + "receiver, state, parent, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)")
+    .bind(id, p.mkey, JSON.stringify(p.market), p.side, p.line, p.odds, p.custom, p.custom ? null : (bm.run || null),
+      p.stake_cents, m, p.receiver, parent, now, exp).run();
+  const r = await env.DB.prepare("SELECT * FROM bets WHERE id = ?").bind(id).first();
+  return { bet: viewOf(env, r, m, bm) };
+}
+
+// Accept: the accepter takes the other side. The line moved since it was sent: the proposer confirms first.
+async function handleBetAccept(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (r.state !== "open") throw new HttpError(409, r.state === "confirming" ? "someone else accepted it first" : "it isn't open any more");
+  if (r.proposer === m) throw new HttpError(409, "you can't take your own bet");
+  if (r.receiver !== null && r.receiver !== m) throw new HttpError(404, "no such bet");
+  const mk = JSON.parse(r.market);
+  const kind = kindOf(mk);
+  if (kind !== "custom" && against(m, mk, otherSide(kind, r.side))) throw new HttpError(409, "You can't bet against your own team.");
+  const bm = await betMarkets(env);
+  needOpenHours(bm);
+  const now = nowSec();
+  const ln = lineNow(bm, r);
+  if (!ln) throw new HttpError(409, "that market is closed now");
+  if (moved(r, ln)) {
+    const u = await env.DB.prepare("UPDATE bets SET state = 'confirming', accepter = ?, new_line = ?, new_odds = ?, new_run = ?, "
+      + "reason = NULL WHERE id = ? AND state = 'open' RETURNING *").bind(m, ln.line, ln.odds, ln.run, id).first();
+    if (!u) throw new HttpError(409, "someone else accepted it first");
+    return { bet: viewOf(env, u, m, bm) };
+  }
+  const u = await env.DB.prepare("UPDATE bets SET state = 'matched', accepter = ?, matched_at = ?, finished = ?, reason = NULL "
+    + "WHERE id = ? AND state = 'open' RETURNING *").bind(m, new Date(now * 1000).toISOString(), now, id).first();
+  if (!u) throw new HttpError(409, "someone else accepted it first");
+  return { bet: viewOf(env, u, m, bm) };
+}
+
+// The proposer confirms at the new number (the line moved before it was accepted). Moved again: he sees the newer one.
+async function handleBetConfirm(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (r.proposer !== m) throw new HttpError(404, "no such bet");
+  if (r.state !== "confirming") throw new HttpError(409, "there's nothing to confirm");
+  const bm = await betMarkets(env);
+  needOpenHours(bm);
+  const ln = lineNow(bm, { ...r, line: r.new_line, odds: r.new_odds, custom_odds: 0 });
+  if (!ln) throw new HttpError(409, "that market is closed now");
+  const now = nowSec();
+  if (moved({ line: r.new_line, odds: r.new_odds }, ln)) {
+    const u = await env.DB.prepare("UPDATE bets SET new_line = ?, new_odds = ?, new_run = ?, reason = ? WHERE id = ? "
+      + "AND state = 'confirming' RETURNING *").bind(ln.line, ln.odds, ln.run, "The line moved again: confirm at this number.", id).first();
+    return { bet: viewOf(env, u || r, m, bm) };
+  }
+  const u = await env.DB.prepare("UPDATE bets SET state = 'matched', line = new_line, odds = new_odds, priced_run = new_run, "
+    + "matched_at = ?, finished = ?, reason = NULL WHERE id = ? AND state = 'confirming' RETURNING *")
+    .bind(new Date(now * 1000).toISOString(), now, id).first();
+  if (!u) throw new HttpError(409, "it isn't waiting for you any more");
+  return { bet: viewOf(env, u, m, bm) };
+}
+
+// Counter: a new proposal back to the proposer, on the other side, linked. A proposal to him closes "countered"; one to
+// anyone stays open to the other two.
+async function handleBetCounter(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (r.state !== "open" || r.proposer === m || (r.receiver !== null && r.receiver !== m)) throw new HttpError(409, "you can't counter that one");
+  const mk = JSON.parse(r.market);
+  const kind = kindOf(mk);
+  if (kind === "custom") throw new HttpError(409, "a custom bet isn't countered: decline it and write your own");
+  if (against(m, mk, otherSide(kind, r.side))) throw new HttpError(409, "You can't bet against your own team.");
+  const res = await handleBetPropose(env, { ...body, market: r.mkey, side: otherSide(kind, r.side), to: r.proposer, text: undefined,
+    custom_odds: body.custom_odds }, ip, r.id);
+  if (r.receiver === m) {
+    await env.DB.prepare("UPDATE bets SET state = 'countered', countered_by = ?, finished = ? WHERE id = ? AND state = 'open'")
+      .bind(res.bet.id, nowSec(), id).run();
+  }
+  return res;
+}
+
+async function handleBetDecline(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (r.state !== "open" || r.proposer === m || (r.receiver !== null && r.receiver !== m)) throw new HttpError(409, "you can't decline that one");
+  const now = nowSec();
+  if (r.receiver === m) {
+    await env.DB.prepare("UPDATE bets SET state = 'declined', finished = ? WHERE id = ? AND state = 'open'").bind(now, id).run();
+  } else {
+    let d = [];
+    try { d = JSON.parse(r.declined_by || "[]"); } catch { d = []; }
+    if (!d.includes(m)) d.push(m);
+    const others = managers(env).filter((x) => x !== r.proposer);
+    const all = others.every((x) => d.includes(x));
+    await env.DB.prepare(`UPDATE bets SET declined_by = ?${all ? ", state = 'declined', finished = ?" : ""} WHERE id = ? AND state = 'open'`)
+      .bind(...(all ? [JSON.stringify(d), now, id] : [JSON.stringify(d), id])).run();
+  }
+  const bm = await betMarkets(env);
+  return { bet: viewOf(env, await env.DB.prepare("SELECT * FROM bets WHERE id = ?").bind(id).first(), m, bm) };
+}
+
+async function handleBetWithdraw(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  await betSweep(env);
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (r.proposer !== m) throw new HttpError(404, "no such bet");
+  const u = await env.DB.prepare(`UPDATE bets SET state = 'withdrawn', finished = ? WHERE id = ? AND state IN ${BETS_OPEN} RETURNING *`)
+    .bind(nowSec(), id).first();
+  if (!u) throw new HttpError(409, "a matched bet is final");
+  return { bet: viewOf(env, u, m, await betMarkets(env)) };
+}
+
+// The commissioner marks a custom bet (one tap: Proposer won / Accepter won / Void). Nobody else; no other kind.
+async function handleBetMark(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  needBets(env, m);
+  if (commissioner(env) !== m) throw new HttpError(403, "only the commissioner marks a custom bet");
+  const id = betIdOf(body.bet);
+  const r = await betOf(env, m, id);
+  if (kindOf(JSON.parse(r.market)) !== "custom") throw new HttpError(409, "the engine settles that one");
+  if (r.state !== "matched" && r.state !== "settled") throw new HttpError(409, "only a matched bet is marked");
+  const result = String(body.result || "");
+  let net;
+  try { net = netOf(r.stake_cents, r.odds, result); } catch (e) { throw betRefused(e, 400); }
+  const at = new Date().toISOString();
+  const resettle = r.state === "settled" && r.result !== result;
+  const u = await env.DB.prepare("UPDATE bets SET state = 'settled', result = ?, net_cents = ?, why = ?, settled_at = COALESCE(settled_at, ?), "
+    + `prev_result = ${resettle ? "result" : "prev_result"}, resettled_at = ${resettle ? "?" : "resettled_at"} WHERE id = ? RETURNING *`)
+    .bind(result, net, "Marked by the commissioner.", at, ...(resettle ? [at] : []), id).first();
+  return { bet: viewOf(env, u, m, await betMarkets(env)) };
+}
+
+// The engine (the upload token): every league-visible bet (matched, settled, and the open proposals to anyone). A
+// proposal to one manager never leaves the Worker here.
+async function handleBetsLedger(request, env) {
+  await uploadAuth(request, env);
+  await betSweep(env);
+  const rows = (await env.DB.prepare(`SELECT * FROM bets WHERE state IN ('matched', 'settled') OR (receiver IS NULL AND state IN ${BETS_OPEN}) `
+    + "ORDER BY created").all()).results || [];
+  const bets = rows.map((r) => ({ id: r.id, mkey: r.mkey, market: JSON.parse(r.market), side: r.side, line: r.line, odds: r.odds,
+    custom_odds: !!r.custom_odds, priced_run: r.priced_run, stake_cents: r.stake_cents, proposer: r.proposer,
+    receiver: r.receiver, accepter: r.accepter, state: r.state, created: r.created, matched_at: r.matched_at,
+    result: r.result, net_cents: r.net_cents, why: r.why, settled_at: r.settled_at, prev_result: r.prev_result,
+    resettled_at: r.resettled_at }));
+  return { bets, open_public: rows.filter((r) => r.state === "open").length };
+}
+
+// The engine's results (scripts/bets.py settle --push). Each is checked against this Worker's own arithmetic (netOf):
+// a disagreement refuses the whole batch, naming the bet. A changed result is a re-settle (a stat correction): the
+// result before and the time are kept. A custom bet is the commissioner's: the engine may only void it.
+async function handleBetsSettle(request, env) {
+  await uploadAuth(request, env);
+  const b = await readJson(request, LIMITS.bodyBytes);
+  const list = Array.isArray(b.results) ? b.results : null;
+  if (!list || list.length > 1000) throw new HttpError(400, "results is a list of at most 1000");
+  const stmts = [];
+  const at = new Date().toISOString();
+  let changed = 0;
+  for (const x of list) {
+    const id = betIdOf(x?.id);
+    const r = await env.DB.prepare("SELECT * FROM bets WHERE id = ?").bind(id).first();
+    if (!r) throw new HttpError(404, `no bet ${id}`);
+    if (r.state !== "matched" && r.state !== "settled") throw new HttpError(409, `bet ${id} isn't matched`);
+    let net;
+    try { net = netOf(r.stake_cents, r.odds, String(x.result)); } catch (e) { throw betRefused(e, 400); }
+    if (net !== x.net_proposer_cents) throw new HttpError(400, `bet ${id}: the engine says ${x.net_proposer_cents} cents, the Worker ${net}`);
+    if (kindOf(JSON.parse(r.market)) === "custom" && x.result !== "void") throw new HttpError(409, `bet ${id} is a custom bet: the commissioner marks it`);
+    const why = String(x.why || "").slice(0, 300);
+    if (r.state === "settled" && r.result === x.result) {
+      if (why && why !== r.why) stmts.push(env.DB.prepare("UPDATE bets SET why = ? WHERE id = ?").bind(why, id));
+      continue;
+    }
+    changed++;
+    if (r.state === "settled") {
+      stmts.push(env.DB.prepare("UPDATE bets SET prev_result = result, resettled_at = ?, result = ?, net_cents = ?, why = ? WHERE id = ?")
+        .bind(at, x.result, net, why, id));
+    } else {
+      stmts.push(env.DB.prepare("UPDATE bets SET state = 'settled', result = ?, net_cents = ?, why = ?, settled_at = ? WHERE id = ? "
+        + "AND state = 'matched'").bind(x.result, net, why, at, id));
+    }
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  return { changed };
+}
+
 // ---------------------------------------------------------------- the router
 
 export default {
@@ -2229,6 +2543,10 @@ export default {
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleInjuryDraftStates(request, env));
       }
+      if (request.method === "GET" && url.pathname === "/bets_ledger") {          // BT1: the engine
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleBetsLedger(request, env));
+      }
       if (request.method === "GET" && url.pathname === "/move_receipts") {        // GM4: the runner
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, await handleMoveReceipts(request, env));
@@ -2241,6 +2559,10 @@ export default {
       if (url.pathname === "/move_checked" || url.pathname === "/move_applied") {   // GM4: the runner
         if (origin) throw new HttpError(403, "not from a browser");
         return json(200, url.pathname === "/move_checked" ? await handleMoveChecked(request, env) : await handleMoveApplied(request, env));
+      }
+      if (url.pathname === "/bets_settle") {                                       // BT1: the engine
+        if (origin) throw new HttpError(403, "not from a browser");
+        return json(200, await handleBetsSettle(request, env));
       }
       if (url.pathname === "/snapshot") {
         if (origin) throw new HttpError(403, "not from a browser");
@@ -2285,6 +2607,14 @@ export default {
         case "/offer_accept": return json(200, await handleOfferAccept(env, body, ip));
         case "/offer_reprice": return json(200, await handleOfferReprice(env, body, ip));
         case "/offer_seen": return json(200, await handleOfferSeen(env, body, ip));
+        case "/bet_status": return json(200, await handleBetStatus(env, body, ip));          // BT1
+        case "/bet_propose": return json(200, await handleBetPropose(env, body, ip));
+        case "/bet_accept": return json(200, await handleBetAccept(env, body, ip));
+        case "/bet_confirm": return json(200, await handleBetConfirm(env, body, ip));
+        case "/bet_counter": return json(200, await handleBetCounter(env, body, ip));
+        case "/bet_decline": return json(200, await handleBetDecline(env, body, ip));
+        case "/bet_withdraw": return json(200, await handleBetWithdraw(env, body, ip));
+        case "/bet_mark": return json(200, await handleBetMark(env, body, ip));
         default: throw new HttpError(404, "not found");
       }
     } catch (e) {

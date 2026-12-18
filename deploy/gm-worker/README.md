@@ -359,3 +359,23 @@ an offer on it). **D1: `migrations/0006_offers.sql`, once, before the first depl
 - **V5 decision 13:** a moves pricing card draws the engine's team status line (`gm_price.status_line`, only when set);
   the trade card already had it in its footer.
 - **Tests:** `test/t2.test.js`, `test/t2_page.test.js`.
+
+## BT1: bets on the lines (`claude/HANDOFF_BT1_BETS_2026-12-17.md`)
+
+Record keeping only: nothing is paid through the app, no cut, no money held. Bets net with the season's pots in April
+(the engine's `modules/bets.py`, `settle_up`).
+
+- **The switch:** `BETS_LIVE` in `wrangler.toml`: `"false"` (every bet route answers "Bets aren't on yet"), `"true"`, or a
+  comma list (a test). The hub's Bet links follow `config/league_config.json` `bets.live`: keep the two in step.
+- **Markets:** only the snapshot's `bets` (`modules/bets.markets_part`). `/snapshot` moves it to its own KV key
+  (`bets_markets`), so it is never in the GM's prompt. Moneyline from the engine's win chance (no vig); spread and total
+  at the engine's numbers, even money; League Champion, Playoff Champion and Cup winner yes / no; custom (free text,
+  custom odds, the commissioner marks the result). No markets for today: closed.
+- **Hours:** from the night's snapshot (its `today` is today, Pacific) until today's first tip.
+- **Routes** (the manager's session): `/bet_status`, `/bet_propose`, `/bet_accept`, `/bet_confirm` (the line moved: the
+  proposer confirms at the new number), `/bet_counter`, `/bet_decline`, `/bet_withdraw`, `/bet_mark` (the commissioner,
+  custom bets). The engine's (the upload token): `GET /bets_ledger`, `POST /bets_settle` (each result checked against
+  the Worker's own arithmetic).
+- **The page:** `public/bets.js` (the pure core, also imported by `src/bets.js`: one definition of the cents, the keys,
+  the own-team rule), `public/bets_ui.js` (the slip and the cards; `#bet=<market>` from the hub opens the slip).
+- **D1:** `migrations/0007_bets.sql`, once: `npx wrangler d1 execute gm-chat --remote --file=migrations/0007_bets.sql --yes`.

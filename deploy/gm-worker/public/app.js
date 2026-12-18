@@ -50,6 +50,7 @@ import { statusCardView, statusOutcome } from "./status.js";                   /
 import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly } from "./drafts.js";
 import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offerCardView, sendView, offerCard, offersBusy, offersOpen }
   from "./offers.js";                                                          // T2
+import { initBets } from "./bets_ui.js";                                       // BT1: bets on the lines
 
 const $ = (id) => document.getElementById(id);
 const HISTORY = 100;          // turns shown when the chat opens
@@ -77,6 +78,9 @@ let drafts = [];              // ID1: his drafted injury entries (the Worker's v
 let draftsDrawn = false;      // ID2: the hub's "In your GM" link (#cards) opens the cards on the first draw
 let offers = [];              // T2: his trade offers, sent and received (the Worker's views), newest first
 let offersLive = false;       // T2: TRADES_LIVE is on for him (/offer_status)
+// BT1: his bets (bets_ui.js), while BETS_LIVE is on for him (/bet_status): the slip, the cards, the hub's #bet= link
+const bets = initBets({ $: (id) => $(id), el: (...a) => el(...a), api: (...a) => api(...a), who: () => me,
+  signOut: (t) => signOut(t) });
 let opollT = null;
 const sendEls = new Map();    // T2: job -> [his trade result card, its footer]
 const offerChatEls = new Map();   // T2: offer id -> [the "offer" card in this chat, its box]
@@ -385,6 +389,8 @@ async function loadChat(id, onOpen = false, noPoll = false) {
   if (!noPoll) poll();          // GP1: running pricings, and any that came back while he was away
   mpoll();                      // GM4: his moves' checks and Confirm cards
   opoll();                      // T2: his trade offers
+  bets.poll();                  // BT1: his bets
+  bets.takeHash();              // BT1: the hub's Bet link opens the slip (never sends)
 }
 
 // A new, empty chat: the hello and the starter questions. The Worker keeps it from its first answer on.
@@ -401,6 +407,8 @@ async function startNew(focus = true) {
   poll();
   mpoll();
   opoll();
+  bets.poll();                  // BT1
+  bets.takeHash();
 }
 
 async function signOut(message = "") {
@@ -409,6 +417,7 @@ async function signOut(message = "") {
   clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
   clearTimeout(mpollT); mpollT = null; mviews.clear();
   clearTimeout(opollT); opollT = null; offers = []; offersLive = false; drawOffers();   // T2
+  bets.clear();                                                                       // BT1
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
     const c = await loadConfig();
     if (c) { cfg = c; buildWho(); }
@@ -497,6 +506,8 @@ async function stream(body, bubble, { onPropose = null, onMove = null, onJournal
           if (onJournal && d && isChatId(d.mid) && typeof d.text === "string") onJournal(d);
         } else if (ev === "teamstatus") {     // V5: his team status for his Save: its card goes under the answer
           if (onStatus && d && isChatId(d.mid) && typeof d.text === "string" && typeof d.status === "string") onStatus(d);
+        } else if (ev === "betslip") {        // BT1: his GM filled in a bet slip: it opens at the top; only his Send proposes
+          if (d && typeof d.market === "string") bets.openSlip(d);
         } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
@@ -1578,6 +1589,7 @@ function onVisible() {
   poll();                       // GP1: a pricing may have come back while he was away
   mpoll();                      // GM4: a move's check may have come back
   opoll();                      // T2: an offer may have come, or been answered
+  bets.poll();                  // BT1: a bet may have come, or been taken
   if (chat.stored && needsFresh(lastAt, now())) startNew(false);
 }
 

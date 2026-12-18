@@ -59,6 +59,10 @@ GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
                  move_ledger's reader): the Worker sends and accepts no trade
                  offer after it (missing: named in "missing", and no offer goes);
   run.id         the run's id, the same one the data pack carries (run_id).
+  bets           BT1: the bet markets (modules/bets.markets_part): this week's lines per matchup,
+                 the season markets, today's first tip and the cap. The Worker moves it to its own
+                 KV key at /snapshot (never in the GM's prompt) and prices bets only from it;
+                 missing: named in "missing", and bets stay closed.
   trade_ideas    V3: every team's trade ideas (output/trade_ideas.json, the nightly's own step;
                  trade_ideas.current drops an idea whose players moved), each with G2's priced card
                  as text and its one-line why for each side (trade_ideas_part).
@@ -402,7 +406,8 @@ def build(ctx, hub_state=None) -> dict:
              "slots": lambda: _slots(list(ctx.managers)),                             # GT1: into league
              "team_status": lambda: team_status_part(base, list(ctx.managers)),        # V5: public, all four
              "trade_deadline": lambda: _trade_deadline(),                             # T2: into league
-             "trade_ideas": lambda: trade_ideas_part(ctx)}                            # V3: public, every team's
+             "trade_ideas": lambda: trade_ideas_part(ctx),                            # V3: public, every team's
+             "bets": lambda: _bets_part(ctx)}                                         # BT1: the Worker's markets
     for k, fn in parts.items():
         try:
             snap[k] = fn()
@@ -427,6 +432,14 @@ def build(ctx, hub_state=None) -> dict:
     snap["chars"] = size
     snap["core_chars"] = core
     return snap
+
+
+def _bets_part(ctx) -> dict:
+    """BT1: the markets the GM Worker prices bets from (bets.markets_part: this week's lines, the
+    season markets, today's first tip, the cap). The Worker takes it out of the snapshot before the
+    GM's prompt is built (its own KV key), so the model never quotes a price the Worker owns."""
+    from . import bets
+    return bets.markets_part(ctx)
 
 
 def trade_ideas_part(ctx) -> dict:

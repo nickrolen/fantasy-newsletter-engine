@@ -624,6 +624,24 @@ jobs:
               --body-file "$RUNNER_TEMP/bot_body.md"
           fi
 
+      # BT1 (claude/HANDOFF_BT1_BETS_2026-12-17.md): settle the bets BEFORE the run, so the hub it builds reads
+      #    the night's ledger. The Worker's matched bets -> decided on RECORDS.json's finals (every matched bet
+      #    again each night: a stat correction re-settles) -> posted back -> output/bets_ledger.json (state,
+      #    committed with the run's state). Soft: it never fails the night; with the two secrets unset it says
+      #    so and skips. Bets off (BETS_LIVE false) still writes an empty ledger once: harmless.
+      - name: Settle the bets (BT1)
+        id: bets-settle
+        if: inputs.mode == 'nightly'
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: engine
+        env:
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+        run: |
+          python scripts/bets.py settle --push 2>&1 | tee "$RUNNER_TEMP/bets-settle.log"
+          exit "${PIPESTATUS[0]}"
+
       - name: Run
         id: run
         working-directory: engine

@@ -769,6 +769,12 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     fb = (((v2.get("home") or {}).get("nightly") or {}).get("last") or {}).get("fallback")
     if fb:                                                  # LN1: the card fell back to the tracked players
         out.append(f"Last night's top games: tracked players only ({fb})")
+    e = (v2.get("bets") or {}).get("error")                 # BT1: the matchup cards' Bet links
+    if e:
+        out.append(f"Bet links couldn't update: {e}")
+    e = ((league_key("money") or {}).get("bets") or {}).get("error")      # BT1: League > Money's bets
+    if e:
+        out.append(f"League > Money's bets couldn't update: {e}")
     e = (v2.get("fa_value") or {}).get("error")
     if e and e != "no window left this season":
         out.append(f"Value to you couldn't update: {e}")
@@ -1197,6 +1203,11 @@ def timeline(paras: list, history: list, league_day: str = "") -> list:
     return out
 
 
+def _bets_strip(base, now, mus) -> dict:
+    from .bets_view import strip_soft
+    return strip_soft(base, now, mus)
+
+
 def build(base, ctx: dict) -> dict:
     """payload["v2"] from hub_state.build's own locals (ctx). RAISES V2Error."""
     from .. import hub_charts as hc, winprob_history as wh, keepability_v3 as kv3
@@ -1550,6 +1561,8 @@ def build(base, ctx: dict) -> dict:
             "sched_note": ("Games he will play each week: not in an IL slot, not out under a tag or an "
                            "injury entry. Darker = more games (0\u20131, 2, 3, 4+)."),
             "matchups": mus, "issue": issue, "last": last, "line_text": ctx.get("line_text") or "",
+            # BT1: the matchup cards' Bet links (soft: off or failed, the tiles stay plain)
+            "bets": _bets_strip(base, now, mus),
             # 5e: the Win % series' raw points for Home's swings; home_soft pops it (never stored)
             "_swing": {"this": swing_this, "last": (last or {}).pop("_raw", None) if last else None}}
 

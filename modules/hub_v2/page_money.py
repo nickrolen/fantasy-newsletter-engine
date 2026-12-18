@@ -26,6 +26,17 @@ from .text import clean
 TAP_CLASSES = ("v2-mny-sum",)
 
 MONEY_CSS = """
+.v2-bet-rows{display:flex;flex-direction:column}
+.v2-bet-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-10);min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
+.v2-bet-row:first-child{border-top:0}
+.v2-bet-row>span:first-child{flex:1 1 auto;min-width:0}
+.v2-bet-row b{font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.v2-bet-up{color:var(--up)}.v2-bet-down{color:var(--down)}
+.v2-bet-chip{flex:none;font-size:var(--type-small-size);font-weight:800;padding:var(--space-2) var(--space-8);border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--ink-2);white-space:nowrap}
+.v2-bet-go{flex:none;font-weight:800;color:var(--accent);text-decoration:none;white-space:nowrap}
+.v2-bet-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8)}
+.v2-bet-pay{display:flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
+.v2-bet-off{margin:0;font-size:var(--type-body-size);color:var(--ink-2)}
 .v2-mny{display:flex;flex-direction:column;gap:var(--space-20)}
 .v2-mny-prize{margin-top:var(--space-6)}
 .v2-mny-head{display:flex;align-items:center;justify-content:space-between;gap:var(--space-10)}
@@ -149,6 +160,8 @@ def money_html(mv: dict, mgr) -> str:
     if mv["cards"]:
         o.append(_cards_head(mv))
     o += [_card(c, mgr) for c in mv["cards"]]
+    if mv.get("bets") is not None:                   # BT1: League > Money's bets (D, E, F)
+        o.append(bets_html(mv["bets"], mgr))
     o.append("</div>")
     return "".join(o)
 
@@ -162,3 +175,95 @@ def money_pane(lg: dict, mode: str) -> str:
     msg = "Loading the money&hellip;" if have else "The Money view is not in this build."
     attr = f" data-part='{clean(json.dumps(ref, separators=(',', ':')))}'" if (mode == "publish" and ref) else ""
     return f'<div class="v2-lg-hist" data-lhpart-of="money"{attr}><p class="v2-lg-load">{msg}</p></div>'
+
+
+# =============================================================================
+# BT1: the bets (claude/HANDOFF_BT1_BETS_2026-12-17.md; the mock's D, E, F), from bets_view's model
+# =============================================================================
+
+def _tip(tid: str, label: str, lines: list) -> str:
+    from .page import INFO
+    return ('<div class="lh-info"><button type="button" aria-expanded="false" aria-controls="' + tid + '" '
+            f'aria-label="{clean(label)}">{INFO}</button><div class="lh-info__pop" id="{tid}" role="note" hidden>'
+            + "".join(f"<div>{clean(x)}</div>" for x in lines) + "</div></div>")
+
+
+def _head(title: str, tid: str, tip: list, meta: str = "") -> str:
+    return (f'<div class="lh-sechead"><h2 class="lh-eyebrow">{clean(title)}</h2>'
+            + (_tip(tid, f"About {title.lower()}", tip) if tip else "")
+            + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
+
+
+def bets_html(bv: dict, mgr) -> str:
+    """D (the season's bets, open and settled, how the lines have done), E (the season markets, while bets are on),
+    F (the season's money: pots + bets, who pays whom; "so far" until the pots are decided). Strings only."""
+    o = [f'<section class="lh-card" data-section="bets">' + _head("Bets this season", "bet-tip", [
+        "Record only: nothing is paid through the app.",
+        "Bets settle with the season's money in April. A matched bet is final.",
+        "No betting against your own team."], bv.get("meta") or "")]
+    if bv.get("error"):
+        o.append(f'<p class="v2-bet-off">The bets couldn\u2019t update: {clean(bv["error"])}</p>')
+    elif bv.get("off"):
+        o.append(f'<p class="v2-bet-off">{clean(bv["off"])}</p>')
+    if bv.get("nets"):
+        o.append('<div class="v2-bet-rows">')
+        for r in bv["nets"]:
+            o.append(f'<div class="v2-bet-row">{mgr(r["team"])}<b class="v2-bet-{clean(r["dir"])}">{clean(r["v"])}</b></div>')
+        o.append("</div>")
+    o.append("</section>")
+    if bv.get("open"):
+        o.append('<section class="lh-card" data-section="bets-open">' + _head("Open", "", []) + '<div class="v2-bet-rows">')
+        o += [f'<div class="v2-bet-row"><span>{clean(r["t"])}</span><span class="v2-bet-chip">{clean(r["chip"])}</span></div>'
+              for r in bv["open"]]
+        o.append("</div></section>")
+    if bv.get("settled"):
+        o.append('<section class="lh-card" data-section="bets-settled">' + _head("Settled", "", [], f'{bv["settled_n"]} this season')
+                 + '<div class="v2-bet-rows">')
+        o += [f'<div class="v2-bet-row"><span>{clean(r["t"])}</span><b class="v2-bet-{clean(r["dir"])}">{clean(r["r"])}</b></div>'
+              for r in bv["settled"]]
+        o.append("</div></section>")
+    rec = bv.get("record")
+    if rec:
+        o.append('<section class="lh-card" data-section="bets-record">' + _head("How the lines have done", "bet-rec-tip", [
+            f"The closing line, this season: {rec['n']} matchups so far.",
+            "Favorites won: how often the line's favorite won the week.",
+            "Favorite covered: how often he also beat the spread.",
+            "A small sample: a few weeks can swing these a lot."])
+            + '<div class="v2-bet-tiles">'
+            f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">Favorites won</span><span class="lh-kpi__value">{clean(rec["fav"])}</span></div>'
+            f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">Favorite covered</span><span class="lh-kpi__value">{clean(rec["cover"])}</span></div>'
+            "</div></section>")
+    for mk in bv.get("season") or []:
+        o.append(f'<section class="lh-card" data-section="bets-season">' + _head(mk["label"], f"bet-s-{clean(mk['id'])}", [
+            "Yes or no on a manager, at odds from the title-odds simulation's chance (no cut).",
+            "Open until the first tip each day."], bv.get("as_of") or "") + '<div class="v2-bet-rows">')
+        o += [f'<div class="v2-bet-row"><span>{mgr(r["team"])}</span><span>{clean(r["t"])}</span>'
+              f'<a class="v2-bet-go v2-tap" href="{clean(r["href"])}">Bet &rsaquo;</a></div>' for r in mk["rows"]]
+        o.append("</div></section>")
+    if bv.get("custom"):
+        o.append('<section class="lh-card" data-section="bets-custom">' + _head("Custom", "bet-c-tip", [
+            "Any bet the engine doesn't price, win totals and the points leader included.",
+            "Write it, set the odds; the other side agrees. The commissioner marks the result."])
+            + f'<div class="v2-bet-row"><span>Write a custom bet</span><a class="v2-bet-go v2-tap" href="{clean(bv["custom"])}">'
+            "Bet &rsaquo;</a></div></section>")
+    st = bv.get("settle")
+    if st:
+        o.append('<section class="lh-card" data-section="bets-settle">' + _head(st["head"] if st["final"] else "Who pays whom so far", "bet-f-tip", [
+            "Each manager's pots (League Champion, regular season weeks 1\u201315; Playoff Champion, the playoffs) "
+            "and his bets, netted to one number.",
+            "Who pays whom: the fewest payments that settle the whole league."] if st["final"] else [
+            "Bets only, this season so far. The pots join once the playoffs are decided."]) + '<div class="v2-bet-rows">')
+        for r in st["rows"]:
+            if st["final"]:                          # a dollar line: it names its pots and its window (money_audit)
+                o.append(f'<div class="v2-bet-row" data-mline><span>{mgr(r["team"])}<span class="lh-sub">Pots (regular season '
+                         f'and playoffs) {clean(r["pots"])} \u00b7 bets {clean(r["bets"])}</span></span>'
+                         f'<b class="v2-bet-{clean(r["dir"])}">{clean(r["net"])}</b></div>')
+            # "so far": the nets are D's own list (above); only who would pay whom shows here
+        o.append("</div>")
+        if st["pays"]:
+            o.append(('<p class="lh-label">Who pays whom</p>' if st["final"] else "") + '<div class="v2-bet-rows">')
+            o += [f'<div class="v2-bet-row"><span class="v2-bet-pay">{mgr(p["tfrom"])}<span>pays</span>{mgr(p["tto"])}</span>'
+                  f'<b>{clean(p["v"])}</b></div>' for p in st["pays"]]
+            o.append("</div>")
+        o.append("</section>")
+    return "".join(o)

@@ -33,6 +33,11 @@ GITHUB_MOVE_WORKFLOW = "entry.yml"
 # until Nick turns it on; "true" for everyone; a comma list for a test (both sides of an offer must be on it):
 # `npx wrangler deploy --var TRADES_LIVE:Nick,Hayden`. Run migrations/0006_offers.sql once before the first deploy.
 TRADES_LIVE = "false"
+# BT1: bets on the lines between managers (record keeping only: nothing is paid through the app). "false" until Nick
+# announces them (every bet route answers "Bets aren't on yet"); "true" for everyone; a comma list for a test:
+# `npx wrangler deploy --var BETS_LIVE:Nick,Garrett`. Keep league_config.json bets.live (the hub's Bet links) in step.
+# Run migrations/0007_bets.sql once before the first deploy.
+BETS_LIVE = "false"
 # GM5: the commissioner. Only his GM reads his journal (POST /journal, from the runs) and offers propose_journal;
 # his Save is applied by entry.yml as a GM4 receipt is. Unset: nobody gets the journal (never a default name).
 COMMISSIONER = "Nick"

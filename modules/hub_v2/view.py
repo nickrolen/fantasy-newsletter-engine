@@ -347,6 +347,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
     # ------------------------------------------------------------------ matchups
     cards = payload["matchups"]["cards"]
     views = {v["id"]: v for v in payload["matchup_views"]}
+    bv2 = v2.get("bets") or {}                       # BT1
     mus = []
     for c, mv in zip(cards, v2["matchups"]):
         a, b = mv["a"], mv["b"]
@@ -371,6 +372,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             "sides": sides, "bar_a": c["bar_a"],
             "bar_aria": f"Win chance: {mv['wlab']['a']}, {mv['wlab']['b']}",
             "spread": c["spread"], "total": c["total"], "moneyline": c["moneyline"],
+            # BT1: the tiles' Bet links and the open-hours strip (v2 bets: None while bets are off)
+            "bet": (dict(bv2["by"][mv["id"]], strip=bv2["text"]) if bv2.get("on") and mv["id"] in (bv2.get("by") or {}) else None),
             "note": mv["note"], "note_src": mv["note_src"], "clock": payload["matchups"]["clock"],
             "day": mv["day"],                                 # MC1: "Day N of M" under the win bar
             "title": f"{c['a']['team']} vs {c['b']['team']}", "sub": sv["sub"],
@@ -1070,8 +1073,16 @@ def money(mv: Optional[dict], teams: dict) -> Optional[dict]:
     if mv is None:
         return None
     fin = mv.get("finish")
-    return dict(mv, cards=[dict(c, team=teams[c["m"]]) for c in mv.get("cards") or []],
-                finish=None if fin is None else dict(fin, rows=[dict(r, team=teams[r["m"]]) for r in fin["rows"]]))
+    out = dict(mv, cards=[dict(c, team=teams[c["m"]]) for c in mv.get("cards") or []],
+               finish=None if fin is None else dict(fin, rows=[dict(r, team=teams[r["m"]]) for r in fin["rows"]]))
+    bv = mv.get("bets")                              # BT1: League > Money's bets, each manager joined to his mark
+    if bv is not None:
+        st = bv.get("settle")
+        out["bets"] = dict(bv, nets=[dict(r, team=teams[r["m"]]) for r in bv.get("nets") or []],
+                           season=[dict(mk, rows=[dict(r, team=teams[r["m"]]) for r in mk["rows"]]) for mk in bv.get("season") or []],
+                           settle=None if not st else dict(st, rows=[dict(r, team=teams[r["m"]]) for r in st["rows"]],
+                                                           pays=[dict(p, tfrom=teams[p["from"]], tto=teams[p["to"]]) for p in st["pays"]]))
+    return out
 
 
 def league_history(payload: dict, teams: dict) -> dict:
