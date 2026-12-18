@@ -25,7 +25,8 @@ nightly still sees the week that ended on Sunday (a Sunday start is reported), a
 the next window (it is no longer listed). Never an issue for an earlier week: those are ruled
 (LEAGUE_RULES "Rulings on the record").
 
-NOT FLAGGED: a step on the window day; the commissioner's own bench move (a starting slot to BN is no IL step: the
+NOT FLAGGED: a step on the window day; an early window move (Nick, 12-18; _early_window_move: the night before a
+window day, seen once the day is over, the player brought up not started that day); the commissioner's own bench move (a starting slot to BN is no IL step: the
 lineup log shows it as a day the player didn't start). A step the schedule can't place in a fantasy week RAISES
 (IlWatchError): never guessed. The nightly turns a raise into one issue of its own (FAILED_TITLE), never a stopped run.
 
@@ -105,6 +106,7 @@ def check(steps, lineups, schedule: dict, today: date) -> list:
         g = groups.setdefault((w, s["day"], s["manager"]), {"up": [], "down": []})
         g["up" if s["to"] == "active" else "down"].append(s["player"])
     watch = watched_weeks(schedule, today)
+    early = early_window_rule()
     # the lineup log: {manager: {day: {player: slot}}}
     log: dict = {}
     for r in lineups:
@@ -142,9 +144,32 @@ def check(steps, lineups, schedule: dict, today: date) -> list:
                 if _slot_kind(slot) == "start":
                     it["starts"].append({"day": x.isoformat(), "slot": str(slot).upper()})
         it["logged_through"] = seen[-1].isoformat() if seen else None
+        if early and _early_window_move(it, weeks, today):
+            continue
         _words(it, today)
         out.append(it)
     return out
+
+
+def early_window_rule() -> bool:
+    """Rule 5's early window (Nick, 12-18; config roster_moves.il_early_window, required): "night_before" or "none"."""
+    from .data_loader import league_rule
+    v = league_rule("roster_moves", "il_early_window")
+    if v not in ("night_before", "none"):
+        raise IlWatchError(f"roster_moves.il_early_window must be \"night_before\" or \"none\", not {v!r}")
+    return v == "night_before"
+
+
+def _early_window_move(it: dict, weeks: dict, today: date) -> bool:
+    """Nick, 12-18: a change on the night before a window day, after that day's last game has started, is an early
+    window move (making his IL slots valid for 12:01 AM). The daily lineups carry no time of day, so it is read from
+    what can be seen: the change is on the day before a week's first day, that day is over (today is later: the
+    nightly, not the afternoon run before the first tip, which still flags it), and the player brought up did not
+    start that day (a change before the last tip that let him score is still a violation)."""
+    d = date.fromisoformat(it["day"])
+    if not any(start == d + timedelta(days=1) for start, _ in weeks.values()) or d >= today:
+        return False
+    return not (it["brought_up"] and any(s["day"] == it["day"] for s in it["starts"]))
 
 
 def _words(it: dict, today: date) -> None:

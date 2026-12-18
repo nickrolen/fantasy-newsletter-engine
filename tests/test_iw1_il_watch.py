@@ -233,6 +233,53 @@ def test_nightly_hands_the_issues_to_the_returns_block():
 
 
 # ---------------------------------------------------------------------------- the real back-test
+def _sunday_swap(sunday_slot="BN"):
+    """Dana's lineups for week 1, Ned Hale brought up (Ike Moss to IL) on Sun 01-13, the night before week 2's window."""
+    days = {d: roster() for d in span("2030-01-07", "2030-01-12")}
+    days["2030-01-13"] = roster(**{"Ned Hale": sunday_slot, "Ike Moss": "IL"})
+    return days
+
+
+def test_early_window_move_the_night_before_a_window_is_not_flagged():
+    """Nick, 12-18: a change on the night before a window, after that day's last game has started, is an early
+    window move. Seen by Monday's nightly, with the player brought up not started Sunday: no issue."""
+    assert run(_sunday_swap(), "2030-01-14") == []
+    days = {d: roster() for d in span("2030-01-07", "2030-01-12")}
+    days["2030-01-13"] = roster(**{"Ike Moss": "IL", "Ned Hale": "IL"})          # sends a player down only
+    lu = rows(days)
+    assert il_watch.check(il_steps(lu), lu, SCHEDULE, D("2030-01-14")) == []
+
+
+def test_early_window_change_that_let_him_score_sunday_is_flagged():
+    out = run(_sunday_swap("UTIL"), "2030-01-14")
+    assert [(i["player"], i["day"], [x["day"] for x in i["starts"]]) for i in out] == [
+        ("Ned Hale", "2030-01-13", ["2030-01-13"])]
+
+
+def test_early_window_change_seen_the_same_day_is_flagged():
+    """The afternoon run, before the first tip, sees Sunday's change on Sunday: that's before the last tip."""
+    days = {d: roster() for d in span("2030-01-07", "2030-01-12")}
+    live = {"fetched_at": "2030-01-13T13:00:00-08:00", "slots": {"Dana": ["Ike Moss"]}}
+    out = run(days, "2030-01-13", live=live, rosters={"Dana": list(roster())})
+    assert [i["title"] for i in out] == ["Mid-week IL change: Dana activated Ned Hale on Sun 01-13 (Ike Moss to IL)"]
+
+
+def test_the_middle_sunday_of_a_fourteen_day_week_is_no_early_window():
+    days = {d: roster() for d in span("2030-01-14", "2030-01-19")}
+    days["2030-01-20"] = roster(**{"Ned Hale": "BN", "Ike Moss": "IL"})        # Mon 01-21 is no window
+    out = run(days, "2030-01-21")
+    assert [i["day"] for i in out] == ["2030-01-20"]
+
+
+def test_early_window_rule_is_read_and_checked(monkeypatch):
+    from modules import data_loader
+    monkeypatch.setattr(data_loader, "league_rule", lambda *k: "none")
+    assert [i["day"] for i in run(_sunday_swap(), "2030-01-14")] == ["2030-01-13"]
+    monkeypatch.setattr(data_loader, "league_rule", lambda *k: "sometimes")
+    with pytest.raises(il_watch.IlWatchError, match="il_early_window"):
+        run(_sunday_swap(), "2030-01-14")
+
+
 REAL = (ROOT / "data" / "LINEUPS.xlsx").is_file() and (ROOT / "config" / "SCHEDULE.json").is_file()
 
 
