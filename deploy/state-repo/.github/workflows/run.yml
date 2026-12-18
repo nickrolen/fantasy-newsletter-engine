@@ -944,7 +944,10 @@ jobs:
       #    entries' issues ride the same flow (IA2); S4: the back-to-back flags
       #    carry their own label, rest-flag (returns_issue.label, LABELS). The
       #    dedupe looks across both labels, so an open flag still labelled
-      #    return-passed is relabelled, never opened a second time
+      #    return-passed is relabelled, never opened a second time. IW1: the
+      #    mid-week IL check's issues carry il-midweek; an open one gets its
+      #    starts line as a comment when it doesn't already hold that text (a
+      #    later night's start), and closes the night after the next window
       - name: Open or close the passed-return issues
         if: always() && steps.run.outputs.returns == 'true'
         env:
@@ -953,13 +956,15 @@ jobs:
         run: |
           s=engine/scripts/returns_issue.py
           args=(--runs-file engine/output/nightly_runs.jsonl --skip "${ROWS:-0}")
-          labels="return-passed rest-flag"
+          labels="return-passed rest-flag il-midweek"
           python3 "$s" labelled "${args[@]}" > "$RUNNER_TEMP/returns.tsv"
           cut -f2- "$RUNNER_TEMP/returns.tsv" > "$RUNNER_TEMP/returns.txt"
           gh label create return-passed --repo "$GITHUB_REPOSITORY" --color 5319E7 \
             --description "An injury entry's return date passed and he is still out: push or remove" --force
           gh label create rest-flag --repo "$GITHUB_REPOSITORY" --color 1D76DB \
             --description "A player keeps sitting back-to-back second nights: a rest entry?" --force
+          gh label create il-midweek --repo "$GITHUB_REPOSITORY" --color D93F0B \
+            --description "A mid-week IL change: the player brought up stays on the bench until the next window" --force
           # the flow's open issues under either label: number, labels, title
           for l in $labels; do
             gh issue list --repo "$GITHUB_REPOSITORY" --label "$l" --state open --limit 100 \
@@ -976,6 +981,16 @@ jobs:
                 [ "$o" = "$l" ] && continue
                 case ",$have," in *",$o,"*) gh issue edit "$n" --repo "$GITHUB_REPOSITORY" --remove-label "$o" ;; esac
               done
+              if [ "$l" = il-midweek ]; then
+                c="$(python3 "$s" comment "${args[@]}" --title "$t" </dev/null)"
+                if [ -n "$c" ]; then
+                  said="$(gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json body,comments \
+                    --jq '.body, .comments[].body' </dev/null)"
+                  if ! grep -qF -- "$c" <<<"$said"; then
+                    gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "$c ($RUN_URL)" </dev/null
+                  fi
+                fi
+              fi
               continue
             fi
             python3 "$s" body "${args[@]}" --title "$t" --run-url "$RUN_URL" > "$RUNNER_TEMP/returns_body.md"
@@ -986,11 +1001,36 @@ jobs:
             if ! grep -qxF -- "$t" "$RUNNER_TEMP/returns.txt"; then
               case ",$have," in
                 *",rest-flag,"*) why="Closed: no longer flagged (a rest entry was set or the pattern faded)" ;;
+                *",il-midweek,"*) why="Closed: the next window has passed (or the check runs again)" ;;
                 *) why="Answered: no longer a passed return date" ;;
               esac
               gh issue close "$n" --repo "$GITHUB_REPOSITORY" --comment "$why ($RUN_URL)"
             fi
           done < "$RUNNER_TEMP/returns_open.tsv"
+
+      # IW1: the afternoon run's mid-week IL check (its "il_watch" block): open
+      #    an il-midweek issue whose title isn't open yet. Never closes: the
+      #    nightly's returns step lists the same titles and closes them
+      - name: Open the mid-week IL issues (afternoon)
+        if: always() && steps.run.outputs.il_watch == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROWS: ${{ steps.before.outputs.rows }}
+        run: |
+          s=engine/scripts/returns_issue.py
+          args=(--runs-file engine/output/nightly_runs.jsonl --skip "${ROWS:-0}" --key il_watch)
+          gh label create il-midweek --repo "$GITHUB_REPOSITORY" --color D93F0B \
+            --description "A mid-week IL change: the player brought up stays on the bench until the next window" --force
+          gh issue list --repo "$GITHUB_REPOSITORY" --label il-midweek --state open --limit 100 \
+            --json title --jq '.[].title' > "$RUNNER_TEMP/il_open.txt"
+          python3 "$s" titles "${args[@]}" > "$RUNNER_TEMP/il_titles.txt"
+          while IFS= read -r t; do
+            [ -z "$t" ] && continue
+            if grep -qxF -- "$t" "$RUNNER_TEMP/il_open.txt"; then echo "open already: $t"; continue; fi
+            python3 "$s" body "${args[@]}" --title "$t" --run-url "$RUN_URL" > "$RUNNER_TEMP/il_body.md" </dev/null
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$t" --label il-midweek \
+              --body-file "$RUNNER_TEMP/il_body.md" </dev/null
+          done < "$RUNNER_TEMP/il_titles.txt"
 
       # a refresh never closes the failure issue: it skips the log pull, so a
       # night that failed there is not repaired by it (nor do a poll and the

@@ -309,7 +309,9 @@ STEPS = {
     "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
              "title_odds", "advice", "projlog", "actuals", "hub"),
     # Step 3b: the afternoon tag check, about an hour before the day's first tip
-    "afternoon": ("engine", "banked", "sync", "settings", "schedule", "tags", "nba_report", "changes",
+    # IW1: il_watch right after the sync (it reads the live IL slots the sync just wrote): a mid-week IL change
+    # made today is flagged before the first tip, not the next morning
+    "afternoon": ("engine", "banked", "sync", "il_watch", "settings", "schedule", "tags", "nba_report", "changes",
                   "ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub"),
     "closing": ("engine", "window", "sync", "closing"),
     # G3d: the window's 12:01 AM run (`nightly.py --window`), before the nightly on a window
@@ -601,7 +603,8 @@ class Run:
         remove, recorded in the history and in this run's "returns" block);
         still tagged O/OFS, or not in Yahoo's lists at all (his tag unknown)
         -> an issue for Nick, one per player while it is open
-        (scripts/returns_issue.py dedupes by title)."""
+        (scripts/returns_issue.py dedupes by title). IW1: the mid-week IL
+        check's issues ride the same block ("il_issues", _il_watch)."""
         import overrides as ov
         from . import move_ledger as ml, open_flags
         from .absence import parse_return_date
@@ -660,6 +663,11 @@ class Run:
         rest_issues = self._rest_issues()
         if rest_issues is not None:     # IA2; absent when none, so older rows read the same
             self.ctx["returns"].update(rest_issues)
+        # IW1: a mid-week IL change, and the player brought up started anyway (modules/il_watch, the one
+        # definition): its own issues in the same flow (label il-midweek); absent when none
+        il = self._il_watch()
+        if il["il_issues"] or il.get("il_watch_error"):
+            self.ctx["returns"].update(il)
         # ID2: a flag he kept as is in his GM is marked: no GitHub issue (returns_issue), off the hub's line
         open_flags.mark_kept(self.ctx["returns"], open_flags.acks_of(self.base) or [])
         bits = [f"removed {r['player']} (back {r['return_date'][5:]}, tag {r['tag']})" for r in removed]
@@ -668,9 +676,36 @@ class Run:
                  for i in (rest_issues or {}).get("rest_issues") or []]
         if (rest_issues or {}).get("rest_flags_error"):
             bits.append(f"REST FLAGS FAILED: {rest_issues['rest_flags_error']}")
+        if il.get("il_watch_error"):
+            bits.append(f"MID-WEEK IL CHECK FAILED: {il['il_watch_error']}")
+        else:
+            bits += [f"issue: {i['title']}" for i in il["il_issues"]]
         bits += [f"plays entry dropped: {x['player']} (from {x['plays_from'][5:]}; {x['why']})"
                  for x in expired]
         return "; ".join(bits) or "no passed return dates"
+
+    def step_il_watch(self):
+        """IW1 (the afternoon run): the mid-week IL check on the IL slots this run's sync fetched, so a change made
+        today is flagged before the first tip. Its own block ("il_watch"), never "returns": the returns flow closes
+        what a block no longer lists, and this run checks no return dates. The workflow only opens (never closes)
+        from it; the nightly closes."""
+        il = self._il_watch()
+        self.ctx["il_watch"] = il
+        if il.get("il_watch_error"):
+            return f"MID-WEEK IL CHECK FAILED: {il['il_watch_error']}"
+        return "; ".join(f"issue: {i['title']}" for i in il["il_issues"]) or "no mid-week IL change"
+
+    def _il_watch(self) -> dict:
+        """IW1: modules/il_watch.run over the logs and the live IL slots this run synced (the steps before this one:
+        logs, sync), for yesterday's and today's fantasy weeks. {"il_issues": [...]} (and "il_watch_error" with the
+        one failure issue when the check raised: a flag never stops a run)."""
+        from . import il_watch
+        from .data_loader import load_schedule
+        try:
+            schedule = load_schedule(self.base / "config" / "SCHEDULE.json")
+        except Exception as e:                          # noqa: BLE001 -- a flag never stops a run
+            return {"il_issues": [il_watch.failed_issue(e)], "il_watch_error": f"{type(e).__name__}: {e}"}
+        return il_watch.run(self.base, schedule, self.today)
 
     def _rest_issues(self):
         """IA2: the rest entries' review issues (due, or Yahoo now tags him OFS:
@@ -1773,6 +1808,8 @@ class Run:
             row["trade_block"] = self.ctx["trade_block"]
         if self.ctx.get("returns") is not None:
             row["returns"] = self.ctx["returns"]
+        if self.ctx.get("il_watch") is not None:                 # IW1 (the afternoon run)
+            row["il_watch"] = self.ctx["il_watch"]
         if self.ctx.get("unconfirmed_o") is not None:            # TO1
             row["unconfirmed_o"] = self.ctx["unconfirmed_o"]
         if self.ctx.get("ledger") is not None:
@@ -2116,7 +2153,20 @@ def main(argv=None) -> int:
             print(f"REST: {i['title']}")
         if ret.get("rest_flags_error"):
             print(f"REST FLAGS FAILED (no flag issues tonight): {ret['rest_flags_error']}")
+        if ret.get("il_watch_error"):                   # IW1
+            print(f"MID-WEEK IL CHECK FAILED (one issue says so): {ret['il_watch_error']}")
+        else:
+            for i in ret.get("il_issues") or []:
+                print(f"MID-WEEK IL: {i['title']}" + (f" -- {i['starts_line']}" if i.get("starts_line") else ""))
         _gh_flag("returns")
+    if row.get("il_watch") is not None:                         # IW1 (the afternoon run)
+        iw_ = row["il_watch"]
+        if iw_.get("il_watch_error"):
+            print(f"MID-WEEK IL CHECK FAILED: {iw_['il_watch_error']}")
+        for i in iw_.get("il_issues") or []:
+            print(f"MID-WEEK IL: {i['title']}")
+        if iw_.get("il_issues"):
+            _gh_flag("il_watch")
     rep_ = row.get("nba_report") or {}
     if rep_.get("summary"):
         print(rep_["summary"])

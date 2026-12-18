@@ -34,7 +34,7 @@ BLOCK = {"issues": [{"player": "Coby White", "title": RETURN, "body": "b1"}], "r
 def test_each_kind_gets_its_label():
     assert ri.labelled(BLOCK) == [("return-passed", RETURN), ("rest-flag", FLAG), ("return-passed", REVIEW)]
     assert ri.titles(BLOCK) == [RETURN, FLAG, REVIEW]                        # unchanged
-    assert set(ri.LABELS) == {"return-passed", "rest-flag"}
+    assert set(ri.LABELS) == {"return-passed", "rest-flag", "il-midweek"}          # IW1: the mid-week IL issues
 
 
 def test_the_script_prints_label_and_title_and_the_bodies_are_unchanged(tmp_path):
@@ -64,7 +64,7 @@ def test_the_workflow_step_uses_each_label():
     for lb, (colour, desc) in ri.LABELS.items():
         assert f'gh label create {lb} --repo "$GITHUB_REPOSITORY" --color {colour}' in run
         assert desc in run
-    assert 'labels="return-passed rest-flag"' in run
+    assert 'labels="return-passed rest-flag il-midweek"' in run            # IW1 (_to_delete/iw1/patches)
     assert '--label "$l" --body-file' in run                     # created under its own label
     assert "labelled" in run and "grep -qxF" in run and "open already" in run and "gh issue close" in run
     assert "--label return-passed --body-file" not in run        # no longer every issue's label
@@ -83,10 +83,13 @@ if a[:2] == ["issue", "list"]:
     for n, labels, title in json.load(open(os.environ["GHOPEN"], encoding="utf-8")):
         if lb in labels:
             print(f"{n}\t{','.join(labels)}\t{title}")
+if a[:2] == ["issue", "view"]:                       # IW1: an open issue's body and comments, one per line
+    for line in json.load(open(os.environ["GHSAID"], encoding="utf-8")).get(a[2], []):
+        print(line)
 '''
 
 
-def _run_step(tmp_path, block, open_issues):
+def _run_step(tmp_path, block, open_issues, said=None):
     if os.name == "nt" or not shutil.which("bash"):
         pytest.skip("needs bash (the cloud's shell)")
     bin_ = tmp_path / "bin"
@@ -102,7 +105,8 @@ def _run_step(tmp_path, block, open_issues):
         .replace("engine/output/nightly_runs.jsonl", str(runs))
     env = dict(os.environ, PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}", RUNNER_TEMP=str(tmp_path),
                GITHUB_REPOSITORY="o/r", RUN_URL="URL", ROWS="0", GHLOG=str(tmp_path / "gh.log"),
-               GHOPEN=str(tmp_path / "open.json"))
+               GHOPEN=str(tmp_path / "open.json"), GHSAID=str(tmp_path / "said.json"))
+    (tmp_path / "said.json").write_text(json.dumps(said or {}), encoding="utf-8")
     subprocess.run(["bash", "-e", "-c", script], env=env, check=True, capture_output=True, text=True)
     log = tmp_path / "gh.log"
     calls = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
@@ -114,7 +118,7 @@ def test_a_new_flag_opens_under_rest_flag_and_a_new_return_under_return_passed(t
     made = {c[c.index("--title") + 1]: c[c.index("--label") + 1] for c in acts if c[:2] == ["issue", "create"]}
     assert made == {RETURN: "return-passed", FLAG: "rest-flag", REVIEW: "return-passed"}
     assert all(c[:2] == ["issue", "create"] for c in acts)
-    assert {c[2] for c in calls if c[:2] == ["label", "create"]} == {"return-passed", "rest-flag"}
+    assert {c[2] for c in calls if c[:2] == ["label", "create"]} == {"return-passed", "rest-flag", "il-midweek"}
 
 
 def test_an_open_flag_under_the_old_label_is_relabelled_not_reopened(tmp_path):
@@ -144,3 +148,33 @@ def test_a_return_passed_issue_is_unaffected_by_a_flag(tmp_path):
     acts, _ = _run_step(tmp_path, block, [[40, ["return-passed"], RETURN], [32, ["rest-flag"], FLAG]])
     assert acts == [["issue", "close", "32", "--repo", "o/r", "--comment",
                      "Closed: no longer flagged (a rest entry was set or the pattern faded) (URL)"]]
+
+
+# -- IW1 (12-18): the mid-week IL check's issues, label il-midweek ----------------------------------------------
+
+IL = "Mid-week IL change: Dana activated Ned Hale on Thu 01-31 (Ike Moss to IL)"
+STARTS = "Started anyway: Fri 02-01 (UTIL)."
+IL_BLOCK = {"issues": [], "removed": [], "rest_issues": [],
+            "il_issues": [{"kind": "il-midweek", "player": "Ned Hale", "title": IL, "body": "b4", "starts_line": STARTS}]}
+
+
+def test_a_midweek_il_issue_opens_under_its_own_label(tmp_path):
+    acts, _ = _run_step(tmp_path, IL_BLOCK, [])
+    assert [(c[:2], c[c.index("--label") + 1]) for c in acts] == [(["issue", "create"], "il-midweek")]
+
+
+def test_an_open_midweek_il_issue_gets_a_new_start_as_a_comment_once(tmp_path):
+    first, again = tmp_path / "first", tmp_path / "again"
+    first.mkdir()
+    again.mkdir()
+    acts, _ = _run_step(first, IL_BLOCK, [[50, ["il-midweek"], IL]], said={"50": ["b4", "Not in a starting slot"]})
+    assert acts == [["issue", "view", "50", "--repo", "o/r", "--json", "body,comments", "--jq", ".body, .comments[].body"],
+                    ["issue", "comment", "50", "--repo", "o/r", "--body", f"{STARTS} (URL)"]]
+    acts, _ = _run_step(again, IL_BLOCK, [[50, ["il-midweek"], IL]], said={"50": ["b4", f"{STARTS} (URL)"]})
+    assert [c[:2] for c in acts] == [["issue", "view"]]                       # already said: no second comment
+
+
+def test_a_midweek_il_issue_no_longer_listed_closes(tmp_path):
+    acts, _ = _run_step(tmp_path, {"issues": [], "removed": [], "rest_issues": []}, [[50, ["il-midweek"], IL]])
+    assert acts == [["issue", "close", "50", "--repo", "o/r", "--comment",
+                     "Closed: the next window has passed (or the check runs again) (URL)"]]
