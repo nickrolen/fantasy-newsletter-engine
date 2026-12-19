@@ -599,11 +599,20 @@ def main():
         extras = None
     if extras and extras["rows"]:
         rows_ = extras["rows"]
-        print(f"  {len(rows_)} override row{'s' if len(rows_) != 1 else ''} added outside "
-              f"Yahoo's {extras['pool_limit']}: "
-              + "; ".join(f"{x['player_name']} ("
-                          + ("Yahoo's row, by search" if x["how"] == "search"
-                             else f"BUILT from {x.get('from')}") + ")" for x in rows_))
+        # PL1: an injury or rest entry's player is stamped here too ("for"), and
+        # treated the same below; the report names which is which
+        ovr = [x for x in rows_ if not x.get("for")]
+        ent = [x for x in rows_ if x.get("for")]
+        if ovr:
+            print(f"  {len(ovr)} override row{'s' if len(ovr) != 1 else ''} added outside "
+                  f"Yahoo's {extras['pool_limit']}: "
+                  + "; ".join(f"{x['player_name']} ("
+                              + ("Yahoo's row, by search" if x["how"] == "search"
+                                 else f"BUILT from {x.get('from')}") + ")" for x in ovr))
+        if ent:
+            print(f"  {len(ent)} injury/rest entry row{'s' if len(ent) != 1 else ''} added outside "
+                  f"Yahoo's {extras['pool_limit']}: "
+                  + "; ".join(f"{x['player_name']} ({x['for']}, Yahoo's row, by search)" for x in ent))
         extra_keys = {normalize_player_name(x["player_name"]) for x in rows_}
         absent_x = sorted(x["player_name"] for x in rows_
                           if normalize_player_name(x["player_name"]) not in set(frame["_key"]))

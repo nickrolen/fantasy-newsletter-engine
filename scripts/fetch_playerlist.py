@@ -52,9 +52,9 @@ forever, including across the season reset -- which the old carry-forward
 from last week's spreadsheet did not.
 
 USAGE
-    py scripts/fetch_playerlist.py                 # preview, writes nothing
-    py scripts/fetch_playerlist.py --execute
-    py scripts/fetch_playerlist.py --execute --limit 200
+    python scripts/fetch_playerlist.py                 # preview, writes nothing
+    python scripts/fetch_playerlist.py --execute
+    python scripts/fetch_playerlist.py --execute --limit 200
 
 EXIT CODES
     0 = wrote it (or a clean preview)
@@ -80,7 +80,8 @@ PROJECT_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from modules.data_loader import (  # noqa: E402
-    CURRENT_SEASON, LEAGUE_KEY, MANAGER_TO_TEAM, PlayerIndex, normalize_player_name,
+    CURRENT_SEASON, LEAGUE_KEY, MANAGER_TO_TEAM, PlayerIndex, load_injury_overrides,
+    normalize_player_name,
 )
 from modules import playerlist_freshness  # noqa: E402
 from modules import projection_overrides  # noqa: E402
@@ -237,6 +238,12 @@ def to_number(text):
         return None
 
 
+def fppg_of(gp: float, fp: float) -> float:
+    """Projected FPPG from Yahoo's two numbers. Derived here, never parsed: the
+    manual step had an LLM doing this division, an error class with no upside."""
+    return round(fp / gp, 2) if gp else 0.0
+
+
 def collect(league_id: str, status: str, limit: int, label: str) -> dict:
     """{yahoo_id: row} for one status filter, paging until it runs dry."""
     found, offset, columns = {}, 0, None
@@ -306,21 +313,36 @@ def fetch_search_page(league_id: str, name: str) -> str:
 
 
 def search_row(league_id: str, entry: dict, fetch=None):
-    """(row, note): Yahoo's own row for the override's id, or (None, why).
-    Never raises: a failed search falls through to the built row."""
+    """(row, note): Yahoo's own row for the entry's player, or (None, why).
+    entry["yahoo_id"] set (an override, 5f; an injury or rest entry whose id a
+    snapshot knows, PL1): the row with that id, never a namesake. None (PL1: an
+    entry no snapshot has an id for): the one row whose name resolves to his
+    through PlayerIndex; two rows of that name are taken as neither.
+    Never raises: a failed search falls through to the caller's fallback."""
+    name, want = entry["player_name"], entry.get("yahoo_id")
     try:
-        doc = (fetch or fetch_search_page)(league_id, entry["player_name"])
+        doc = (fetch or fetch_search_page)(league_id, name)
     except Exception as e:
         return None, f"Yahoo search failed ({type(e).__name__}: {e})"
     columns = find_columns(doc)
     if columns is None:
         return None, "Yahoo search page has no recognisable GP / Fan Pts columns"
-    for r in parse_rows(doc, set(MANAGER_TO_TEAM.values()), columns):
-        if r["yahoo_id"] == entry["yahoo_id"]:
-            if to_number(r["proj_gp"]) is None or to_number(r["total_fp"]) is None:
-                return None, "Yahoo search row has unreadable GP/FP"
-            return r, "Yahoo search"
-    return None, f"Yahoo search for {entry['player_name']!r} returned no row with id {entry['yahoo_id']}"
+    rows = parse_rows(doc, set(MANAGER_TO_TEAM.values()), columns)
+    if want:
+        hit = next((r for r in rows if r["yahoo_id"] == want), None)
+        miss = f"Yahoo search for {name!r} returned no row with id {want}"
+    else:
+        same = [r for r in rows if normalize_player_name(r["player_name"]) == normalize_player_name(name)]
+        if len(same) > 1:
+            return None, (f"Yahoo search for {name!r} returned {len(same)} players of that name "
+                          f"(ids {', '.join(r['yahoo_id'] for r in same)}): not taken by name")
+        hit = PlayerIndex({r["player_name"]: r for r in rows}).get(name)
+        miss = f"Yahoo search for {name!r} returned no row of that name"
+    if hit is None:
+        return None, miss
+    if to_number(hit["proj_gp"]) is None or to_number(hit["total_fp"]) is None:
+        return None, "Yahoo search row has unreadable GP/FP"
+    return hit, "Yahoo search"
 
 
 def snapshot_sources(root: Path = None) -> list:
@@ -408,6 +430,122 @@ def override_rows(league_id: str, entries: list, have: dict, search=None, source
         extra.append({"yahoo_id": e["yahoo_id"], "player_name": row["player_name"],
                       "how": "built" if row.get("_built") else "search",
                       **({"from": src, "search": row["_searched"]} if row.get("_built") else {})})
+    return rows, extra, missed
+
+
+# --- INJURY AND REST ENTRIES' ROWS OUTSIDE THE POOL (PL1, 12-19) -------------
+# The pool is Yahoo's top N free agents by rest-of-season projection, and an
+# injured star projects few games: Kawhi Leonard, a free agent from 11-02 and
+# back about New Year's, fell below the cut. Out of the file he was out of
+# everything: Market's Stash, Advice's "+X to IL", the injury checker's
+# tags (fetch_injury_statuses tags PLAYERLIST's free agents) and his entry
+# itself ("match no rostered player and nothing in PLAYERLIST: inert"). So
+# every player with an injury entry or a rest entry in INJURY_OVERRIDES.json
+# is in the file, whatever his rank (Nick, 12-18): Yahoo's own row from the
+# same search 5f uses (search_row), by the id the newest snapshot knows for
+# him, else by his name. Two differences from 5f, both deliberate:
+#   * no BUILT row. An override sets the numbers a built row lacks; an entry
+#     sets none, so a row from a snapshot would be stale numbers presented
+#     as this run's. A player the search can't find is printed and left out,
+#     as before PL1.
+#   * Yahoo's row must pass check_playerlist's own bounds (FPPG_FLOOR,
+#     FPPG_CEILING, GP_CEILING). Yahoo zeroes an injured player's rest of
+#     season (Boozer, Mobley, Banchero): such a row would fail the check and
+#     stop the nightly. It is printed and left out; a projection override
+#     (5f) is how a zeroed player gets in.
+# The rows are stamped with the override rows (projection_overrides.EXTRA_KEY,
+# "for": "injury entry" | "rest entry"), so check_playerlist reports them and
+# leaves them out of its comparisons against last week, as it does 5f's.
+ENTRY_KINDS = (("players", "injury entry"), ("rest", "rest entry"))
+
+
+def entry_players(blob: dict) -> list:
+    """[(name as written, nba_team or None, "injury entry" | "rest entry")]: the
+    injury entries, then the rest entries, one per player (PlayerIndex).
+    rest_no_entry is an answer to a rest flag ("not a pattern"), not an entry."""
+    out, seen = [], PlayerIndex()
+    for key, why in ENTRY_KINDS:
+        for e in blob.get(key) or []:
+            name = str(e["player_name"])
+            if seen.get(name) is not None:
+                continue
+            seen[name] = True
+            out.append((name, e.get("nba_team") or None, why))
+    return out
+
+
+def known_ids(names: list, sources: list) -> dict:
+    """{name: Yahoo id} from the newest PLAYERLIST copy that has him with an id
+    (PlayerIndex), for the names asked; a name no copy has is absent."""
+    out = {}
+    for src in sources:
+        left = [n for n in names if n not in out]
+        if not left:
+            break
+        try:
+            frame = pd.read_excel(src)
+        except Exception:
+            continue
+        if "yahoo_id" not in frame.columns or "player_name" not in frame.columns:
+            continue
+        ids = PlayerIndex({str(n): v for n, v in zip(frame["player_name"], frame["yahoo_id"])
+                           if isinstance(n, str) and pd.notna(v)})
+        for n in left:
+            v = ids.get(n)
+            if v is not None:
+                out[n] = str(int(v))
+    return out
+
+
+def check_bounds() -> tuple:
+    """(FPPG_FLOOR, FPPG_CEILING, GP_CEILING): check_playerlist's own, one
+    definition. Loaded from its file, not as scripts.check_playerlist: scripts/
+    is no package, and an installed package of that name would win the import."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_playerlist_bounds", SCRIPT_DIR / "check_playerlist.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.FPPG_FLOOR, mod.FPPG_CEILING, mod.GP_CEILING
+
+
+def entry_rows(league_id: str, blob: dict, have: dict, search=None, sources=None) -> tuple:
+    """Rows to add for injury and rest entries whose player is not in this fetch.
+    ([row], [extra record for the stamp], [why not, for the log])."""
+    rows, extra, missed = [], [], []
+    names = PlayerIndex({r["player_name"]: r["yahoo_id"] for r in have.values()})
+    todo = [(n, t, why) for n, t, why in entry_players(blob) if names.get(n) is None]
+    if not todo:
+        return rows, extra, missed
+    FPPG_FLOOR, FPPG_CEILING, GP_CEILING = check_bounds()
+    ids = known_ids([n for n, _t, _w in todo], sources if sources is not None else snapshot_sources())
+    for k, (name, team, why) in enumerate(todo):
+        if k:
+            time.sleep(REQUEST_PAUSE)          # a search each: still a polite guest
+        want = ids.get(name)
+        if want is not None and want in have:
+            missed.append(f"{name} ({why}): not added -- Yahoo id {want} is already in this fetch "
+                          f"as {have[want]['player_name']!r}")
+            continue
+        row, how = search_row(league_id, {"player_name": name, "yahoo_id": want}, fetch=search)
+        if row is None:
+            missed.append(f"{name} ({why}): {how}; left out (no row is built for an entry)")
+            continue
+        if row["yahoo_id"] in have or any(x["yahoo_id"] == row["yahoo_id"] for x in rows):
+            continue
+        gp, fp = to_number(row["proj_gp"]), to_number(row["total_fp"])
+        fppg = fppg_of(gp, fp)
+        if not (0 < gp <= GP_CEILING and FPPG_FLOOR <= fppg <= FPPG_CEILING):
+            missed.append(f"{name} ({why}): Yahoo projects {gp:g} GP / {fppg:.2f} FPPG, outside "
+                          f"check_playerlist's bounds (FPPG {FPPG_FLOOR:g}-{FPPG_CEILING:g}, GP 1-{GP_CEILING}), "
+                          "which would stop the nightly; left out. A projection override "
+                          "(config/PROJECTION_OVERRIDES.json) brings him in")
+            continue
+        row = dict(row)
+        if team and row["nba_team"] and team != row["nba_team"]:
+            row["_team_note"] = f"his entry says {team}, Yahoo says {row['nba_team']}"
+        rows.append(row)
+        extra.append({"yahoo_id": row["yahoo_id"], "player_name": row["player_name"],
+                      "how": "search", "for": why})
     return rows, extra, missed
 
 
@@ -749,6 +887,22 @@ def main():
             print(f"    NOT ADDED -- {m}")
     for r in extra_rows:
         merged[r["yahoo_id"]] = r
+
+    # Every injury and rest entry's player reaches the file too (PL1): see
+    # entry_rows(). After the override rows, so a player with both is one row.
+    e_rows, e_info, e_missed = entry_rows(
+        league_id, load_injury_overrides(PROJECT_ROOT / "config" / "INJURY_OVERRIDES.json"), merged)
+    if e_rows or e_missed:
+        print(f"\n  Injury and rest entries outside Yahoo's {args.limit} ({len(e_rows)} added):")
+        for r, x in zip(e_rows, e_info):
+            print(f"    {r['player_name']} (id {r['yahoo_id']}, {x['for']}): Yahoo's row, by search -- "
+                  f"{r['nba_team']}, {r['positions']}, {r['proj_gp']} GP, {r['total_fp']} FP"
+                  + (f"   <-- {r['_team_note']}" if r.get("_team_note") else ""))
+        for m in e_missed:
+            print(f"    NOT ADDED -- {m}")
+    for r in e_rows:
+        merged[r["yahoo_id"]] = r
+    extra_info = extra_info + e_info
     rows = list(merged.values())
 
     cached = {} if args.refresh_ages else load_ages()
@@ -779,9 +933,7 @@ def main():
             if gp is None or fp is None:
                 bad.append(r["player_name"])
                 continue
-            # Derived here, never parsed. The manual step had an LLM doing this
-            # division, which is an error class with no upside.
-            fppg = round(fp / gp, 2) if gp else 0.0
+            fppg = fppg_of(gp, fp)
         age = cached.get(r["yahoo_id"])
         if age is None:
             ageless.append(r["player_name"])
