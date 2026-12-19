@@ -1171,7 +1171,8 @@ def attach_players(payload: dict, obj: Optional[dict]) -> dict:
 
 def timeline(paras: list, history: list, league_day: str = "") -> list:
     """R1: a matchup's Summary as the week's timeline, newest first: the
-    Final paragraph (a finished week), each night's paragraph (the stored
+    Final paragraph (a finished week) or, while the week is live, ONLY the
+    newest night's paragraph (Nick 12-19; before, each night's: the stored
     history, hub_matchups.night_history, with this build's own night on
     top of it: the same night once), then Monday's preview (the newsletter's
     paragraphs, last). Each item {"kind": "final" | "night" | "preview",
@@ -1196,7 +1197,11 @@ def timeline(paras: list, history: list, league_day: str = "") -> list:
         else:                                       # the preview's later paragraphs (head "")
             preview["texts"].append(p["text"])
     out = list(final)
-    for k in sorted(nights, key=lambda k: (not k.startswith("legacy"), k), reverse=True):
+    # Nick 12-19: not every night in order. A live week shows only its newest night's paragraph; a finished
+    # week shows its Final (the published issue's matchup summary replaces it, MS1), never the nights.
+    # Monday's preview stays last either way. The nights are still stored (night_history): only shown less.
+    newest = sorted(nights, key=lambda k: (not k.startswith("legacy"), k), reverse=True)[:1]
+    for k in ([] if final else newest):
         p = nights[k]
         out.append({"kind": "night", "night": p.get("night"), "legacy": not p.get("night"), "text": p["text"],
                     "f": p.get("f"), "line": None})

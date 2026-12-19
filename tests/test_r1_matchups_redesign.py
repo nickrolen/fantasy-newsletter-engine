@@ -377,15 +377,20 @@ def test_the_timeline_is_newest_first_with_its_chips(syn):
                                              "text": "A close one.", "line": "Jordan −20"},
          {"head": "", "text": "More of the preview."}],
         [_para("2026-11-30", "Monday's.", 250.0, 230.0), _para("2026-12-01", "Tuesday's, stored.")], "2026-12-02")
-    assert [x["kind"] for x in tl] == ["night", "night", "preview"]
-    assert [x.get("text") for x in tl[:2]] == ["Tuesday's.", "Monday's."]       # this build's night wins its night
+    # Nick 12-19: only the newest night, then Monday's preview (not every night in order)
+    assert [x["kind"] for x in tl] == ["night", "preview"]
+    assert [x.get("text") for x in tl[:1]] == ["Tuesday's."]       # this build's night wins its night
     v = v2data.timeline_view(tl, "Dana", "Jordan", ("30", "29"))
-    assert [x["eyebrow"] for x in v] == ["Tue Dec 1", "Mon Nov 30", "Monday’s preview"]
+    assert [x["eyebrow"] for x in v] == ["Tue Dec 1", "Monday’s preview"]
     assert [c["t"] for c in v[0]["chips"]] == ["Dana +20.0", "Dana 60.0% ▲ 5.0", "Starts left 30 · 29"]
     assert v[0]["chips"][0]["m"] == "Dana" and v[0]["chips"][1]["dir"] == "up"
-    assert [c["t"] for c in v[1]["chips"]] == ["Dana +20.0", "Dana 60.0% ▲ 5.0"]     # starts left: the newest only
-    assert v[2]["texts"] == ["A close one.", "More of the preview."]
-    assert v[2]["chips"] == [{"t": "Newsletter line: Jordan −20", "m": "", "dir": ""}]
+    assert v[1]["texts"] == ["A close one.", "More of the preview."]
+    assert v[1]["chips"] == [{"t": "Newsletter line: Jordan −20", "m": "", "dir": ""}]
+    # a finished week: its Final and the preview, no nights
+    tf = v2data.timeline([{"head": "Final", "text": "It ended.", "night": "2026-12-06"}, _para("2026-12-05", "Sat.")]
+                         + [{"head": "Monday's preview (newsletter line: Jordan −20)", "text": "Close.", "line": "Jordan −20"}],
+                         [_para("2026-12-04", "Fri.")], "2026-12-07")
+    assert [x["kind"] for x in tf] == ["final", "preview"]
     # on the page: the managers' names in their colours, newest first, the preview last
     p, vm, h = syn
     pg = _screen(h, "matchups/w9-1")
