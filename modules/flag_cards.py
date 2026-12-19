@@ -103,7 +103,7 @@ TITLES = {"return-passed": "Return date passed", "rest-flag": "Rest pattern", "r
           "rest-end": "End his rest pattern?", "rest-keep": "Keep his rest pattern?", "limit-check": "Is his limit lifted?",
           IL: "Mid-week IL change"}
 # IW2: where Nick benches him (Yahoo's commissioner tools; the card's foot line)
-YAHOO_BENCH = "Bench him in Yahoo: Commissioner Tools \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Edit Team Rosters, {manager}'s team"
+YAHOO_BENCH = "Bench him in Yahoo: Commissioner Tools \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Manage Other Teams \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Edit Rosters \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Edit Roster for {manager}'s team"   # Nick 12-19: Yahoo's menu words
 QUESTIONS = ("rest-term", "rest-end", "rest-keep", "limit-check")       # IS1: cards that are no flag of open_flags
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 OPEN_STATES = ("checked", "confirmed")      # the Worker's: waiting, or being saved

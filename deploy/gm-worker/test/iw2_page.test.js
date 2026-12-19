@@ -80,7 +80,7 @@ const summary = () => ({ card: "summary", key: "5555555555a5", head: "Injury fil
   built_at: new Date().toISOString(), valid_until: until3() });
 const ilCard = (key, over = {}) => flagCard(key, { flag_kind: "il-midweek", subject: "il", player: "Ned Hale", owner: "Marcus",
   title: "Mid-week IL change", why: "Marcus took Ned Hale off IL.",
-  note: "Bench him in Yahoo: Commissioner Tools \u203a Edit Team Rosters, Marcus's team, BN each day through Sun 02-03.",
+  note: "Bench him in Yahoo: Commissioner Tools \u203a Manage Other Teams \u203a Edit Rosters \u203a Edit Roster for Marcus's team, BN each day through Sun 02-03.",
   lines: [{ text: "Thu 01-31 \u00b7 week 3 \u00b7 not a window day", hot: false },
     { text: "Ned Hale up from IL \u00b7 Ike Moss to IL", hot: false },
     { text: "Started anyway: Thu 01-31 (UTIL).", hot: true }],
@@ -114,7 +114,7 @@ test("an IL card on the real page and Worker: the line counts it first; Keep it 
   const c = card("Mid-week IL change");
   assert.match(c.textContent, /^Mid-week IL changeNed Hale · MarcusMarcus took Ned Hale off IL\.Thu 01-31 · week 3 · not a window day/);
   assert.ok(c.querySelectorAll("p").some((p) => p.className === "perr" && p.textContent === "Started anyway: Thu 01-31 (UTIL)."));
-  assert.match(c.textContent, /Bench him in Yahoo: Commissioner Tools › Edit Team Rosters/);
+  assert.match(c.textContent, /Bench him in Yahoo: Commissioner Tools › Manage Other Teams › Edit Rosters › Edit Roster for Marcus/);
   assert.deepEqual(c.querySelectorAll("button").map((x) => x.textContent), ["Benched, Marcus told", "Keep it open"]);
   assert.ok(card("Rest pattern"), "an IL card never replaces his rest card (its own subject)");
   ok("the line counts the IL change first, in red; the card shows its lines and its two buttons");

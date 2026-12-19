@@ -13,7 +13,7 @@ import { draftCardView, ilLine, LEFT_OPEN } from "../public/drafts.js";
 const until = () => new Date(Date.now() + 3 * 86400e3).toISOString();
 const il = (over = {}) => ({ key: "0000000000a1", card: "flag", flag_kind: "il-midweek", flag_key: "f000000000a1", subject: "il",
   player: "Ned Hale", scope: "rostered", owner: "Dana", title: "Mid-week IL change", why: "Dana took Ned Hale off IL.",
-  note: "Bench him in Yahoo: Commissioner Tools \u203a Edit Team Rosters, Dana's team, BN each day through Sun 02-03.",
+  note: "Bench him in Yahoo: Commissioner Tools \u203a Manage Other Teams \u203a Edit Rosters \u203a Edit Roster for Dana's team, BN each day through Sun 02-03.",
   news: null, lines: [{ text: "Thu 01-31 \u00b7 week 3 \u00b7 not a window day", hot: false },
     { text: "Ned Hale up from IL \u00b7 Ike Moss to IL", hot: false },
     { text: "Started anyway: Thu 01-31 (UTIL).", hot: true },
