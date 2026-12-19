@@ -693,7 +693,8 @@ class Run:
         self.ctx["il_watch"] = il
         if il.get("il_watch_error"):
             return f"MID-WEEK IL CHECK FAILED: {il['il_watch_error']}"
-        return "; ".join(f"issue: {i['title']}" for i in il["il_issues"]) or "no mid-week IL change"
+        return "; ".join(f"issue: {i['title']}" + (f" ({i['tonight_line']})" if i.get("tonight_line") else "")
+                         for i in il["il_issues"]) or "no mid-week IL change"
 
     def _il_watch(self) -> dict:
         """IW1: modules/il_watch.run over the logs and the live IL slots this run synced (the steps before this one:
@@ -705,7 +706,10 @@ class Run:
             schedule = load_schedule(self.base / "config" / "SCHEDULE.json")
         except Exception as e:                          # noqa: BLE001 -- a flag never stops a run
             return {"il_issues": [il_watch.failed_issue(e)], "il_watch_error": f"{type(e).__name__}: {e}"}
-        return il_watch.run(self.base, schedule, self.today)
+        # IW2: today's starting slots, from this run's own sync (the live rosters it already fetched; never written):
+        # the player brought up in a starting slot today is warned of before tip. None: no "tonight"
+        slots = (self.ctx.get("sync") or {}).get("slots")
+        return il_watch.run(self.base, schedule, self.today, live_slots=slots if slots and any(slots.values()) else None)
 
     def _rest_issues(self):
         """IA2: the rest entries' review issues (due, or Yahoo now tags him OFS:
@@ -1526,7 +1530,10 @@ class Run:
                                   echo=lambda *a: None,
                                   night="build" if self.mode == "nightly" else "reuse",
                                   night_out=night_out, nba_report=self.ctx.get("nba_report"),
-                                  returns=self.ctx.get("returns"),       # HF1: this run's flags
+                                  # HF1: this run's flags; IW2: the afternoon's IL check in place of the last
+                                  # nightly's (open_flags.latest_block)
+                                  returns=self.ctx.get("returns") if self.ctx.get("il_watch") is None else
+                                  open_flags_block(self.base, self.ctx["il_watch"]),
                                   cards_out=cards_out, ratings_out=ratings_out, players_out=players_out,
                                   awards_out=awards_out, fa_value_out=fa_value_out)
         # 5a: config hub.version. Under "v2" the new hub is the hub, so its
@@ -2157,14 +2164,15 @@ def main(argv=None) -> int:
             print(f"MID-WEEK IL CHECK FAILED (one issue says so): {ret['il_watch_error']}")
         else:
             for i in ret.get("il_issues") or []:
-                print(f"MID-WEEK IL: {i['title']}" + (f" -- {i['starts_line']}" if i.get("starts_line") else ""))
+                print(f"MID-WEEK IL: {i['title']}" + (f" -- {i['starts_line']}" if i.get("starts_line") else "")
+                      + (f" -- {i['tonight_line']}" if i.get("tonight_line") else ""))          # IW2
         _gh_flag("returns")
     if row.get("il_watch") is not None:                         # IW1 (the afternoon run)
         iw_ = row["il_watch"]
         if iw_.get("il_watch_error"):
             print(f"MID-WEEK IL CHECK FAILED: {iw_['il_watch_error']}")
         for i in iw_.get("il_issues") or []:
-            print(f"MID-WEEK IL: {i['title']}")
+            print(f"MID-WEEK IL: {i['title']}" + (f" -- {i['tonight_line']}" if i.get("tonight_line") else ""))
         if iw_.get("il_issues"):
             _gh_flag("il_watch")
     rep_ = row.get("nba_report") or {}
@@ -2298,6 +2306,13 @@ def _window_run(a) -> int:
         _ledger_flags(True)
     _gh_out({"checklist": "true" if published else "false"})
     return row["exit"]
+
+
+def open_flags_block(base, il_watch: dict) -> dict:
+    """IW2: the hub's flags block on an afternoon run: the last nightly's returns block with this run's IL check (its
+    "il_watch" block, not yet in the run rows) in place of the nightly's il_issues (open_flags.latest_block)."""
+    from . import open_flags
+    return open_flags.latest_block(base, il_watch=il_watch)
 
 
 def _gh_flag(name: str) -> None:

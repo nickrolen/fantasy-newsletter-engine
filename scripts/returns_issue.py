@@ -78,10 +78,12 @@ def returns_block(runs_file: str, skip: int, key: str = "returns"):
 
 def _all(block) -> list:
     """Every flag the run lists, except (ID2) one Nick kept as is in his GM ("kept": the nightly's mark,
-    open_flags.mark_kept): not listed, so its issue closes the next night."""
+    open_flags.mark_kept): not listed, so its issue closes the next night. IW2: a mid-week IL issue stays listed
+    when he marked the player benched in his GM (its "kept"): its issue still comments each new start and closes the
+    night after the next window, as IW1's (handoff IW2 s.1: "nothing about IW1's issue changes")."""
     b = block or {}
     return [i for i in list(b.get("issues") or []) + list(b.get("rest_issues") or [])
-            + list(b.get("il_issues") or []) if not i.get("kept")]
+            + list(b.get("il_issues") or []) if not i.get("kept") or str(i.get("kind") or "").startswith("il-midweek")]
 
 
 def titles(block) -> list:
@@ -110,11 +112,13 @@ def body(block, title: str, run_url: str = "") -> str:
 
 def comment(block, title: str) -> str:
     """IW1: the text an open mid-week IL issue gets as a comment tonight (its starts line), or "" (nothing new
-    to say). The workflow posts it only when the issue's body and comments don't already hold this exact text."""
+    to say). The workflow posts it only when the issue's body and comments don't already hold this exact text.
+    IW2: and his starting slot today, before tip ("He's in a starting slot tonight (UTIL, vs BOS 7:00 PM). Bench him
+    before tip."), after the starts line: a day's warning is new text once."""
     hit = next((i for i in _all(block) if i["title"] == title), None)
     if hit is None:
         raise SystemExit(f"no issue titled {title!r} in the run")
-    return str(hit.get("starts_line") or "")
+    return " ".join(x for x in (str(hit.get("starts_line") or ""), str(hit.get("tonight_line") or "")) if x)
 
 
 def main(argv=None) -> int:

@@ -47,7 +47,7 @@ import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_
 import { askFromHash } from "./ask.js";                                         // R2a: the hub's #ask= link
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
-import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly } from "./drafts.js";
+import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly, ilLine } from "./drafts.js";
 import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offerCardView, sendView, offerCard, offersBusy, offersOpen }
   from "./offers.js";                                                          // T2
 import { initBets } from "./bets_ui.js";                                       // BT1: bets on the lines
@@ -1122,7 +1122,7 @@ async function checkAgain(c, box) {
 function drawDrafts(err = {}) {
   const box = $("drafts");
   if (!box) return;
-  const cards = cardsOnly(drafts), file = fileLineView(drafts);                                        // AF3
+  const cards = cardsOnly(drafts), file = fileLineView(drafts), il = ilLine(cards);                     // AF3, IW2
   const head = draftsSummary(cards);
   if (!head && !file) { box.hidden = true; box.textContent = ""; return; }
   const first = !draftsDrawn;
@@ -1130,11 +1130,14 @@ function drawDrafts(err = {}) {
   const wasOpen = box.querySelector("details")?.open ?? false;
   box.textContent = "";
   box.hidden = false;
-  if (file) {                                                // AF3: the injury file's line, over the cards
+  if (file || il) {                                          // AF3: the injury file's line, over the cards
     const f = el("div", "pcard mcard dfile"), t = el("div");
-    t.append(el("p", file.red ? "perr" : "ph", file.text));
-    for (const x of file.parts) t.append(el("p", "perr", x));
-    if (file.note) t.append(el("p", "psm", file.note));
+    if (il) t.append(el("p", "perr", il));                   // IW2: the mid-week IL changes first, in red
+    if (file) {
+      t.append(el("p", file.red ? "perr" : "ph", file.text));
+      for (const x of file.parts) t.append(el("p", "perr", x));
+      if (file.note) t.append(el("p", "psm", file.note));
+    }
     f.append(t);
     box.append(f);
   }
@@ -1149,8 +1152,11 @@ function drawDrafts(err = {}) {
   box.append(d);
 }
 
+// IW2: the IL cards he left open this visit (nothing is sent; the next poll's redraw keeps the mark)
+const leftOpen = new Set();
+
 function draftEl(v, err) {
-  const view = draftCardView(v, Date.now() / 1000);
+  const view = draftCardView(v, Date.now() / 1000, leftOpen.has(v.id));
   const box = el("div", `pcard mcard dcard${view.spin ? " pend" : ""}${view.tone ? ` m${view.tone}` : ""}`);
   if (view.spin) { const sp = el("span", "spin"); sp.setAttribute("aria-hidden", "true"); box.append(sp); }
   const t = el("div");
@@ -1158,6 +1164,7 @@ function draftEl(v, err) {
   t.append(el("p", "dwho", view.player));
   if (view.card === "flag") {                                                              // ID2: the flag's own words
     if (view.why) t.append(el("p", "psm dflag", view.why));
+    for (const x of view.lines || []) t.append(el("p", x.hot ? "perr" : "psm", x.text));     // IW2
     if (view.cardNote) t.append(el("p", "psm", view.cardNote));
   }
   if (view.line) t.append(el("p", "mv dline", view.line));
@@ -1186,7 +1193,7 @@ function draftEl(v, err) {
       x.type = "button";
       x.append(el("span", "dchl", c.label));
       if (c.line) x.append(el("code", "dchc", c.line));
-      x.addEventListener("click", () => saveDraft(v, box, c.i));
+      x.addEventListener("click", c.open ? () => { leftOpen.add(v.id); drawDrafts(); } : () => saveDraft(v, box, c.i));   // IW2
       col.append(x);
     });
     t.append(col);

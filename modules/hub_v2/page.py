@@ -378,6 +378,13 @@ LAYOUT_CSS += (
     "padding:0 var(--space-16);border-top:var(--hairline) solid var(--line);font-weight:700}"
     # ID2 (Nick 12-11): each flag is also a card in his GM; the row links to it beside the Copy buttons
     ".v2-fl-gm{display:inline-flex;align-items:center;min-height:var(--tap-min);font-weight:700}"
+    # IW2 (Nick 12-19): a mid-week IL change leads the line in red; its row has a red edge, chips and no Copy
+    ".v2-fl-ilh{color:var(--status-out)}"
+    ".v2-fl-il{border-left:var(--space-4) solid var(--status-out)}"
+    ".v2-fl-m{color:var(--ink-2)}"
+    ".v2-fl-chips{display:flex;flex-wrap:wrap;gap:var(--space-6);margin-top:var(--space-6)}"
+    ".v2-fl-chips .lh-chip{white-space:normal;min-width:0}"
+    ".v2-fl-hot{background:var(--status-out-tint);color:var(--status-out)}"
 )
 LAYOUT_CSS += ps.CSS                       # 5d2: Team > Schedule, Matchups > Next week
 LAYOUT_CSS += tones.CSS                    # S7: the week colours (every screen that tones a week)
@@ -961,13 +968,24 @@ def _flags(vm: dict) -> str:
     if not f["rows"] and not f["check_failed"]:
         return ""
     head, *rest = f["summary"].split(" \u00b7 ")
+    il = f'<b class="v2-fl-ilh">{clean(head)}</b>' if f.get("il_count") else f'<b>{clean(head)}</b>'   # IW2: red, first
     o = ['<details class="v2-flags" data-section="flags"><summary class="v2-fl-head"><span>'
-         f'<b>{clean(head)}</b>' + "".join(f" &middot; {clean(x)}" for x in rest)
+         + il + "".join(f" &middot; {clean(x)}" for x in rest)
          + '</span><span class="v2-fl-chev" aria-hidden="true">&rsaquo;</span></summary><div class="v2-fl-body">']
     if f["check_failed"]:
         o.append(f'<p class="v2-fl-err">{clean(f["check_failed"])}</p>')
     gm = f'{vm["gm_url"]}#cards' if f.get("in_gm") and vm.get("gm_url") else None   # ID2: his GM's cards
     for r in f["rows"]:
+        if r["kind"] == "il-midweek":            # IW2: the red edge, the manager, the chips, the GM; no Copy
+            o.append(f'<div class="v2-fl v2-fl-il"><b>{clean(r["player"])}</b>'
+                     f'<span class="v2-fl-m"> &middot; {clean(r.get("manager") or "")}</span>'
+                     f'<span class="v2-fl-w">{clean(r["why"])}</span>'
+                     + ('<span class="v2-fl-chips">' + "".join(
+                         f'<span class="lh-chip {"v2-fl-hot" if c["hot"] else "lh-chip--fa"}">{clean(c["text"])}</span>'
+                         for c in r.get("chips") or []) + "</span>" if r.get("chips") else "")
+                     + (f'<a class="v2-fl-gm lh-link" href="{clean(gm)}">In your GM&nbsp;&rsaquo;</a>' if gm else "")
+                     + "</div>")
+            continue
         o.append(f'<div class="v2-fl"><b>{clean(r["player"])}</b>'
                  f'<span class="v2-fl-w">{clean(r["why"])}</span>'
                  + (f'<a class="v2-fl-gm lh-link" href="{clean(gm)}">In your GM&nbsp;&rsaquo;</a>' if gm else "")

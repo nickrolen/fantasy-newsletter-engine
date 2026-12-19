@@ -48,6 +48,12 @@
 //   one he played through) and "limit-check" ("Is his limit lifted?", subject "minutes": it never supersedes an injury
 //   card). A draft's line, and a choice, may be "Minutes: X 17 for 3 games" / "Minutes remove: X"; a limit may also end an
 //   injury line ("Injury remove: X, minutes 17 for 3 games"): one tap, both entries.
+//
+// IW2 (claude/HANDOFF_IW2_IL_ALERTS_HUB_AND_GM_2026-12-19.md; Nick 12-19): A MID-WEEK IL CHANGE IS A FLAG CARD TOO,
+// kind "il-midweek", subject "il" (it never supersedes an injury, rest or minutes card). It writes no entry: its
+// "lines" ([{text, hot}], at most LINES_MAX) say the day, the moves, the rule, the starts and, before tip, his starting
+// slot tonight; its choices are a Keep ("Benched, Dana told": the acknowledgement that quiets the flag until he starts
+// again) and "Keep it open" ({open: true}: saves nothing; choiceText refuses it, the page only marks it).
 
 export const DRAFT_MAX_DAYS = 7;               // a card waits at most this long, whatever the push says
 export const DRAFT_LIST_DAYS = 2;              // a settled card stays on his page this long
@@ -57,7 +63,9 @@ export const DRAFTS_MAX = 40;                  // drafts a push (ID2: the flag c
 export const RENEW_MAX = 60;                   // ID2: open flag cards renewed, cards closed, a push
 export const KEEP_PREFIX = "Keep as is: ";     // ID2: a Keep receipt's text (= modules/flag_cards.KEEP_PREFIX; a test pins it)
 export const FLAG_KINDS = ["return-passed", "rest-flag", "rest-review", "rest-ofs", "entry-check",   // AF3: entry-check
-  "rest-term", "rest-end", "rest-keep", "limit-check"];                                                // IS1
+  "rest-term", "rest-end", "rest-keep", "limit-check", "il-midweek"];                                  // IS1, IW2
+export const SUBJECTS = ["injury", "rest", "minutes", "il"];                                           // IW2: "il"
+export const LINES_MAX = 8;                    // IW2: an IL card's lines
 export const SUMMARY_PLAYER = "Injury file";   // AF3: the summary row's "player" (it supersedes by player and subject)
 export const RED_MAX = 12;                     // AF3: parts in red a summary
 export const CHOICES_MAX = 4;
@@ -108,21 +116,29 @@ export function checkFlagCard(d) {
   const flagKey = str(d.flag_key, 12, "flag key", { nullable: false });
   if (!KEY_RE.test(key) || !KEY_RE.test(flagKey)) throw new DraftRefused("a card's key is malformed");
   if (!FLAG_KINDS.includes(d.flag_kind)) throw new DraftRefused("a card's flag kind is malformed");
-  if (!["injury", "rest", "minutes"].includes(d.subject)) throw new DraftRefused("a card's subject is malformed");
+  if (!SUBJECTS.includes(d.subject)) throw new DraftRefused("a card's subject is malformed");
   if (!["rostered", "free agent", "not rostered"].includes(d.scope)) throw new DraftRefused("a card's scope is malformed");
   const cs = Array.isArray(d.choices) ? d.choices : null;
   if (!cs || cs.length > CHOICES_MAX) throw new DraftRefused("a card's choices are malformed");
   const player = str(d.player, 80, "player", { nullable: false });
-  let keeps = 0;
+  let keeps = 0, opens = 0;
   const choices = cs.map((c) => {
     if (!c || typeof c !== "object" || Array.isArray(c)) throw new DraftRefused("a card's choice is malformed");
     const label = str(c.label, 80, "choice label", { nullable: false });
     if (c.keep === true) { keeps++; return { label, keep: true }; }
+    if (c.open === true) { opens++; return { label, open: true }; }                       // IW2: saves nothing
     const line = str(c.line, 256, "choice line", { nullable: false });
     if (!CHOICE_RE.test(line)) throw new DraftRefused("a card's choice isn't an injury, rest or minutes entry");
     return { label, line };
   });
   if (keeps > 1) throw new DraftRefused("a card has more than one Keep");
+  if (opens > 1 || (opens && d.flag_kind !== "il-midweek")) throw new DraftRefused("only an IL card keeps itself open");
+  const ls = d.lines === undefined || d.lines === null ? [] : d.lines;                    // IW2
+  if (!Array.isArray(ls) || ls.length > LINES_MAX) throw new DraftRefused("a card's lines are malformed");
+  const lines = ls.map((x) => {
+    if (!x || typeof x !== "object" || Array.isArray(x)) throw new DraftRefused("a card's line is malformed");
+    return { text: str(x.text, 240, "card line", { nullable: false }), hot: x.hot === true };
+  });
   const until = Date.parse(String(d.valid_until || ""));
   if (!Number.isFinite(until)) throw new DraftRefused("a card's valid_until is malformed");
   return {
@@ -130,7 +146,7 @@ export function checkFlagCard(d) {
     owner: str(d.owner, 40, "owner"), title: str(d.title, 60, "title"), why: str(d.why, 300, "why"),
     note: str(d.note, 300, "note"), news: checkNews(d.news), choices, line: null, saveable: choices.length > 0,
     why_not: choices.length ? null : "No choice can be saved tonight.", drafted_at: str(d.drafted_at, 40, "time"),
-    valid_until_ms: until,
+    valid_until_ms: until, ...(lines.length ? { lines } : {}),
   };
 }
 
@@ -219,6 +235,7 @@ export function choiceText(c, i) {
   if (!c || c.card !== "flag") throw new DraftRefused("only a flag card has choices");
   const cs = Array.isArray(c.choices) ? c.choices : [];
   if (!Number.isInteger(i) || i < 0 || i >= cs.length) throw new DraftRefused("no such choice");
+  if (cs[i].open) throw new DraftRefused("Keep it open saves nothing");                     // IW2
   return cs[i].keep ? `${KEEP_PREFIX}${c.player}` : cs[i].line;
 }
 
@@ -236,7 +253,8 @@ export function draftView(r, check) {
       owner: c.owner || null, flag_kind: c.flag_kind || null, title: c.title || null, why: c.why || null,
       note: c.note || null, news: c.news || null, drafted_at: c.drafted_at || null,
       choices: (Array.isArray(c.choices) ? c.choices : []).map((x) => (x.keep ? { label: x.label, keep: true }
-        : { label: x.label, line: x.line })),
+        : x.open ? { label: x.label, open: true } : { label: x.label, line: x.line })),
+      lines: Array.isArray(c.lines) ? c.lines.map((x) => ({ text: String(x?.text || ""), hot: x?.hot === true })) : [],
       chosen: Number.isInteger(c.chosen) ? c.chosen : null };
   }
   return { id: r.id, state: r.state, code: r.code || null, reason: r.reason || null, expires: r.valid_until || null,
@@ -255,7 +273,9 @@ export function draftsText(rows) {
   const file = sum ? `\nThe injury file, at the last nightly check: ${sum.red?.length ? [`${sum.head}, ${sum.tail}.`, ...sum.red].join(" ") : `${sum.clear}${open.length ? ", once the cards above are settled" : ""}.`}` : "";
   const head = "Cards waiting for him (the league's nightly run makes them: drafted injury entries from the news, and a "
     + "card for every open flag on the hub's Home line -- a passed return date, a rest pattern, a rest entry to review "
-    + "-- and for a rest pattern that may be over or a minutes limit to check, each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
+    + "-- and for a rest pattern that may be over or a minutes limit to check, and for a mid-week IL change (a player "
+    + "brought up from IL outside the Monday window: he must stay benched until the next window; Nick benches him in "
+    + "Yahoo and tells the manager), each with its choices; they sit at the top of his page; only his tap on a Save writes one, through the same "
     + "checks as a phone entry; you can't save or change them -- talk about them, quote their sources, and say which "
     + "choice you'd take and why):";
   if (!open.length) return `${head} none waiting.${file}`;
@@ -264,9 +284,11 @@ export function draftsText(rows) {
     if (c.card === "flag") {                                                              // ID2
       const who = `${c.player}${c.owner ? ` (${c.owner}'s)` : c.scope === "free agent" ? " (free agent)" : ""}`;
       const news = c.news ? ` News: ${c.news.return_text || c.news.status}${c.news.reason ? ` (${c.news.reason})` : ""}.` : "";
-      const opts = (c.choices || []).map((x) => (x.keep ? "keep it as is" : `"${x.line}"`)).join(" | ");
+      const il = c.flag_kind === "il-midweek";                                             // IW2: its lines, its labels
+      const lines = il && Array.isArray(c.lines) ? ` ${c.lines.map((x) => x.text).join(" ")}` : "";
+      const opts = (c.choices || []).map((x) => (il ? `"${x.label}"` : x.keep ? "keep it as is" : `"${x.line}"`)).join(" | ");
       const what = r.state === "confirmed" ? ` (saving now: "${r.text}")` : "";
-      return `- ${who}: ${c.title || "flag"}. ${c.why || ""}${c.note ? ` ${c.note}` : ""}${news} Choices: ${opts || "none"}${what}.`;
+      return `- ${who}: ${c.title || "flag"}. ${c.why || ""}${lines}${c.note ? ` ${c.note}` : ""}${news} Choices: ${opts || "none"}${what}.`;
     }
     const what = r.state === "confirmed" ? " (saving now)" : c.saveable ? "" : ` (nothing to save: ${c.why_not || "no line"})`;
     const src = (c.sources || []).slice(0, 3).map((s) => [s.outlet, s.date].filter(Boolean).join(" ")).filter(Boolean);

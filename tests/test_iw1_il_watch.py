@@ -216,20 +216,22 @@ def test_returns_issue_carries_the_kind(tmp_path):
     assert ri.label({"kind": "rest-flag"}) == "rest-flag" and ri.label({"kind": "rest-review"}) == "return-passed"
 
 
-def test_open_flags_ignores_the_il_issues():
-    """The hub's flag line and the GM cards (open_flags.flags) read "issues" and "rest_issues" only: an IL issue
-    is no phone-entry flag (open_flags.kind_of would raise on its kind)."""
+def test_open_flags_reads_the_il_issues_since_iw2():
+    """CHANGED ON PURPOSE by IW2 (claude/HANDOFF_IW2_IL_ALERTS_HUB_AND_GM_2026-12-19.md s.2a): IW1 pinned that the hub's
+    flag line and the GM cards (open_flags.flags) ignored the IL issues; since IW2 they are flags of kind il-midweek
+    (the check's own failure issue is still no flag). tests/test_iw2_il_alerts.py tests the rest."""
     from modules import open_flags
-    block = {"issues": [], "il_issues": [{"kind": il_watch.KIND, "player": "Ned Hale", "title": "t"}]}
-    assert open_flags.flags(block) == []
-    assert open_flags.hub_view(block, {}, D("2030-01-10"))["rows"] == []
+    il = {"kind": il_watch.KIND, "player": "Ned Hale", "title": "t", "manager": "Dana", "next_window": "2030-01-14"}
+    block = {"issues": [], "il_issues": [il, il_watch.failed_issue(ValueError("x"))]}
+    assert open_flags.flags(block) == [il]
+    assert [r["kind"] for r in open_flags.hub_view(block, {}, D("2030-01-10"))["rows"]] == [il_watch.KIND]
 
 
 def test_nightly_hands_the_issues_to_the_returns_block():
     from modules import nightly
     src = inspect.getsource(nightly.Run.step_returns)
     assert "self._il_watch()" in src and 'self.ctx["returns"].update(il)' in src
-    assert "il_watch.run(self.base, schedule, self.today)" in inspect.getsource(nightly.Run._il_watch)
+    assert "il_watch.run(self.base, schedule, self.today, live_slots=" in inspect.getsource(nightly.Run._il_watch)   # IW2
 
 
 # ---------------------------------------------------------------------------- the real back-test

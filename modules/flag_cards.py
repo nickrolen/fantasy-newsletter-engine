@@ -68,6 +68,22 @@ THE CARD'S FIELDS (the record's; card_payload() is what the Worker stores): key 
 flag_key, subject ("injury" or "rest": a newer card supersedes an open one of the same player and subject), player,
 scope, owner, title, why (open_flags.why), news ({status, return_text, quote, reason, sources, confidence} or None),
 note, choices ([{label, line}] or [{label, keep: true}]), drafted_at, valid_until.
+
+IW2 (claude/HANDOFF_IW2_IL_ALERTS_HUB_AND_GM_2026-12-19.md; Nick 12-19, the mock's screens C and D): A MID-WEEK IL
+CHANGE (open_flags kind "il-midweek", modules/il_watch's issue) IS A CARD TOO, subject "il" (it never supersedes an
+injury or rest card): title "Mid-week IL change"; why "Dana took Ned Hale off IL."; "lines" ([{text, hot}], il_lines):
+the day, week and "not a window day"; the moves; the rule in words; the starts ("Started again: ... (you marked him
+benched Fri 02-01)" once he starts after a Benched); his starting slot tonight (hot); where to bench him in Yahoo.
+Two choices, no entry line (one tap settles it):
+  "Benched, Dana told"   a Keep: the existing acknowledgement on the flag's key (gm_moves.apply_injury ->
+                         injury_drafts.record_ack). Quiet until he starts again (open_flags.kept / il_covers: a new
+                         start, or a starting slot on a day the card didn't warn of, is a new card). "Done, Dana told"
+                         when there is nothing to bench (a change that only sent players down, or a week that's over).
+  "Keep it open"         {"open": true}: nothing is saved (the page only marks it); the card waits, renewed nightly.
+The flag closes itself the night after the next window ("No longer needed: the next window has passed.").
+THE AFTERNOON (post_il, scripts/il_cards.py, Nick's answer 4: "warns before tip"): after the afternoon run's IL check,
+its new IL cards only (a change made today, or a starting slot tonight), pushed with no model call; nothing else on his
+page is touched (the nightly renews and closes).
 """
 
 from __future__ import annotations
@@ -79,11 +95,15 @@ from pathlib import Path
 from typing import Optional
 
 KEEP_PREFIX = "Keep as is: "                 # a Keep receipt's text (not a phone entry: gm_moves.apply_injury)
+IL = "il-midweek"                            # IW2: open_flags.IL
 SUBJECTS = {"return-passed": "injury", "rest-flag": "rest", "rest-review": "rest", "rest-ofs": "rest",
-            "rest-term": "rest", "rest-end": "rest", "rest-keep": "rest", "limit-check": "minutes"}
+            "rest-term": "rest", "rest-end": "rest", "rest-keep": "rest", "limit-check": "minutes", IL: "il"}
 TITLES = {"return-passed": "Return date passed", "rest-flag": "Rest pattern", "rest-review": "Rest entry to review",
           "rest-ofs": "Rest entry, out for season", "rest-term": "Rest pattern: for good or for now?",
-          "rest-end": "End his rest pattern?", "rest-keep": "Keep his rest pattern?", "limit-check": "Is his limit lifted?"}
+          "rest-end": "End his rest pattern?", "rest-keep": "Keep his rest pattern?", "limit-check": "Is his limit lifted?",
+          IL: "Mid-week IL change"}
+# IW2: where Nick benches him (Yahoo's commissioner tools; the card's foot line)
+YAHOO_BENCH = "Bench him in Yahoo: Commissioner Tools \N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK} Edit Team Rosters, {manager}'s team"
 QUESTIONS = ("rest-term", "rest-end", "rest-keep", "limit-check")       # IS1: cards that are no flag of open_flags
 DOW = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 OPEN_STATES = ("checked", "confirmed")      # the Worker's: waiting, or being saved
@@ -306,11 +326,82 @@ def choices(issue: dict, *, pushes=(), keep_first: bool = False, inert: bool = F
     return [{"label": ent[0][0], "line": ent[0][1]}, {"label": "Keep it", "keep": True}]      # rest-ofs
 
 
+def il_benched_on(issue: dict, acks) -> Optional[dict]:
+    """IW2: his latest "Benched" on this very change (an ack with its card's signature: open_flags.with_signatures),
+    as {"at": the tap's time, "starts": the starts that card had}, or None."""
+    from . import open_flags as of
+    now = of.signature(issue)
+    hits = [a for a in acks or () if isinstance(a, dict) and isinstance(a.get("signature"), dict)
+            and a.get("kind") == IL and of._change(a["signature"]) == of._change(now)]
+    if not hits:
+        return None
+    a = max(hits, key=lambda a: str(a.get("at") or ""))
+    return {"at": a.get("at"), "starts": list(a["signature"].get("starts") or [])}
+
+
+def il_lines(issue: dict, benched: Optional[dict] = None) -> list:
+    """IW2: the IL card's lines, [{"text", "hot"}] (the mock's screens C, D and E), from il_watch's issue."""
+    m, p, w = str(issue["manager"]), str(issue["player"]), issue["week"]
+    d = date.fromisoformat(str(issue["day"])[:10])
+    nxt = date.fromisoformat(issue["next_window"]) if issue.get("next_window") else None
+    end = date.fromisoformat(issue["week_end"]) if issue.get("week_end") else None
+    up = bool(issue.get("brought_up"))
+    down = [x for x in issue.get("sent_down") or [] if x != p] if up else []
+    until = f"the next window ({day_text(nxt)})" if nxt else "the end of the season"
+    out = [{"text": f"{day_text(d)} \N{MIDDLE DOT} week {w} \N{MIDDLE DOT} not a window day", "hot": False}]
+    if issue.get("again"):
+        out.append({"text": "The same change again on " + ", ".join(day_text(date.fromisoformat(x)) for x in issue["again"])
+                    + ".", "hot": True})
+    out.append({"text": (f"{p} up from IL" + "".join(f" \N{MIDDLE DOT} {x} to IL" for x in down)) if up
+                else f"{p} to IL", "hot": False})
+    out.append({"text": ("The rule: IL slots change only in the Monday window. The player brought up sits on the "
+                         f"bench, scoring nothing, until {until}.") if up else
+                ("The rule: IL slots change only in the Monday window. The player sent down stays where he is: "
+                 f"nothing to bench until {until}."), "hot": False})
+    if up:
+        starts = [x for x in issue.get("starts") or []]
+        if starts:
+            new = [x for x in starts if benched and x["day"] not in benched["starts"]]
+            out.append({"text": issue.get("starts_line") or "", "hot": True})
+            if new:
+                when = datetime.fromisoformat(str(benched["at"])) if benched.get("at") else None
+                out.append({"text": "Started again: " + ", ".join(f"{day_text(date.fromisoformat(x['day']))} ({x['slot']})"
+                                                               for x in new)
+                            + (f" (you marked him benched {day_text(when.date())})" if when else "") + ".", "hot": True})
+        else:
+            out.append({"text": "Not in a starting slot since the change." if issue.get("logged_through")
+                        else "No lineup logged since the change yet.", "hot": False})
+        if issue.get("tonight_line"):
+            out.append({"text": issue["tonight_line"], "hot": True})
+    return out
+
+
+def il_card(issue: dict, ctx: dict) -> dict:
+    """IW2: a mid-week IL change's card (the record's row; not yet keyed or pushed). ctx: "acks" (with signatures:
+    open_flags.with_signatures), "today"."""
+    from . import open_flags as of
+    m, p = str(issue["manager"]), str(issue["player"])
+    up = bool(issue.get("brought_up"))
+    end = date.fromisoformat(issue["week_end"]) if issue.get("week_end") else None
+    benchable = up and end is not None and end >= ctx["today"]
+    lines = il_lines(issue, il_benched_on(issue, ctx.get("acks")))
+    foot = (YAHOO_BENCH.format(manager=m) + f", BN each day through {day_text(end)}.") if benchable else None
+    return {"card": "flag", "flag_kind": IL, "flag_key": of.flag_key(issue), "subject": SUBJECTS[IL], "player": p,
+            "scope": "rostered", "owner": m, "title": TITLES[IL],
+            "why": f"{m} took {p} off IL." if up else f"{m} put {p} on IL.", "news": None, "note": foot,
+            "lines": lines, "news_key": None, "signature": of.signature(issue), "refused_choices": [],
+            "choices": [{"label": f"{'Benched' if benchable else 'Done'}, {m} told"[:80], "keep": True},
+                        {"label": "Keep it open", "open": True}]}
+
+
 def build(issue: dict, ctx: dict) -> dict:
     """One flag's card (the record's row; not yet keyed or pushed). ctx: today, now, base, fx (injury_drafts.facts),
-    rec, team_dates, review_days, precheck (line -> refusal or None), checked_tonight (set of folded names)."""
+    rec, team_dates, review_days, precheck (line -> refusal or None), checked_tonight (set of folded names). IW2: a
+    mid-week IL change is il_card's (ctx "acks")."""
     from . import open_flags as of
     from .data_loader import PlayerIndex
+    if issue.get("kind") == IL:
+        return il_card(issue, ctx)
     k, p = kind_of(issue), str(issue["player"])
     today, fx = ctx["today"], ctx["fx"]
     pool = PlayerIndex(dict(fx["pool"]))
@@ -537,10 +628,12 @@ def questions(base, now: datetime, blob: dict, rec: dict, fx: dict, cfg: dict) -
 
 
 def card_payload(c: dict) -> dict:
-    """What the Worker stores for a flag card."""
+    """What the Worker stores for a flag card. IW2: an IL card's "lines" too."""
     out = {k: c.get(k) for k in ("key", "card", "flag_kind", "flag_key", "subject", "player", "scope", "owner",
                                  "title", "why", "news", "note", "choices", "drafted_at", "valid_until")}
     out["choices"] = [{k: v for k, v in x.items() if k != "push_day"} for x in c.get("choices") or []]
+    if c.get("lines"):
+        out["lines"] = [{"text": str(x["text"]), "hot": bool(x.get("hot"))} for x in c["lines"]]
     return out
 
 
@@ -549,6 +642,8 @@ def card_payload(c: dict) -> dict:
 # =============================================================================
 
 def _gone_why(kind: str, answered: bool) -> str:
+    if kind == IL:                                       # IW2: it closes itself the night after the next window
+        return NO_LONGER + "the next window has passed."
     if answered or kind in QUESTIONS:
         return NO_LONGER + ("his entry was changed." if kind == "return-passed" else "his minutes limit was changed."
                             if kind == "limit-check" else "his rest entry was changed.")
@@ -565,8 +660,11 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
     from . import open_flags as of
     today = now.date()
     cards, acks = rec.setdefault("flag_cards", []), rec.setdefault("acks", [])
-    issues = of.open_now(block, blob, today, acks)
-    all_open = {of.flag_key(i) for i in of.flags(block) if of.still_open(i, blob, today)} | {question_key(q) for q in questions}
+    acks_v = of.with_signatures(acks, cards)             # IW2: an IL ack carries its card's signature (kept)
+    issues = of.open_now(block, blob, today, acks_v)
+    still = [i for i in of.flags(block) if of.still_open(i, blob, today)]
+    all_open = {of.flag_key(i) for i in still} | {question_key(q) for q in questions}
+    il_open = {of._change(of.signature(i)) for i in still if of.kind_of(i) == IL}
     # IS1: one rest card a player: an end or a keep stands in for his review (it can end the entry too); a review or an
     # OFS flag comes before the term
     asked = [q for q in questions if not any(a.get("flag_key") == question_key(q) for a in acks)]
@@ -575,12 +673,13 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
     flagged = {_fold(i["player"]) for i in issues if SUBJECTS[of.kind_of(i)] == "rest"}
     issues += [q for q in asked if SUBJECTS[q["kind"]] != "rest" or _fold(q["player"]) not in flagged]
     before = len(acks)
-    if block is not None:
-        rec["acks"] = acks = [a for a in acks if a.get("flag_key") in all_open]
+    if block is not None:                                # IW2: an IL ack stays while its change is open (il_covers)
+        rec["acks"] = acks = [a for a, v in zip(acks, acks_v) if a.get("flag_key") in all_open
+                              or (isinstance(v.get("signature"), dict) and of._change(v["signature"]) in il_open)]
     out = {"new": [], "renew": [], "closed": [], "notes": [], "open": len(issues), "no_card": [],
            "acks_dropped": before - len(acks)}
     ctx = {"today": today, "now": now, "base": Path(base), "fx": fx, "rec": rec, "precheck": precheck,
-           "review_days": review_days, "checked_tonight": set(checked_tonight)}
+           "review_days": review_days, "checked_tonight": set(checked_tonight), "acks": acks_v}
     try:
         ctx["team_dates"] = team_dates(base)
     except Exception as e:                               # noqa: BLE001 -- the push-to-next-game choice is left off
@@ -630,4 +729,81 @@ def plan(base, now: datetime, rec: dict, block, blob: dict, *, fx: dict, cfg: di
             why = _gone_why(c["flag_kind"], i is not None and not of.still_open(i, blob, today))
         out["closed"].append({"key": c["key"], "why": why})
         c["closing"] = why
+    return out
+
+
+# =============================================================================
+# IW2: the afternoon's IL cards
+# =============================================================================
+
+def il_new(rec: dict, issues: list, now: datetime, valid_days: int, acks=()) -> list:
+    """IW2: the IL cards to push this afternoon: an open IL flag whose card isn't on his page yet (no card for its key,
+    or the last one ended without an answer). Added to rec["flag_cards"]; nothing else in the record changes."""
+    from . import open_flags as of
+    cards = rec.setdefault("flag_cards", [])
+    latest = {}
+    for c in sorted(cards, key=lambda c: c["drafted_at"]):
+        latest[c["flag_key"]] = c
+    until = (now + timedelta(days=valid_days)).isoformat(timespec="seconds")
+    out = []
+    for i in issues:
+        if of.kind_of(i) != IL:
+            continue
+        fk = of.flag_key(i)
+        cur = latest.get(fk)
+        if cur is not None and (is_open(cur, now) or cur.get("worker_state") in ("confirmed", "applied")):
+            continue
+        new = il_card(i, {"today": now.date(), "acks": acks})
+        new.update(key=card_key(fk, None, now), drafted_at=now.isoformat(timespec="seconds"), valid_until=until,
+                   pushed=False, worker_state=None, code=None, worker_reason=None, choice=None)
+        cards.append(new)
+        out.append(new)
+    return out
+
+
+def post_il(base, now: datetime, *, env=None, cfg_full: dict = None, clock=None) -> dict:
+    """IW2: the afternoon run's IL cards (scripts/il_cards.py, after the run's IL check): the open IL flags of the
+    latest block (open_flags.latest_block: the afternoon's check stands in for the nightly's), kept ones left out,
+    pushed if new. No model call, no other card touched, no summary line. {"open", "new", "seconds", "detail"}.
+    SOFT on the Worker (named in "detail"); raises only on a config error or a broken record."""
+    import time
+    from . import injury_drafts as idr, open_flags as of
+    from .data_loader import COMMISSIONER
+    clock = clock or time.monotonic
+    t0 = clock()
+    base = Path(base)
+    cfg = idr.config(cfg_full)
+    out = {"open": 0, "new": 0, "seconds": 0.0}
+    if cfg["mode"] != "on" or cfg["flag_cards"] != "on":
+        out["detail"] = "off (injury_drafts.mode / flag_cards)"
+        return out
+    url, token = idr.worker_env(env)
+    if not url or not token:
+        out["detail"] = "no cards: the GM Worker isn't configured (GM_WORKER_URL, GM_UPLOAD_TOKEN)"
+        return out
+    if not COMMISSIONER:
+        raise idr.InjuryDraftsConfigError("the league config names no commissioner: the cards have no reader")
+    rec = idr.read_record(base)
+    try:
+        idr.merge_states(rec, idr.fetch_states(url, token))
+    except idr.WorkerUnavailable as e:
+        out["detail"] = f"no cards: the GM Worker's card states couldn't be read ({e})"
+        return out
+    block = of.latest_block(base)
+    acks = of.with_signatures(rec.get("acks") or [], rec.get("flag_cards") or [])
+    issues = [i for i in of.open_now(block, {}, now.date(), acks) if of.kind_of(i) == IL]
+    out["open"] = len(issues)
+    new = il_new(rec, issues, now, cfg["valid_days"], acks)
+    if new:
+        try:
+            idr.push(url, token, COMMISSIONER, new, now.isoformat(timespec="seconds"))
+            for c in new:
+                c["pushed"] = True
+        except idr.WorkerUnavailable as e:
+            out["detail"] = f"{len(new)} IL card(s) not sent ({e}): the nightly sends them"
+    out["new"] = len(new)
+    idr.write_record(base, rec, now, cfg["keep_days"])
+    out["seconds"] = round(clock() - t0, 2)
+    out.setdefault("detail", f"IL cards: {out['open']} open, {out['new']} sent ({out['seconds']:.1f} s)"
+                   + (": " + ", ".join(f"{c['player']} ({c['owner']})" for c in new) if new else ""))
     return out

@@ -708,6 +708,22 @@ jobs:
           python scripts/injury_drafts.py run 2>&1 | tee "$RUNNER_TEMP/injury-drafts.log"
           exit "${PIPESTATUS[0]}"
 
+      # IW2 (Nick 12-19: "warns before tip"): the afternoon run's mid-week IL cards in Nick's GM -- a change made
+      # today, or the player brought up in a starting slot tonight -- before the first tip. No model call; only new
+      # IL cards (the nightly renews and closes them). Writes output/injury_drafts.json (state). Soft.
+      - name: Mid-week IL cards (afternoon, IW2)
+        id: il-cards
+        if: inputs.mode == 'afternoon' && steps.run.outcome == 'success' && steps.run.outputs.il_watch == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        working-directory: engine
+        env:
+          GM_WORKER_URL: ${{ secrets.GM_WORKER_URL }}
+          GM_UPLOAD_TOKEN: ${{ secrets.GM_UPLOAD_TOKEN }}
+        run: |
+          python scripts/il_cards.py post 2>&1 | tee "$RUNNER_TEMP/il-cards.log"
+          exit "${PIPESTATUS[0]}"
+
       # V3's trade ideas run inside the nightly (modules/nightly.py step "trade_ideas", right before the hub;
       # Nick 12-11), so the night's ideas are on the hub it builds. They were a step here, after the hub.
 
@@ -1010,7 +1026,9 @@ jobs:
 
       # IW1: the afternoon run's mid-week IL check (its "il_watch" block): open
       #    an il-midweek issue whose title isn't open yet. Never closes: the
-      #    nightly's returns step lists the same titles and closes them
+      #    nightly's returns step lists the same titles and closes them. IW2: an
+      #    open one gets the afternoon's words as a comment when it doesn't
+      #    already hold them (the player brought up in a starting slot tonight)
       - name: Open the mid-week IL issues (afternoon)
         if: always() && steps.run.outputs.il_watch == 'true'
         env:
@@ -1022,11 +1040,24 @@ jobs:
           gh label create il-midweek --repo "$GITHUB_REPOSITORY" --color D93F0B \
             --description "A mid-week IL change: the player brought up stays on the bench until the next window" --force
           gh issue list --repo "$GITHUB_REPOSITORY" --label il-midweek --state open --limit 100 \
-            --json title --jq '.[].title' > "$RUNNER_TEMP/il_open.txt"
+            --json number,title --jq '.[] | "\(.number)\t\(.title)"' > "$RUNNER_TEMP/il_open.tsv"
+          cut -f2- "$RUNNER_TEMP/il_open.tsv" > "$RUNNER_TEMP/il_open.txt"
           python3 "$s" titles "${args[@]}" > "$RUNNER_TEMP/il_titles.txt"
           while IFS= read -r t; do
             [ -z "$t" ] && continue
-            if grep -qxF -- "$t" "$RUNNER_TEMP/il_open.txt"; then echo "open already: $t"; continue; fi
+            if grep -qxF -- "$t" "$RUNNER_TEMP/il_open.txt"; then
+              echo "open already: $t"
+              n="$(awk -F'\t' -v t="$t" '$2 == t { print $1; exit }' "$RUNNER_TEMP/il_open.tsv")"
+              c="$(python3 "$s" comment "${args[@]}" --title "$t" </dev/null)"
+              if [ -n "$n" ] && [ -n "$c" ]; then
+                said="$(gh issue view "$n" --repo "$GITHUB_REPOSITORY" --json body,comments \
+                  --jq '.body, .comments[].body' </dev/null)"
+                if ! grep -qF -- "$c" <<<"$said"; then
+                  gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body "$c ($RUN_URL)" </dev/null
+                fi
+              fi
+              continue
+            fi
             python3 "$s" body "${args[@]}" --title "$t" --run-url "$RUN_URL" > "$RUNNER_TEMP/il_body.md" </dev/null
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$t" --label il-midweek \
               --body-file "$RUNNER_TEMP/il_body.md" </dev/null

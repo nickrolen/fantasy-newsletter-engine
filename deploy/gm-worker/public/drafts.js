@@ -16,10 +16,19 @@
 // is up to date, or what isn't, in red, with names; the page counts the cards still open into it.
 
 // IS1: a line may end in his minutes limit ("Injury remove: X, minutes 17 for 3 games"), or be one ("Minutes: X 17 for 3 games").
+//
+// IW2 (claude/HANDOFF_IW2_IL_ALERTS_HUB_AND_GM_2026-12-19.md; Nick 12-19): a mid-week IL change's card (flag_kind
+// "il-midweek") has "lines" ([{text, hot}]: the day, the moves, the rule, the starts, his starting slot tonight in red)
+// and two choices: its Keep ("Benched, Dana told": saved like any Keep, "Marked: Benched, Dana told (GM #K7Q2).") and
+// "Keep it open" ({open: true}: nothing is sent; the page marks the card "Left open" until the next poll). The line over
+// the cards counts the open IL cards first, in red (ilLine: "1 mid-week IL change").
 
 export const savedNote = (code) => `Saved (GM #${code}).`;
 export const savedLineNote = (line, code) => `Saved: ${line} (GM #${code}).`;      // ID2
 export const keptNote = (code) => `Kept as is (GM #${code}).`;                       // ID2
+export const markedNote = (label, code) => `Marked: ${label} (GM #${code}).`;      // IW2
+export const LEFT_OPEN = "Left open: it stays here until you mark him benched or the window passes.";   // IW2
+export const IL_KIND = "il-midweek";
 const KEEP_PREFIX = "Keep as is: ";
 const REMOVE_RE = /^Injury remove: (\S[^,]*)(, minutes \S.*)?$/;
 export const removedNote = (player, code, limit) => `Removed ${player}'s injury entry${limit ? " and recorded his minutes limit" : ""} (GM #${code}).`;   // AF3, IS1
@@ -52,7 +61,7 @@ export const safeUrl = (u) => { try { const x = new URL(String(u)); return x.pro
 
 // ID2: one flag card. v: the Worker's draftView (card "flag"). -> {card: "flag", head, player, why, cardNote, when,
 // newsWhy, quote, sources, line, note, reason, spin, choices: [{i, label, line, keep}], buttons: [] | ["dismiss"], tone}
-export function flagCardView(v, nowS = Date.now() / 1000) {
+export function flagCardView(v, nowS = Date.now() / 1000, leftOpen = false) {
   const who = `${v?.player || ""}${v?.owner ? ` · ${v.owner}` : v?.scope === "free agent" ? " · free agent" : ""}`;
   const n = v?.news && typeof v.news === "object" ? v.news : null;
   const base = { card: "flag", head: String(v?.title || "Flag"), player: who, why: String(v?.why || ""),
@@ -60,19 +69,25 @@ export function flagCardView(v, nowS = Date.now() / 1000) {
     quote: n ? String(n.quote || "") : "",
     sources: (n && Array.isArray(n.sources) ? n.sources : []).map((s) => ({ label: sourceLabel(s), url: safeUrl(s?.url) }))
       .filter((s) => s.url).slice(0, 5),
-    line: "", note: "", reason: "", spin: false, choices: [], buttons: [], tone: "" };
+    line: "", note: "", reason: "", spin: false, choices: [], buttons: [], tone: "",
+    lines: (Array.isArray(v?.lines) ? v.lines : []).map((x) => ({ text: String(x?.text || ""), hot: x?.hot === true }))
+      .filter((x) => x.text) };                                                            // IW2
   const cs = (Array.isArray(v?.choices) ? v.choices : []).map((c, i) => ({ i, label: String(c?.label || ""),
-    line: c?.keep ? "" : String(c?.line || ""), keep: c?.keep === true }));
+    line: c?.keep || c?.open ? "" : String(c?.line || ""), keep: c?.keep === true, open: c?.open === true }));
   const text = String(v?.line || "");
   const kept = text.startsWith(KEEP_PREFIX);
   const st = v?.state;
+  const il = v?.flag_kind === IL_KIND;                                                     // IW2
+  if (st === "applied" && il && kept) {
+    return { ...base, head: "Marked", note: markedNote(cs.find((c) => c.keep)?.label || "Benched", v.code), tone: "ok" };
+  }
   if (st === "applied") return { ...base, head: kept ? "Kept" : "Saved", note: kept ? keptNote(v.code)
     : REMOVE_RE.test(text) ? removedNote(REMOVE_RE.exec(text)[1], v.code, REMOVE_RE.exec(text)[2]) : savedLineNote(text, v.code), tone: "ok" };
   if (st === "refused" || st === "needs_nick") {
     return { ...base, head: "Not saved", line: kept ? "" : text, reason: `Not saved: ${sentence(refusedWhy(v.reason, text))}`, tone: "no" };
   }
   if (st === "cancelled") return { ...base, head: "Dismissed", tone: "off" };
-  if (st === "confirmed") return { ...base, head: "Saving", spin: true, line: kept ? "Keep as is" : text, note: "About a minute." };
+  if (st === "confirmed") return { ...base, head: "Saving", spin: true, line: kept ? (il ? "" : "Keep as is") : text, note: "About a minute." };
   if (st === "expired") {
     const r = String(v.reason || "");
     const why = /^No longer needed/.test(r) ? sentence(r) : /newer/i.test(r) ? "A newer card replaced it." : "This card expired.";
@@ -80,15 +95,15 @@ export function flagCardView(v, nowS = Date.now() / 1000) {
   }
   if (st === "checked" && (!v.expires || nowS <= v.expires)) {
     if (!cs.length) return { ...base, reason: sentence(v.why_not || "no choice can be saved tonight"), buttons: ["dismiss"] };
-    return { ...base, choices: cs };
+    return { ...base, choices: cs, ...(leftOpen ? { note: LEFT_OPEN } : {}) };
   }
   return { ...base, head: "Closed", reason: "This card expired.", tone: "off" };
 }
 
 // One card. v: the Worker's draftView. -> {head, player, line, when, why, quote, sources: [{label, url}], note,
 // reason, spin, buttons: [] | ["cancel", "save"] | ["dismiss"], tone}
-export function draftCardView(v, nowS = Date.now() / 1000) {
-  if (v?.card === "flag") return flagCardView(v, nowS);                                  // ID2
+export function draftCardView(v, nowS = Date.now() / 1000, leftOpen = false) {
+  if (v?.card === "flag") return flagCardView(v, nowS, leftOpen);                        // ID2
   const who = `${v?.player || ""}${v?.owner ? ` · ${v.owner}` : v?.scope === "free agent" ? " · free agent" : ""}`;
   const base = { head: "", player: who, line: String(v?.line || ""), when: String(v?.return_text || ""),
     why: String(v?.why || ""), quote: String(v?.quote || ""),
@@ -136,6 +151,13 @@ export function fileLineView(rows, nowMs = Date.now()) {
   const text = !red && !waiting && !saving ? s.clear
     : [s.head, `${waiting} waiting for you`, ...(saving ? [`${saving} saving`] : []), s.tail].join(" · ");
   return { text, red, parts, note: s.note || "" };
+}
+
+// IW2: the open mid-week IL cards, counted on their own for the line over the cards ("2 mid-week IL changes"), or "".
+export function ilLine(rows) {
+  const n = (Array.isArray(rows) ? rows : []).filter((v) => v?.card === "flag" && v.flag_kind === IL_KIND
+    && v.state === "checked").length;
+  return n ? `${n} mid-week IL change${n === 1 ? "" : "s"}` : "";
 }
 
 // AF3: his cards: every draft row but the summary.

@@ -705,7 +705,10 @@ def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None
 
     raw: Yahoo's transactions (tests); live: {manager: {"players", "il"}}
     (tests). Raises on any refusal; writes nothing before every check passed,
-    except the transaction log, which only ever appends Yahoo's facts."""
+    except the transaction log, which only ever appends Yahoo's facts.
+    IW2: the result's "slots" ({manager: {player: selected_position}}, today's,
+    from the same live rosters; {} where the fetch has none) is the run's own:
+    it is written nowhere (modules/nightly hands it to the mid-week IL check)."""
     from modules import transaction_log as tlog
     from modules import roster_plan
     from modules.data_loader import PlayerIndex
@@ -784,7 +787,8 @@ def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None
     for line in counts:
         echo(f"  {line}")
     return {"week": week, "log": logged, "adds_file": path.as_posix(), "roster_changes": changes,
-            "il": {m: v for m, v in il.items() if v}, "counts": counts}
+            "il": {m: v for m, v in il.items() if v}, "counts": counts,
+            "slots": {m: dict(v.get("slots") or {}) for m, v in live.items()}}                # IW2
 
 
 def write_il_file(base_path: Path) -> int:

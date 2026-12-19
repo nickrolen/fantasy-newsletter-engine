@@ -76,9 +76,13 @@ def expected_roster_size(on_il: int = 0) -> int:
 
 def live_rosters(oauth_file=None) -> dict:
     """{manager: {"players": [every rostered player], "il": [those in an IL
-    slot]}} from Yahoo's live rosters, in one pass (step 1c's nightly sync
-    compares the first with ROSTERS.json and writes the second). Managers by
-    team KEY; names accent-stripped as the transaction sync spells them."""
+    slot], "slots": {player: his selected_position today}}} from Yahoo's live
+    rosters, in one pass (step 1c's nightly sync compares the first with
+    ROSTERS.json and writes the second). Managers by team KEY; names
+    accent-stripped as the transaction sync spells them. IW2: "slots" is the
+    same fetch's selected_position for every player (no new call), for the
+    mid-week IL check's warning that the player brought up sits in a starting
+    slot today (modules/il_watch, "tonight")."""
     from modules.fetch_injury_statuses import OAuth2, YAHOO_API_AVAILABLE, get_league, strip_accents
     from modules.data_loader import manager_for_team
     from modules.yahoo_auth import build_oauth
@@ -95,7 +99,8 @@ def live_rosters(oauth_file=None) -> dict:
         out[manager] = {
             "players": [strip_accents(p["name"]) for p in roster],
             "il": [strip_accents(p["name"]) for p in roster
-                   if str(p.get("selected_position", "")).upper() in IL_SLOTS]}
+                   if str(p.get("selected_position", "")).upper() in IL_SLOTS],
+            "slots": {strip_accents(p["name"]): str(p.get("selected_position", "")).upper() for p in roster}}
     return out
 
 
