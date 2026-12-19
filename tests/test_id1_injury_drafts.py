@@ -382,7 +382,9 @@ def test_the_drafts_share_of_the_cap_refuses_before_anything_is_sent(tmp_path, w
     assert drafted(base)[-1]["status"] == "cap"
     # and the newsletter's whole cap still applies (auto_newsletter_api's own check)
     base2 = league(tmp_path / "b", entries=[])
-    ana.UsageLog(base2 / ana.USAGE_REL).append({"at": NOW.isoformat(), "call": "draft part 1", "usd": 99.9})
+    from modules.data_loader import league_rule as _lr          # the real cap (Nick 12-19: $180), just under it
+    _cap = float(_lr("newsletter", "drafting")["monthly_cap_usd"])
+    ana.UsageLog(base2 / ana.USAGE_REL).append({"at": NOW.isoformat(), "call": "draft part 1", "usd": _cap - 0.1})
     fake2 = Fake(lambda c: (good_date("2026-11-20"), [(ESPN, "u")]))
     out2 = run(base2, fake2, recs=records({"Alpha Player": "O"}))
     assert fake2.requests == [] and any("newsletter.drafting.monthly_cap_usd" in n for n in out2["notes"])
