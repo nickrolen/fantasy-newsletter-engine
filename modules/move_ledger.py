@@ -10,6 +10,8 @@ Nick types one line per group-chat move, as it happens:
     python scripts\\ledger.py add "Nick move: +Bane IL+Edwards"
     python scripts\\ledger.py add "Nick move: +Chet Holmgren to IL"     (S5: a stash, no drop)
     python scripts\\ledger.py add "Trade: Benton gets Tatum; Hayden gets Barnes"
+    python scripts\\ledger.py add "Trade: Nick gets Harden, 2027 4th (Garrett); Garrett gets Young, 2027 3rd (Nick)"
+                                                            (TR1: picks, original owner in brackets)
 
 TWO FILES, both private league state (config/STATE_MANIFEST.json):
 
@@ -22,6 +24,9 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                   "il_activate": [..]}                         (a move; full names)
                + "add_il": [X] for a stash ("+X to IL", S5); rows without it read as []
                | {"sides": [{"manager", "gets": [..]}, {...}]} (a trade),
+                 + each side's "picks": ["2027 4th (Garrett)", ..] when the trade has
+                   picks (TR1; "<draft year> <round> (<original owner>)"; rows
+                   without it, and every trade without picks, have no "picks" key)
        "claimed_at": <league clock, ISO>, "claim_week": N,     the budget week (rule 7)
        "window_week": N + 1, "window": "YYYY-MM-DD",           the Monday it takes effect
        "entered_at", "entered_by", "checks": [what was checked]}
@@ -103,6 +108,16 @@ THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
     before (a blocked trade side is named in the missing row's reason).
   - a chat trade takes effect the following Monday, uses no adds (13), and is
     refused after the trade deadline (yahoo_settings.trade_deadline).
+  - TR1 (12-19): a trade's picks ("Traded draft picks" in LEAGUE_RULES): equal
+    in number each way (none is fine; players may ride along); each pick held
+    by the side giving it (config/TRADES.json's ownership, read through
+    gm_snapshot.draft_picks, the one reader); live rounds only (a keeper round
+    can't be traded); a draft from the next on. A pick for a draft beyond the
+    next is agreed in the chat only: Yahoo's trade never carries it. verify
+    reads a trade's picks from its config/TRADES.json record (modules/
+    trade_record.py: written after the bot's confirmed approval, or by
+    `ledger.py record-trade`): Yahoo's transaction log carries no picks, so a
+    trade with picks stays pending, flagged, until its record exists.
 
 THE MODE (league_config roster_moves.ledger_mode, required): "shadow" or "on".
   shadow: the ledger records, checks, publishes the checklist and verifies;
@@ -261,7 +276,12 @@ TO_IL_RE = re.compile(r"^\+\s*(?P<add>\S.*?)\s+to\s+IL$", re.I)
 TO_IL_TAIL_RE = re.compile(r"\s+to\s+IL\s*$", re.I)
 GRAMMAR = ('"<Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]" (at least one part, '
            'each at most once), "<Manager> move: +<add> to IL" (a stash: no drop, no other part) '
-           'or "Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]"')
+           'or "Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]" (a pick as '
+           '"2027 3rd (Nick)", its original owner in brackets)')
+# TR1: an item that starts with a year is a pick (gm_trade.PICK_RE, the GM's own form, decides
+# whether it is a well-formed one); anything else is a player, exactly as before
+PICKISH_RE = re.compile(r"^\d{4}\b")
+PICK_RULE = 'LEAGUE_RULES "Traded draft picks": a pick is traded only for a pick, in equal numbers each way'
 
 
 def stash_alone_text(manager: str, name: str) -> str:
@@ -292,6 +312,53 @@ def _manager(typed: str, managers) -> str:
     return m
 
 
+def _trade_picks(sides: list, managers) -> None:
+    """TR1: split each side's items into players ("gets") and picks ("picks"), in place. A pick
+    is the GM's form (gm_trade.PICK_RE): "<draft year> <round> [(<original owner>)]"; without an
+    owner, the GIVING side's own. Kept as "2027 3rd (Nick)" (the owner always written). Equal
+    numbers each way (LEAGUE_RULES): a pick is never added on its own. Only called when an item
+    starts with a year, so a trade without picks parses exactly as before (no "picks" key)."""
+    from .gm_trade import PICK_RE, ordinal          # lazy: gm_price imports this module
+    for i, sd in enumerate(sides):
+        giver = sides[1 - i]["manager"]
+        players, picks = [], []
+        for x in sd["gets"]:
+            if not PICKISH_RE.match(x):
+                players.append(x)
+                continue
+            p = PICK_RE.match(x)
+            if p is None:
+                raise EntryRefused(f"{x!r} is not a pick: write `<draft year> <round> (<original owner>)`, "
+                                   "e.g. `2027 3rd (Nick)`")
+            r = int(p["r"])
+            if r < 1 or ordinal(r)[-2:].lower() != p["suf"].lower():
+                raise EntryRefused(f"{x!r}: {p['r']}{p['suf']} is not a round (write {ordinal(max(r, 1))})")
+            owner = _manager(p["o"], managers) if p["o"] else giver
+            picks.append(f"{int(p['y'])} {ordinal(r)} ({owner})")
+        sd["gets"], sd["picks"] = players, picks
+    na, nb = (len(s["picks"]) for s in sides)
+    if na != nb:
+        if min(na, nb) == 0:
+            raise EntryRefused(f"a pick is never added to a player-only trade on its own ({PICK_RULE}): "
+                               f"{sides[0 if na else 1]['manager']} gets {max(na, nb)} pick"
+                               f"{'s' if max(na, nb) > 1 else ''} and the other side none")
+        raise EntryRefused(f"{PICK_RULE}: {sides[0]['manager']} gets {na} and {sides[1]['manager']} "
+                           f"gets {nb}")
+    allk = [k for s in sides for k in s["picks"]]
+    if len(set(allk)) != len(allk):
+        raise EntryRefused("the same pick is named twice in the trade")
+
+
+def trade_picks(parsed: dict) -> list:
+    """TR1: [(getter, giver, pick label)] for a trade entry's picks ([] for a trade without
+    picks, and for any row written before TR1)."""
+    if parsed.get("kind", "trade") != "trade" or "sides" not in parsed:
+        return []
+    a, b = parsed["sides"]
+    return ([(a["manager"], b["manager"], k) for k in a.get("picks") or []]
+            + [(b["manager"], a["manager"], k) for k in b.get("picks") or []])
+
+
 def parse(text: str, managers) -> dict:
     """The entry's parsed form, names AS TYPED (resolve() makes them full
     names). Anything that does not parse refuses with the reason."""
@@ -316,6 +383,8 @@ def parse(text: str, managers) -> dict:
             sides.append({"manager": _manager(m.group("mgr"), managers), "gets": names})
         if sides[0]["manager"] == sides[1]["manager"]:
             raise EntryRefused(f"a trade needs two different managers, not {sides[0]['manager']} twice")
+        if any(PICKISH_RE.match(x) for s in sides for x in s["gets"]):
+            _trade_picks(sides, managers)              # TR1: picks ride in the trade
         allp = [p for s in sides for p in s["gets"]]
         if any(_same(a, b) for i, a in enumerate(allp) for b in allp[i + 1:]):
             raise EntryRefused("the same player is named twice in the trade")
@@ -686,7 +755,45 @@ class World:
     # G3c: the league config's commissioner, the only manager whose window moves are queued
     # for the bot. None (a world built in memory) reads data_loader.COMMISSIONER; neither: raises
     commissioner: Optional[str] = None
+    # TR1: config/TRADES.json (pick ownership, and the trades TR1 recorded). Read ONLY for a
+    # trade entry with picks (pick_holders, trade_record_of): every other entry, and every
+    # world built without it (None), never touches it
+    trades_file: Optional[Path] = None
     _tag_idx: object = field(default=None, repr=False)
+
+    # -- TR1: picks
+    def pick_holders(self) -> tuple:
+        """({(year, round, original owner): holder} for every pick that changed hands, [the
+        draft years the tracker holds, the next first]) through gm_snapshot.draft_picks, the
+        one reader of config/TRADES.json's ownership. Raises EntryRefused when the file isn't
+        known or won't read."""
+        if self.trades_file is None or not Path(self.trades_file).is_file():
+            raise EntryRefused("a trade with picks is checked against config/TRADES.json (who holds "
+                               "each pick), which isn't on file: python scripts\\state.py pull")
+        from . import gm_snapshot
+        from .data_loader import CURRENT_SEASON
+        base = Path(self.trades_file).resolve().parent.parent
+        try:
+            dp = gm_snapshot.draft_picks(base, self.managers, CURRENT_SEASON)
+        except Exception as e:
+            raise EntryRefused(f"config/TRADES.json's pick ownership won't read ({type(e).__name__}: "
+                               f"{e})") from None
+        own = {}
+        for y, d in dp["drafts"].items():
+            for x in d["changed_hands"]:
+                own[(int(y), int(x["round"]), x["from"])] = x["owner"]
+        return own, sorted(int(y) for y in dp["drafts"])
+
+    def trade_record_of(self, entry_id: int) -> Optional[dict]:
+        """The config/TRADES.json row TR1 wrote for this ledger entry (trade_record.by_entry),
+        or None. Raises LedgerError when the file isn't known (a world built without it)."""
+        if self.trades_file is None:
+            raise LedgerError("config/TRADES.json is not part of this world (trades_file)")
+        p = Path(self.trades_file)
+        if not p.is_file():
+            return None
+        from . import trade_record
+        return trade_record.by_entry(json.loads(p.read_text(encoding="utf-8"))).get(int(entry_id))
 
     # -- the calendar
     def week_of(self, d: date) -> Optional[int]:
@@ -864,7 +971,8 @@ class World:
                    yahoo_adds=yahoo_adds, transactions=txs, active_spots=active, il_slots=il_n,
                    budget=budget, deadline=trade_deadline(), eligible_tags=il_eligible_tags(),
                    verify_from=verify_from(), window_tags=window_tags, close_il=close_il,
-                   yahoo_max_adds=int(rm["yahoo_max_adds_setting"]), commissioner=commissioner())
+                   yahoo_max_adds=int(rm["yahoo_max_adds_setting"]), commissioner=commissioner(),
+                   trades_file=base / "config" / "TRADES.json")
 
 
 # =============================================================================
@@ -1244,11 +1352,15 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
 
     if parsed["kind"] == "trade":
         a, b = parsed["sides"]
-        return {"kind": "trade", "sides": [
+        out = {"kind": "trade", "sides": [
             {"manager": a["manager"], "gets": [on_roster(n, b["manager"], f"{a['manager']} gets")
                                                for n in a["gets"]]},
             {"manager": b["manager"], "gets": [on_roster(n, a["manager"], f"{b['manager']} gets")
                                                for n in b["gets"]]}]}
+        if "picks" in a:                                # TR1: the picks, as parsed (owner written)
+            for s, src in zip(out["sides"], (a, b)):
+                s["picks"] = list(src["picks"])
+        return out
     m = parsed["manager"]
     out = {"kind": "move", "manager": m,
            "add": [resolve_name(n, world.universe, "(+add)") for n in parsed["add"]],
@@ -1328,6 +1440,61 @@ def after_checks(world: World, sim_ents: list, new: dict, full: dict, ww: int, w
         checks.append(f"{m} after the {wday:%m-%d} window: {len(t.active)} active, {len(t.il)} IL")
     warns = [w_ for eid, _m, w_ in after["warnings"] if eid == new["id"]]
     return after, checks, warns
+
+
+def pick_checks(world: World, full: dict, lv: list) -> list:
+    """TR1: a trade's picks at entry (LEAGUE_RULES "Traded draft picks"): a draft from the next
+    on that the pick tracker holds; a live round (a keeper round can't be traded); each pick
+    held by the side giving it, per config/TRADES.json AFTER every live trade entry not yet
+    recorded there (two pending trades can't send one pick); the receiving side never already
+    holds it. Returns the check lines; raises EntryRefused with the rule's words."""
+    from . import draft_history as DH
+    from .data_loader import CURRENT_SEASON
+    from .gm_trade import ordinal
+    own, drafts = world.pick_holders()
+    nxt = int(str(CURRENT_SEASON)[:4]) + 1
+    for e in lv:                                       # earlier live trades, not yet in the file
+        if e["kind"] != "trade" or not trade_picks(e["parsed"]):
+            continue
+        if world.trade_record_of(e["id"]) is not None:
+            continue
+        for getter, _giver, lab in trade_picks(e["parsed"]):
+            y, r, o = _pick_label(lab)
+            own[(y, r, o)] = getter
+    out, beyond = [], []
+    for getter, giver, lab in trade_picks(full):
+        y, r, orig = _pick_label(lab)
+        if y < nxt:
+            raise EntryRefused(f"{lab}: the {y} draft is already made; its picks can't be traded")
+        if y not in drafts:
+            raise EntryRefused(f"{lab}: the league's pick tracker (config/TRADES.json) holds the "
+                               f"{', '.join(map(str, drafts))} drafts, not {y}")
+        season = f"{y}-{(y + 1) % 100:02d}"
+        live_n = int(DH.live_rounds(season))
+        if not 1 <= r <= live_n:
+            raise EntryRefused(f"{lab}: keeper rounds can't be traded (LEAGUE_RULES): the {y} draft has "
+                               f"{live_n} live rounds, and round {r} holds keepers")
+        h = own.get((y, r, orig), orig)
+        if h == getter:
+            raise EntryRefused(f"{lab}: {getter} already holds {orig}'s {y} {ordinal(r)}, so he can't get "
+                               "it in this trade (a pick is sent by the side that holds it)")
+        if h != giver:
+            raise EntryRefused(f"{lab}: {giver} doesn't hold {orig}'s {y} {ordinal(r)}: {h} does "
+                               "(config/TRADES.json, with the pending trade entries)")
+        out.append(f"{lab}: held by {giver}, to {getter}")
+        if y > nxt:
+            beyond.append(lab)
+    lines = ["picks: " + "; ".join(out) + " (config/TRADES.json; equal numbers each way; live rounds)"]
+    if beyond:
+        lines.append(f"{', '.join(beyond)}: a draft beyond the next ({nxt}): agreed in the chat only, so "
+                     "Yahoo's trade won't carry it (recorded in config/TRADES.json with the trade)")
+    return lines
+
+
+def _pick_label(lab: str) -> tuple:
+    """(year, round, original owner) of a "2027 3rd (Nick)" label (trade_record's reader)."""
+    from .trade_record import parse_label
+    return parse_label(lab)
 
 
 def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at: datetime = None,
@@ -1411,6 +1578,8 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
                                "notwithstanding)")
         checks.append(f"week {cw} adds: {len(used)} used before, {len(used) + len(adds)} of "
                       f"{world.budget} with this one")
+    if full["kind"] == "trade" and trade_picks(full):  # TR1: who holds each pick, live rounds
+        checks += pick_checks(world, full, lv)
     # the roster after the window: rules 1-3, 15
     _after, more, warns = after_checks(world, lv + [new], new, full, ww, wday, at_entry=True)
     checks += more
@@ -2152,6 +2321,22 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                                         "slot, after the window (Yahoo logs only the add: the entry is "
                                         "applied; check his slot)")
         label = f"entry {e['id']} ({e['text']})"
+        # TR1: Yahoo's transaction log carries no picks: a trade's picks are matched by the
+        # config/TRADES.json row recorded for this entry (trade_record: after the bot's
+        # confirmed approval, or `ledger.py record-trade`). Without it the entry stays pending.
+        pick_wait, pick_note = "", ""
+        if e["kind"] == "trade" and trade_picks(e["parsed"]):
+            try:
+                rec = world.trade_record_of(e["id"])
+            except LedgerError:
+                rec, pick_wait = None, "its picks can't be checked (config/TRADES.json is not part of this check)"
+            else:
+                if rec is None:
+                    pick_wait = ("its picks are not recorded in config/TRADES.json yet (Yahoo's log carries no "
+                                 "picks): the bot records them when it approves the trade; after an approval by "
+                                 f"hand, python scripts\\ledger.py record-trade {e['id']}")
+                else:
+                    pick_note = f"picks recorded (config/TRADES.json trade {rec.get('trade_id')})"
         if conflicts:
             row = {"row": "state", "entry": e["id"], "state": "conflict", "at": stamp, "by": run_id,
                    "why": "; ".join(conflicts), "transactions": sorted(set(keys))}
@@ -2160,9 +2345,14 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
         elif il_bad:
             report["pending"].append(f"{label}: {il_bad[0]}")
             report["flags"].append(f"{label}: {il_bad[0]}")
+        elif not unmatched and pick_wait:                # TR1: players matched (or none); picks not yet
+            report["pending"].append(f"{label}: {pick_wait}")
+            if world.now >= opened:
+                report["flags"].append(f"{label}: {pick_wait}")
         elif not unmatched and (world.now >= close or not il_parts):
             row = {"row": "state", "entry": e["id"], "state": "applied", "at": stamp, "by": run_id,
-                   "why": "; ".join(["matched in Yahoo"] + il_flags), "transactions": sorted(set(keys))}
+                   "why": "; ".join(["matched in Yahoo"] + ([pick_note] if pick_note else []) + il_flags),
+                   "transactions": sorted(set(keys))}
             new.append(row)
             report["applied"].append(label)
             report["flags"] += [f"{label}: {f}" for f in il_flags]
@@ -2525,7 +2715,8 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
     p = e["parsed"]
     if e["kind"] == "trade":
         parts = [{"kind": "trade", "marker": PART_MARKER["trade"],
-                  "text": f"{s['manager']} gets {', '.join(s['gets'])}"} for s in p["sides"]]
+                  "text": f"{s['manager']} gets {', '.join(list(s['gets']) + list(s.get('picks') or []))}"}
+                 for s in p["sides"]]
         who = "Trade:"
         note = f"agreed in the group chat; takes effect {_mon(wday)}"
     else:

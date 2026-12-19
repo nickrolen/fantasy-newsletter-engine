@@ -28,6 +28,14 @@ MODES (config roster_moves.auto_apply, required: modules/yahoo_bot.auto_apply_mo
              no lines still shows whether the session works from the runner.
     on       submits, confirms through the API, stops a team at its first surprise.
 
+TR1 (2026-12-19; claude/HANDOFF_TR1_BOT_APPROVES_TRADES_2026-12-19.md): the bot approves a pending
+trade at the window when it exactly matches Nick's trade entry (config roster_moves.approve_trades,
+required whenever a checklist has a trade line: off / dry_run / on; yahoo_bot.TradeContext). After
+a confirmed approval ("on" only), the trade is written into config/TRADES.json
+(modules/trade_record.record, once). The issue gains a Trades section: what each trade line found,
+Yahoo's pending trades no entry matched, the record, and the window's pick-only trades (no
+checklist line, so a person approves them).
+
 G3d (Nick, 12-08: "At 12:01 AM, ~10 min earlier"): on a window Monday the bot runs from the
 window's 12:01 AM run (`nightly.py --window`, before the nightly; `run --phase window`), a few
 minutes after the window opens. If that run didn't publish the checklist, the nightly does and
@@ -71,6 +79,7 @@ MODE_WORDS = {
     "on": ("On", "the bot made the moves below in Yahoo, each confirmed through the read-only "
                  "API; anything not applied is for a person."),
 }
+TRADE_WORDS = {yb.APPLIED: "approved", yb.SKIPPED: "already approved in Yahoo", yb.STOPPED: "left for a person"}
 STATUS_WORDS = {
     yb.DRY_RUN: "would do",
     yb.APPLIED: "applied",
@@ -229,7 +238,7 @@ def _rel(base, p) -> str:
 def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None,
         launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None,
         confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S,
-        phase: str = "nightly") -> dict:
+        phase: str = "nightly", trade_pages=None) -> dict:
     """Apply week `week`'s checklist (see the module's doc). The keyword arguments after
     `cfg` are the tests' fakes; the workflow passes none of them but `phase` (G3d: "window",
     the 12:01 AM run, or "nightly", after the night). Returns the result."""
@@ -246,6 +255,14 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
     with open(base / "output" / f"move_checklist_week{int(week)}.json", encoding="utf-8") as f:
         cl = json.load(f)
     lines = list(cl.get("lines") or [])
+    # -- TR1: the trade phase's mode, read BEFORE the run starts (a missing key refuses here, never
+    # half-way through a window). approve_trades is required when the checklist has a trade line;
+    # with none, and the key absent (a config from before TR1), the phase is off
+    extra = {}
+    has_trade = any(x.get("phase") == "trade" for x in lines)
+    amode = yb.approve_trades_mode(cfg) if (has_trade or "approve_trades" in (cfg.get("roster_moves") or {})) \
+        else "off"
+    tmode = yb.trade_phase_mode(mode, amode) if amode != "off" else "off"
     out_dir = run_dir(base, week)
     stamp = (now if isinstance(now, str) else (now or league_now()).isoformat(timespec="seconds"))
     record = {"schema": SCHEMA, "week": int(week), "window": cl["window"], "mode": mode,
@@ -272,8 +289,12 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
                         x[k] = src[k]
             record.update({"session_expired": r["session_expired"], "lines": r["lines"],
                            "aborted": r["aborted"] or aborted})
+            for k in ("trades", "approved", "pending"):        # TR1: only when the trade phase ran
+                if k in r:
+                    record[k] = r[k]
         else:
             record["aborted"] = aborted
+        record.update(extra)                                    # TR1 (empty when the phase is off)
         record["page_check"] = page_check
         record["status"] = "done"
         record["finished_at"] = league_now().isoformat(timespec="seconds") if now is None else stamp
@@ -286,10 +307,20 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
         return record
 
     # -- the ids, before anything opens: a name with no id, or two, refuses the run
+    pairs = _id_pairs(base) if pairs is None else pairs
     try:
-        lines = yb.resolve_player_ids(lines, _id_pairs(base) if pairs is None else pairs)
+        lines = yb.resolve_player_ids(lines, pairs)
     except yb.PlayerIdError as e:
         return finish(aborted=str(e))
+    trades = None
+    if tmode != "off":
+        try:
+            trades, notes = trade_context(base, cfg, cl, lines, amode, pairs)
+        except Exception as e:                       # the trade phase only: the lines go on as G3a's
+            trades, notes = None, [f"the trade phase couldn't start ({type(e).__name__}: {e}): a trade line "
+                                   "stops its team for a person"]
+        extra.update(approve_trades=amode, trade_phase=tmode if trades is not None else "off",
+                     trade_notes=notes, trade_records=[])
     try:
         keys = _team_keys(base, cfg, lines) if key_managers is None else \
             yb.team_keys_from(key_managers,
@@ -313,7 +344,8 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
         except Exception as e:                       # never the credentials' contents
             return finish(aborted=f"the read-only API could not be reached ({type(e).__name__})")
     bot = yb.YahooBot(mode=mode, team_keys=keys, out_dir=out_dir, pages=pages, launcher=launcher,
-                      window_date=cl["window"])
+                      window_date=cl["window"], trade_mode=amode if trades is not None else "off",
+                      trade_pages=trade_pages)
     page_check = None
     try:
         bot.open_session(st)
@@ -335,10 +367,51 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
                 page_check = {"team": cfg["commissioner"], "ok": False,
                               "reason": f"{type(e).__name__}: {e}", "screenshots": []}
         res = yb.apply_lines(lines, mode, read_roster, bot, confirm_reads=confirm_reads,
-                             confirm_wait_s=confirm_wait_s)
+                             confirm_wait_s=confirm_wait_s, trades=trades)
     finally:
         bot.close()
+    if trades is not None and res.approved:          # TR1: a confirmed approval, "on" only
+        extra["trade_records"] = record_trades(base, trades, res.approved, now=now, week=week)
     return finish(res, page_check)
+
+
+def trade_context(base, cfg: dict, cl: dict, lines: list, amode: str, pairs) -> tuple:
+    """TR1: (yahoo_bot.TradeContext, notes) for this window: the ledger's trade entries behind
+    the checklist's trade lines, their players' Yahoo ids (never raising), the next draft, the
+    deadline. notes: this window's pick-only trades (no checklist line: a person approves them)."""
+    from modules import move_ledger as ml
+    from modules.data_loader import CURRENT_SEASON
+    rows = ml.read_rows(base)
+    ents = {e["id"]: e for e in ml.entries(rows) if e["kind"] == "trade" and not e.get("voided")}
+    eids = {x.get("entry") for x in lines if x.get("phase") == "trade"}
+    mine = {i: ents[i] for i in eids if i in ents}
+    names = [n for e in mine.values() for s in e["parsed"]["sides"] for n in s["gets"]]
+    ids, problems = yb.resolve_trade_ids(names, pairs)
+    states = ml.read_states(base)
+    notes = [f"entry {e['id']} ({e['text']}): picks only, so the checklist has no line for it and the bot "
+             "doesn't approve it: a person approves it in Yahoo"
+             for e in ents.values() if e["window"] == cl["window"] and e["id"] not in eids
+             and not any(s["gets"] for s in e["parsed"]["sides"]) and ml.state_of(e, states) == "pending"]
+    ctx = yb.TradeContext(mode=amode, entries=mine, ids=ids, id_problems=problems,
+                          next_draft=int(str(CURRENT_SEASON)[:4]) + 1, deadline=ml.trade_deadline(cfg),
+                          window_day=date.fromisoformat(cl["window"]))
+    return ctx, notes
+
+
+def record_trades(base, trades, approved: list, *, now=None, week: int = None) -> list:
+    """TR1: each approved and confirmed trade into config/TRADES.json (trade_record.record,
+    once). Never raises: a failure is reported in the issue, with the command to record it."""
+    from modules import trade_record
+    at = _now(now)
+    out = []
+    for eid in approved:
+        try:
+            r = trade_record.record(base, trades.entries[eid], approved_at=at,
+                                    by=f"the bot (week {week} window)")
+            out.append({"entry": eid, "status": r["status"], "why": r["why"]})
+        except Exception as e:
+            out.append({"entry": eid, "status": "failed", "why": f"{type(e).__name__}: {e}"})
+    return out
 
 
 # =============================================================================
@@ -404,6 +477,24 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
         out.append("")
     elif record.get("status") == "done" and not record.get("aborted"):
         out += ["The checklist has no lines for the bot.", ""]
+    if record.get("approve_trades"):               # TR1
+        out.append(f"**Trades** (`roster_moves.approve_trades` = `{record['approve_trades']}`; the bot approves only "
+                   "a pending trade that exactly matches a trade entry, and never denies one):")
+        if record.get("trade_phase") == "off":
+            out.append("- the trade phase didn't run this window (see below): trade lines are for a person")
+        for t in record.get("trades") or []:
+            out.append(f"- entry {t['entry']}: **{TRADE_WORDS.get(t['status'], t['status'])}** -- {t['reason']}")
+        for r_ in record.get("trade_records") or []:
+            if r_["status"] == "failed":
+                out.append(f"- entry {r_['entry']}: **approved in Yahoo but not recorded** in config/TRADES.json "
+                           f"({r_['why']}). After checking Yahoo: `python scripts\\ledger.py record-trade {r_['entry']}`")
+            else:
+                out.append(f"- entry {r_['entry']}: config/TRADES.json: {r_['why']}")
+        for p in record.get("pending") or []:
+            out.append(f"- {p}: left alone (post its entry, or deny it yourself)")
+        for nt in record.get("trade_notes") or []:
+            out.append(f"- {nt}")
+        out.append("")
     # G3c: a queued add lost to the race whose backup was made is settled, not a person's
     covered = {int(x["backup_for"]) for x in lines if x.get("backup_for") is not None
                and x["status"] in (yb.APPLIED, yb.SKIPPED)}

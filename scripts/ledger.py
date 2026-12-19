@@ -13,6 +13,11 @@ ledger.py -- the move ledger from Nick's desktop (step 2; phone entries are step
     python scripts\\ledger.py checklist [--week N]      the coming Monday's checklist, per team, with
                                                     Yahoo add links (Nick's alone: not on the hub)
     python scripts\\ledger.py void N --reason "..."     an entry Nick typed by mistake does nothing
+    python scripts\\ledger.py record-trade N [--day YYYY-MM-DD] [--dry-run]
+                                                    TR1: trade entry N, approved in Yahoo by
+                                                    hand, into config/TRADES.json (the trade
+                                                    and its picks' new owners), once. The bot
+                                                    does this itself after its own approval
 
 Run it between `python scripts\\state.py pull` and `python scripts\\state.py push`,
 like any manual run: the ledger is league state, and the checks read this
@@ -130,6 +135,42 @@ def cmd_void(a) -> int:
     return 0
 
 
+def cmd_record_trade(a) -> int:
+    """TR1: a trade Nick approved in Yahoo by hand, into config/TRADES.json (trade_record.record,
+    the bot's own writer): once; every pick's giver must hold it."""
+    from modules import move_ledger as ml, trade_record as trd
+    from modules.league_clock import league_now
+    base = Path(a.base_path)
+    rows = ml.read_rows(base)
+    e = next((x for x in ml.entries(rows) if x["id"] == a.entry_id), None)
+    if e is None or e["kind"] != "trade":
+        print(f"REFUSED: ledger entry {a.entry_id} is not a trade")
+        return 2
+    if e.get("voided"):
+        print(f"REFUSED: ledger entry {a.entry_id} is voided ({e['voided']['reason']})")
+        return 2
+    now = league_now()
+    day = date.fromisoformat(a.day) if a.day else now.date()
+    print(f"entry {e['id']}: {e['text']}  (week {e['claim_week']}, window {e['window']})")
+    why = trd.already(trd.read(base), e)
+    if why:
+        print(f"nothing to do: {why}")
+        return 0
+    if a.dry_run:
+        for getter, giver, lab in trd.pick_moves(e):
+            print(f"  {lab}: {giver} -> {getter}")
+        print("--dry-run: nothing written")
+        return 0
+    try:
+        r = trd.record(base, e, approved_at=now, day=day, by="Nick (ledger.py record-trade)")
+    except trd.TradeRecordError as err:
+        print(f"REFUSED: {err}")
+        print("Nothing was written.")
+        return 2
+    print(f"written to {trd.TRADES_FILE.as_posix()}: {r['why']}. Push it: python scripts\\state.py push")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base-path", default=str(ROOT))
@@ -146,11 +187,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("void")
     p.add_argument("entry_id", type=int)
     p.add_argument("--reason", required=True)
+    p = sub.add_parser("record-trade", help="TR1: a trade approved in Yahoo by hand, into config/TRADES.json")
+    p.add_argument("entry_id", type=int)
+    p.add_argument("--day", help="the day Yahoo processed it, YYYY-MM-DD (default: today, Pacific)")
+    p.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     from modules import move_ledger as ml
     try:
         return {"add": cmd_add, "list": cmd_list, "check": cmd_check, "checklist": cmd_checklist,
-                "void": cmd_void}[a.cmd](a)
+                "void": cmd_void, "record-trade": cmd_record_trade}[a.cmd](a)
     except ml.EntryRefused as e:
         print(f"REFUSED: {e}")
         print("Nothing was written.")
