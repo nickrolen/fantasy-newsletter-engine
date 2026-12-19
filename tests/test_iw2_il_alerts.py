@@ -109,8 +109,8 @@ def test_one_change_on_the_line_the_row_and_the_card():
         "Thu 01-31 \u00b7 week 3 \u00b7 not a window day", "Ned Hale up from IL \u00b7 Ike Moss to IL",
         "The rule: IL slots change only in the Monday window. The player brought up sits on the bench, scoring nothing, "
         "until the next window (Mon 02-04).", "Started anyway: Thu 01-31 (UTIL)."]
-    assert c["note"] == ("Bench him in Yahoo: Commissioner Tools \u203a Manage Other Teams \u203a Edit Rosters \u203a Edit Roster for Dana's team, BN each day "
-                         "through Sun 02-03.")
+    assert c["note"] == ("Bench him in Yahoo: Commissioner Tools \u203a Manage Other Teams \u203a Edit Rosters \u203a Edit Roster for Dana's team: BN on each day "
+                         "he has a game, before tip, through Sun 02-03 (it changes only that day's lineup).")
     assert c["choices"] == [{"label": "Benched, Dana told", "keep": True}, {"label": "Keep it open", "open": True}]
     pay = fc.card_payload(c)
     assert pay["lines"] == c["lines"] and pay["choices"] == c["choices"] and pay["flag_kind"] == "il-midweek"

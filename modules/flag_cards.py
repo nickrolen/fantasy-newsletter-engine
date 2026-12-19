@@ -385,7 +385,9 @@ def il_card(issue: dict, ctx: dict) -> dict:
     end = date.fromisoformat(issue["week_end"]) if issue.get("week_end") else None
     benchable = up and end is not None and end >= ctx["today"]
     lines = il_lines(issue, il_benched_on(issue, ctx.get("acks")))
-    foot = (YAHOO_BENCH.format(manager=m) + f", BN each day through {day_text(end)}.") if benchable else None
+    # Nick 12-19: the commissioner's Edit Roster changes only TODAY's lineup, so the bench is a game-day job
+    foot = (YAHOO_BENCH.format(manager=m) + f": BN on each day he has a game, before tip, through {day_text(end)} "
+            "(it changes only that day's lineup).") if benchable else None
     return {"card": "flag", "flag_kind": IL, "flag_key": of.flag_key(issue), "subject": SUBJECTS[IL], "player": p,
             "scope": "rostered", "owner": m, "title": TITLES[IL],
             "why": f"{m} took {p} off IL." if up else f"{m} put {p} on IL.", "news": None, "note": foot,
