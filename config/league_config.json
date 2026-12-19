@@ -915,6 +915,11 @@
             }
         }
     },
+  "playerlist": {
+    "_comment": "PL1 (claude/HANDOFF_PL1_INJURY_PLAYERS_IN_THE_LIST_2026-12-19.md; Nick 12-18): every player with an injury or rest entry in INJURY_OVERRIDES.json is in data/PLAYERLIST.xlsx, whatever his rank. scripts/fetch_playerlist.py finds one outside the pool by paging Yahoo's free-agent list (status=A, the S_PSR view) on from the pool's last free agent, and stops as soon as all are found.",
+    "entry_depth": 500,
+    "_entry_depth": "How deep in Yahoo's free-agent list (by rest-of-season projection) the entry pass pages, at most: 25 a page, a second's pause between pages. 12-19 (the reviewer, live): Leonard was free agent 145, J. Williams 202, Wallace 245, Sharpe 246; Porzingis was not in the first 500. A player past it is printed and left out. Required: missing, or below 25, raises."
+  },
   "injury_drafts": {
     "_comment": "ID1 (claude/HANDOFF_ID1_DRAFTED_INJURY_ENTRIES_2026-12-09.md; Nick 12-08, Item 29; 12-09: its own workflow step after the nightly, free agents at the O nudge's threshold): the drafted injury entries (modules/injury_drafts, scripts/injury_drafts.py run). The model, key, prices and monthly cap are the newsletter's (newsletter.drafting); the free agents are the O-past-3-games nudge's (live_refresh.o_nudge.free_agent_min_projected_fppg).",
     "mode": "on",

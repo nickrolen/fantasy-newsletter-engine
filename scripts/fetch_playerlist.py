@@ -246,15 +246,27 @@ def fppg_of(gp: float, fp: float) -> float:
 
 def collect(league_id: str, status: str, limit: int, label: str) -> dict:
     """{yahoo_id: row} for one status filter, paging until it runs dry."""
-    found, offset, columns = {}, 0, None
+    return page_through(league_id, status, 0, limit, label)[0]
+
+
+def page_through(league_id: str, status: str, start: int, limit: int, label: str, done=None) -> tuple:
+    """({yahoo_id: row}, how it ended) for one status filter, from offset
+    `start` until offset `limit`, the pages run dry, or done(found) is true
+    after a page (PL1: the entry players are all found). Each row carries
+    "_rank", its offset in Yahoo's list. How it ended: {"from", "to" (the last
+    offset read, or None), "why": "limit" | "done" | "empty" | "repeat" | "error ..."}."""
+    found, offset, columns = {}, start, None
+    end = {"from": start, "to": None, "why": "limit"}
     while offset < limit:
         try:
             doc = fetch_page(league_id, status, offset)
         except urllib.error.HTTPError as e:
             print(f"    {label}: HTTP {e.code} at offset {offset}")
+            end["why"] = f"error: HTTP {e.code} at offset {offset}"
             break
         except Exception as e:
             print(f"    {label}: {type(e).__name__} at offset {offset}: {e}")
+            end["why"] = f"error: {type(e).__name__} at offset {offset}"
             break
         if columns is None:
             # Located once per run and reused for every page. Absent means
@@ -273,17 +285,25 @@ def collect(league_id: str, status: str, limit: int, label: str) -> dict:
             print(f"    columns: GP at {columns['gp']}, "
                   f"Fan Pts at {columns['fp']}")
         page = parse_rows(doc, set(MANAGER_TO_TEAM.values()), columns)
+        for i, r in enumerate(page):
+            r["_rank"] = offset + i
         fresh = [r for r in page if r["yahoo_id"] not in found]
         for r in fresh:
             found[r["yahoo_id"]] = r
         if not page:
+            end["why"] = "empty"
             break
+        end["to"] = offset
         offset += PAGE_SIZE
         if not fresh:
+            end["why"] = "repeat"
+            break
+        if done is not None and done(found):
+            end["why"] = "done"
             break
         time.sleep(REQUEST_PAUSE)
     print(f"    {label}: {len(found)} players")
-    return found
+    return found, end
 
 
 # --- OVERRIDE ROWS OUTSIDE THE POOL (5f, 11-24) ------------------------------
@@ -302,7 +322,13 @@ SNAPSHOT_DIR = PROJECT_ROOT / "config" / "snapshots"
 
 
 def fetch_search_page(league_id: str, name: str) -> str:
-    """The same S_PSR table, filtered by Yahoo's player search."""
+    """The same S_PSR table, filtered by Yahoo's player search.
+
+    IT DOES NOT FILTER (found 12-19, PL1): the server-rendered page ignores
+    search= (and pos=ALL, status=A, a last name alone) and returns the default
+    top 25. So search_row has never found an override's player outside the
+    pool; 5f has been falling back to the BUILT row. Paging the free-agent
+    list (status=A, page_through) does work: PL1's entry pass uses it."""
     from urllib.parse import quote
     url = (f"{BASE.format(league_id=league_id)}?status=ALL&pos=P"
            f"&cut_type=33&stat1={STAT_VIEW}&myteam=0&sort=PTS&sdir=1"
@@ -313,36 +339,21 @@ def fetch_search_page(league_id: str, name: str) -> str:
 
 
 def search_row(league_id: str, entry: dict, fetch=None):
-    """(row, note): Yahoo's own row for the entry's player, or (None, why).
-    entry["yahoo_id"] set (an override, 5f; an injury or rest entry whose id a
-    snapshot knows, PL1): the row with that id, never a namesake. None (PL1: an
-    entry no snapshot has an id for): the one row whose name resolves to his
-    through PlayerIndex; two rows of that name are taken as neither.
-    Never raises: a failed search falls through to the caller's fallback."""
-    name, want = entry["player_name"], entry.get("yahoo_id")
+    """(row, note): Yahoo's own row for the override's id, or (None, why).
+    Never raises: a failed search falls through to the built row."""
     try:
-        doc = (fetch or fetch_search_page)(league_id, name)
+        doc = (fetch or fetch_search_page)(league_id, entry["player_name"])
     except Exception as e:
         return None, f"Yahoo search failed ({type(e).__name__}: {e})"
     columns = find_columns(doc)
     if columns is None:
         return None, "Yahoo search page has no recognisable GP / Fan Pts columns"
-    rows = parse_rows(doc, set(MANAGER_TO_TEAM.values()), columns)
-    if want:
-        hit = next((r for r in rows if r["yahoo_id"] == want), None)
-        miss = f"Yahoo search for {name!r} returned no row with id {want}"
-    else:
-        same = [r for r in rows if normalize_player_name(r["player_name"]) == normalize_player_name(name)]
-        if len(same) > 1:
-            return None, (f"Yahoo search for {name!r} returned {len(same)} players of that name "
-                          f"(ids {', '.join(r['yahoo_id'] for r in same)}): not taken by name")
-        hit = PlayerIndex({r["player_name"]: r for r in rows}).get(name)
-        miss = f"Yahoo search for {name!r} returned no row of that name"
-    if hit is None:
-        return None, miss
-    if to_number(hit["proj_gp"]) is None or to_number(hit["total_fp"]) is None:
-        return None, "Yahoo search row has unreadable GP/FP"
-    return hit, "Yahoo search"
+    for r in parse_rows(doc, set(MANAGER_TO_TEAM.values()), columns):
+        if r["yahoo_id"] == entry["yahoo_id"]:
+            if to_number(r["proj_gp"]) is None or to_number(r["total_fp"]) is None:
+                return None, "Yahoo search row has unreadable GP/FP"
+            return r, "Yahoo search"
+    return None, f"Yahoo search for {entry['player_name']!r} returned no row with id {entry['yahoo_id']}"
 
 
 def snapshot_sources(root: Path = None) -> list:
@@ -441,12 +452,18 @@ def override_rows(league_id: str, entries: list, have: dict, search=None, source
 # tags (fetch_injury_statuses tags PLAYERLIST's free agents) and his entry
 # itself ("match no rostered player and nothing in PLAYERLIST: inert"). So
 # every player with an injury entry or a rest entry in INJURY_OVERRIDES.json
-# is in the file, whatever his rank (Nick, 12-18): Yahoo's own row from the
-# same search 5f uses (search_row), by the id the newest snapshot knows for
-# him, else by his name. Two differences from 5f, both deliberate:
+# is in the file, whatever his rank (Nick, 12-18): Yahoo's own row, from the
+# free-agent list (status=A, the same S_PSR view, sort and parser) paged on
+# from the first free agent the pool did not reach, until every entry player
+# is found or config playerlist.entry_depth is reached (12-19: Yahoo's player
+# search, 5f's search_row, ignores search=; paging works -- the reviewer found
+# Leonard at 145, J. Williams 202, Wallace 245, Sharpe 246 that day). A row is
+# matched by the id the newest snapshot knows for him, else by his name
+# (PlayerIndex; two rows of his name are taken as neither). Two differences
+# from 5f, both deliberate:
 #   * no BUILT row. An override sets the numbers a built row lacks; an entry
 #     sets none, so a row from a snapshot would be stale numbers presented
-#     as this run's. A player the search can't find is printed and left out,
+#     as this run's. A player the pages don't reach is printed and left out,
 #     as before PL1.
 #   * Yahoo's row must pass check_playerlist's own bounds (FPPG_FLOOR,
 #     FPPG_CEILING, GP_CEILING). Yahoo zeroes an injured player's rest of
@@ -508,7 +525,37 @@ def check_bounds() -> tuple:
     return mod.FPPG_FLOOR, mod.FPPG_CEILING, mod.GP_CEILING
 
 
-def entry_rows(league_id: str, blob: dict, have: dict, search=None, sources=None) -> tuple:
+def entry_depth(root: Path = None) -> int:
+    """config playerlist.entry_depth (PL1): how deep in Yahoo's free-agent list
+    the entry pass pages. Required: a missing or bad rule raises."""
+    path = Path(root or PROJECT_ROOT) / "config" / "league_config.json"
+    cfg = json.loads(path.read_text(encoding="utf-8"))
+    v = (cfg.get("playerlist") or {}).get("entry_depth")
+    if v is None:
+        raise ValueError(f"{path.name} has no playerlist.entry_depth: how deep in Yahoo's free-agent "
+                         "list fetch_playerlist pages for an injury or rest entry's player (PL1)")
+    if isinstance(v, bool) or not isinstance(v, int) or v < PAGE_SIZE:
+        raise ValueError(f"{path.name} playerlist.entry_depth must be a whole number of at least "
+                         f"{PAGE_SIZE} (one page), not {v!r}")
+    return v
+
+
+def match_entry(name: str, want, rows: list) -> tuple:
+    """(row, None) or (None, why): his row among Yahoo's rows -- the row with
+    id `want` (a snapshot knows his id: never a namesake), else the one row
+    whose name resolves to his through PlayerIndex (two of that name: neither)."""
+    if want:
+        hit = next((r for r in rows if r["yahoo_id"] == want), None)
+        return (hit, None) if hit is not None else (None, f"no row with his id {want}")
+    same = [r for r in rows if normalize_player_name(r["player_name"]) == normalize_player_name(name)]
+    if len(same) > 1:
+        return None, (f"{len(same)} players of that name (ids {', '.join(r['yahoo_id'] for r in same)}): "
+                      "not taken by name")
+    hit = PlayerIndex({r["player_name"]: r for r in rows}).get(name)
+    return (hit, None) if hit is not None else (None, "no row of that name")
+
+
+def entry_rows(league_id: str, blob: dict, have: dict, sources=None) -> tuple:
     """Rows to add for injury and rest entries whose player is not in this fetch.
     ([row], [extra record for the stamp], [why not, for the log])."""
     rows, extra, missed = [], [], []
@@ -516,21 +563,44 @@ def entry_rows(league_id: str, blob: dict, have: dict, search=None, sources=None
     todo = [(n, t, why) for n, t, why in entry_players(blob) if names.get(n) is None]
     if not todo:
         return rows, extra, missed
+    depth = entry_depth()
     FPPG_FLOOR, FPPG_CEILING, GP_CEILING = check_bounds()
     ids = known_ids([n for n, _t, _w in todo], sources if sources is not None else snapshot_sources())
-    for k, (name, team, why) in enumerate(todo):
-        if k:
-            time.sleep(REQUEST_PAUSE)          # a search each: still a polite guest
+    pending = []
+    for name, team, why in todo:
         want = ids.get(name)
         if want is not None and want in have:
             missed.append(f"{name} ({why}): not added -- Yahoo id {want} is already in this fetch "
                           f"as {have[want]['player_name']!r}")
             continue
-        row, how = search_row(league_id, {"player_name": name, "yahoo_id": want}, fetch=search)
+        pending.append((name, team, why, want))
+    if not pending:
+        return rows, extra, missed
+    # The pool already holds Yahoo's top free agents: start at the page holding
+    # the first one it didn't reach (a page boundary, so nothing is skipped)
+    n_free = sum(1 for r in have.values() if not r.get("owner"))
+    start = (n_free // PAGE_SIZE) * PAGE_SIZE
+
+    def all_found(found):
+        got = list(found.values())
+        return all(match_entry(n, w, got)[0] is not None for n, _t, _y, w in pending)
+    found, end = page_through(league_id, "A", start, depth, "free agents for entries (status=A)",
+                              done=all_found)
+    scanned = list(found.values())
+    reach = (f"offsets {end['from']}-{end['to'] + PAGE_SIZE - 1}" if end["to"] is not None
+             else "no page read")
+    stop = {"limit": f"the depth limit (config playerlist.entry_depth {depth})", "done": "all found",
+            "empty": "the list ran out", "repeat": "Yahoo repeated a page"}.get(end["why"], end["why"])
+    for name, team, why, want in pending:
+        row, not_found = match_entry(name, want, scanned)
         if row is None:
-            missed.append(f"{name} ({why}): {how}; left out (no row is built for an entry)")
+            missed.append(f"{name} ({why}): not in Yahoo's free-agent list, {reach} ({not_found}; "
+                          f"paging stopped: {stop}); left out (no row is built for an entry)")
             continue
         if row["yahoo_id"] in have or any(x["yahoo_id"] == row["yahoo_id"] for x in rows):
+            continue
+        if to_number(row["proj_gp"]) is None or to_number(row["total_fp"]) is None:
+            missed.append(f"{name} ({why}): Yahoo's row has unreadable GP/FP; left out")
             continue
         gp, fp = to_number(row["proj_gp"]), to_number(row["total_fp"])
         fppg = fppg_of(gp, fp)
@@ -545,7 +615,7 @@ def entry_rows(league_id: str, blob: dict, have: dict, search=None, sources=None
             row["_team_note"] = f"his entry says {team}, Yahoo says {row['nba_team']}"
         rows.append(row)
         extra.append({"yahoo_id": row["yahoo_id"], "player_name": row["player_name"],
-                      "how": "search", "for": why})
+                      "how": "page", "for": why})
     return rows, extra, missed
 
 
@@ -895,7 +965,8 @@ def main():
     if e_rows or e_missed:
         print(f"\n  Injury and rest entries outside Yahoo's {args.limit} ({len(e_rows)} added):")
         for r, x in zip(e_rows, e_info):
-            print(f"    {r['player_name']} (id {r['yahoo_id']}, {x['for']}): Yahoo's row, by search -- "
+            print(f"    {r['player_name']} (id {r['yahoo_id']}, {x['for']}): Yahoo's row, free agent "
+                  f"#{r['_rank'] + 1} -- "
                   f"{r['nba_team']}, {r['positions']}, {r['proj_gp']} GP, {r['total_fp']} FP"
                   + (f"   <-- {r['_team_note']}" if r.get("_team_note") else ""))
         for m in e_missed:

@@ -612,7 +612,7 @@ def main():
         if ent:
             print(f"  {len(ent)} injury/rest entry row{'s' if len(ent) != 1 else ''} added outside "
                   f"Yahoo's {extras['pool_limit']}: "
-                  + "; ".join(f"{x['player_name']} ({x['for']}, Yahoo's row, by search)" for x in ent))
+                  + "; ".join(f"{x['player_name']} ({x['for']}, Yahoo's row, from its free-agent list)" for x in ent))
         extra_keys = {normalize_player_name(x["player_name"]) for x in rows_}
         absent_x = sorted(x["player_name"] for x in rows_
                           if normalize_player_name(x["player_name"]) not in set(frame["_key"]))
