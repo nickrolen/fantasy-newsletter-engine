@@ -612,17 +612,27 @@ def questions(base, now: datetime, blob: dict, rec: dict, fx: dict, cfg: dict) -
                            {"label": "Temporary", "line": _line("rest-term", p, term="temporary")}], note=note))
     inj = PlayerIndex({str(x.get("player_name")): x for x in blob.get("players") or []})
     for e in limits:
+        if str(fx["tags"].get(str(e["player_name"])) or "HEALTHY").upper() in ("O", "OFS"):
+            continue                                 # out today: his limit isn't being used, so it can't be over
         mine = inj.get(str(e["player_name"])) or {}
         rd = absence.parse_return_date(mine.get("return_date"), e["player_name"])
         days = ml.limited_days(e, team(e), rd)
-        over = (days[-1] < today if days else False) if not e.get("until") else date.fromisoformat(e["until"]) < today
+        played, tracked = [], False
+        for r in ((actuals or {}).get("players") or {}).values():
+            if _fold(r.get("name")) == _fold(e["player_name"]):
+                tracked = True
+                mins = r.get("min_days") or {}
+                played = sorted((date.fromisoformat(d), mins[d]) for d, v in (r.get("days") or {}).items()
+                                if d >= e["from"] and v[1] and mins.get(d))
+        if e.get("until"):
+            over = date.fromisoformat(e["until"]) < today
+        elif tracked:
+            # Reviewer 12-19: a limit covers games HE plays. Counting his team's games from a return date that was
+            # pushed back (an unsaved card, a setback) asked "Is his limit lifted?" while he was still out.
+            over = len(played) >= (e.get("games") or ml.config()["default_games"])
+        else:                                        # no box scores for him: the schedule's games, as before
+            over = days[-1] < today if days else False
         if over:
-            played = []
-            for r in ((actuals or {}).get("players") or {}).values():
-                if _fold(r.get("name")) == _fold(e["player_name"]):
-                    mins = r.get("min_days") or {}
-                    played = sorted((date.fromisoformat(d), mins[d]) for d, v in (r.get("days") or {}).items()
-                                    if d >= e["from"] and v[1] and mins.get(d))
             out.append(limit_question(e, days, played, ml.config()["default_games"]))
     return out
 

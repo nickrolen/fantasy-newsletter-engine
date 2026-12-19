@@ -346,16 +346,16 @@ def test_durens_shape_one_tap_removes_the_entry_and_records_the_limit(tmp_path, 
     logs(g.base, {"2026-12-01": 28, "2026-12-05": 30, "2026-12-08": 10, "2026-12-16": 17}, through="2026-12-16")
     r = g.night(3, durens())
     (c,) = r.pushed
-    assert c["line"] == f"Injury remove: {P}, minutes 17 for 3 games" and c["saveable"]
+    assert c["line"] == f"Injury remove: {P}, minutes 17 for 2 games" and c["saveable"]
     assert c["return_text"] == ('He\'s back, on a 17-minute limit: "returned from a 23-game absence in Wednesday night\'s loss". '
                                 "Remove his entry?")
     res = receipt(g, c, 3.3)
     assert res["verdict"] == "applied" and res["action"] == "remove" and res["facts_only"] is False and g.entry() is None
     (m,) = blob_of(g)["minutes"]
-    assert (m["limit"], m["from"], m["games"], m["until"], m["usual"]) == (17, "2026-12-16", 3, None, 28.0)     # the median: 28, 30, 10
+    assert (m["limit"], m["from"], m["games"], m["until"], m["usual"]) == (17, "2026-12-16", 2, None, 28.0)     # the median: 28, 30, 10
     assert [x["action"] for x in oh.read(g.base)] == ["remove", "minutes"]
     assert receipt(g, c, 3.3)["verdict"] == "already"
-    assert ml.limited_days(m, [date.fromisoformat(d) for d in DAYS]) == [date(2026, 12, 16), date(2026, 12, 19), date(2026, 12, 20)]
+    assert ml.limited_days(m, [date.fromisoformat(d) for d in DAYS]) == [date(2026, 12, 16), date(2026, 12, 19)]
     (e,) = il.load(g.base)
     assert e["returned"] == "2026-12-16" and not e["entry_open"]
     g.settle("applied")
@@ -367,9 +367,9 @@ def test_a_limit_is_news_when_the_date_isnt(tmp_path, monkeypatch):
     g = lg(tmp_path, monkeypatch, entries=[entry("2026-12-19", updated="2026-12-08T06:00:00-08:00")])
     a = {**on("2026-12-19"), "minutes": lim("limited to about 20 minutes", 20)}
     (c,) = g.night(0, a).pushed
-    assert c["line"] == f"Minutes: {P} 20 for 3 games" and c["return_text"] == "Back Sat 12-19 \N{MIDDLE DOT} 20-minute limit"
+    assert c["line"] == f"Minutes: {P} 20 for 2 games" and c["return_text"] == "Back Sat 12-19 \N{MIDDLE DOT} 20-minute limit"
     res = receipt(g, c, 0.3)
-    assert res["facts_only"] is True and blob_of(g)["minutes"][0]["from"] == "2026-12-19"        # his return, not today; no price moves
+    assert res["facts_only"] is False and blob_of(g)["minutes"][0]["from"] == "2026-12-19"        # his return, not today; it prices (scaling on, 12-19)
     g.settle("applied")
     assert g.night(4, a).pushed == []                                    # the same again: nothing
     (c,) = g.night(8, {**on("2026-12-26"), "minutes": lim("limited to about 20 minutes", 20)}).pushed
@@ -383,7 +383,7 @@ def test_a_new_entry_carries_the_limit_and_drops_the_last_one(tmp_path, monkeypa
            "usual_from": "x", "set_at": "2026-12-01T10:00:00-08:00", "set_by": "x"}
     g = lg(tmp_path, monkeypatch, minutes=[old])
     (c,) = [x for x in g.night(0, {**on("2026-12-23"), "minutes": lim("he'll be on a minutes limit", None)}).pushed if not x.get("card")]
-    assert c["line"] == f"Injury: {P} left ankle sprain, back 12/23, minutes limited for 3 games"
+    assert c["line"] == f"Injury: {P} left ankle sprain, back 12/23, minutes limited for 2 games"
     receipt(g, c, 0.3)
     (m,) = blob_of(g)["minutes"]
     assert m["limit"] is None and m["from"] == "2026-12-23" and m["usual"] is None
@@ -429,8 +429,8 @@ def test_the_projection_is_scaled_on_the_limited_games_and_only_with_apply_on(mo
         assert (p.minutes_factors is None) is (apply_ == "off")
 
 
-def test_the_config_is_required_and_ships_off():
-    assert ml.config()["apply"] == "off"
+def test_the_config_is_required_and_is_on_for_2_games():
+    assert ml.config()["apply"] == "on" and ml.config()["default_games"] == 2   # Nick 12-19: on; 2 games when the news doesn't say
     for k in ml.REQUIRED:
         c = copy.deepcopy(_LEAGUE_CONFIG)
         del c["minutes_limits"][k]
@@ -459,7 +459,7 @@ def test_is_his_limit_lifted(tmp_path, monkeypatch):
     assert [x["line"] for x in c["choices"]] == [f"Minutes remove: {P}", f"Minutes: {P} 17 for 3 games", f"Minutes: {P} 26 for 3 games"]
     assert "1 waiting for you" in r.out["line"]
     res = receipt(g, c, 3.3, choice=1)
-    assert res["verdict"] == "applied" and res["facts_only"] and blob_of(g)["minutes"][0]["from"] == "2026-12-17"
+    assert res["verdict"] == "applied" and not res["facts_only"] and blob_of(g)["minutes"][0]["from"] == "2026-12-17"   # a limit prices once the scaling is on (12-19)
     assert blob_of(g)["minutes"][0]["usual"] == 30.0                      # his minutes before he was hurt: fixed
     g.settle_key = c["key"]
     g.states[c["key"]] = "applied"
@@ -473,7 +473,7 @@ def test_a_passed_dates_card_carries_the_limit_on_the_choice_that_takes_the_news
     flag = {"player": P, "kind": "return-passed", "return_date": "2026-12-13", "tag": "O", "title": "t"}
     (g.base / "output" / "nightly_runs.jsonl").write_text(json.dumps({"run_id": "n", "returns": {"removed": [], "issues": [flag]}}) + "\n")
     (c,) = g.night(0, {**on("2026-12-19"), "minutes": lim("limited to about 20 minutes", 20)}).pushed
-    assert [x.get("line") for x in c["choices"]] == [f"Injury: {P} back 12/19, minutes 20 for 3 games", f"Injury: {P} back 12/16",
+    assert [x.get("line") for x in c["choices"]] == [f"Injury: {P} back 12/19, minutes 20 for 2 games", f"Injury: {P} back 12/16",
                                                      f"Injury remove: {P}", None]
     assert c["choices"][0]["label"] == "Push to Sat 12-19 (the news) \N{MIDDLE DOT} 20-minute limit"
 
@@ -658,3 +658,16 @@ def test_the_real_backfill_read_only(monkeypatch):
     print({"episodes": len(eps), "returned": sum(bool(e["returned"]) for e in eps),
            **{f: sum(e[f] is not None for e in eps) for f in (*il.FIELDS, "first_timeline", "first_timeline_days")}})
     assert digest() == before
+
+
+def test_a_limit_counts_only_games_he_plays(tmp_path, monkeypatch):
+    """Reviewer 12-19: his team's games after the limit began, but he played none of them (his return was pushed back):
+    no "Is his limit lifted?" yet. Once he has played the limit's games, the card comes."""
+    e = {"player_name": P, "nba_team": "AAA", "limit": 17, "from": "2026-12-12", "games": 2, "until": None, "usual": 30.0,
+         "usual_from": "x", "set_at": "2026-12-12T10:00:00-08:00", "set_by": "x"}
+    g = lg(tmp_path, monkeypatch, tag="HEALTHY", minutes=[e])
+    logs(g.base, {}, through="2026-12-16")                               # 12-12, 12-13, 12-16 passed; he played none
+    assert [c for c in g.night(3).pushed if c.get("subject") == "minutes"] == []
+    logs(g.base, {"2026-12-19": 18, "2026-12-20": 22}, through="2026-12-20")
+    (c,) = [c for c in g.night(5).pushed if c.get("subject") == "minutes"]
+    assert c["title"] == "Is his limit lifted?"
