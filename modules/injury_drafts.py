@@ -115,6 +115,27 @@ has an entry, an open card, a scheduled re-check or a ruling (coverage); anyone 
 goes to his page in its own POST (summary): "Injury file up to date as of ...", or the counts, and in red, with names,
 whatever was missed, not checked as scheduled (the cap, the time, a failed call) or not sent.
 
+THE NEWEST NEWS, OR A CARD THAT SAYS IT COULDN'T BE FOUND (IF1, Nick 12-19: "checking days old reports is completely
+useless when the idea is to check for any new reports or information ... I want this airtight"; Haliburton's 12-19 check
+cited 12-16 and 12-18 pieces after Shams's 12-18 report, Wilson's 12-17 check made one search and missed ESPN):
+  - THE PROMPT asks for at least injury_drafts.min_searches searches, the first one dated ("<player> injury <yesterday>"),
+    then his team and the injury; it tells the model what the league already knows, with times (Yahoo's tag and since
+    when, his NBA report line and when it was filed, his entry and when it last changed: facts' "tag_at",
+    "report_line", "report_changed_at"), and asks every source's published day and time (SEARCH);
+  - THE GATE (freshness, the one definition, engine-side, never the model's word): the call made at least min_searches
+    searches (the API's own count), and its newest TRUSTED source (source_time: the page's published time, else the start
+    of its day, capped by the search engine's page_age) is within fresh_hours of the run, or nothing the engine tracks
+    changed since it (changed_since: Yahoo's tag; his NBA report line, its cut-off reasons read as the same: same_reason);
+  - THE RE-CHECK (check_one): a failing answer is asked once more on injury_drafts.escalate_model with escalate_max_uses
+    searches and the same facts, through the same gate. Its usage rows are "injury draft (re-check)": the drafts' monthly
+    share counts them;
+  - NEVER STALE IN SILENCE: still failing (or the re-check not made: the cap, the step's time, a failed call), the card
+    says so ("The newest news found is from Wed 12-16; Yahoo changed his tag to O on Fri 12-18. Check this one
+    yourself.") -- a check that would have been quiet becomes a card (settle(stale=True)) -- and the summary line counts
+    it ("2 re-checked on Fable - 1 stale"). A card that passed shows "newest news: Fri 12-18 5:26 PM PT" (with_fresh; a
+    flag's card too). A stale card closes once a later check finds fresh news (refresh). fresh_hours 0 turns it off.
+  - replay(base): the gate over the stored checks, read only (scripts/injury_drafts.py replay).
+
 THE INJURY'S SHAPE (IS1, Nick 12-17: the file becomes a ledger he can analyse later): the answer's "details" -- body part,
 side, type, grade -- each kept only when the quote given for them says it and a trusted outlet's page is cited
 (trusted_claim, injury_ledger.trace; what fails is in the checked answer's "dropped"). Nothing on a card and no price
@@ -189,7 +210,7 @@ OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or bei
 REQUIRED = ("mode", "model", "per_night", "parallel_checks", "due_days", "valid_days", "effort", "max_tokens", "web_search_max_uses",
             "monthly_cap_usd", "step_budget_s", "keep_days", "flag_cards", "recheck_no_date_days",
             "recheck_dated_days", "recheck_entry_days", "reeval_buffer_days", "recheck_rest_days", "rest_played_row",
-            "trusted_domains")
+            "trusted_domains", "min_searches", "fresh_hours", "escalate_model", "escalate_max_uses")
 DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")         # a trusted domain: bare and lower case ("nba.com")
 EPISODE_GAP_DAYS = 7                      # a player Yahoo doesn't have O: checks further apart are two absences
 ID1_FORMS = ("add", "season", "set-return", "remove", "minutes")  # a drafted entry (ID1); AF3: its removal; IS1: a limit
@@ -241,7 +262,8 @@ def config(cfg: dict = None) -> dict:
     for k, lo, hi in (("per_night", 1, 100), ("parallel_checks", 1, 4), ("due_days", 0, 14), ("valid_days", 1, 7), ("max_tokens", 1024, 64000),
                       ("web_search_max_uses", 1, 10), ("step_budget_s", 30, 840), ("keep_days", 7, 365),
                       ("recheck_no_date_days", 0, 14), ("recheck_dated_days", 0, 30), ("recheck_entry_days", 0, 30),
-                      ("reeval_buffer_days", 0, 60), ("recheck_rest_days", 0, 30), ("rest_played_row", 1, 10)):
+                      ("reeval_buffer_days", 0, 60), ("recheck_rest_days", 0, 30), ("rest_played_row", 1, 10),
+                      ("min_searches", 1, 10), ("fresh_hours", 0, 720), ("escalate_max_uses", 1, 10)):
         v = out[k]
         if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
             raise InjuryDraftsConfigError(f"injury_drafts.{k} must be an integer {lo}-{hi}, not {v!r}")
@@ -257,24 +279,33 @@ def config(cfg: dict = None) -> dict:
             raise InjuryDraftsConfigError("injury_drafts.trusted_domains: each must be a bare domain like \"nba.com\" "
                                           f"(no https://, www. or path), not {d!r}")
     out["trusted_domains"] = list(doms)
+    if not isinstance(out["escalate_model"], str) or not out["escalate_model"]:          # IF1
+        raise InjuryDraftsConfigError(f"injury_drafts.escalate_model must be a model id, not {out['escalate_model']!r}")
+    if out["fresh_hours"]:
+        for k in ("web_search_max_uses", "escalate_max_uses"):
+            if out[k] < out["min_searches"]:
+                raise InjuryDraftsConfigError(f"injury_drafts.{k} ({out[k]}) is below min_searches ({out['min_searches']}): "
+                                              "no answer could pass the freshness gate (IF1)")
     return out
 
 
-def api_config(cfg: dict, full: dict = None) -> dict:
+def api_config(cfg: dict, full: dict = None, *, escalate: bool = False) -> dict:
     """The Conversation's settings: this step's own model (injury_drafts.model; Nick 12-17: Sonnet 5.5, the newsletter
     stays on its model) priced from the NEWSLETTER's price list, under the newsletter's monthly cap (one key, one
     workspace, one price list: auto_newsletter_api.newsletter_config), with this step's effort, max_tokens and
-    searches. A model with no prices in newsletter.drafting.prices_usd_per_mtok raises."""
+    searches. A model with no prices in newsletter.drafting.prices_usd_per_mtok raises. escalate (IF1): the re-check's
+    model and searches instead (injury_drafts.escalate_model, escalate_max_uses)."""
     import copy
     from .auto_newsletter_api import newsletter_config
     if full is None:
         from .data_loader import _LEAGUE_CONFIG
         full = _LEAGUE_CONFIG
     mine = copy.deepcopy(full)
-    mine["newsletter"]["drafting"]["model"] = cfg["model"]
+    mine["newsletter"]["drafting"]["model"] = cfg["escalate_model"] if escalate else cfg["model"]
     nl = newsletter_config(mine)
     return {"model": nl["model"], "effort": cfg["effort"], "cap": nl["cap"],
-            "max_tokens": {"injury": cfg["max_tokens"]}, "web_search_max_uses": cfg["web_search_max_uses"],
+            "max_tokens": {"injury": cfg["max_tokens"]},
+            "web_search_max_uses": cfg["escalate_max_uses"] if escalate else cfg["web_search_max_uses"],
             "prices": nl["prices"]}
 
 
@@ -448,6 +479,67 @@ def episode_start(index: list, name: str, tag: str) -> Optional[str]:
     return None
 
 
+def _when(text) -> Optional[datetime]:
+    """An ISO time with its offset, or None (a bare date, a time with no offset, anything else)."""
+    try:
+        t = datetime.fromisoformat(str(text).strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo is not None and len(str(text).strip()) > 10 else None
+
+
+def report_lines(rows: list, upto: datetime = None) -> dict:
+    """IF1: {folded player: [{"at" (the report's filed time, ISO), "status", "reason"}], oldest first}: his line in every
+    NBA report read at or before upto (output/nba_injury_reports.jsonl's ok rows, same_as resolved; a report read twice
+    counts once), the first game each report lists him for."""
+    by_id = {r.get("run_id"): r for r in rows}
+    got, seen = [], set()
+    for r in rows:
+        if r.get("outcome") != "ok":
+            continue
+        ra = _when(r.get("read_at"))
+        if upto is not None and ra is not None and ra > upto:
+            continue
+        src = by_id.get(r["same_as"]) if "same_as" in r else r
+        fa = _when((src or {}).get("filed_at") or r.get("filed_at"))
+        if src is None or "entries" not in src or fa is None or fa in seen:
+            continue
+        seen.add(fa)
+        got.append((fa, src["entries"]))
+    out = {}
+    for fa, entries in sorted(got, key=lambda x: x[0]):
+        first = {}
+        for e in entries:
+            f, g = _fold(e.get("player") or ""), str(e.get("game_date") or "")
+            if f and (f not in first or g < first[f][0]):
+                first[f] = (g, str(e.get("status") or ""), str(e.get("reason") or ""))
+        for f, (_g, st, why) in first.items():
+            out.setdefault(f, []).append({"at": fa.isoformat(), "status": st, "reason": why})
+    return out
+
+
+def same_reason(a, b) -> bool:
+    """IF1: two NBA report reasons say the same thing. The report's PDF cuts a reason off on some nights ("Right Metacarpal
+    Fracture", "Right Metacarpal", then the whole again) and leaves it blank on others: a blank one, or one the other
+    starts with, is the same reason."""
+    def norm(s):
+        return " ".join(re.sub(r"^\s*injury\s*/\s*illness\s*-\s*", "", str(s or ""), flags=re.I).lower().split())
+    x, y = norm(a), norm(b)
+    return not x or not y or x.startswith(y) or y.startswith(x)
+
+
+def report_change(lines: list) -> tuple:
+    """IF1: (his latest NBA report line, the filed time it last changed: ISO) from report_lines' rows, or (None, None). A
+    change is a status other than his previous listed line's, or a reason that isn't the same (same_reason); his first
+    listing is one."""
+    last, at = None, None
+    for x in lines:
+        if last is None or x["status"] != last["status"] or not same_reason(x["reason"], last["reason"]):
+            at = x["at"]
+        last = x
+    return last, at
+
+
 def season_last(base) -> date:
     """The fantasy season's last day (phone_entries.season_bounds: the last day the phone grammar takes)."""
     from . import phone_entries as pe
@@ -455,11 +547,13 @@ def season_last(base) -> date:
 
 
 def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg_full: dict = None,
-          also=()) -> dict:
+          also=(), history: list = None) -> dict:
     """What the engine already knows, read from state (nothing fetched, nothing written):
     {"today", "week", "run_id", "pool": {name: {...}}, "entries", "plays", "report_ok", "raw_rostered",
     "raw_free_agents" (None: the tag record has no free-agent list)}. also (ID2): free agents in the pool
-    whatever their projection (a passed return date's flag: its news check)."""
+    whatever their projection (a passed return date's flag: its news check). IF1: each pool row also has "tag_at" (when
+    Yahoo's tag as it is now began: episode_start, or None), "report_line" and "report_changed_at" (report_change, from
+    history: the NBA report rows, read from output/nba_injury_reports.jsonl when None)."""
     import pandas as pd
     from . import nba_injury_report as nr, o_nudge, tag_records
     from .data_loader import PlayerIndex
@@ -524,9 +618,12 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
         if n not in pool:
             add(n, tg, "free agent")
     index = tag_index(records)
+    rl = report_lines(nr.read_rows(base) if history is None else history, upto=now)
     for n, v in pool.items():
         v["since"] = tag_since(index, n, v["tag"]) or row["league_day"]
         v["episode"] = episode_start(index, n, v["tag"]) if v["tag"] in OUT_TAGS or v["report"] else None
+        v["tag_at"] = episode_start(index, n, v["tag"])                  # IF1: the freshness gate's "what changed"
+        v["report_line"], v["report_changed_at"] = report_change(rl.get(_fold(n), []))
     tagged = PlayerIndex({n: True for n in raw_r})
     return {"today": today, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
             "all_entries": [str(e["player_name"]) for e in blob.get("players") or []],
@@ -989,7 +1086,7 @@ RULES = """Rules:
 The JSON object:
 {"injury": "...", "return": {"kind": "back|date|range|season|reeval|unknown", "date": null, "low": null, "high": null, "unit": null,
  "from": null, "source": null, "quote": ""}, "reason": "...", "sources": [{"n": 1, "title": "...", "outlet": "...",
- "date": "YYYY-MM-DD", "url": "https://..."}], "confidence": "medium",
+ "date": "YYYY-MM-DD", "published": null, "url": "https://..."}], "confidence": "medium",
  "details": {"body_part": null, "side": null, "type": null, "grade": null, "source": null, "quote": ""},
  "minutes": null or {"limit": null, "for": null, "source": 1, "quote": "..."}}"""
 
@@ -1022,26 +1119,63 @@ def rest_prompt(c: dict, today: date, trusted_domains) -> str:
     return "\n".join(lines) + "\n\n" + REST_RULES.replace("<TRUSTED>", ", ".join(trusted_domains))
 
 
-def prompt(c: dict, today: date, trusted_domains) -> str:
-    """One player's question. trusted_domains: the config's (RULES names them: one definition)."""
+SEARCH = """How to search (IF1: the newest reporting is the whole point; reporting from days ago is not enough):
+- Search at least <MIN> times. Your FIRST search is exactly: <FIRST>
+- Then search his team and the injury, with today's date (for example: <SECOND>), and follow anything newer the results
+  point to (a team announcement, a national reporter, a beat writer).
+- Read the newest results first. Find reporting NEWER than what the league already knows (above).
+- For every source you list, give the day the page itself says it was published or updated ("date"), and "published":
+  that moment with its time and UTC offset ("2026-12-18T17:26-05:00") when the page shows a time, else null. Never
+  today's date unless the page says so."""
+
+
+def _words(d: date) -> str:
+    return f"{d:%B} {d.day}"
+
+
+def prompt(c: dict, today: date, trusted_domains, *, min_searches: int = None, now: datetime = None) -> str:
+    """One player's question. trusted_domains: the config's (RULES names them: one definition). min_searches (IF1): the
+    search rules (SEARCH: at least that many, the first a dated one) and what the league already knows, with its times:
+    Yahoo's tag and since when, his NBA report line and when it was filed, his entry and when it was last changed."""
     if c.get("rest"):
         return rest_prompt(c, today, trusted_domains)
     from . import injury_ledger as il
+    now = now or datetime(today.year, today.month, today.day, 12)
+    ta = _when(c.get("tag_at"))
+    since = f" (since {when_text(ta, now)})" if ta is not None and now.tzinfo is not None else ""
     lines = [f"Today is {today.isoformat()} (US Pacific).", f"Player: {c['player']}"
              + (f" ({c['nba_team']})" if c.get("nba_team") else ""),
-             f"Yahoo's status: {c.get('yahoo_status') or c['tag']}" + (f"; Yahoo's note: {c['yahoo_note']}"
-                                                                     if c.get("yahoo_note") else "")]
-    for r in c["report"][:3]:
+             f"Yahoo's status: {c.get('yahoo_status') or c['tag']}{since}" + (f"; Yahoo's note: {c['yahoo_note']}"
+                                                                             if c.get("yahoo_note") else "")]
+    for r in (c.get("report") or [])[:3]:
         lines.append(f"NBA official injury report: {r['status']} for the game on {r['game_date']}"
                      + (f" ({r['reason']})" if r["reason"] else ""))
+    rl = c.get("report_line") or {}
+    ra = _when(rl.get("at"))
+    if min_searches and ra is not None and now.tzinfo is not None:
+        changed = _when(c.get("report_changed_at"))
+        lines.append(f"His latest NBA report line (the report filed {when_text(ra, now)}): {rl.get('status')}"
+                     + (f" ({rl['reason']})" if rl.get("reason") else "")
+                     + (f"; listed so since {when_text(changed, now)}" if changed is not None and changed != ra else ""))
     e = c.get("entry")
     if e is not None:
+        ch = _when(e.get("updated_at"))
         lines.append("The league's current injury entry for him: "
                      + (f"back {e['return_date']}" if e.get("return_date") else "out for the season")
                      + (f" (notes: {e['notes']})" if e.get("notes") else "")
+                     + (f", last changed {when_text(ch, now)}" if min_searches and ch is not None and now.tzinfo is not None
+                        else "")
                      + ". Check whether the news still supports it.")
     lines.append(f"Why we're asking: {c['why']}.")
-    return "\n".join(lines) + "\n\n" + RULES.replace("<TRUSTED>", ", ".join(trusted_domains)).replace(
+    head = "\n".join(lines)
+    if min_searches:
+        hurt = re.sub(r"[,;]", " ", str((e or {}).get("notes") or c.get("yahoo_note") or "injury")).split()
+        team = c.get("nba_team") or "his team"
+        head = ("What the league already knows (find reporting newer than this):\n" + head + "\n\n"
+                + SEARCH.replace("<MIN>", str(int(min_searches)))
+                .replace("<FIRST>", f"\"{c['player']} injury {_words(today - timedelta(days=1))}\"")
+                .replace("<SECOND>", f"\"{team} {c['player']} {' '.join(hurt[:4])} update {_words(today)}\""))
+    return head + "\n\n" + RULES.replace("<TRUSTED>", ", ".join(trusted_domains)).replace(
         "<PARTS>", ", ".join(il.BODY_PARTS)).replace("<TYPES>", ", ".join(il.TYPES))
 
 
@@ -1149,7 +1283,10 @@ def counted_sources(ans: dict, searched: dict) -> tuple:
         row = {"title": _clean(s.get("title") or hit["title"], 160), "outlet": _clean(s.get("outlet"), 60),
                "date": (str(s.get("date"))[:10] if _date(s.get("date")) else (str(hit.get("page_age") or "")[:40]
                                                                               or None)),
-               "url": hit["url"]}
+               "url": hit["url"],
+               # IF1: the engine's own read of when it was published (source_time); the Worker keeps only the four above
+               "published": str(s.get("published")).strip()[:40] if _when(s.get("published")) else None,
+               "page_age": str(hit.get("page_age") or "")[:40] or None}
         if len(srcs) < MAX_SOURCES:
             srcs.append(row)
             if isinstance(s.get("n"), int):
@@ -1490,7 +1627,7 @@ def asks(c: dict, status: str) -> bool:
     return status == "unchanged" and c.get("trigger") in ("tag-plays", "report-plays", "report-out")
 
 
-def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
+def settle(base, c: dict, ck: dict, today: date, now: datetime, *, stale: bool = False) -> dict:
     """AF3: the checked answer as a card he settles in one tap: {"status", "line", "why_not", "return_text", "back",
     "choices", "refused_line"}.
       back (is_back)                 the removal of his entry: the line "Injury remove: X", the button "Remove entry"
@@ -1499,7 +1636,8 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
                                      first "Out for the season" when the news says so
       no entry, nothing to save      why_not: "Dismiss"
       a minutes limit (IS1)          ends the line, or is one of its own (limit_line)
-    A routine no-change (asks) keeps entry_line's status and no card. WRITES NOTHING."""
+    A routine no-change (asks) keeps entry_line's status and no card, unless the news is STALE (IF1: the freshness gate
+    failed even after the re-check): then it is a card too, so stale news is never silent. WRITES NOTHING."""
     from .flag_cards import last_played
     e = c.get("entry")
     out = {"line": None, "why_not": None, "back": None, "choices": None}
@@ -1524,7 +1662,7 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
             status, line, out["why_not"] = "card", full, None
             rt = rt.replace("He's back:", f"He's back, on a {words}:", 1) if out["back"] else f"{rt} \N{MIDDLE DOT} {words}"
     out.update(status=status, line=line, return_text=rt)
-    if c["kind"] == "update" and line is None and (status == "card" or asks(c, status)):
+    if c["kind"] == "update" and line is None and (status == "card" or asks(c, status) or stale):
         name = e["player_name"]
         out["status"] = "card"
         cs = [{"label": "Keep entry as is", "keep": True}]
@@ -1532,6 +1670,194 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime) -> dict:
         season = [season_choice(base, name)] if ck.get("kind") == "season" else []
         out["choices"] = [x for x in season + cs + [remove] if x.get("keep") or precheck(base, x["line"], now,
                                                                                         CARD_FORMS) is None]
+    return out
+
+
+# =============================================================================
+# IF1: the freshness gate -- the newest news, or a card that says it couldn't be found
+# =============================================================================
+
+AGO = re.compile(r"^\s*(\d+)\s+(minute|hour|day|week)s?\s+ago\s*$", re.I)
+
+
+def page_time(text, now: datetime):
+    """The API's page_age for a result: a datetime (an ISO time with an offset, "5 hours ago"), a date ("December 8,
+    2026", "Dec 8, 2026", "2026-12-08"), or None."""
+    s = str(text or "").strip()
+    t = _when(s)
+    if t is not None:
+        return t
+    m = AGO.match(s)
+    if m:
+        return now - timedelta(**{m.group(2).lower() + "s": int(m.group(1))})
+    d = _date(s) if re.match(r"^\d{4}-\d{2}-\d{2}", s) else None
+    if d is not None:
+        return d
+    for fmt in ("%B %d, %Y", "%b %d, %Y", "%B %d %Y", "%b %d %Y", "%b. %d, %Y"):
+        try:
+            return datetime.strptime(s, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def _day_start(d: date, now: datetime) -> datetime:
+    return datetime(d.year, d.month, d.day, tzinfo=now.tzinfo)
+
+
+def source_time(s: dict, now: datetime) -> Optional[datetime]:
+    """IF1, the one definition of when a listed source was published (the gate reads it; the model's verdict never
+    decides): its "published" time when the model gives one with an offset, else the START of its "date" on the league
+    clock (a bare day is read as early as it can be); then capped by the API's own page_age for that page, the older of
+    the two (a page is never newer than the search engine says it is; a page_age that is a day caps only an earlier
+    day). None when nothing dates it."""
+    t = _when(s.get("published"))
+    t = t.astimezone(now.tzinfo) if t is not None else None
+    d = _date(s.get("date")) if re.match(r"^\d{4}-\d{2}-\d{2}", str(s.get("date") or "")) else None
+    if t is None and d is not None:
+        t = _day_start(d, now)
+    pa = page_time(s.get("page_age"), now)
+    if isinstance(pa, datetime):
+        pa = pa.astimezone(now.tzinfo)
+        t = pa if t is None or pa < t else t
+    elif isinstance(pa, date):
+        t = _day_start(pa, now) if t is None or pa < t.date() else t
+    return t
+
+
+def newest_source(ck: Optional[dict], now: datetime, trusted_domains) -> tuple:
+    """(the newest time among the answer's sources from TRUSTED outlets, that source), or (None, None). Only a trusted
+    outlet's page dates the news: a date can only be saved from one (AF2), so it is their newest reporting that counts."""
+    best = (None, None)
+    for s in (ck or {}).get("sources") or []:
+        if not trusted_host(s.get("url"), trusted_domains):
+            continue
+        t = source_time(s, now)
+        if t is not None and (best[0] is None or t > best[0]):
+            best = (t, s)
+    return best
+
+
+def when_text(t: datetime, now: datetime) -> str:
+    """"Fri 12-18 5:26 PM PT" on the league clock; "Wed 12-16" when only the day is known (midnight: a bare day)."""
+    t = t.astimezone(now.tzinfo)
+    day = f"{t:%a} {_md(t.date())}"
+    return day if (t.hour, t.minute, t.second) == (0, 0, 0) else f"{day} {t.hour % 12 or 12}:{t:%M %p} PT"
+
+
+def changed_since(c: dict, since: Optional[datetime], now: datetime) -> list:
+    """IF1: what the engine has seen change about him after `since` (None: on record at all), oldest first, as
+    [(time, words)]: Yahoo's tag (tag_at) and his NBA report line (report_changed_at). His entry's own changes are the
+    league's, not news, and don't count."""
+    out = []
+    def day(t):
+        t = t.astimezone(now.tzinfo)
+        return f"{t:%a} {_md(t.date())}"
+    ta = _when(c.get("tag_at"))
+    if ta is not None and (since is None or ta > since):
+        tag = "healthy" if c.get("tag") == "HEALTHY" else c.get("tag")
+        out.append((ta, f"Yahoo changed his tag to {tag} on {day(ta)}"))
+    ra, line = _when(c.get("report_changed_at")), c.get("report_line") or {}
+    if ra is not None and (since is None or ra > since):
+        out.append((ra, f"the NBA report listed him {line.get('status') or 'again'} on {day(ra)}"))
+    return sorted(out, key=lambda x: x[0])
+
+
+def freshness(c: dict, ck: Optional[dict], searches: int, now: datetime, cfg: dict) -> dict:
+    """IF1, the one definition (engine-side, never the model's word) of an answer fresh enough to stand:
+      - the call made at least min_searches searches (the API's own count: the usage record's web_searches), and
+      - its newest trusted source (newest_source, source_time) is within fresh_hours of the run, OR nothing the engine
+        tracks has changed since that source (changed_since: Yahoo's tag, his NBA report line).
+    An answer that couldn't be read (ck None) fails; so does one with no dated trusted source while anything is on
+    record. {"ok", "searches", "newest" (ISO or None), "outlet", "changed": [words], "why": [what failed]}.
+    fresh_hours 0: the gate is off ("off": True, ok)."""
+    out = {"ok": True, "searches": int(searches), "newest": None, "outlet": None, "changed": [], "why": []}
+    if not cfg["fresh_hours"]:
+        return {**out, "off": True}
+    if ck is None:
+        out["why"].append("the answer couldn't be read")
+    if searches < cfg["min_searches"]:
+        out["why"].append(f"{searches} search{'' if searches == 1 else 'es'}, fewer than {cfg['min_searches']}")
+    t, s = newest_source(ck, now, cfg["trusted_domains"])
+    if t is not None:
+        out["newest"], out["outlet"] = t.isoformat(timespec="minutes"), url_host(s.get("url")).removeprefix("www.")
+    if ck is not None and (t is None or now - t > timedelta(hours=cfg["fresh_hours"])):
+        ch = changed_since(c, t, now)
+        out["changed"] = [w for _t, w in ch]
+        if ch or t is None:
+            out["why"].append((f"its newest trusted source is from {when_text(t, now)}" if t is not None
+                               else "no dated source from a trusted outlet") + (f", and since then {'; '.join(out['changed'])}"
+                                                                                  if ch and t is not None else ""))
+    out["ok"] = not out["why"]
+    return out
+
+
+def fresh_text(fr: Optional[dict], now: datetime, *, stale: bool, recheck: str = None) -> Optional[str]:
+    """IF1: the card's words. A check that passed: "newest news: Fri 12-18 5:26 PM PT". One still stale after the
+    re-check: "The newest news found is from Wed 12-16; Yahoo changed his tag to O on Fri 12-18. Check this one
+    yourself." recheck: why the re-check itself didn't happen or couldn't be read. None: the gate is off."""
+    if not fr or fr.get("off"):
+        return None
+    t = _when(fr.get("newest"))
+    if not stale:
+        return f"newest news: {when_text(t, now)}" if t is not None else None
+    head = (f"The newest news found is from {when_text(t, now)}" if t is not None
+            else "No dated news from a trusted outlet was found")
+    tail = list(fr.get("changed") or [])
+    if recheck:
+        tail.append(f"it couldn't be re-checked ({recheck})")
+    elif fr["searches"] < 1:
+        tail.append("the re-check made no search")
+    return head + (f"; {'; '.join(tail)}" if tail else "") + ". Check this one yourself."
+
+
+def replay(base, *, cfg_full: dict = None, since: str = None) -> dict:
+    """IF1, READ ONLY: the freshness gate over the record's stored checks, as each night saw them -- the searches (the
+    draft's own "searches", else the usage log's injury-draft row of the same run and dollars), Yahoo's tags and the NBA
+    report as they stood at the check (records taken and reports read by then). since: ISO, the first drafted_at
+    replayed. {"checks", "gate": {"passed", "escalate", "unknown searches"}, "why": {reason: n}, "by_model": {...},
+    "rows": [{"player", "drafted_at", "model", "searches", "ok", "why", "newest"}]}. Nothing is written or called."""
+    from . import auto_newsletter_api as ana, nba_injury_report as nr, tag_records
+    base = Path(base)
+    cfg = config(cfg_full)
+    rec, usage = read_record(base), ana.UsageLog(base / ana.USAGE_REL).rows()
+    index = tag_index(tag_records.read(base))
+    reports = nr.read_rows(base)
+    by_run = {}
+    for r in usage:
+        if str(r.get("call", "")).startswith(CALL):
+            by_run.setdefault(r.get("run"), []).append(r)
+    out = {"checks": 0, "gate": {"passed": 0, "escalate": 0, "unknown searches": 0}, "why": {}, "by_model": {}, "rows": []}
+    for d in sorted(rec["drafts"], key=lambda d: d["drafted_at"]):
+        if d.get("status") in ("failed", "cap") or (since and d["drafted_at"] < since):
+            continue
+        now = datetime.fromisoformat(d["drafted_at"])
+        hits = [r for r in by_run.get(d.get("run_id"), []) if round(float(r.get("usd") or 0), 6) == round(float(d.get("usd") or 0), 6)]
+        searches = d.get("searches", sum(int(r.get("web_searches") or 0) for r in hits) if hits else None)
+        model = hits[0].get("model") if hits else d.get("model")
+        idx = [x for x in index if datetime.fromisoformat(x[0]) <= now]
+        tag = next((_tag(g) for _a, _d, ros, fas in idx for g in [_tag_in(ros, fas, d["player"])] if g is not None),
+                   d.get("tag"))
+        line, at = report_change(report_lines(reports, upto=now).get(_fold(d["player"]), []))
+        c = {"player": d["player"], "tag": tag, "tag_at": episode_start(idx, d["player"], tag), "report_line": line,
+             "report_changed_at": at}
+        out["checks"] += 1
+        m = out["by_model"].setdefault(model or "?", {"checks": 0, "escalate": 0, "unknown searches": 0})
+        m["checks"] += 1
+        if searches is None:
+            out["gate"]["unknown searches"] += 1
+            m["unknown searches"] += 1
+        fr = freshness(c, d.get("checked") if d.get("status") != "bad-answer" else None,
+                       cfg["min_searches"] if searches is None else searches, now, cfg)
+        out["gate"]["passed" if fr["ok"] else "escalate"] += 1
+        if not fr["ok"]:
+            m["escalate"] += 1
+        for w in fr["why"]:
+            k = ("too few searches" if "fewer than" in w else "no dated trusted source" if w.startswith("no dated") else
+                 "unreadable" if "read" in w else "newest trusted source old, and something changed since")
+            out["why"][k] = out["why"].get(k, 0) + 1
+        out["rows"].append({"player": d["player"], "drafted_at": d["drafted_at"], "model": model, "searches": searches,
+                            "ok": fr["ok"], "why": fr["why"], "newest": fr["newest"]})
     return out
 
 
@@ -1587,10 +1913,12 @@ def shared_log(path):
 
 
 def ask_one(client, api: dict, c: dict, today: date, *, log, now_fn, run_id: str, week: int, cap: float,
-            trusted_domains, key: str = None) -> tuple:
-    """(answer text, searched results, usd). Raises CapRefused (either cap) or ApiError. log: shared_log's."""
+            trusted_domains, key: str = None, min_searches: int = None, call: str = CALL) -> tuple:
+    """(answer text, searched results, usd, searches: the API's own count over the call's requests). Raises CapRefused
+    (either cap) or ApiError. log: shared_log's. call: the usage log's name (IF1: the re-check's starts with CALL too,
+    so it counts toward the drafts' monthly share)."""
     from . import auto_newsletter_api as ana
-    text = prompt(c, today, trusted_domains)
+    text = prompt(c, today, trusted_domains, min_searches=min_searches, now=now_fn())
     req = {"system": [{"type": "text", "text": SYSTEM}],
            "tools": [{"type": "web_search_20250305", "name": "web_search", "max_uses": api["web_search_max_uses"]}],
            "messages": [{"role": "user", "content": [{"type": "text", "text": text}]}],
@@ -1604,10 +1932,74 @@ def ask_one(client, api: dict, c: dict, today: date, *, log, now_fn, run_id: str
                                  "(injury_drafts.monthly_cap_usd). Nothing was sent.")
         conv = ana.Conversation(client, api, system=SYSTEM, uploads=[], usage_log=log, now=now_fn, run=run_id,
                                 week=week, echo=lambda *_a, **_k: None, key=key)
-        out = conv.ask(text, CALL, "injury")
-        return out, searched_results(conv.messages), conv.usd
+        out = conv.ask(text, call, "injury")
+        return out, searched_results(conv.messages), conv.usd, conv.total.web_searches
     finally:
         log.release()
+
+
+def read_answer(text: str, searched: dict, today: date, cfg: dict) -> Optional[dict]:
+    """check_answer of a call's text, or None when it can't be read."""
+    try:
+        return check_answer(parse_json(text), searched, today, reeval_buffer_days=cfg["reeval_buffer_days"],
+                            trusted_domains=cfg["trusted_domains"])
+    except (ValueError, json.JSONDecodeError):
+        return None
+
+
+def check_one(ask, c: dict, cfg: dict, now: datetime, *, clock, start_by: float) -> dict:
+    """IF1: one player's news check -- the call, the freshness gate (freshness) and, when the answer fails it, ONE re-check
+    on injury_drafts.escalate_model with escalate_max_uses searches and the same facts, through the same gate. ask(c,
+    escalate) is ask_one's. {"text", "searched", "checked" (check_answer's, or None: unreadable), "usd" (both calls),
+    "searches" (the kept answer's call), "kept" ("first" | "re-check"), "fresh" (the gate on the kept answer), "stale" (still failing after the re-check,
+    or the re-check couldn't be made), "escalated": None | {"model", "first" (the first answer's gate), "searches",
+    "usd", "error" (why the re-check didn't happen or couldn't be read)}}. The first call's errors are raised (check_all
+    names them); the re-check's never are: its failure is said on his card. No re-check begins after start_by."""
+    from . import auto_newsletter_api as ana
+    text, searched, usd, n = ask(c, False)
+    ck = read_answer(text, searched, now.date(), cfg)
+    fr = freshness(c, ck, n, now, cfg)
+    out = {"text": text, "searched": searched, "checked": ck, "usd": usd, "searches": n, "fresh": fr, "stale": False,
+           "escalated": None, "kept": "first"}
+    if fr["ok"]:
+        return out
+    esc = {"model": cfg["escalate_model"], "first": {k: fr[k] for k in ("searches", "newest", "why")},
+           "searches": None, "usd": 0.0, "error": None}
+    out.update(escalated=esc, stale=True)
+    if clock() > start_by:
+        esc["error"] = "the step's time ran out"
+        return out
+    try:
+        t2, s2, u2, n2 = ask(c, True)
+    except ana.CapRefused:
+        esc["error"] = "the monthly cap is reached"
+        return out
+    except Exception as e:                               # noqa: BLE001 -- the first answer stands, and the card says so
+        esc["error"] = "the call failed"
+        esc["detail"] = f"{type(e).__name__}: {str(e)[:200]}"
+        return out
+    esc.update(searches=n2, usd=u2)
+    out["usd"] = round(usd + u2, 6)
+    ck2 = read_answer(t2, s2, now.date(), cfg)
+    if ck2 is None and ck is not None:                   # the re-check couldn't be read: the first answer stands
+        esc["error"] = "its answer couldn't be read"
+        return out
+    fr2 = freshness(c, ck2, n2, now, cfg)
+    out.update(text=t2, searched=s2, checked=ck2, searches=n2, fresh=fr2, stale=not fr2["ok"], kept="re-check")
+    return out
+
+
+def model_name(mid: str) -> str:
+    """"claude-fable-5-2" -> "Fable" (the summary line's word)."""
+    p = str(mid).split("-")
+    return p[1].capitalize() if len(p) > 1 and p[0] == "claude" else str(mid)
+
+
+def with_fresh(rt: Optional[str], d: dict) -> Optional[str]:
+    """IF1: a card's return words with its freshness words after them ("Back Mon 12-22 - newest news: Fri 12-18 5:26 PM
+    PT"), at most the Worker's 400 characters."""
+    s = " \N{MIDDLE DOT} ".join(x for x in (rt, d.get("fresh_text")) if x)
+    return _clean(s, 400) if s else None
 
 
 def check_all(jobs: list, ask, *, workers: int, clock, start_by: float, give_up_at: float) -> tuple:
@@ -1687,7 +2079,7 @@ def card_payload(d: dict) -> dict:
         ck = {**ck, "quote": None}
     return {"key": d["key"], "player": d["player"], "scope": d["scope"], "owner": d.get("owner"),
             "draft_kind": d["kind"], "trigger": d["why"], "line": d.get("line"), "saveable": bool(d.get("line")),
-            "why_not": d.get("why_not"), "injury": ck.get("injury"), "return_text": d.get("return_text"),
+            "why_not": d.get("why_not"), "injury": ck.get("injury"), "return_text": with_fresh(d.get("return_text"), d),
             "quote": ck.get("quote"), "reason": ck.get("reason"), "sources": ck.get("sources") or [],
             "confidence": ck.get("confidence"), "drafted_at": d["drafted_at"], "valid_until": d["valid_until"]}
 
@@ -1703,7 +2095,7 @@ def keep_payload(d: dict) -> dict:
             "player": d["player"], "scope": d["scope"], "owner": d.get("owner"), "title": "Check his entry",
             "why": why + ("" if why.endswith(".") else "."),
             "note": f"His entry: {f'back {rd:%a} {_md(rd)}' if rd else 'out for the season'}.",
-            "news": {"status": "no-date", "return_text": d.get("return_text"), "quote": ck.get("quote"),
+            "news": {"status": "no-date", "return_text": with_fresh(d.get("return_text"), d), "quote": ck.get("quote"),
                      "reason": " ".join(x for x in (ck.get("reason"), d.get("why_not")) if x) or None,
                      "sources": ck.get("sources") or [], "confidence": ck.get("confidence"), "date": None},
             "choices": d["choices"], "drafted_at": d["drafted_at"], "valid_until": d["valid_until"]}
@@ -1760,6 +2152,11 @@ def refresh(base, fx: dict, rec: dict, cfg: dict, now: datetime, *, skip=()) -> 
     from .flag_cards import is_open
     today = now.date()
     pool = {_fold(n): c for n, c in fx["pool"].items()}
+    fresh_at = {}                                        # IF1: his newest check whose news passed the freshness gate
+    for d in rec["drafts"]:
+        if d.get("checked") and (d.get("fresh") or {}).get("ok") and not d.get("stale"):
+            f = _fold(d["player"])
+            fresh_at[f] = max(fresh_at.get(f, ""), d["drafted_at"])
     last = {}
     for d in rec["drafts"]:
         if d.get("status") == "card" and not d.get("folded") and not d.get("superseded") and d.get("checked"):
@@ -1777,9 +2174,11 @@ def refresh(base, fx: dict, rec: dict, cfg: dict, now: datetime, *, skip=()) -> 
         if c is None and d["scope"] != "rostered" and fx["raw_free_agents"] is None:
             continue                                     # the free agents weren't fetched: nothing is known tonight
         why = _closed_why(d, c, today, cfg["due_days"], now)
+        if why is None and d.get("stale") and fresh_at.get(f, "") > d["drafted_at"]:
+            why = NO_LONGER + "a later check found fresh news."             # IF1
         if why is None:
             c = {**c, "kind": d["kind"], "trigger": d["trigger"], "why": d["why"], "rule": d.get("rule")}
-            s = settle(base, c, by_trust(d, cfg["trusted_domains"])["checked"], today, now)
+            s = settle(base, c, by_trust(d, cfg["trusted_domains"])["checked"], today, now, stale=bool(d.get("stale")))
             if s["status"] != "card":
                 why = NO_LONGER + "his entry already says it."
         if why is not None:
@@ -1827,11 +2226,14 @@ def _settled(c: Optional[dict], today: date) -> bool:
 
 
 def summary(now: datetime, *, entries: int, followed: int, unchecked: list, missed: list, confirmed: int = 0,
-            unfollowed=(), other=(), rest: int = 0, rest_late=()) -> dict:
+            unfollowed=(), other=(), rest: int = 0, rest_late=(), rechecked: int = 0, stale: int = 0,
+            recheck_model: str = None) -> dict:
     """AF3 3.3: the line over his cards, in the engine's words (the Worker and the page only count the open cards into
     it). unchecked: [(player, why)] due tonight and not checked; missed: [(player, why)] coverage's; other: [str], what
     else went wrong. rest (IS1): how many rest entries there are; rest_late: [(player, why)] the temporary ones due
-    tonight and not checked. {"card": "summary", "key", "head", "tail", "red" (the parts in red, named), "clear" (the words when
+    tonight and not checked. IF1: rechecked, how many checks were asked again on recheck_model (the freshness gate); stale,
+    how many still failed it (each has a card that says so): "- 2 re-checked on Fable - 1 stale" (middle dots), 0s left out.
+    {"card": "summary", "key", "head", "tail", "red" (the parts in red, named), "clear" (the words when
     every count is clear), "note", "stale" (the words once no later night has written a line), "built_at",
     "valid_until"}."""
     red = []
@@ -1850,7 +2252,10 @@ def summary(now: datetime, *, entries: int, followed: int, unchecked: list, miss
     out = {"card": "summary", "key": hashlib.sha256(f"summary {now.isoformat()}".encode()).hexdigest()[:12],
            "head": f"Injury file: {entries} {'entry' if entries == 1 else 'entries'} \N{MIDDLE DOT} {ok} checked on "
                    "schedule" + (f" \N{MIDDLE DOT} {rest - len(rest_late)} rest {'entry' if rest - len(rest_late) == 1 else 'entries'} "
-                                 "checked" if rest else "") + (f" \N{MIDDLE DOT} {confirmed} confirmed by you" if confirmed else ""),
+                                 "checked" if rest else "")
+                   + (f" \N{MIDDLE DOT} {rechecked} re-checked on {model_name(recheck_model)}" if rechecked else "")
+                   + (f" \N{MIDDLE DOT} {stale} stale" if stale else "")
+                   + (f" \N{MIDDLE DOT} {confirmed} confirmed by you" if confirmed else ""),
            "tail": f"{len(missed)} missed", "red": red, "clear": f"Injury file up to date as of {at}",
            "note": (f"Not re-checked (not in Yahoo's player list, or not O there): {names_text(list(unfollowed))}."
                     if unfollowed else None),
@@ -1879,7 +2284,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     base = Path(base)
     cfg = config(cfg_full)
     out = {"candidates": 0, "blocked": 0, "drafted": 0, "cards": 0, "usd": 0.0, "notes": [], "drafts": [], "same": 0,
-           "flags": {"open": 0, "new": 0, "renewed": 0, "closed": 0}}
+           "flags": {"open": 0, "new": 0, "renewed": 0, "closed": 0}, "escalated": 0, "stale": 0}
     if cfg["mode"] == "off" and not dry_run:
         out["detail"] = "off (injury_drafts.mode)"
         return out
@@ -2005,15 +2410,21 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
         tonight = tonight + rest_jobs[:cfg["per_night"] - n_inj]                # IS1: after the injuries
         rest_late = {j["player"]: over for j in rest_jobs[cfg["per_night"] - n_inj:]}
 
-        def ask(c):
-            return ask_one(client, api, c, fx["today"], log=log, now_fn=lambda: now, run_id=run_id, week=week,
-                           cap=cfg["monthly_cap_usd"], trusted_domains=cfg["trusted_domains"], key=key)
+        api_esc = api_config(cfg, cfg_full, escalate=True) if cfg["fresh_hours"] else None      # IF1
         start_by = t0 + cfg["step_budget_s"]
-        got, stop = check_all(tonight, ask, workers=cfg["parallel_checks"], clock=clock, start_by=start_by,
+
+        def ask(c, escalate=False):
+            return ask_one(client, api_esc if escalate else api, c, fx["today"], log=log, now_fn=lambda: now,
+                           run_id=run_id, week=week, cap=cfg["monthly_cap_usd"], trusted_domains=cfg["trusted_domains"],
+                           key=key, min_searches=cfg["min_searches"], call=CALL + (" (re-check)" if escalate else ""))
+
+        def job(c):                                      # IF1: an injury check goes through the freshness gate
+            return ask(c) if c.get("kind") == "rest" else check_one(ask, c, cfg, now, clock=clock, start_by=start_by)
+        got, stop = check_all(tonight, job, workers=cfg["parallel_checks"], clock=clock, start_by=start_by,
                               give_up_at=start_by + CALL_GRACE_S)
         again = [i for i in sorted(got) if got[i][0] == "failed"] if stop is None else []
         if again:                                        # AF3: a failed call is tried once more, one at a time
-            got2, stop = check_all([tonight[i] for i in again], ask, workers=1, clock=clock, start_by=start_by,
+            got2, stop = check_all([tonight[i] for i in again], job, workers=1, clock=clock, start_by=start_by,
                                    give_up_at=start_by + CALL_GRACE_S)
             got.update({again[j]: r for j, r in got2.items()})
         if stop == "time":
@@ -2029,7 +2440,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 if how in ("failed", "cap"):
                     out["notes"].append(f"{j['player']}'s rest check: {ana.redact(val, key)}")
                 continue
-            text, searched, usd = val
+            text, searched, usd, _n = val
             out["usd"] = round(out["usd"] + usd, 6)
             try:
                 ck = check_rest(parse_json(text), searched, cfg["trusted_domains"])
@@ -2062,25 +2473,31 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 out["notes"].append(f"{c['player']}: the call failed ({d['error']})")
                 failed[c["player"]] = "the call failed" if how == "failed" else "no answer in time"
                 continue
-            text, searched, usd = val
-            d["usd"] = usd
+            usd, esc, stale = val["usd"], val["escalated"], val["stale"]                    # IF1: check_one's
+            d.update(usd=usd, searches=val["searches"], fresh=val["fresh"], stale=stale,
+                     model=cfg["escalate_model"] if val["kept"] == "re-check" else cfg["model"])
+            if esc is not None:
+                d["escalated"] = esc
+                out["escalated"] += esc["searches"] is not None
             out["usd"] = round(out["usd"] + usd, 6)
             out["drafted"] += 1
-            try:
-                ck = check_answer(parse_json(text), searched, fx["today"], reeval_buffer_days=cfg["reeval_buffer_days"],
-                                  trusted_domains=cfg["trusted_domains"])
-            except (ValueError, json.JSONDecodeError) as e:
-                d.update(status="bad-answer", error=f"the answer couldn't be read ({e})")
+            ck = val["checked"]
+            if ck is None:
+                d.update(status="bad-answer", error="the answer couldn't be read", stale=False)
                 out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})
                 unread[c["player"]] = "its answer couldn't be read"
                 continue
             d["checked"] = ck
+            d["fresh_text"] = fresh_text(val["fresh"], now, stale=stale, recheck=(esc or {}).get("error"))
+            out["stale"] += stale
             if ck["no_trusted_source"]:                  # said in the run's line even when no card goes
                 out["notes"].append(f"{c['player']}: no trusted source gives a date (only {ck['outlet']})")
             answered.add(_fold(c["player"]))
             folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
-            s = settle(base, c, ck, fx["today"], now)
-            if folded:                                   # AF1: the card he has already says this
+            s = settle(base, c, ck, fx["today"], now, stale=stale)
+            if stale:                                    # IF1: stale news is never silent
+                quiet = False
+            elif folded:                                 # AF1: the card he has already says this
                 prev = fc.news_for(rec, c["player"], (c["entry"] or {}).get("return_date"), but=d)
                 quiet = prev is not None and seen_key(prev) == (("back",) if s["back"] else news_key(ck))
             else:
@@ -2166,7 +2583,8 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                    missed=[(m["player"], reason.get(m["player"]) or (
                        UNTAGGED if m["player"] in fx["untagged"] else "no entry, card or check")) for m in cov["missed"]],
                    confirmed=conf, unfollowed=idle, other=other, rest=len(fx["rest"]) if block is not None else 0,
-                   rest_late=[(n, "the night's safety limit" if w == over else LEFT.get(w, w)) for n, w in rest_late.items()])
+                   rest_late=[(n, "the night's safety limit" if w == over else LEFT.get(w, w)) for n, w in rest_late.items()],
+                   rechecked=out["escalated"], stale=out["stale"], recheck_model=cfg["escalate_model"])
     out["line"] = summary_text(line, waiting)
     try:                                                 # on its own, last: a line never costs the cards their push
         push(url, token, COMMISSIONER, [line], now.isoformat(timespec="seconds"))
@@ -2175,7 +2593,8 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     out["seconds"] = round(clock() - t0, 1)
     rec["last_run"] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "candidates": len(cands),
                        "drafted": out["drafted"], "same": out["same"], "usd": out["usd"], "held_back": out["blocked_list"],
-                       "seconds": out["seconds"], "coverage": out["coverage"], "line": out["line"], "rest": out["rest"]}
+                       "seconds": out["seconds"], "coverage": out["coverage"], "line": out["line"], "rest": out["rest"],
+                       "escalated": out["escalated"], "stale": out["stale"]}
     write_record(base, rec, now, cfg["keep_days"])
     try:                                                 # IS1: tonight's news and last night's games, onto the ledger
         from . import injury_ledger
@@ -2186,6 +2605,8 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     f = out["flags"]
     out["detail"] = (f"{out['line']} -- {len(cands)} candidate(s), {out['blocked']} held back; {out['drafted']} drafted "
                      f"(${out['usd']:.2f}, {out['seconds']:.0f} s), {out['cards']} card(s) sent, {saved} saveable"
+                     + (f", {out['escalated']} re-checked on {model_name(cfg['escalate_model'])}, {out['stale']} stale"
+                        if out["escalated"] or out["stale"] else "")
                      + (": " + ", ".join(f"{x['player']} ({x['status']})" for x in out["drafts"]) if out["drafts"] else "")
                      + (f"; flag cards: {f['open']} open, {f['new']} new, {f['renewed']} renewed, {f['closed']} closed"
                         if cfg["flag_cards"] == "on" else "")

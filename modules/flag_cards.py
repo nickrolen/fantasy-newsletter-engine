@@ -215,8 +215,9 @@ def news_view(d: Optional[dict], checked_tonight: bool) -> dict:
         return {"status": "not-checked", "return_text": None, "quote": None, "sources": [], "confidence": None,
                 "reason": ("The news wasn't checked tonight: it's checked on the next one." if checked_tonight else "The news wasn't checked for him."),
                 "date": None}
+    from .injury_drafts import with_fresh            # IF1: the freshness words ("newest news: ...", or stale)
     ck = d.get("checked") or {}
-    base = {"return_text": d.get("return_text"), "quote": ck.get("quote"), "sources": ck.get("sources") or [],
+    base = {"return_text": with_fresh(d.get("return_text"), d), "quote": ck.get("quote"), "sources": ck.get("sources") or [],
             "confidence": ck.get("confidence"), "reason": ck.get("reason")}
     if d.get("back"):                                    # AF3: "He's back: <quote>. Remove his entry?"
         return {**base, "status": "no-date", "date": None, "quote": None}
@@ -224,7 +225,7 @@ def news_view(d: Optional[dict], checked_tonight: bool) -> dict:
         return {**base, "status": "date", "date": ck["date"]}
     season = ck.get("kind") == "season" and not d.get("line")
     return {**base, "status": "no-date", "date": None,
-            "return_text": "Out for the season (the news)" if season else "No new date in the news",
+            "return_text": with_fresh("Out for the season (the news)" if season else "No new date in the news", d),
             "reason": " ".join(x for x in (ck.get("reason"), d.get("why_not")) if x) or None}
 
 

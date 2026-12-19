@@ -52,7 +52,10 @@ DRAFTS = {"mode": "on", "model": "claude-sonnet-5-5", "per_night": 6, "parallel_
           "web_search_max_uses": 3, "monthly_cap_usd": 25, "step_budget_s": 420, "keep_days": 60,
           "flag_cards": "off", "recheck_no_date_days": 1, "recheck_dated_days": 3, "recheck_entry_days": 4,
           "reeval_buffer_days": 7, "recheck_rest_days": 4, "rest_played_row": 2,   # IS1's two; ID2's flag cards: tests/test_id2_flag_cards.py
-          "trusted_domains": ["nba.com", "espn.com", "nytimes.com", "sports.yahoo.com"]}   # tests/test_af2_trusted_sources.py
+          "trusted_domains": ["nba.com", "espn.com", "nytimes.com", "sports.yahoo.com"],   # tests/test_af2_trusted_sources.py
+          # IF1's freshness gate is OFF here (fresh_hours 0): these suites pin the behaviour from before it, with fakes whose
+          # sources are days old; tests/test_if1_freshness.py runs it on, with the real config's values
+          "min_searches": 2, "fresh_hours": 0, "escalate_model": "claude-fable-5-2", "escalate_max_uses": 4}
 
 
 def cfg_full(**over):
@@ -284,7 +287,8 @@ def test_a_dated_draft_becomes_the_entry_line_and_passes_the_precheck(tmp_path, 
     d = next(x for x in drafted(base) if x["player"] == "Alpha Player")
     assert d["status"] == "card" and d["line"] == "Injury: Alpha Player left hamstring strain, back 11/20"
     assert d["why_not"] is None and d["return_text"] == "Back Fri 11-20"
-    assert d["checked"]["sources"] == [{"title": "Update", "outlet": "ESPN", "date": "2026-11-10", "url": ESPN}]
+    assert d["checked"]["sources"] == [{"title": "Update", "outlet": "ESPN", "date": "2026-11-10", "url": ESPN,
+                                        "published": None, "page_age": "December 8, 2026"}]   # IF1: the gate's inputs
     assert (base / "config" / "INJURY_OVERRIDES.json").read_bytes() == before        # the pre-check wrote nothing
     card = next(c for c in worker.pushed[0]["drafts"] if c["player"] == "Alpha Player")
     assert card["saveable"] and card["line"] == d["line"] and worker.pushed[0]["manager"] == "Nick"

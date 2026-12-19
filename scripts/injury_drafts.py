@@ -6,6 +6,9 @@ same function as its step "injury_drafts").
     python scripts\\injury_drafts.py candidates [--now ISO]
         READ ONLY: tonight's candidates, who is held back and the coverage (AF3), from the latest tag record, the NBA report,
         INJURY_OVERRIDES and the drafts record. No API, no Worker, nothing written.
+    python scripts\\injury_drafts.py replay [--since YYYY-MM-DD]
+        READ ONLY (IF1): the freshness gate over the stored checks (output/injury_drafts.json, data/newsletter_usage.jsonl),
+        as each night saw them: how many it would have re-checked, and why. Names and counts are printed here only.
     python scripts\\injury_drafts.py run [--now ISO]
         The step itself: reads the Worker's card states, drafts (the API, ANTHROPIC_NEWSLETTER_KEY), pushes
         the cards (GM_WORKER_URL, GM_UPLOAD_TOKEN) and writes output/injury_drafts.json. For the cloud; on
@@ -36,7 +39,21 @@ def main(argv=None) -> int:
     for n in ("candidates", "run"):
         p = sub.add_parser(n)
         p.add_argument("--now", help="ISO time on the league clock (tests)")
+    p = sub.add_parser("replay")
+    p.add_argument("--since", help="the first league day replayed, YYYY-MM-DD")
     a = ap.parse_args(argv)
+    if a.cmd == "replay":
+        try:
+            r = idr.replay(Path(a.base_path), since=a.since)
+        except idr.InjuryDraftsConfigError as e:
+            print(f"CONFIG: {e}")
+            return 2
+        for x in r["rows"]:
+            print(f"{x['drafted_at'][:16]}  {str(x['model'] or '?')[:18]:18}  {x['searches'] if x['searches'] is not None else '?'} "
+                  f"search(es)  {'passes' if x['ok'] else 'RE-CHECK'}  {x['player']}"
+                  + (f": {'; '.join(x['why'])}" if x["why"] else ""))
+        print(json.dumps({k: r[k] for k in ("checks", "gate", "why", "by_model")}, indent=1))
+        return 0
     now = datetime.fromisoformat(a.now) if a.now else league_now()
     run_id = f"{now.isoformat()}-injury-drafts"
     try:
