@@ -352,6 +352,14 @@ def part_marker(p: dict) -> str:
     return "" if p["kind"] == "il" else p["marker"]
 
 
+def is_trade(it: dict) -> bool:
+    """A feed item that is a trade: Yahoo's (kind "trade") or a chat trade entry from the
+    ledger (kind "ledger", who "Trade:", every part a trade side; TR1's 12-20 entry broke
+    the hub when Moves read it as one manager's move)."""
+    return it.get("kind") == "trade" or bool(it.get("parts")) and all(
+        p.get("kind") == "trade" for p in it["parts"])
+
+
 def moves(mv: dict, managers: list, first: date) -> dict:
     """Every move of the season (hub_moves), newest first, each with the
     managers it involves (a trade: both sides) for the team chips."""
@@ -363,7 +371,7 @@ def moves(mv: dict, managers: list, first: date) -> dict:
                       [{"m": u["manager"], "text": u["text"], "over": bool(u["over"])} for u in w["used"]],
                       "note": w.get("used_note") or ""})
         for it in w["items"]:
-            if it["kind"] == "trade":
+            if is_trade(it):
                 ms = [m for m in managers if any(p["text"].startswith(f"{m} gets ") for p in it["parts"])]
                 head, marker, mk = "Trade", SWAP, "trade"
             else:

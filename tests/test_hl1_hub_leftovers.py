@@ -438,3 +438,27 @@ def test_moves_shows_only_the_il_steps_made_in_a_window():
     assert [s["player"] for s in hm.window_il_steps(steps, sched)] == ["B", "D"]
     with pytest.raises(hm.MovesError):
         hm.window_il_steps(steps, {})
+
+
+def test_a_chat_trade_entry_with_picks_shows_in_moves_as_a_trade_of_both_managers():
+    """12-20: the first chat trade entry (TR1's pick form) broke the hub: the ledger's feed
+    item (kind "ledger", who "Trade:") was read as one manager's move named "Trade:"."""
+    from datetime import datetime
+    from modules import move_ledger as ml
+    e = {"kind": "trade", "id": 12, "claim_week": 8, "window_week": 9,
+         "parsed": {"sides": [{"manager": "Marcus", "gets": ["Ned Hale", "Ike Moss"], "picks": ["2027 4th (Dana)"]},
+                              {"manager": "Dana", "gets": ["Tyler Bench"], "picks": ["2027 3rd (Marcus)"]}]}}
+    it = ml.feed_item(e, "pending", datetime(2026, 12, 20, 13, 26), date(2026, 12, 21))
+    assert it["kind"] == "ledger" and it["who"] == "Trade:"
+    assert market.is_trade(it)
+    mv = {"weeks": [{"key": "8", "label": "Week 8", "used": None, "items": [it]}]}
+    out = market.moves(mv, list(M), date(2026, 10, 19))["items"]
+    assert len(out) == 1 and sorted(out[0]["ms"]) == ["Dana", "Marcus"]
+    assert out[0]["head"] == "Trade" and out[0]["mkind"] == "trade"
+    seen = " ".join(s["t"] for p in out[0]["parts"] for s in p["segs"])
+    assert "Marcus gets Ned Hale, Ike Moss, 2027 4th (Dana)" in seen and "2027 3rd (Marcus)" in seen
+    # a one-manager move is still one manager's, and an unknown one still refuses
+    assert not market.is_trade({"kind": "ledger", "who": "Dana", "parts": [{"kind": "drop", "text": "dropped X"}]})
+    bad = dict(it, parts=[{"kind": "trade", "marker": "", "text": "Nobody gets X"}])
+    with pytest.raises(market.MarketError, match="names no manager"):
+        market.moves({"weeks": [{"key": "8", "label": "Week 8", "used": None, "items": [bad]}]}, list(M), date(2026, 10, 19))

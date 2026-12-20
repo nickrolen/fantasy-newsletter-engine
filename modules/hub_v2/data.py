@@ -1350,10 +1350,11 @@ def build(base, ctx: dict) -> dict:
         left = max(0, budget - used)
         over = used - budget
         # moves: this team's rows of the season's feed, newest week first
+        from .market import is_trade                  # a chat trade entry is a trade too (12-20)
         moves = []
         for w in reversed(ctx["moves"]["weeks"]):
             for j, it in enumerate(w["items"]):
-                if it["who"] == m or (str(it.get("kind")) == "trade" and
+                if it["who"] == m or (is_trade(it) and
                                       any(str(x["text"]).startswith(f"{m} ") for x in it["parts"])):
                     moves.append({"w": w["key"], "j": j})
         d = odds[m]["dir"]
