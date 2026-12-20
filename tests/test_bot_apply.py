@@ -379,9 +379,11 @@ def test_the_bot_never_prints_its_session_in_the_workflow():
 
 
 def test_the_real_config_ships_on():
-    """Nick 12-17: real moves from the 12-21 window (was dry_run for 12-14)."""
+    """Nick 12-17: real moves from the 12-21 window (was dry_run for 12-14). Nick 12-20: OFF
+    for the 12-21 window only (the Nick-Garrett trade's attached drop); back to "on" for 12-28
+    with the trade-carries-its-drop build, which flips this pin back."""
     c = json.loads((ROOT / "config" / "league_config.json").read_text(encoding="utf-8"))
-    assert yb.auto_apply_mode(c) == "on"
+    assert yb.auto_apply_mode(c) == "off" and "12-21 window only" in c["roster_moves"]["_auto_apply"]
     assert "_auto_apply" in c["roster_moves"] and c["commissioner"] == "Nick"
 
 
