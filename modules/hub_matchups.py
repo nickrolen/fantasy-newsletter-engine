@@ -1087,7 +1087,10 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
                             flow_exp=None, sub="final")
             lead = a if fa > fb else b if fb > fa else None
             # the margin of the PRINTED scores, so the card's arithmetic checks out
-            result = (f"Final: {lead} by {_margin(fa, fb)}" if lead else "Final: tied")      # DEC1: one decimal
+            # DEC1: the gap of the two scores AS PRINTED beside it (hc.pts / num1's rounding). 12-21:
+            # _margin's round() differed from num1 on Nick 1556.05 / Hayden 1599.75 (43.6 vs the
+            # printed 1,556.0 / 1,599.8's 43.8), and the v2 hub refused the night
+            result = (f"Final: {lead} by {hc._printed_gap(fa, fb)}" if lead else "Final: tied")
             lcards.append({"a": {"team": MANAGER_TO_TEAM.get(a, a), "manager": a, "score": hc.pts(fa)},
                            "b": {"team": MANAGER_TO_TEAM.get(b, b), "manager": b, "score": hc.pts(fb)},
                            "result": result, "views": ids})

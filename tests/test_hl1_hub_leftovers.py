@@ -462,3 +462,18 @@ def test_a_chat_trade_entry_with_picks_shows_in_moves_as_a_trade_of_both_manager
     bad = dict(it, parts=[{"kind": "trade", "marker": "", "text": "Nobody gets X"}])
     with pytest.raises(market.MarketError, match="names no manager"):
         market.moves({"weeks": [{"key": "8", "label": "Week 8", "used": None, "items": [bad]}]}, list(M), date(2026, 10, 19))
+
+
+def test_last_weeks_final_margin_is_the_gap_of_the_printed_scores_both_ways():
+    """12-21: week 8's Nick 1556.0500000000002 / Hayden 1599.7499999999995 printed 1,556.0 /
+    1,599.8, but hub_matchups' result line said 43.6 (round()) and the v2 hub's said 43.8; the
+    v2 hub refused the 1:01 and 1:35 AM nightlies. Both now take the printed scores' gap."""
+    from modules import hub_charts as hc
+    from modules.hub_v2.text import num1, printed1
+    fa, fb = 1556.0500000000002, 1599.7499999999995
+    assert (hc.pts(fa), hc.pts(fb)) == ("1,556.0", "1,599.8")
+    assert hc._printed_gap(fa, fb) == hc.pts(abs(printed1(fa) - printed1(fb))) == "43.8"
+    import inspect
+    from modules import hub_matchups
+    src = inspect.getsource(hub_matchups)
+    assert 'result = (f"Final: {lead} by {hc._printed_gap(fa, fb)}"' in src
