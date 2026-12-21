@@ -141,13 +141,20 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
         raise ViewError(f"the finished matchup {c['id']} predates R1 (its card's strings): rebuild the payload "
                         "(python scripts/build_hub_state.py)")
     r1 = c["r1"]
+    # HD1 (Nick 12-21): the O/U tile where Covered was. The Lines pane's "Final total" says the same number
+    from .week_ahead import final_total, ou_tile
+    lines = c.get("lines") or {"rows": [], "note": "The lines aren't in this payload: rebuild it."}
+    total = next((r["value"] for r in lines["rows"] if r["label"] == "Total"), None)
+    tiles = [t for t in r1["tiles"] if t["label"] in ("Line", "Margin")] + [ou_tile(total, c["score_a"], c["score_b"])]
+    lines = dict(lines, rows=[dict(r, ctx=f"Final total {final_total(c['score_a'], c['score_b'])}")
+                              if r["label"] == "Total" else r for r in lines["rows"]])
     power = power or {}
     sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
               "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": (power.get(m) or {}).get("record", ""),
               "vsp": (c.get("vsp") or {}).get(s)}                          # HL1: the week's final vs proj
              for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
     return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}", "mgrs": f"{a}|{b}",
-            "close_bar": r1["close_bar"], "close_cap": r1["close_cap"], "tiles": r1["tiles"],
+            "close_bar": r1["close_bar"], "close_cap": r1["close_cap"], "tiles": tiles,
             "nights": c.get("nights") or [],
             "timeline": [dict(it, issue=dict(it["issue"], attr=issue_attr(it["issue"]["file"]))) if it.get("issue")
                          else it for it in c.get("timeline") or []],
@@ -157,8 +164,25 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
             "title": f"{teams[a]['team']} vs {teams[b]['team']}", "sub": sub,
             "paras": paras, "win": win_chart(c["win"], a, b, teams) if c.get("win") is not None else None,
             "win_note": c.get("win_note") or "", "flow": flow_chart(c["flow"], a, b, teams),
-            "lines": c.get("lines") or {"rows": [], "note": "The lines aren't in this payload: rebuild it."},
+            "lines": lines,
             "box_id": c["id"]}
+
+
+def early_look(timeline: list) -> list:
+    """HD1: the preview blurb is headed "Early look" while it is the one-line
+    look (hub_matchups.early_look), before the newsletter's preview is out."""
+    from ..hub_matchups import is_early_look
+    return [dict(it, eyebrow="Early look") if it["kind"] == "preview" and is_early_look(it["texts"]) else it
+            for it in timeline]
+
+
+def ahead_view(x: Optional[dict], teams: dict) -> Optional[dict]:
+    """HD1: "The week ahead" (week_ahead.card) with each side's team; None
+    when the run made none (every night banked, a payload from before it)."""
+    if not x:
+        return None
+    a, b = x["heads"]
+    return dict(x, sides=[teams[a], teams[b]], chips=[dict(c, team=teams[c["m"]]) for c in x["chips"]])
 
 
 def _week_counts(sched_teams: dict, m: str, w: str) -> dict:
@@ -368,7 +392,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                             "it (python scripts/build_hub_state.py)")
         mus.append({
             "id": mv["id"], "route": f"matchups/{mv['id']}", "href": f"#/matchups/{mv['id']}",
-            "mgrs": f"{a}|{b}", "nights": mv["nights"], "timeline": mv["timeline"],
+            "mgrs": f"{a}|{b}", "nights": mv["nights"], "timeline": early_look(mv["timeline"]),
+            "ahead": ahead_view(mv.get("ahead"), teams),               # HD1
             "sides": sides, "bar_a": c["bar_a"],
             "bar_aria": f"Win chance: {mv['wlab']['a']}, {mv['wlab']['b']}",
             "spread": c["spread"], "total": c["total"], "moneyline": c["moneyline"],

@@ -53,6 +53,9 @@ FRAMINGS = ("final", "blowout", "comeback", "lead_change", "close", "steady")
 FRAMING_KEYS = ("blowout_win_pct", "comeback_close_below", "comeback_now_at", "comeback_rise_points",
                 "comeback_rise_was_below", "close_low", "close_high")
 WAITING = "Monday's preview arrives with the newsletter."
+# HD1 (Nick 12-21): one templated line until the newsletter's preview is published (early_look)
+EARLY_TONIGHT = "The full preview comes with tonight's newsletter."
+EARLY_LATER = "The full preview comes with the newsletter."
 NO_ISSUE_WEEK1 = "No newsletter previewed week 1: the first issue previewed week 2."
 
 
@@ -927,8 +930,34 @@ def stored_para(stored, week: int, a: str, b: str):
     return dict(kept) if kept is not None else None
 
 
-def preview_paras(prev_block: dict, a: str, b: str) -> list:
-    """Monday's preview of a vs b (monday_preview's block) as Summary paragraphs."""
+def early_look(ln: Optional[dict], a: str, b: str, tonight: bool) -> str:
+    """HD1: this week's matchup in one line from the week's line as it stands, no AI: "Dana is favored by 168.5
+    (O/U 3,190.0). The full preview comes with tonight's newsletter." The numbers are the card's Spread and Total.
+    tonight: the issue is due tonight (the week's first day). "" when the line has no spread or total."""
+    if ln is None or any(ln.get(k) is None for k in ("spread_a", "spread_b", "over_under")):
+        return ""
+    ln = _orient(ln, a, b)
+    sa, sb = float(ln["spread_a"]), float(ln["spread_b"])
+    ou = f"(O/U {_pts(ln['over_under'])})"
+    if sa == sb:
+        text = f"{a} against {b} is a pick'em {ou}."
+    else:
+        text = f"{a if sa < sb else b} is favored by {_pts(abs(min(sa, sb)))} {ou}."
+    return f"{text} {EARLY_TONIGHT if tonight else EARLY_LATER}"
+
+
+def is_early_look(texts: list) -> bool:
+    """A preview's texts are early_look's one line."""
+    return len(texts) == 1 and str(texts[0]).endswith((EARLY_TONIGHT, EARLY_LATER))
+
+
+def preview_paras(prev_block: dict, a: str, b: str, ln: Optional[dict] = None, tonight: bool = False) -> list:
+    """Monday's preview of a vs b (monday_preview's block) as Summary paragraphs. HD1: with ln (this week's line),
+    the early look while the newsletter's preview is awaited; a finished week never passes one."""
+    if prev_block["state"] == "waiting":
+        early = early_look(ln, a, b, tonight)
+        if early:
+            return [{"head": "Early look", "text": early}]
     if prev_block["state"] != "issue":
         return [{"head": "Monday's preview", "text": prev_block["text"]}]
     blk = prev_block["by"].get((a, b)) or prev_block["by"].get((b, a))
@@ -1062,7 +1091,7 @@ def build_views(base, data, *, week: int, line: dict, av, now, archive_index: di
                           # R1: the night it describes (the last banked day) and its chips' numbers
                           "night": last, "f": para_facts(f)})
             built[f"{a}|{b}"] = dict(paras[-1])
-        paras += preview_paras(prev_block, a, b)
+        paras += preview_paras(prev_block, a, b, ln, tonight=today == first)
         ids = add_views(week, i, a, b, entry, back="v-main", back_label="Hub", paras=paras,
                         win_points=win_points, flow_banked=banked, flow_exp=expected,
                         sub=f"{len(completed)} of {len(completed) + len(remaining)} days banked")

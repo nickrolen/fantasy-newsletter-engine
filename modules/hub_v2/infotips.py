@@ -120,6 +120,12 @@ TIPS = {
                    "so a short week compares fairly. Later weeks count pending moves. Idle: games by players who "
                    "sit. \u2020 out tonight on the NBA's injury report. Darker = more starts than the other "
                    "teams that week. Tap a cell for its days."),                  # R1 (rule A.6): the grid's caption
+    # HD1 (12-21): the matchup Summary's first card (for Nick to approve)
+    "week_ahead": ("The week ahead",
+                   "What each team has left this week. Starts left: games that fit one of the 10 starting spots. "
+                   "Overflow: games left on the bench with no spot. Projected per start: projected points left, "
+                   "divided by starts left. Two numbers, like 40\u201341: a questionable player decides it. "
+                   "\"Was\": the number at Monday's close. Bold: the better side."),
     # R1 (12-14): the matchup Summary's lead chart; its legend lives here (rule A.6)
     "mu_nights": ("The week, night by night",
                   "Each night, both teams' fantasy points side by side, in their colours. A night already played "

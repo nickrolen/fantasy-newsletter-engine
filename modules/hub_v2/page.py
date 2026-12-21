@@ -170,6 +170,22 @@ button.lh-name{all:unset;position:relative;cursor:pointer;font-size:var(--type-r
 .v2-bchip--up{color:var(--up);background:color-mix(in srgb,var(--up) 10%,var(--surface))}
 .v2-bchip--down{color:var(--down);background:color-mix(in srgb,var(--down) 10%,var(--surface))}
 .v2-bchips{display:flex;flex-wrap:wrap;gap:var(--space-6)}
+.v2-wa{width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums}
+.v2-wa th,.v2-wa td{padding:var(--space-6) 0;text-align:right;vertical-align:top;font-size:var(--type-body-size);font-weight:600;overflow-wrap:anywhere}
+.v2-wa tbody th{text-align:left;color:var(--ink-2)}
+.v2-wa thead th{font-size:var(--type-meta-size);font-weight:800}
+.v2-wa tbody tr{border-top:var(--hairline) solid var(--line-soft)}
+.v2-wa thead td{width:44%}
+.v2-wa td b{font-weight:800}
+.v2-wa td .lh-sub{display:block;font-weight:600}
+.v2-wa-h{margin:0;padding-top:var(--space-8);font-size:var(--type-meta-size);font-weight:800;color:var(--ink-2)}
+.v2-wa-chips{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:center}
+.v2-wa-chips .lh-chip{white-space:normal;min-width:0;max-width:100%;overflow-wrap:anywhere;box-sizing:border-box}
+.v2-wa-tag--out{color:var(--status-out)}.v2-wa-tag--q{color:var(--status-q)}
+.v2-wa-watch{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-12)}
+.v2-wa-p{display:flex;flex-direction:column;align-items:flex-start;min-height:var(--tap-min);min-width:0;max-width:100%;overflow-wrap:anywhere}
+.v2-wa-p .v2-pl,.v2-wa-p>span:first-child{font-size:var(--type-body-size);font-weight:700;text-align:left;min-width:0;max-width:100%;white-space:normal}
+.v2-wa-watch>div{gap:var(--space-8)}
 .v2-nt{display:flex;flex-direction:column;gap:var(--space-8)}
 .v2-nt-row{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-4);align-items:end}
 button.v2-nt-n{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:var(--space-4);min-height:var(--tap-min);min-width:0;cursor:pointer}
@@ -759,7 +775,9 @@ def _mc_bar(sides: list, bar_a: str, la: str, lb: str, cap: str, aria: str) -> s
 def _mc_tiles(tiles: list) -> str:
     return ('<span class="lh-tiles3">' + "".join(
         f'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">{clean(t["label"])}</span>'
-        f'<span class="lh-kpi__value">{clean(t["value"])}</span></span>' for t in tiles) + '</span>')
+        f'<span class="lh-kpi__value">{clean(t["value"])}</span>'
+        + (f'<span class="lh-kpi__ctx">{clean(t["ctx"])}</span>' if t.get("ctx") else "") + '</span>' for t in tiles)
+            + '</span>')
 
 
 def _mc_foot(note: str, link: str) -> str:
@@ -771,7 +789,7 @@ def final_mcard(lc: dict, i: int = 0) -> str:
     """R1 (rule B.2): a finished matchup's card in the live card's shape: the
     final scores in team colour, Won / Lost under them, the bar at the closing
     line's win chance ("At the close"; no closing line: no bar, the note), the
-    tiles Line / Margin / Covered, the footer "Final charts" (Details)."""
+    tiles Line / Margin / O/U (HD1: it replaced Covered), the footer "Final charts" (Details)."""
     a, b = lc["sides"]
     o = [f'<div class="lh-card v2-mcard" data-last="{clean(lc["id"])}"{_own(lc, i)}>'
          f'<a class="v2-mc-link" href="{lc["href"]}" aria-label="{clean(lc["title"])}: final, details"></a>',
@@ -893,6 +911,47 @@ def _timeline(items: list, teams: dict) -> str:
                  + (_issue_blurb(it, teams) if it["kind"] == "issue" else "") + '</div>')
     o.append('</section>')
     return "".join(o)
+
+
+def _ahead(mu: dict, ids: _Ids) -> str:
+    """HD1: the Summary's first card, "The week ahead" / "The rest of the
+    week" (week_ahead.card's strings): the table (the better number bold in
+    its team's colour), what could swing it, players to watch."""
+    x = mu.get("ahead")
+    if not x:
+        return ""
+    a, b = x["sides"]
+    o = ['<section class="lh-card v2-gap8" data-section="ahead"><div class="lh-sechead">'
+         f'<h2 class="lh-eyebrow">{clean(x["title"])}</h2>{_info(ids, "week_ahead")}</div>'
+         f'<span class="lh-sub">{clean(x["sub"])}</span>'
+         '<table class="v2-wa"><thead><tr><td></td>']
+    for t in (a, b):
+        o.append(f'<th scope="col" class="{t["cls"]}"><span class="lh-swatch"></span> {clean(t["manager"])}</th>')
+    o.append('</tr></thead><tbody>')
+    for r in x["rows"]:
+        o.append(f'<tr data-row="{clean(r["k"])}"><th scope="row">{clean(r["label"])}</th>')
+        for k, t in (("a", a), ("b", b)):
+            v = clean(r[k])
+            if r["best"] == k:
+                v = f'<b class="lh-team-text {t["cls"]}">{v}</b>'
+            o.append(f'<td>{v}' + (f'<span class="lh-sub">{clean(r["was_" + k])}</span>' if r["was_" + k] else "") + '</td>')
+        o.append('</tr>')
+    o.append('</tbody></table>')
+    if x["chips"]:
+        o.append('<h3 class="v2-wa-h">What could swing it</h3><div class="v2-wa-chips">')
+        for c in x["chips"]:
+            tag = f'<b class="v2-wa-tag--{clean(c["kind"])}">{clean(c["tag"])}</b> &middot; ' if c["tag"] else ""
+            o.append(f'<span class="lh-chip lh-chip--fa {c["team"]["cls"]}"><span class="lh-swatch"></span>'
+                     f'<span>{clean(c["name"])} &middot; {tag}{clean(c["text"])}</span></span>')
+        o.append((f'<span class="lh-sub">{clean(x["more"])}</span>' if x["more"] else "") + '</div>')
+    if x["watch"]["a"] or x["watch"]["b"]:
+        o.append('<h3 class="v2-wa-h">Players to watch</h3><div class="v2-wa-watch">')
+        for k, t in (("a", a), ("b", b)):
+            o.append(f'<div class="v2-minw {t["cls"]}">' + "".join(
+                f'<span class="v2-wa-p">{_pl(p["name"], p["card"])}<span class="lh-sub">{clean(p["text"])}</span></span>'
+                for p in x["watch"][k]) + '</div>')
+        o.append('</div>')
+    return "".join(o) + '</section>'
 
 
 def _nights(mu: dict, ids: _Ids) -> str:
@@ -1377,7 +1436,7 @@ def _matchup_page(mu: dict, vm: dict, ids: _Ids) -> str:
     # summary (R1): the week night by night (Starts left's numbers live in it now: each night to
     # come carries both teams' starts left), the blurbs as the week's timeline, who's missing
     tm = {s["manager"]: s["team"] for s in mu["sides"]}
-    o.append('<div class="v2-pane" data-pane-of="summary">' + _nights(mu, ids) + _timeline(mu["timeline"], tm)
+    o.append('<div class="v2-pane" data-pane-of="summary">' + _ahead(mu, ids) + _nights(mu, ids) + _timeline(mu["timeline"], tm)
              + '<section class="lh-card v2-gap8"><h2 class="lh-eyebrow">Who\'s missing</h2>')
     if not mu["missing"]:
         o.append('<p class="v2-p">Everyone is available.</p>')
@@ -1628,8 +1687,8 @@ def render(vm: dict, *, cards: dict = None) -> str:
     o.append('<div class="v2-stack"><div class="v2-cols"><div class="v2-col">'
              '<section class="v2-sec" data-section="matchups">' + _mc_head(vm, ids)
              + "".join(_matchup_card(mu, i) for i, mu in enumerate(vm["matchups"])) + "</section>"
-             + _nightly(vm, ids)                     # 5e: second, after This week's matchups (Nick, 11-22)
-             + _ranking(vm, ids) + '</div><div class="v2-col">'
+             + _ranking(vm, ids)                     # HD1 (Nick 12-21): right under This week's matchups
+             + _nightly(vm, ids) + '</div><div class="v2-col">'
              # R1 (Nick 12-11, 12-12): Home's Teams card is gone (every team name opens its team;
              # the Teams tab keeps the cards)
              + _window(vm, ids)                      # 5e: where the trade block was (it lives on Market)

@@ -81,7 +81,9 @@ def test_a_finished_card_in_the_live_cards_shape(syn):
         assert c.count('class="lh-dsp v2-mc-score"') == 2 and 'aria-hidden="true">FINAL</span>' in c
         assert re.findall(r'class="v2-mc-res[^"]*">(Won|Lost|Tied)</span>', c) == \
             [lc["r1"]["res"]["a"], lc["r1"]["res"]["b"]]
-        assert re.findall(r'<span class="lh-label">([^<]+)</span>', c) == ["Line", "Margin", "Covered"]
+        assert re.findall(r'<span class="lh-label">([^<]+)</span>', c) == \
+            ["Line", "Margin", next(f"O/U {r['value']}" for r in lc["lines"]["rows"] if r["label"] == "Total")
+             if lc["lines"]["rows"] else "O/U"]      # HD1: Covered's place
         if lc["close_win"] is None:
             assert "lh-winbar" not in c and '<span class="v2-mc-day">No closing line that week</span>' in c
         else:

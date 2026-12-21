@@ -563,9 +563,9 @@ def test_six_tabs_in_order_and_every_route_resolves():
 def test_home_sections_are_in_page_map_order():
     h = render()
     home = re.search(r'data-route="home">(.*?)<section class="v2-screen"', h, re.S).group(1)
-    # 5e (Nick, 11-22): Last night . Tonight second, Moves window where the trade block was
+    # HD1 (Nick, 12-21): power rankings second, then Last night . Tonight; Moves window where the trade block was
     # R1 (Nick 12-11/12-12): Home's Teams card is gone
-    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "window"]
+    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "power", "nightly", "window"]
     assert home.index("lh-issuebar") < home.index('data-section="matchups"')
     assert "Week 8 issue" in home                      # until 4d's headline
 

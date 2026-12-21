@@ -506,9 +506,11 @@ def test_last_week_on_the_page_and_no_closing_line():
     h = render(p)
     m = re.search(r'data-route="matchups" hidden>(.*?)</section></div></div></section>', h, re.S).group(1)
     # R1 (rule B.2): the card family -- the result is the Margin tile, the closing line the Line tile
-    # and its verdict the Covered tile; the full sentences moved to the page (its header, its Summary)
+    # and (HD1: Covered was here) the closing total against the finals the O/U tile; the full sentences moved to
+    # the page (its header, its Summary)
     assert 'data-section="last"' in m and ">Marcus +158.0<" in m and ">Marcus \u221264.0<" in m
-    assert ">Marcus \u2713<" in m and ">Jordan +32.0<" in m and ">No line<" in m
+    assert ">O/U 3,160.0</span>" in m and ">Over<" in m and ">Final total 3,246.0<" in m and "Covered" not in m
+    assert ">Jordan +32.0<" in m and ">No line<" in m
     assert '<span class="v2-mc-day">No closing line that week</span>' in m and "Closing line: No closing" not in m
     routes = set(re.findall(r'data-route="([^"]+)"', h))
     assert {"matchups/w8-0", "matchups/w8-1"} <= routes

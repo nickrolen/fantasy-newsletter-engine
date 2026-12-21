@@ -228,7 +228,7 @@ def test_the_trade_block_left_home_and_stays_on_market(syn):
     _p, h = syn
     home = _home_of(h)
     assert 'data-section="trade"' not in home and "Trade block" not in home
-    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "nightly", "power", "window"]   # R1: no Teams
+    assert re.findall(r'data-section="(\w+)"', home) == ["matchups", "power", "nightly", "window"]   # R1: no Teams; HD1: power second
     mk = re.search(r'data-route="market"(.*?)<section class="v2-screen"', h, re.S).group(1)
     assert 'data-pane="block"' in mk
 

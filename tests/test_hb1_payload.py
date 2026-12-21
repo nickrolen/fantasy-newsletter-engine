@@ -153,6 +153,8 @@ def test_every_reader_of_v2_matchups_reads_it_before_the_cut_or_after_attach():
         n = len(pat.findall(text))
         if n:
             hits[rel] = n
-    assert hits == {"modules/hub_v2/data.py": 4, "modules/hub_v2/view.py": 1}, hits
+    # HD1: week_ahead.attach (data.sched_soft calls it: inside hub_state.build, before the cut)
+    assert hits == {"modules/hub_v2/data.py": 4, "modules/hub_v2/view.py": 1, "modules/hub_v2/week_ahead.py": 1}, hits
     src = (ROOT / "modules" / "hub_state.py").read_text(encoding="utf-8")
+    assert src.index("v2data.sched_soft(") < src.index("obj = v2data.players_file(payload)")
     assert src.index("v2data.box_soft(") < src.index("obj = v2data.players_file(payload)")
