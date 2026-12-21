@@ -20,7 +20,9 @@ WHAT IT WRITES (config/TRADES.json is league state: config/STATE_MANIFEST.json)
         "trader_team", "tradee_team", "players": [{"player_name", "from_manager",
         "to_manager", "from_team", "to_team"}], "picks": {sender: [labels]}}
     plus "ledger_entry" (the ledger entry's id: the key that makes it once) and
-    "recorded_by". A pick label is "2027 3rd (Nick)": its ORIGINAL owner in brackets
+    "recorded_by". TR2 (12-21): a trade whose entry names drops that ride with it (Yahoo attaches
+    them on a full roster) also carries "drops": {manager: [players]}; a row without any has no
+    "drops" key, so every reader reads it as before. A pick label is "2027 3rd (Nick)": its ORIGINAL owner in brackets
     (trade_picks' and the GM's form), keyed by the manager who SENT it.
     "week" is the entry's CLAIM week, the week whose newsletter reports the trade
     (prepare_prompts' "week N's trades"); "date" the ISO day Yahoo processed it.
@@ -149,6 +151,9 @@ def build_row(entry: dict, *, trade_id: int, season: str, day: date, approved_at
         "picks": {A: b_picks, B: a_picks},
         "ledger_entry": int(entry["id"]),
         "recorded_by": by,
+        # TR2: the drops that rode with the trade, only when there were any
+        **({"drops": {s["manager"]: list(s["drops"]) for s in (a, b) if s.get("drops")}}
+           if a.get("drops") or b.get("drops") else {}),
     }
 
 

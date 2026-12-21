@@ -607,7 +607,9 @@ def test_read_roster_reads_one_team_with_ids():
     rr = yb.make_read_roster(lg, TEAM_KEYS)
     assert rr("Nick") == {"players": ["Marcus Able", "Nikola Jokic", "Tyler Brook"],
                           "il": ["Nikola Jokic"],
-                          "ids": {"Marcus Able": "1001", "Nikola Jokic": "3001", "Tyler Brook": "1002"}}
+                          "ids": {"Marcus Able": "1001", "Nikola Jokic": "3001", "Tyler Brook": "1002"},
+                          # TR2: each player's tag (HEALTHY for none), for the IL check after an unblock
+                          "tags": {"Marcus Able": "HEALTHY", "Nikola Jokic": "HEALTHY", "Tyler Brook": "HEALTHY"}}
     assert lg.asked == ["478.l.16778.t.1"]
     with pytest.raises(ValueError):
         rr("Somebody")

@@ -9,7 +9,9 @@ nightly or pre-tip run wrote ledger_flags=true: verification found an entry
 MISSING (its window closed without it) or in CONFLICT (a reserved player taken
 by another team, or a move applied twice), a Yahoo move outside a Monday window
 that no entry matches (rule 4), a checklist team that stopped, or -- in shadow
-mode -- a difference between the ledger's add counts and the rulings'.
+mode -- a difference between the ledger's add counts and the rulings'. TR2: a pending entry
+that stopped holding at the nightly re-check (RECHECK), and a window add that matches no
+claim (WINDOW ADD, the claim_week ruling ready to paste).
 
 It is NOT the failure issue: a flag never fails the run (the hub still
 publishes), and a good run does not close it. One open issue at a time
@@ -59,6 +61,11 @@ def body(rows: list, run_url: str = "") -> str:
                "after the window and the difference goes away. CLAIM CARRIED (rule 16): the team was "
                "blocked at the window; the claim applies in the next window, nothing to do unless it "
                "is wrong. YAHOO ADDS: raise that manager's allowance in Yahoo before the window. "
+               "RECHECK (TR2): a pending entry stopped holding since it was posted (a tag or a roster "
+               "changed): as it stands its team stops at the window, so the manager posts a new plan before "
+               "then; RECHECK OK: it holds again. WINDOW ADD (TR2): an add made in the window that matches no "
+               "ledger claim counts in the window's own week; if it was a group-chat claim, paste the ruling "
+               "the flag gives into config/TRANSACTION_RULINGS.json before the sync. "
                "Close this issue when settled.")
     if run_url:
         out.append("")

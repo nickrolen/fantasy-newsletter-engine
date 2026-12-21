@@ -340,13 +340,28 @@ def test_an_unorderable_team_stops_with_its_reason_and_the_others_go_on():
     assert "STOPPED Nick" in "\n".join(ml.format_checklist(cl))
 
 
-def test_a_healthy_player_in_an_il_slot_stops_his_teams_lines_rule_3():
+def test_a_healthy_player_in_an_il_slot_whose_own_lines_clear_it_goes_first_rule_3():
+    """TR2 (12-21): his own activation clears the block, so his drop, then the activation, come
+    first (marked "unblock"), and the team isn't stopped (until TR2 it was: "Nick orders it")."""
     w, rows = make_world(), []
     enter(w, rows, "Garrett move: IL-Sarr -Pat Garrett01")
     enter(w, rows, "Benton move: +Bane -Pat Benton01")
     w2 = make_world(now=at("2026-11-09", 0, 2), tags={"Alex Sarr": "HEALTHY"})
     cl = ml.checklist(w2, rows, [], 4)
+    assert cl["stopped"] == []
+    assert [(x["team"], x["phase"], bool(x.get("unblock"))) for x in cl["lines"]] == [
+        ("Garrett", "drop", True), ("Garrett", "il_activate", True), ("Benton", "drop", False),
+        ("Benton", "add", False)]
+
+
+def test_a_healthy_player_in_an_il_slot_his_lines_dont_clear_stops_his_team_rule_3():
+    w, rows = make_world(), []
+    enter(w, rows, "Garrett move: -Pat Garrett01")
+    enter(w, rows, "Benton move: +Bane -Pat Benton01")
+    w2 = make_world(now=at("2026-11-09", 0, 2), tags={"Alex Sarr": "HEALTHY"})
+    cl = ml.checklist(w2, rows, [], 4)
     assert [s["team"] for s in cl["stopped"]] == ["Garrett"] and "rule 3" in cl["stopped"][0]["reason"]
+    assert "take Alex Sarr out of the slot" in cl["stopped"][0]["reason"]
     assert [x["team"] for x in cl["lines"]] == ["Benton", "Benton"]
 
 
@@ -452,8 +467,10 @@ def test_a_move_outside_a_window_matching_no_entry_is_flagged_once():
     tx_old = txn(4, "2026-10-25T22:40:00-07:00", [("add", "Zach LaVine", None, "Hayden")])
     w = make_world(now=AFTER, txs=[tx_out, tx_in, tx_late, tx_old], il=IL_AFTER, il_week=4)
     new, rep = ml.verify(w, [], [], run_id="r1")
-    assert sorted(r["key"] for r in new) == ["t.1", "t.3"]          # in-window direct adds are fine
-    assert all(r["row"] == "unmatched" for r in new) and len(rep["unmatched"]) == 2
+    assert sorted(r["key"] for r in new if r["row"] == "unmatched") == ["t.1", "t.3"]   # in-window adds: no violation
+    # TR2 s.5: an in-window add matching no claim counts in the window's week: asked about once
+    assert [r["key"] for r in new if r["row"] == "window_add"] == ["t.2"]
+    assert len(rep["unmatched"]) == 2 and len(rep["window_adds"]) == 1
     again, rep2 = ml.verify(w, [], new, run_id="r2")
     assert again == [] and rep2["flags"] == []
 

@@ -705,12 +705,21 @@ If there are trades or notable storylines the stats report won't capture, create
 
 **Notes:** Can be a string or array of strings. For non-trade storylines only -> trade details belong in the `trades` array.
 
-### Update TRADES.json (if trades occurred)
+### Record the trade in TRADES.json (if trades occurred)
 
-When a trade happens, also update `config\TRADES.json` with two changes:
+**Never edit `config\TRADES.json` by hand** (TR2, 12-21: a hand-written row in the old shape makes the hub's History > Trades and every Team page raise). A trade is recorded once, by one writer (`modules\trade_record.py`), which writes the row in both shapes and moves the picks:
 
-1. **Add the trade to the `trades` array** -- includes week, date, both sides' players and picks
-2. **Update `draft_pick_ownership`** -- move any traded picks to their new owner
+- **The bot approved it at the window** (`approve_trades` "on"): it recorded it already. Nothing to do.
+- **You approved it in Yahoo by hand:** record it straight away, before any newsletter step:
+
+```cmd
+python scripts\state.py pull
+python scripts\ledger.py list
+python scripts\ledger.py record-trade <the trade's entry number>
+python scripts\state.py push
+```
+
+`record-trade --dry-run` shows the pick moves first. The weekly context file's `trades` above still feeds the newsletter's trade write-up; `format_stats_report.py` no longer copies them into `TRADES.json` (it prints a warning naming any trade that has no record yet).
 
 This file is loaded by `format_stats_report.py` and automatically injected into the stats report markdown as **SEASON TRADE LOG** and **DRAFT PICK OWNERSHIP** blocks. These prevent the LLM from:
 - Inventing trade history ("the first trade since the early-season blockbusters" when there was one last week)

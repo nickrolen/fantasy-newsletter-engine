@@ -242,10 +242,13 @@ def test_an_il_freed_by_a_recorded_activation_at_the_same_window_passes_end_to_e
     assert len(act) == 15 and "Back Soon" in act and "Nick_14" not in act and "Hurt Star" not in act
     assert ra["lines"] == ["Nick: drop Nick_14", "Nick: activate Back Soon from the IL slot",
                            "Nick: add Hurt Star straight into an open IL slot (no drop)"]
-    # rule 3 at the window: Back Soon sits healthy in an IL slot, so Yahoo allows Nick no move until
-    # he leaves it; the checklist stops the team for Nick to order, as for any move
+    # rule 3 at the window: Back Soon sits healthy in an IL slot, so Yahoo allows Nick no move but a
+    # drop until he leaves it. TR2 (12-21): Nick's own lines take him out (the drop, then the
+    # activation), so they go first, marked "unblock", and the stash follows (until TR2 the team
+    # stopped for Nick to order)
     cl = ml.checklist(make_world(il=("Long Out", "Back Soon"), now=at("2026-11-09", 10)), rows, [], 4)
-    assert cl["lines"] == [] and "sits in an IL slot" in cl["stopped"][0]["reason"]
+    assert cl["stopped"] == [] and [(x["phase"], bool(x.get("unblock"))) for x in cl["lines"]] == [
+        ("drop", True), ("il_activate", True), ("add_il", False)]
     # still tagged O at the window: no block, and the lines in the checklist's order
     cl = ml.checklist(make_world(il=("Long Out", "Back Soon"), now=at("2026-11-09", 10),
                                  tags={"Back Soon": "O"}), rows, [], 4)

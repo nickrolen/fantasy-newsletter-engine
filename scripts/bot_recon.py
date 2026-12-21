@@ -54,6 +54,26 @@ from modules.yahoo_bot import (SESSION_FILE_NAME, SIGNIN_HOST, BotSessionExpired
 
 RECON_DIR = ROOT / "_to_delete" / "g3" / "recon"
 START_URL = "https://basketball.fantasysports.yahoo.com/"
+# TR2 (12-21; BUG_HUNT item 7): where each capture is, in Yahoo's own menu words (Nick, 12-19:
+# "Commissioner Tools > Manage Other Teams > Edit Rosters > Edit Roster"). Until TR2 every label
+# was told "Commissioner -> Edit Rosters". A label not listed is told to open the page it names.
+_MENU = "Commissioner Tools > Manage Other Teams > Edit Rosters"
+RECON_PATHS = {
+    "edit_rosters": f"{_MENU} (the list of teams)",
+    "edit_roster": f"{_MENU} > Edit Roster for your own team (Luka my Balls)",
+    "add_player": f"{_MENU} > Add Player for your own team (Luka my Balls)",
+    "drop_player": f"{_MENU} > Drop Player for your own team (Luka my Balls)",
+    "approve_trade": ("the pending trade's own View Trade page: "
+                      "https://basketball.fantasysports.yahoo.com/nba/16778/1/viewtrade?trid=N "
+                      "(python scripts\\bot_apply.py pending-ids --oauth oauth2.json lists N; or start there "
+                      "with --start-url). Not through My Team: a weekly recap popup can cover its banner"),
+}
+RECON_PATHS["pending_trades"] = RECON_PATHS["approve_trade"]
+
+
+def recon_path_text(label: str) -> str:
+    """TR2: the prompt's words for where `label`'s page is."""
+    return RECON_PATHS.get(label, f"the page this capture ({label}) is for")
 INSTALL = ("python -m pip install playwright\n"
            "python -m playwright install chromium")
 MAX_LINKS = 600
@@ -274,8 +294,8 @@ def ask_while_pumping(page, ask, prompt: str):
 
 def run_recon(page, out_dir: Path, label: str, *, start_url: str = START_URL, ask=input) -> int:
     page.goto(start_url)
-    print("In the browser: open your league, then Commissioner -> Edit Rosters, and pick your own\n"
-          "team (Luka my Balls). Only click links to get there. Don't press any Submit, Save,\n"
+    print(f"In the browser: open your league, then {recon_path_text(label)}.\n"
+          "Only click links to get there. Don't press any Submit, Save, Allow, Disallow,\n"
           "Add or Drop button (the browser blocks every save anyway).")
     while True:
         reply = ask_while_pumping(page, ask, "When the browser shows the page to capture, press "

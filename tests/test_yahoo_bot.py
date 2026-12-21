@@ -588,10 +588,11 @@ def test_bot_session_expired_carries_the_runs_text():
                                            "`python scripts\\bot_login.py`")
 
 
-def test_a_person_applies_trades_swaps_and_stashes(tmp_path):
+def test_a_person_applies_trades_and_stashes(tmp_path):
+    """TR2 (12-21): the bot makes an IL swap itself now (tests/test_tr2_trades_and_bot.py)."""
     y = FakeYahoo(rosters())
     b, page, _ = bot(tmp_path, y)
-    for phase in ("trade", "il_swap", "add_il"):
+    for phase in ("trade", "add_il"):
         res = run([L(1, "Nick", phase, "Desmond Bane"), L(9, "Nick", "add_il", "Someone Else")],
                   "on", y, b)
         assert statuses(res) == [(1, "stopped"), (9, "not_reached")]

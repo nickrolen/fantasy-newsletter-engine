@@ -42,6 +42,9 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
                                              the move ledger (move_ledger's grammar); TR1: a
                                              side may get picks too, "2027 3rd (Nick)" (the
                                              original owner in brackets), equal numbers each way
+  Trade: ...; ...; <Manager> drops <player>  TR2: a drop that rides with the trade (Yahoo
+                                             attaches it on a full roster): part of the
+                                             trade, never an entry of its own
 
   Nick queue: +<add> -<drop> [IL+<p>] [IL-<p>]   G3c: the commissioner's WINDOW move, queued
   Nick queue: +<add> -<drop>; if gone: +<backup>  for the bot at the next Monday window (one
@@ -114,6 +117,8 @@ FORMS = (
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
     "Trade: <Manager> gets <player>, 2027 4th (<Manager>); <Manager> gets <player>, 2027 3rd (<Manager>)  "
     "(picks: the original owner in brackets; equal numbers each way)",
+    "Trade: <Manager> gets <player>, <player>; <Manager> gets <player>; <Manager> drops <player>  "
+    "(a drop that rides with the trade: Yahoo attaches it on a full roster)",
     "Nick queue: +<add> -<drop> IL+<player> IL-<player>  (the commissioner's window move, for the bot at the next window)",
     "Nick queue: +<add> -<drop>; if gone: +<backup>  (one backup, for the add)",
     "Nick queue cancel: Q<n>  (before its window opens)",
@@ -375,8 +380,9 @@ def format_title(p: dict) -> str:
     if p["kind"] == "ledger":
         q = p["parsed"]
         if q["kind"] == "trade":                             # TR1: a side's picks after its players
-            return "Trade: " + "; ".join(f"{s['manager']} gets {', '.join(list(s['gets']) + list(s.get('picks') or []))}"
-                                         for s in q["sides"])
+            return "Trade: " + "; ".join(
+                [f"{s['manager']} gets {', '.join(list(s['gets']) + list(s.get('picks') or []))}" for s in q["sides"]]
+                + [f"{s['manager']} drops {', '.join(s['drops'])}" for s in q["sides"] if s.get("drops")])   # TR2
         if q.get("add_il"):                                  # S5: a stash, one part only
             return f"{q['manager']} move: +{q['add_il'][0]} to IL"
         parts = [f"{lbl}{n}" for kind, lbl in (("add", "+"), ("drop", "-"), ("il_place", "IL+"),

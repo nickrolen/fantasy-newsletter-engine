@@ -27,6 +27,11 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                  + each side's "picks": ["2027 4th (Garrett)", ..] when the trade has
                    picks (TR1; "<draft year> <round> (<original owner>)"; rows
                    without it, and every trade without picks, have no "picks" key)
+               + each side's "drops": [..] for the drops that RIDE WITH the trade
+                   (TR2, "...; Nick drops Jalen Smith": Yahoo attaches them to the
+                   trade on a full roster, and dropping one first cancels the trade;
+                   no entry or checklist line of their own; a trade without any has
+                   no "drops" key)
        "claimed_at": <league clock, ISO>, "claim_week": N,     the budget week (rule 7)
        "window_week": N + 1, "window": "YYYY-MM-DD",           the Monday it takes effect
        "entered_at", "entered_by", "checks": [what was checked]}
@@ -62,6 +67,14 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
           carry again; each carry is its own row.
       {"row": "unmatched", "key": <Yahoo key>, "at", "by", "why"}
           a Yahoo transaction outside a Monday window matching no entry (rule 4)
+      {"row": "recheck", "entry": id, "ok": bool, "why", "at", "by"}
+          TR2 s.4: the nightly re-check of a live entry against the latest tags
+          and rosters CHANGED (it stopped holding, "why" says why; or it holds
+          again, ok). Written only on a change, so its flag is raised once.
+      {"row": "window_add", "key": <Yahoo key>, "at", "by", "why"}
+          TR2 s.5: an add made in a Monday window that matches no ledger claim and
+          counts in the window's own week: asked about once ("needs a claim-week
+          ruling?"), with the ruling ready to paste
 
   An entry's state is its latest state row, else "pending" ("void" if voided).
   A "carried" row leaves it PENDING AT ITS NEW WINDOW: state_of says
@@ -108,6 +121,14 @@ THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
     before (a blocked trade side is named in the missing row's reason).
   - a chat trade takes effect the following Monday, uses no adds (13), and is
     refused after the trade deadline (yahoo_settings.trade_deadline).
+  - TR2 (12-21): a trade may carry the drops that ride with it ("...; Nick drops Jalen
+    Smith"): counted in the roster checks, matched to Yahoo's own drop at verify, a drop for
+    the plan (known_moves), never an entry or a checklist line of its own. At the window, a
+    team blocked by a healthy player in its IL slot (rule 3) whose OWN lines take him out
+    (an activation, or a swap) has those lines first ("unblock": its drops, then the
+    activation or swap; unblock_plan); else it stops as before. Every nightly verify
+    re-checks each live entry and flags a change once (RECHECK), and asks once about a
+    window add that matches no claim (WINDOW ADD, the claim_week ruling to paste).
   - TR1 (12-19): a trade's picks ("Traded draft picks" in LEAGUE_RULES): equal
     in number each way (none is fine; players may ride along); each pick held
     by the side giving it (config/TRADES.json's ownership, read through
@@ -266,6 +287,10 @@ def roster_shape(cfg=None) -> tuple:
 MOVE_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+move\s*:\s*(?P<rest>.*)$", re.IGNORECASE)
 TRADE_RE = re.compile(r"^\s*trade\s*:\s*(?P<rest>.*)$", re.IGNORECASE)
 SIDE_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+gets\s+(?P<players>.+?)\s*$", re.IGNORECASE)
+# TR2 (12-21): "<Manager> drops <p1>[, <p2>]" after the two sides: the drops that RIDE WITH the trade
+# (on a full roster Yahoo makes the proposer attach his drop to the trade; dropping that player first
+# cancels the trade, Nick 12-20). Part of the trade entry: never an entry or a checklist line of its own
+DROPS_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s+drops\s+(?P<players>.+?)\s*$", re.IGNORECASE)
 # a part starts at the beginning or after whitespace: IL+ / IL- / + / -, then the name
 PART_RE = re.compile(r"(?:(?<=\s)|^)(IL\+|IL-|\+|-)(?=\S)", re.IGNORECASE)
 PART_KIND = {"+": "add", "-": "drop", "IL+": "il_place", "IL-": "il_activate"}
@@ -277,7 +302,8 @@ TO_IL_TAIL_RE = re.compile(r"\s+to\s+IL\s*$", re.I)
 GRAMMAR = ('"<Manager> move: [+<add>] [-<drop>] [IL+<player>] [IL-<player>]" (at least one part, '
            'each at most once), "<Manager> move: +<add> to IL" (a stash: no drop, no other part) '
            'or "Trade: <Manager> gets <p1>[, <p2>...]; <Manager> gets <p3>[, ...]" (a pick as '
-           '"2027 3rd (Nick)", its original owner in brackets)')
+           '"2027 3rd (Nick)", its original owner in brackets; a drop that rides with the trade as a last '
+           'part, "; <Manager> drops <player>")')
 # TR1: an item that starts with a year is a pick (gm_trade.PICK_RE, the GM's own form, decides
 # whether it is a well-formed one); anything else is a player, exactly as before
 PICKISH_RE = re.compile(r"^\d{4}\b")
@@ -349,6 +375,44 @@ def _trade_picks(sides: list, managers) -> None:
         raise EntryRefused("the same pick is named twice in the trade")
 
 
+def _trade_drops(sides: list, drops_txt: list, managers) -> None:
+    """TR2 (12-21): the "<Manager> drops <p1>[, <p2>]" parts after a trade's two sides, the drops
+    that ride with it, into each side's "drops" key, in place (names as typed). Only called when
+    the entry has such a part, so every other trade parses exactly as before (no "drops" key).
+    One part per manager, each a player of his (resolve checks the roster), never a pick, never a
+    player traded in the same entry, never named twice."""
+    by = {s["manager"]: s for s in sides}
+    for seg in drops_txt:
+        m = DROPS_RE.match(seg)
+        who = _manager(m.group("mgr"), managers)
+        if who not in by:
+            raise EntryRefused(f"`{seg.strip()}`: {who} is not in this trade (a drop that rides with a trade "
+                               "is one of its two managers')")
+        if "drops" in by[who]:
+            raise EntryRefused(f"two drop parts for {who}: name them in one (`{who} drops <p1>, <p2>`)")
+        names = [p.strip() for p in m.group("players").split(",")]
+        if any(not p for p in names):
+            raise EntryRefused(f"an empty player name in {seg.strip()!r}")
+        for n in names:
+            if PICKISH_RE.match(n):
+                raise EntryRefused(f"{n!r}: a drop that rides with a trade is a player, not a pick")
+        by[who]["drops"] = names
+    dropped = [p for s in sides for p in s.get("drops") or []]
+    if any(_same(a, b) for i, a in enumerate(dropped) for b in dropped[i + 1:]):
+        raise EntryRefused("the same player is dropped twice in the trade")
+    for d in dropped:
+        if any(_same(d, p) for s in sides for p in s["gets"]):
+            raise EntryRefused(f"{d} is traded in this entry: he can't also be dropped with it")
+
+
+def trade_drops(parsed: dict) -> list:
+    """TR2: [(manager, player)] for the drops that ride with a trade entry ([] for a move, for a
+    trade without any, and for every row written before TR2)."""
+    if parsed.get("kind", "trade") != "trade" or "sides" not in parsed:
+        return []
+    return [(s["manager"], n) for s in parsed["sides"] for n in s.get("drops") or []]
+
+
 def trade_picks(parsed: dict) -> list:
     """TR1: [(getter, giver, pick label)] for a trade entry's picks ([] for a trade without
     picks, and for any row written before TR1)."""
@@ -368,7 +432,9 @@ def parse(text: str, managers) -> dict:
         raise EntryRefused("one entry per line")
     t = TRADE_RE.match(text)
     if t:
-        sides_txt = t.group("rest").split(";")
+        segs = t.group("rest").split(";")
+        drops_txt = [s for s in segs if DROPS_RE.match(s) and not SIDE_RE.match(s)]       # TR2
+        sides_txt = [s for s in segs if not (DROPS_RE.match(s) and not SIDE_RE.match(s))]
         if len(sides_txt) != 2:
             raise EntryRefused(f"a trade has exactly two sides separated by ';' ({len(sides_txt)} "
                                f"found): {GRAMMAR}")
@@ -388,6 +454,8 @@ def parse(text: str, managers) -> dict:
         allp = [p for s in sides for p in s["gets"]]
         if any(_same(a, b) for i, a in enumerate(allp) for b in allp[i + 1:]):
             raise EntryRefused("the same player is named twice in the trade")
+        if drops_txt:
+            _trade_drops(sides, drops_txt, managers)    # TR2: the drops that ride with the trade
         return {"kind": "trade", "sides": sides}
     m = MOVE_RE.match(text)
     if not m:
@@ -638,6 +706,13 @@ def read_states(base_path=".") -> list:
         elif r.get("row") == "unmatched":
             if not r.get("key"):
                 raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: unmatched row with no key")
+        elif r.get("row") == "recheck":                    # TR2 s.4: a live entry's re-check changed
+            if not isinstance(r.get("entry"), int) or not isinstance(r.get("ok"), bool) \
+                    or not isinstance(r.get("why"), str):
+                raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: a recheck row needs entry, ok and why")
+        elif r.get("row") == "window_add":                 # TR2 s.5: a window add asked about, once
+            if not r.get("key"):
+                raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: window_add row with no key")
         else:
             raise LedgerError(f"{STATES_FILE.as_posix()} line {i}: unknown row kind {r.get('row')!r}")
     return rows
@@ -759,6 +834,9 @@ class World:
     # trade entry with picks (pick_holders, trade_record_of): every other entry, and every
     # world built without it (None), never touches it
     trades_file: Optional[Path] = None
+    # TR2 s.5: config/TRANSACTION_RULINGS.json's rulings (transaction_rulings.load_all), so a
+    # window add is placed by add_budget_week, the one rule. None reads as no rulings
+    rulings: Optional[list] = None
     _tag_idx: object = field(default=None, repr=False)
 
     # -- TR1: picks
@@ -972,7 +1050,7 @@ class World:
                    budget=budget, deadline=trade_deadline(), eligible_tags=il_eligible_tags(),
                    verify_from=verify_from(), window_tags=window_tags, close_il=close_il,
                    yahoo_max_adds=int(rm["yahoo_max_adds_setting"]), commissioner=commissioner(),
-                   trades_file=base / "config" / "TRADES.json")
+                   trades_file=base / "config" / "TRADES.json", rulings=tr.load_all(base, sched))
 
 
 # =============================================================================
@@ -999,12 +1077,17 @@ def live(world: World, ents: list, states: list) -> list:
 
 def _parts(e: dict) -> list:
     """[(phase, manager, player, other manager)] for one entry (phase "drop"
-    is decided later between drop / drop_after_join)."""
+    is decided later between drop / drop_after_join). TR2: a trade's drops that ride with
+    it are phase "trade_drop" (the dropping manager, the player, the other side): applied
+    with the trade (simulate), matched to Yahoo's drop (verify), a drop for the plan
+    (known_moves), never a checklist line of their own."""
     p = e["parsed"]
     if e["kind"] == "trade":
         a, b = p["sides"]
         return ([("trade", a["manager"], n, b["manager"]) for n in a["gets"]]
-                + [("trade", b["manager"], n, a["manager"]) for n in b["gets"]])
+                + [("trade", b["manager"], n, a["manager"]) for n in b["gets"]]
+                + [("trade_drop", s["manager"], n, o["manager"])
+                   for s, o in ((a, b), (b, a)) for n in s.get("drops") or []])
     m = p["manager"]
     return ([("il_place", m, n, None) for n in p["il_place"]] + [("drop", m, n, None) for n in p["drop"]]
             + [("add", m, n, None) for n in p["add"]] + [("il_activate", m, n, None) for n in p["il_activate"]]
@@ -1115,12 +1198,24 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                 swaps[id(p_)] = a_
                 a_["swapped"] = True
         for ph in PHASES:
-            for x in [x for x in parts if x["phase"] == ph]:
+            # TR2: a trade's riding drops are applied in the trade phase, after its players
+            for x in [x for x in parts if x["phase"] == ph or (ph == "trade" and x["phase"] == "trade_drop")]:
                 m, n = x["manager"], x["player"]
                 t = teams[m]
                 if x.get("swapped"):
                     continue                                  # done with its placement
                 if m in stopped and x["strict"]:
+                    continue
+                if x["phase"] == "trade_drop":               # TR2: with the trade; no line of its own
+                    if not t.has(n):
+                        if x["strict"]:
+                            problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window (his drop "
+                                       "rides with the trade)")
+                        else:
+                            notes.append(f"entry {x['entry']}: {m}'s drop of {n} with the trade skipped, "
+                                         "not on his roster")
+                        continue
+                    t.take(n)
                     continue
                 label = {"entry": x["entry"], "team": m, "player": n, "phase": ph}
                 if ph == "il_place":
@@ -1182,6 +1277,12 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         continue
                     t.active.append(giver.take(n))
                     label["other"] = x["other"]
+                    # TR2: the trade line carries the drops riding with it (his first line only)
+                    dr = [y["player"] for y in parts if y["phase"] == "trade_drop" and y["entry"] == x["entry"]
+                          and y["manager"] == m]
+                    if dr and not any(o.get("entry") == x["entry"] and o.get("team") == m and o.get("with_drop")
+                                      for o in out_lines):
+                        label["with_drop"] = dr
                 elif ph == "add":
                     if t.has(n):
                         if x["strict"]:
@@ -1254,7 +1355,7 @@ def pool(world: World, ents: list) -> dict:
         for ph, m, n, _ in _parts(e):
             if ph in ("add", "add_il"):
                 out.pop(_in(n, out) or n, None)
-            elif ph == "drop":
+            elif ph in ("drop", "trade_drop"):             # TR2: one riding with a trade too
                 out.pop(_in(n, out) or n, None)
                 out[n] = e["id"]
     return out
@@ -1266,7 +1367,7 @@ def reserved_by(ents: list, name: str) -> Optional[dict]:
         for ph, m, n, _ in _parts(e):
             if ph in ("add", "add_il") and _same(n, name):
                 hit = e
-            elif ph == "drop" and _same(n, name):
+            elif ph in ("drop", "trade_drop") and _same(n, name):
                 hit = None
     return hit
 
@@ -1360,6 +1461,10 @@ def resolve(world: World, parsed: dict, coming: dict) -> dict:
         if "picks" in a:                                # TR1: the picks, as parsed (owner written)
             for s, src in zip(out["sides"], (a, b)):
                 s["picks"] = list(src["picks"])
+        for s, src in zip(out["sides"], (a, b)):        # TR2: the drops that ride with it, his own players
+            if "drops" in src:
+                s["drops"] = [on_roster(n, src["manager"], f"{src['manager']} drops, with the trade")
+                              for n in src["drops"]]
         return out
     m = parsed["manager"]
     out = {"kind": "move", "manager": m,
@@ -1580,6 +1685,9 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
                       f"{world.budget} with this one")
     if full["kind"] == "trade" and trade_picks(full):  # TR1: who holds each pick, live rounds
         checks += pick_checks(world, full, lv)
+    for m_, n_ in trade_drops(full):                    # TR2
+        checks.append(f"{m_} drops {n_} with the trade: no entry of its own and no checklist line (Yahoo "
+                      "attaches it to the trade; the roster after the window counts it)")
     # the roster after the window: rules 1-3, 15
     _after, more, warns = after_checks(world, lv + [new], new, full, ww, wday, at_entry=True)
     checks += more
@@ -2065,7 +2173,8 @@ def _line_text(x: dict) -> str:
     return {"il_place": f"{m}: move {n} into an IL slot",
             "il_swap": f"{m}: swap {n} into the IL slot, {x.get('other')} out of it",
             "drop": f"{m}: drop {n}",
-            "trade": f"{m} gets {n} from {x.get('other')} (trade)",
+            "trade": f"{m} gets {n} from {x.get('other')} (trade"
+                     + (f"; {m} drops {', '.join(x['with_drop'])} with it" if x.get("with_drop") else "") + ")",
             "add": f"{m}: add {n}",
             "drop_after_join": f"{m}: drop {n} (just added; rule 12)",
             "il_activate": f"{m}: activate {n} from the IL slot",
@@ -2122,26 +2231,36 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
             stopped.setdefault(m, {"team": m, "reason": why, "entries": []})
             if eid not in stopped[m]["entries"]:
                 stopped[m]["entries"].append(eid)
-    # rule 3: a healthy player sitting in an IL slot blocks every move of his
-    # team in Yahoo. The checklist puts activations last, so a team in that
-    # state stops whether or not its lines activate him: Nick orders it.
+    # rule 3: a healthy player sitting in an IL slot blocks every move of his team in Yahoo, but
+    # a drop (Nick, 12-21: "that's the only way to activate an IL player that is healthy"). TR2:
+    # when the team's OWN lines for this window take every such player out of his slot (an
+    # activation, or a swap), those lines go FIRST, marked "unblock": the drops that make the
+    # room, then the activation or the swap (unblock_plan). The bot makes them, confirms through
+    # the API that the team's IL slots are valid, then makes the rest of its lines. A team whose
+    # lines don't clear the block still stops with the reason: nobody picks a fix for him (rule 16).
     wday_ = world.window_day(week)
     for m in sorted({x["team"] for x in block["lines"]} - set(stopped)):
-        for n in world.il.get(m, []):
-            ok, why = world.il_eligible(n, wday_)
-            if not ok:
-                ids = sorted({x["entry"] for x in block["lines"] if x["team"] == m}, key=_entry_key)
-                stopped[m] = {"team": m, "entries": ids,
-                              "reason": f"{n} sits in an IL slot and is not O or OFS on "
-                                        f"{wday_:%a %m-%d}: Yahoo allows {m} no moves until he leaves it "
-                                        "(rule 3); the checklist puts activations last, so Nick "
-                                        "orders this team"}
-                break
+        bad = [(n, world.il_eligible(n, wday_)[1]) for n in world.il.get(m, [])
+               if not world.il_eligible(n, wday_)[0]]
+        if not bad:
+            continue
+        mine_ = [x for x in block["lines"] if x["team"] == m]
+        plan, why = unblock_plan(world, m, [n for n, _w in bad], mine_)
+        if plan is None:
+            ids = sorted({x["entry"] for x in mine_}, key=_entry_key)
+            stopped[m] = {"team": m, "entries": ids,
+                          "reason": f"{bad[0][0]} sits in an IL slot and is not IL-eligible at the window "
+                                    f"({bad[0][1]}): Yahoo allows {m} no move but a drop until he leaves it "
+                                    f"(rule 3), and {why}: Nick orders this team"}
+            continue
+        for x in plan:
+            x["unblock"] = True
     order = {ph: i for i, ph in enumerate(("il_place", "il_swap", "drop", "trade", "add",
                                            "drop_after_join", "il_activate", "add_il"))}
     lines = [x for x in block["lines"] if x["team"] not in stopped]
     queued = {a["label"]: a for a in (qa or {}).get("accepted", [])}
-    lines.sort(key=lambda x: (order[x["phase"]], 0 if x["entry"] in queued else 1,
+    lines.sort(key=lambda x: ((0, UNBLOCK_ORDER[x["phase"]]) if x.get("unblock") else (1, order[x["phase"]]),
+                              0 if x["entry"] in queued else 1,
                               world.managers.index(x["team"]) if x["team"] in world.managers else 99,
                               _entry_key(x["entry"])))
     wday = world.window_day(week)
@@ -2150,6 +2269,11 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
         a = queued.get(x["entry"])
         ln = {"n": len(out_lines) + 1, "phase": x["phase"], "team": x["team"], "player": x["player"],
               "other": x.get("other"), "entry": x["entry"], "text": _line_text(x)}
+        if x.get("with_drop"):                                # TR2: the drop riding with the trade
+            ln["with_drop"] = list(x["with_drop"])
+        if x.get("unblock"):                                  # TR2: clears his IL block, first
+            ln["unblock"] = True
+            ln["text"] += " (first: it clears the IL slot)" if x["phase"] != "drop" else " (first: allowed while blocked)"
         if a is not None:
             ln["queue"] = a["q"]
             ln["text"] += f" (queued {a['label']}" + (", its backup" if a["used"] == "backup" else "") + ")"
@@ -2174,10 +2298,81 @@ def checklist(world: World, rows: list, states: list, week: int, *, run_id: str 
             "built_at": world.now.isoformat(timespec="seconds"), "run_id": run_id,
             "lines": out_lines,
             "stopped": sorted(stopped.values(), key=lambda s: s["team"]),
-            "order": ("IL placements, then drops, trades, adds, then drops of players who join in "
-                      "this window (rule 12), then IL activations, then adds straight into an IL slot; "
-                      "every drop before every add."),
+            "order": ("First, for a team with a healthy player in an IL slot (rule 3), its own lines "
+                      "that clear the slot: its drops, then the activation or the swap. Then IL placements, "
+                      "drops, trades, adds, then drops of players who join in this window (rule 12), then "
+                      "IL activations, then adds straight into an IL slot; every drop before every add."),
             "notes": sim["notes"], "queue": qblock}
+
+
+UNBLOCK_ORDER = {"drop": 0, "il_swap": 1, "il_activate": 1}     # TR2: a blocked team's first lines
+
+
+def unblock_plan(world: World, team: str, blockers: list, lines: list) -> tuple:
+    """TR2 (12-21, Nick's hypotheticals 1 and 2; BUG_HUNT item 12). `team` has `blockers` in its IL
+    slots, players not IL-eligible on the window day (rule 3: Yahoo allows the team no move but a
+    drop while one sits there). `lines`: the team's checklist lines for this window (simulate's).
+    (the lines to make FIRST, in order, "") when its own lines clear every blocker, or (None, why):
+      - each blocker leaves his slot by one of the team's lines: an activation of him (IL-X), or a
+        swap whose player brought up is him (phase il_swap, "other"; the player sent down was
+        already checked IL-eligible on the window day by simulate, else the team stopped there);
+      - the drops first: the activating entries' own drops, then, only if the room is still short,
+        the team's other plain drops (not a queued move's: G3d checks its add before its drop), in
+        line order. Drops are the one move Yahoo allows while he's there;
+      - then the activations and swaps; the room is counted from Yahoo's roster now, as the window
+        applies them (an activation needs a free active spot; a swap trades one for one);
+      - nothing else moves forward: an IL placement waits for the slots to be valid.
+    Never picks a drop or a fix of its own (rule 16): a block its lines don't clear is (None, why)."""
+    clear, out = [], []
+    for n in blockers:
+        hit = next((x for x in lines if (x["phase"] == "il_activate" and _same(x["player"], n))
+                    or (x["phase"] == "il_swap" and _same(x.get("other") or "", n))), None)
+        if hit is None:
+            return None, f"none of {team}'s lines for this window take {n} out of the slot (an IL-{n} with a drop, or a swap)"
+        if hit not in clear:
+            clear.append(hit)
+    ents = {x["entry"] for x in clear if x["phase"] == "il_activate"}
+    drops = [x for x in lines if x["phase"] == "drop" and x["entry"] in ents]
+    rest = [x for x in lines if x["phase"] == "drop" and x not in drops and not isinstance(x["entry"], str)]
+    il = list(world.il.get(team, []))
+    t = _Team([n for n in world.rosters.get(team, []) if n not in il], il)
+
+    def fits(drs):
+        u = _Team(t.active, t.il)
+        for d in drs:
+            if u.has(d["player"]):
+                u.take(d["player"])
+        for x in clear:
+            if x["phase"] == "il_activate":
+                back = u.in_il(x["player"])
+                if back is None:
+                    return False
+                u.il.remove(back)
+                u.active.append(back)
+                if len(u.active) > world.active_spots:
+                    return False
+            else:                                              # il_swap: one for one
+                back, down = u.in_il(x["other"]), u.in_active(x["player"])
+                if back is None or down is None:
+                    return False
+                u.il.remove(back)
+                u.active.remove(down)
+                u.active.append(back)
+                u.il.append(down)
+        return not any(u.in_il(n) is not None for n in blockers)
+
+    use = list(drops)
+    if not fits(use):
+        for d in rest:
+            use.append(d)
+            if fits(use):
+                break
+        else:
+            return None, (f"{team}'s lines for this window don't leave room for "
+                          + ", ".join(f"IL-{x['player']}" for x in clear if x["phase"] == "il_activate")
+                          + " (an activation needs an open active spot; its drop goes in the same entry)")
+    out = sorted(use, key=lambda x: lines.index(x)) + clear
+    return out, ""
 
 
 def _entry_key(eid) -> tuple:
@@ -2280,17 +2475,20 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
         win = [t for t in world.transactions if opened <= _tx_time(t) < close]
         keys, unmatched, conflicts = [], [], []
         for ph, m, n, other in _parts(e):
-            if ph in ("add", "drop", "trade", "add_il"):
-                action = {"trade": "trade", "add_il": "add"}.get(ph, ph)
-                side = "from" if ph == "drop" else "to"
+            if ph in ("add", "drop", "trade", "add_il", "trade_drop"):
+                # TR2: a drop riding with a trade is Yahoo's own drop transaction, in the window (12-21:
+                # the trade was tr.195 and its attached drop of Jalen Smith tr.196, the same minute)
+                action = {"trade": "trade", "add_il": "add", "trade_drop": "drop"}.get(ph, ph)
+                side = "from" if ph in ("drop", "trade_drop") else "to"
                 hits = _player_hits(win, action, m, n, side)
-                if len(hits) > 1 and ph != "drop":
+                if len(hits) > 1 and ph not in ("drop", "trade_drop"):
                     conflicts.append(f"{m} {PART_LABEL.get(ph, 'gets ')}{n} was applied "
                                      f"{len(hits)} times ({', '.join(t['key'] for t in hits)})")
                 if hits:
                     keys += [t["key"] for t in hits]
                 else:
-                    unmatched.append(f"{PART_LABEL.get(ph, m + ' gets ')}{n}")
+                    unmatched.append(f"{m} drops {n} (with the trade)" if ph == "trade_drop"
+                                     else f"{PART_LABEL.get(ph, m + ' gets ')}{n}")
             if ph in ("add", "trade", "add_il"):
                 claimed = datetime.fromisoformat(e["claimed_at"])
                 for t in world.transactions:
@@ -2398,11 +2596,115 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                "window, and no ledger entry matches it (rule 4)")
         new.append({"row": "unmatched", "key": t["key"], "at": stamp, "by": run_id, "why": why})
         report["unmatched"].append(why)
+    # TR2 s.4: every live entry re-checked against the latest tags and rosters; a change is flagged
+    # once (Nick's hypothetical 3: a swap posted Wednesday stops holding Friday: he hears it then)
+    rrows, report["recheck"] = recheck_changes(world, rows, list(states) + new, stamp=stamp, run_id=run_id)
+    new += rrows
+    # TR2 s.5: a window add matching no claim, asked about once, the ruling ready to paste
+    wrows, report["window_adds"] = window_add_questions(world, rows, list(states) + new, stamp=stamp, run_id=run_id)
+    new += wrows
     report["flags"] += ([f"MISSING {x}" for x in report["missing"]]
                         + [f"CONFLICT {x}" for x in report["conflict"]]
                         + [f"UNMATCHED {x}" for x in report["unmatched"]]
-                        + yahoo_week_flags(world, ents, list(states) + new))
+                        + yahoo_week_flags(world, ents, list(states) + new)
+                        + report["recheck"] + report["window_adds"])
     return new, report
+
+
+def recheck_changes(world: World, rows: list, states: list, *, stamp: str, run_id: str) -> tuple:
+    """TR2 s.4 (12-21; BUG_HUNT item 13, Nick's hypothetical 3). Every live entry checked again
+    against the latest tags and rosters, as at its window (simulate, the entry strict, IL
+    eligibility by the tag alone on its window day: the words name that day, so they hold still
+    from night to night). Compared with the entry's last "recheck" row (none: it held): a change
+    is a new row and ONE flag ("RECHECK ...": it stopped holding, and why; "RECHECK OK": it holds
+    again). Nothing else: the entry stays as it is (a claim stands, rule 12), and the checklist at
+    the window decides as before. ([rows], [flags])."""
+    ents = entries(rows, states)
+    lv = live(world, ents, states)
+    last = {}
+    for r in states:
+        if r.get("row") == "recheck":
+            last[r["entry"]] = r
+    out, flags = [], []
+    for e in lv:
+        ww = int(e["window_week"])
+        wday = world.window_day(ww)
+        sim = simulate(world, lv, ww, strict={e["id"]}, check_day=wday)
+        mine = [p for p in sim["problems"] if p[0] == e["id"]]
+        why = mine[0][2] if mine else ""
+        prev = last.get(e["id"])
+        was = "" if prev is None or prev["ok"] else prev["why"]
+        if why == was:
+            continue
+        out.append({"row": "recheck", "entry": e["id"], "ok": not why, "why": why, "at": stamp, "by": run_id})
+        who = (e["parsed"]["manager"] if e["kind"] == "move"
+               else " and ".join(s["manager"] for s in e["parsed"]["sides"]))
+        label = f"entry {e['id']} ({e['text']})"
+        if why:
+            flags.append(f"RECHECK {who}: {label} no longer holds for the {_mon(wday)} window: {why}. As it "
+                         f"stands, {who}'s lines stop at that window: a new plan before then")
+        else:
+            flags.append(f"RECHECK OK {who}: {label} holds again for the {_mon(wday)} window")
+    return out, flags
+
+
+def window_add_questions(world: World, rows: list, states: list, *, stamp: str, run_id: str) -> tuple:
+    """TR2 s.5 (12-21; BUG_HUNT item 14; Nick: hand-made window moves must never cost the next
+    week's adds). Every add made in THIS fantasy week's Monday window (Yahoo's log) that the one
+    rule (transaction_rulings.add_budget_week, the ledger's claims and the rulings) counts in the
+    window's own week: no ledger claim matches it and no ruling places it. It may be a group-chat
+    claim that never reached the ledger (12-21: Hayden's and Benton's), or the manager's own
+    window add; only Nick knows. Each is asked about ONCE ("WINDOW ADD ...: needs a claim-week
+    ruling?") with the claim_week ruling ready to paste; never written here. The commissioner's
+    queued window moves (G3c: window adds by design) are left out. ([rows], [flags])."""
+    from . import transaction_rulings as tr
+    try:
+        wk = world.current_week()
+    except LedgerError:
+        return [], []
+    seen = {r["key"] for r in states if r.get("row") == "window_add"}
+    claims = budget_claims(entries(rows, states))
+    sched = {"weeks": [{"week": w, "start_date": a.isoformat(), "end_date": b.isoformat()}
+                       for w, (a, b) in sorted(world.weeks.items())]}
+    queued = [(r["parsed"]["manager"], n, r["window"]) for r in queue_rows(rows)
+              for n in list(r["parsed"].get("add") or []) + list(r["parsed"].get("add_il") or [])
+              + ([r["backup"]] if r.get("backup") else [])]
+    out, flags = [], []
+    for t in world.transactions:
+        if t["key"] in seen or in_window(world, t) != wk:
+            continue
+        asked = []
+        for p in t["players"]:
+            m = (p["to"] or {}).get("manager")
+            if p["action"] != "add" or not m:
+                continue
+            if any(qm == m and qw == t["league_day"] and _same(qn, p["name"]) for qm, qn, qw in queued):
+                continue
+            day = date.fromisoformat(t["league_day"])
+            try:
+                bw = tr.add_budget_week({"date": t["league_day"], "manager": m, "player": p["name"]},
+                                        world.rulings or [], sched, ledger=claims)
+            except tr.RulingError as err:
+                asked.append(f"WINDOW ADD {m}: +{p['name']} in the {_mon(day)} window ({t['key']}) can't be "
+                             f"placed in a budget week: {err}")
+                continue
+            if bw != wk:
+                continue
+            ruling = {"kind": "claim_week", "manager": m, "player": p["name"], "type": "add",
+                      "transaction_date": t["league_day"], "claim_week": wk - 1, "by": commissioner_of(world),
+                      "on": world.now.date().isoformat(),
+                      "reason": (f"Claimed in the group chat in week {wk - 1}; not entered in the ledger before the "
+                                 f"window, so ruled by hand; applied in Yahoo {_mon(day)} in week {wk}'s Monday "
+                                 "window (rule 7).")}
+            asked.append(f"WINDOW ADD {m}: +{p['name']} at {t['time'][11:16]} in the {_mon(day)} window ({t['key']}) "
+                         f"matches no ledger claim, so it counts in week {wk}'s adds. Needs a claim-week ruling? If "
+                         f"it was a group-chat claim from week {wk - 1}, add this to config/TRANSACTION_RULINGS.json's "
+                         f"\"rulings\": {json.dumps(ruling, ensure_ascii=False)}. If it was his own week-{wk} add, "
+                         "nothing to do")
+        if asked:
+            out.append({"row": "window_add", "key": t["key"], "at": stamp, "by": run_id, "why": "; ".join(asked)})
+            flags += asked
+    return out, flags
 
 
 # =============================================================================
@@ -2584,6 +2886,9 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
             continue
         w = out.setdefault(int(e["window_week"]), {})
         for ph, m, n, other in _parts(e):
+            if ph == "trade_drop":                     # TR2: the drop riding with the trade is a drop
+                w.setdefault(m, {"il_place": [], "drop": [], "add": [], "il_activate": []})["drop"].append(n)
+                continue
             if ph == "trade":
                 w.setdefault(other, {"il_place": [], "drop": [], "add": [], "il_activate": []})["drop"].append(n)
                 ph = "add"
@@ -2661,6 +2966,10 @@ def hub_view(base_path, now: datetime, nba_schedule, *, feed_days: int = 7) -> d
                     out["claimed"].pop(n, None)
                     out["dropped"][n] = info
                     chips.setdefault(n, []).append({"text": f"leaves {_mon(wday)}", "kind": "out"})
+                elif ph == "trade_drop":                 # TR2: rides with the trade
+                    out["claimed"].pop(n, None)
+                    out["dropped"][n] = info
+                    chips.setdefault(n, []).append({"text": f"leaves {_mon(wday)} (with the trade)", "kind": "out"})
                 elif ph == "il_place":
                     chips.setdefault(n, []).append({"text": f"IL from {_mon(wday)}", "kind": "il"})
                 elif ph == "il_activate":
@@ -2717,6 +3026,10 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
         parts = [{"kind": "trade", "marker": PART_MARKER["trade"],
                   "text": f"{s['manager']} gets {', '.join(list(s['gets']) + list(s.get('picks') or []))}"}
                  for s in p["sides"]]
+        # TR2: a drop riding with the trade, as one more TRADE part (hub_v2.market.is_trade reads a
+        # ledger item as a trade only while every part is one), with the drop's marker
+        parts += [{"kind": "trade", "marker": PART_MARKER["drop"], "text": f"{s['manager']} drops {', '.join(s['drops'])}"}
+                  for s in p["sides"] if s.get("drops")]
         who = "Trade:"
         note = f"agreed in the group chat; takes effect {_mon(wday)}"
     else:

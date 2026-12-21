@@ -251,11 +251,13 @@ def test_the_trade_phase_never_presses_more_than_either_switch():
         ["on", "dry_run", "dry_run", "off", "off"]
 
 
-def test_the_shipped_config_has_the_key_off_while_the_pages_are_unset():
+def test_the_shipped_config_has_the_key_dry_run_with_the_pages_filled():
+    """TR2 (12-21): TRADE_PAGES filled from Nick's recon; approve_trades dry_run for the 12-28 window
+    (TR1 shipped it off, with placeholder pages)."""
     c = json.loads((ROOT / "config" / "league_config.json").read_text(encoding="utf-8"))
-    assert yb.approve_trades_mode(c) == "off" and "_approve_trades" in c["roster_moves"]
-    assert not yb.BotPages().trades_ready()            # no recon yet: TRADE_PAGES are placeholders
-    assert all(isinstance(v, yb.Placeholder) for v in yb.TRADE_PAGES.values())
+    assert yb.approve_trades_mode(c) == "dry_run" and "_approve_trades" in c["roster_moves"]
+    assert yb.BotPages().trades_ready()
+    assert not any(isinstance(v, yb.Placeholder) for v in yb.TRADE_PAGES.values())
 
 
 # =============================================================================
@@ -460,7 +462,7 @@ def test_off_is_g3as_behaviour_exactly(tmp_path):
     b, page, _ = trade_bot(tmp_path, y, trade_mode="off")
     res = apply(LINES, "on", y, b, None)
     assert statuses(res) == [(1, "applied"), (2, "stopped"), (3, "stopped"), (4, "not_reached"), (5, "not_reached")]
-    assert res.lines[1].reason == "a person applies this line (trades are not one of the bot's four actions)"
+    assert res.lines[1].reason == "a person applies this line (trades are not one of the bot's five actions)"
     assert ("trade", "77") not in page.submits and y.pending and set(res.to_dict()) == \
         {"mode", "session_expired", "aborted", "lines"}
 
@@ -548,7 +550,7 @@ def test_a_drop_attached_to_the_yahoo_trade_is_no_match(tmp_path):
 
 def test_unset_trade_pages_stop_the_two_teams_never_the_run(tmp_path):
     y = TradeYahoo()
-    b, page, _ = trade_bot(tmp_path, y, pages=None)     # the real TRADE_PAGES: placeholders
+    b, page, _ = trade_bot(tmp_path, y, pages=yb.placeholder_trade_pages())   # TR1's unset table
     res = apply(LINES, "on", y, b, ctx())
     assert statuses(res) == [(1, "applied"), (2, "stopped"), (3, "not_reached"), (4, "not_reached"),
                              (5, "not_reached")]

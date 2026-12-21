@@ -602,17 +602,17 @@ def sync_weekly_trades_to_trades_json(
     base_path: Path, current_week: int, weekly_context_path: Optional[Path] = None
 ) -> int:
     """
-    Auto-sync trades from weeklycontextinput_weekN.json into TRADES.json.
+    TR2 (2026-12-21): this NO LONGER WRITES config/TRADES.json. It returns 0 and prints, for each
+    trade in weeklycontextinput_weekN.json that TRADES.json has no row for (same week, same two
+    managers), the command that records it: `python scripts\\ledger.py record-trade <entry>`.
 
-    For each trade in the weekly context input:
-    1. Checks if a trade already exists in TRADES.json for the same week + managers
-    2. If new, appends it to the trades array with the next trade_id
-    3. Parses draft pick strings and updates draft_pick_ownership
-    4. Saves TRADES.json
-
-    Returns the number of new trades added (0 if all already existed).
+    Why (claude/TR1_RESULT_2026-12-19.md s.4): this sync wrote the old row shape only (side_a /
+    side_b), which makes the hub's readers of TRADES.json raise (hub_v2/league.trades: "a trade
+    lacks season"; hub_v2/manager._trades), and it labelled a pick by its SENDER, not its original
+    owner. modules/trade_record.record is the one writer now: after the bot's confirmed approval,
+    or `ledger.py record-trade N` after an approval by hand. It writes both shapes and moves the
+    picks once.
     """
-    # Find weekly context file
     if weekly_context_path is None:
         candidates = [
             base_path / f"weeklycontextinput_week{current_week}.json",
@@ -623,123 +623,32 @@ def sync_weekly_trades_to_trades_json(
             if c.exists():
                 weekly_context_path = c
                 break
-
     if weekly_context_path is None or not weekly_context_path.exists():
         return 0
-
     try:
         with open(weekly_context_path, encoding="utf-8") as f:
-            context = json.load(f)
+            raw_trades = json.load(f).get("trades", [])
     except Exception:
         return 0
-
-    raw_trades = context.get("trades", [])
     if not raw_trades:
         return 0
-
-    # Find TRADES.json
     trades_path = base_path / "config" / "TRADES.json"
-    if not trades_path.exists():
-        trades_path = base_path / "TRADES.json"
-    if not trades_path.exists():
-        return 0
-
     try:
         with open(trades_path, encoding="utf-8") as f:
-            trades_data = json.load(f)
+            existing_trades = json.load(f).get("trades", [])
     except Exception:
-        return 0
-
-    existing_trades = trades_data.get("trades", [])
-    ownership = trades_data.get("draft_pick_ownership", {})
-
-    # Find max trade_id for incrementing
-    max_id = max((t.get("trade_id", 0) for t in existing_trades), default=0)
-
-    # Get date range from context for the trade date
-    date_range = context.get("date_range", "")
-
-    added = 0
+        existing_trades = []
     for raw_trade in raw_trades:
-        mgr_a = raw_trade.get("manager_a", "")
-        mgr_b = raw_trade.get("manager_b", "")
-
-        # Check for duplicate: same week + same pair of managers
-        already_exists = False
-        for existing in existing_trades:
-            if existing.get("week") != current_week:
-                continue
-            e_a = existing.get("side_a", {}).get("manager", "")
-            e_b = existing.get("side_b", {}).get("manager", "")
-            if set([mgr_a, mgr_b]) == set([e_a, e_b]):
-                already_exists = True
-                break
-
-        if already_exists:
+        pair = {raw_trade.get("manager_a", ""), raw_trade.get("manager_b", "")}
+        if any(t.get("week") == current_week
+               and {(t.get("side_a") or {}).get("manager", ""), (t.get("side_b") or {}).get("manager", "")} == pair
+               for t in existing_trades):
             continue
-
-        # Parse sends into players and picks
-        sends_a_items = raw_trade.get("sends_a", [])
-        sends_b_items = raw_trade.get("sends_b", [])
-
-        sends_a_players = []
-        sends_a_picks = []
-        for item in sends_a_items:
-            parsed_pick = _parse_pick_string(item)
-            if parsed_pick:
-                # Normalize to short format: "YYYY Nth (Manager)"
-                year, rnd = parsed_pick
-                ordinal = _ordinal(rnd)
-                sends_a_picks.append(f"{year} {ordinal} ({mgr_a})")
-            else:
-                sends_a_players.append(item)
-
-        sends_b_players = []
-        sends_b_picks = []
-        for item in sends_b_items:
-            parsed_pick = _parse_pick_string(item)
-            if parsed_pick:
-                year, rnd = parsed_pick
-                ordinal = _ordinal(rnd)
-                sends_b_picks.append(f"{year} {ordinal} ({mgr_b})")
-            else:
-                sends_b_players.append(item)
-
-        # Build the trade entry
-        max_id += 1
-        new_trade = {
-            "trade_id": max_id,
-            "week": current_week,
-            "date": date_range,
-            "side_a": {
-                "manager": mgr_a,
-                "sent_players": sends_a_players,
-                "sent_picks": sends_a_picks,
-            },
-            "side_b": {
-                "manager": mgr_b,
-                "sent_players": sends_b_players,
-                "sent_picks": sends_b_picks,
-            },
-        }
-        existing_trades.append(new_trade)
-
-        # Update draft pick ownership
-        # Picks sent by A go to B, picks sent by B go to A
-        for item in sends_a_items:
-            _update_pick_ownership(ownership, item, mgr_a, mgr_b)
-        for item in sends_b_items:
-            _update_pick_ownership(ownership, item, mgr_b, mgr_a)
-
-        added += 1
-
-    if added > 0:
-        trades_data["trades"] = existing_trades
-        trades_data["draft_pick_ownership"] = ownership
-        with open(trades_path, "w", encoding="utf-8") as f:
-            json.dump(trades_data, f, indent=2, ensure_ascii=False)
-
-    return added
+        print(f"WARNING: config/TRADES.json has no row for week {current_week}'s "
+              f"{' / '.join(sorted(pair))} trade. Record it (it isn't written here any more): "
+              "python scripts\\ledger.py record-trade <the trade's ledger entry> "
+              "(python scripts\\ledger.py list shows the number)")
+    return 0
 
 
 def _parse_pick_string(item: str) -> Optional[tuple]:

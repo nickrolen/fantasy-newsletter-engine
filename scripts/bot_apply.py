@@ -36,6 +36,14 @@ a confirmed approval ("on" only), the trade is written into config/TRADES.json
 Yahoo's pending trades no entry matched, the record, and the window's pick-only trades (no
 checklist line, so a person approves them).
 
+TR2 (2026-12-21; claude/HANDOFF_TR2_TRADES_AND_BOT_2026-12-21.md): the trade pages are Yahoo's own
+View Trade page, opened straight by its trade id (yahoo_bot.TRADE_PAGES, from Nick's recon), the ids
+from the read-only API's pending trades (yahoo_bot.make_pending_trade_ids); a trade entry's drop that
+rides with it must be the drop Yahoo's trade carries. A team blocked by a healthy player in its IL
+slot makes its own clearing lines first, and the bot confirms its IL slots are valid (the config's
+il_eligible_tags) before the rest. `pending-ids` prints what the read-only API lists as pending
+trades and the page the bot would open for each (read-only; for Nick, while a trade is pending).
+
 G3d (Nick, 12-08: "At 12:01 AM, ~10 min earlier"): on a window Monday the bot runs from the
 window's 12:01 AM run (`nightly.py --window`, before the nightly; `run --phase window`), a few
 minutes after the window opens. If that run didn't publish the checklist, the nightly does and
@@ -48,6 +56,7 @@ It prints the checklist's own lines and nothing else of the league; never the se
     python scripts/bot_apply.py run   --base-path . --week 8 --oauth oauth2.json [--phase window]
     python scripts/bot_apply.py issue --base-path . --week 8 --run-url URL --repo-url URL \
         --title-out t.txt --body-out b.md
+    python scripts/bot_apply.py pending-ids --base-path . --oauth oauth2.json      (TR2, read-only)
 """
 
 from __future__ import annotations
@@ -238,7 +247,7 @@ def _rel(base, p) -> str:
 def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None,
         launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None,
         confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S,
-        phase: str = "nightly", trade_pages=None) -> dict:
+        phase: str = "nightly", trade_pages=None, trade_ids=None) -> dict:
     """Apply week `week`'s checklist (see the module's doc). The keyword arguments after
     `cfg` are the tests' fakes; the workflow passes none of them but `phase` (G3d: "window",
     the 12:01 AM run, or "nightly", after the night). Returns the result."""
@@ -340,12 +349,21 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
         return finish(res)
     if read_roster is None:
         try:
-            read_roster = yb.make_read_roster(_league(oauth), keys)
+            lg = _league(oauth)
+            read_roster = yb.make_read_roster(lg, keys)
+            if trades is not None and trade_ids is None:          # TR2: the pending trades' ids
+                trade_ids = yb.make_pending_trade_ids(lg, keys)
         except Exception as e:                       # never the credentials' contents
             return finish(aborted=f"the read-only API could not be reached ({type(e).__name__})")
+    if trades is not None:
+        trades.trade_ids = trade_ids
+    il_tags = None                                   # TR2: the rule-3 check after a blocked team's first lines
+    if any(x.get("unblock") for x in lines):
+        from modules.move_ledger import il_eligible_tags
+        il_tags = il_eligible_tags(cfg)
     bot = yb.YahooBot(mode=mode, team_keys=keys, out_dir=out_dir, pages=pages, launcher=launcher,
                       window_date=cl["window"], trade_mode=amode if trades is not None else "off",
-                      trade_pages=trade_pages)
+                      trade_pages=trade_pages, trade_team=cfg["commissioner"])
     page_check = None
     try:
         bot.open_session(st)
@@ -367,7 +385,7 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
                 page_check = {"team": cfg["commissioner"], "ok": False,
                               "reason": f"{type(e).__name__}: {e}", "screenshots": []}
         res = yb.apply_lines(lines, mode, read_roster, bot, confirm_reads=confirm_reads,
-                             confirm_wait_s=confirm_wait_s, trades=trades)
+                             confirm_wait_s=confirm_wait_s, trades=trades, il_eligible_tags=il_tags)
     finally:
         bot.close()
     if trades is not None and res.approved:          # TR1: a confirmed approval, "on" only
@@ -385,7 +403,8 @@ def trade_context(base, cfg: dict, cl: dict, lines: list, amode: str, pairs) -> 
     ents = {e["id"]: e for e in ml.entries(rows) if e["kind"] == "trade" and not e.get("voided")}
     eids = {x.get("entry") for x in lines if x.get("phase") == "trade"}
     mine = {i: ents[i] for i in eids if i in ents}
-    names = [n for e in mine.values() for s in e["parsed"]["sides"] for n in s["gets"]]
+    names = [n for e in mine.values() for s in e["parsed"]["sides"]
+             for n in list(s["gets"]) + list(s.get("drops") or [])]          # TR2: a riding drop's id too
     ids, problems = yb.resolve_trade_ids(names, pairs)
     states = ml.read_states(base)
     notes = [f"entry {e['id']} ({e['text']}): picks only, so the checklist has no line for it and the bot "
@@ -396,6 +415,25 @@ def trade_context(base, cfg: dict, cl: dict, lines: list, amode: str, pairs) -> 
                           next_draft=int(str(CURRENT_SEASON)[:4]) + 1, deadline=ml.trade_deadline(cfg),
                           window_day=date.fromisoformat(cl["window"]))
     return ctx, notes
+
+
+def pending_ids(base, oauth, *, lg=None, out=print) -> int:
+    """TR2, read-only: what the read-only API lists as pending trades (yahoo_bot.make_pending_trade_ids)
+    and the View Trade page the bot would open for each. For Nick, while a trade is pending, before
+    the window: it shows the trade id the bot will use. Nothing is opened in a browser and nothing
+    is written."""
+    from modules.data_loader import team_key_managers
+    cfg = read_config(base)
+    keys = yb.team_keys_from(team_key_managers(base_path=base))
+    lg = _league(oauth) if lg is None else lg
+    ids = yb.make_pending_trade_ids(lg, keys)()
+    if not ids:
+        out("No pending trades in Yahoo (the read-only API lists none).")
+        return 0
+    f = yb.team_fields(keys[cfg["commissioner"]])
+    for tid in ids:
+        out(f"pending trade {tid}: " + yb._fill(yb.TRADE_PAGES["pending_page"], {**f, "trade_id": tid}))
+    return 0
 
 
 def record_trades(base, trades, approved: list, *, now=None, week: int = None) -> list:
@@ -561,6 +599,10 @@ def main(argv=None) -> int:
     a.add_argument("--oauth", required=True, help="the read-only API's oauth2.json")
     a.add_argument("--phase", choices=PHASES, default="nightly",
                    help="G3d: window (the 12:01 AM run, before the nightly) or nightly (after it)")
+    a = sub.add_parser("pending-ids", help="TR2, read-only: the pending trades the read-only API lists, and "
+                                           "the View Trade page the bot would open for each")
+    a.add_argument("--base-path", default=".")
+    a.add_argument("--oauth", required=True, help="the read-only API's oauth2.json")
     a = sub.add_parser("issue", help="write the window's issue title and body")
     a.add_argument("--base-path", default=".")
     a.add_argument("--week", type=int, required=True)
@@ -578,6 +620,8 @@ def main(argv=None) -> int:
     if args.cmd == "run":
         run(args.base_path, args.week, oauth=args.oauth, phase=args.phase)
         return 0
+    if args.cmd == "pending-ids":
+        return pending_ids(args.base_path, args.oauth)
     write_issue(args.base_path, args.week, run_url=args.run_url, repo_url=args.repo_url,
                 title_out=args.title_out, body_out=args.body_out, committed=args.committed)
     return 0

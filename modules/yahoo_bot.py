@@ -54,10 +54,21 @@ Nick's recon of the four Commissioner pages (_to_delete/g3/recon), and wired the
       page.wait_for_timeout), never time.sleep: Playwright's sync API answers the guarded
       router only inside a Playwright call (the stall bot_recon met, 0b5babf);
     - scripts/bot_apply.py runs it from the window-day nightly (run.yml) and opens the issue.
+
+TR2 (2026-12-21; claude/HANDOFF_TR2_TRADES_AND_BOT_2026-12-21.md):
+    - TRADE_PAGES filled from Nick's recon of Yahoo's View Trade page, opened straight by its trade
+      id (the read-only API's pending trades, make_pending_trade_ids), never through My Team;
+      read_view_trade reads it; only its Allow form is ever touched. A drop attached to the
+      Yahoo trade matches only the entry's own drop that rides with the trade;
+    - a fifth action, il_swap: one Edit Roster save of the player sent down and the one brought up;
+    - a team blocked by a healthy player in its IL slot (rule 3) makes its own clearing lines first
+      ("unblock": its drops, then the activation or swap), and its IL slots are confirmed valid
+      through the API (the roster read's tags) before the rest of its lines.
 """
 
 from __future__ import annotations
 
+import html as _html
 import json
 import logging
 import os
@@ -75,7 +86,9 @@ log = logging.getLogger(__name__)
 # =============================================================================
 
 MODES = ("on", "off", "dry_run")
-ACTIONS = ("il_place", "drop", "add", "il_activate")          # the four, and only these
+# the five, and only these. TR2 (12-21): "il_swap", one Edit Roster save of two players (the one
+# brought up to BN, the one sent down to IL), on the same page and form as il_place/il_activate
+ACTIONS = ("il_place", "drop", "add", "il_activate", "il_swap")
 SECRET_NAME = "YAHOO_BOT_SESSION"                             # the private repo's secret
 SESSION_FILE_NAME = "yahoo_bot_session.json"                  # bot_login.py's file, in the user's home
 
@@ -92,12 +105,16 @@ CHECKLIST_PHASE_ORDER = ("il_place", "il_swap", "drop", "trade", "add", "drop_af
                          "il_activate", "add_il")
 # The checklist phases the bot applies, and with which of its four actions.
 BOT_ACTION_FOR_PHASE = {"il_place": "il_place", "drop": "drop", "drop_after_join": "drop",
-                        "add": "add", "il_activate": "il_activate"}
-# Phases a person applies: a swap (two slots in one edit), a trade (two teams), and an
-# add straight into an IL slot (two Yahoo actions). G3b decides after the recon.
-PERSON_PHASES = {"il_swap": "an IL swap is one lineup edit of two players",
-                 "trade": "trades are not one of the bot's four actions",
+                        "add": "add", "il_activate": "il_activate", "il_swap": "il_swap"}
+# Phases a person applies: a trade (two teams; TR1's trade phase approves one, see below) and an
+# add straight into an IL slot (two Yahoo actions). TR2 (12-21): the bot makes an IL swap itself
+# (Nick's hypothetical 2), one Edit Roster save of the two players' selects.
+PERSON_PHASES = {"trade": "trades are not one of the bot's five actions",
                  "add_il": "an add straight into an IL slot is two Yahoo actions"}
+# TR2 (12-21): a team with a healthy player in an IL slot (rule 3) has its own clearing lines FIRST,
+# marked "unblock" by move_ledger.checklist: its drops (the one move Yahoo allows while he's there),
+# then the activation or the swap. Within that prefix, this order; after it, CHECKLIST_PHASE_ORDER.
+UNBLOCK_PHASE_ORDER = ("drop", "il_swap", "il_activate")
 
 # TR1 (2026-12-19): the bot approves a pending trade at the window, ONLY when it exactly
 # matches Nick's trade entry (roster_moves.approve_trades, required; see approve_trades_mode).
@@ -300,7 +317,8 @@ def _ph(key: str, what: str) -> Placeholder:
 # YYYY-MM-DD: every form carries today's date in a hidden input, and the bot refuses a
 # form whose date isn't the window's).
 TEMPLATE_FIELDS = ("game_id", "league_id", "league_key", "team_id", "team_key", "player",
-                   "player_id", "date", "trade_id")       # trade_id: TR1, a pending trade's Yahoo id
+                   "player_id", "date", "trade_id",       # trade_id: TR1, a pending trade's Yahoo id
+                   "other", "other_id")                   # TR2: a swap's player brought up from IL
 _FIELD_RE = re.compile(r"\{(" + "|".join(TEMPLATE_FIELDS) + r")\}")
 
 _TABLE_KEYS = ("allowed_url_patterns", "landing_url_patterns", "write_url_patterns",
@@ -402,6 +420,31 @@ def _lineup_action(slot: str, why: str) -> dict:
             "submit": _SUBMIT % p}
 
 
+def _swap_action() -> dict:
+    """TR2 (12-21): an IL swap as ONE Edit Roster save: the player brought up ({other_id}) to BN,
+    the player sent down ({player_id}) to IL, both selects set, both checked, one submit. The
+    recon (12-07) shows the page renders each player's options by eligibility, not by room: the
+    two players then in Nick's IL slots were offered BN with 15 already active. Whether an
+    O-tagged active player is offered IL while both slots are full isn't in the recon (nobody
+    active was tagged that day): the `require` stops the line before anything is touched if he
+    isn't, and every swap is confirmed through the API."""
+    p = "commisheditroster"
+    down = (_FORM % p) + ' select[name="{player_id}"]'
+    up = (_FORM % p) + ' select[name="{other_id}"]'
+    return {"page": _PAGE % p, "marker": _MARKER % (p, p),
+            "steps": [_date_step(p),
+                      {"do": "require", "selector": down + ' option[value="IL"]',
+                       "why": "Yahoo offers {player} no IL slot today (not IL-eligible, or Yahoo won't offer "
+                              "one while the slots are full): the swap wasn't made"},
+                      {"do": "require", "selector": up + ' option[value="BN"]',
+                       "why": "Yahoo offers {other} no bench seat on Edit Roster: the swap wasn't made"},
+                      {"do": "select", "selector": up, "value": "BN"},
+                      {"do": "select", "selector": down, "value": "IL"},
+                      {"do": "expect", "selector": up, "value": "BN"},
+                      {"do": "expect", "selector": down, "value": "IL"}],
+            "submit": _SUBMIT % p}
+
+
 BOT_PAGES = {
     "allowed_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/(?:%s)" % "|".join(_ACTION_PATHS)],
     "landing_url_patterns": [
@@ -418,6 +461,7 @@ BOT_PAGES = {
             "IL", "Yahoo offers {player} no IL slot today (not IL-eligible, or both slots full)"),
         "il_activate": _lineup_action(
             "BN", "Yahoo offers {player} no bench seat on Edit Roster"),
+        "il_swap": _swap_action(),                     # TR2
         "drop": {
             "page": _PAGE % "commishdropplayer",
             "marker": _MARKER % ("commishdropplayer", "commishdropplayer"),
@@ -451,11 +495,49 @@ BOT_PAGES = {
     },
 }
 
-# TR1: the trade pages, a table of their own beside BOT_PAGES (TRADE_KEYS). No pending trade had
-# been recorded when TR1 was built (12-19), so every value is a placeholder: a trade phase that
-# reaches them stops its two teams with TRADE_RECON_TEXT (never the run), and
-# roster_moves.approve_trades ships "off" until a follow-up fills them from the recon.
-TRADE_PAGES = placeholder_trade_pages()
+# TR2 (12-21): TRADE_PAGES, filled from Nick's recon of the Nick-Garrett trade (scripts/bot_recon.py,
+# _to_delete/g3/recon/approve_trade.* captured 12-21 05:49 Pacific, with Allow on the page; and
+# pending_trades.*, 12-20 12:52 Pacific, the same page while a player in it had already started that
+# day: only Disallow, and "you cannot allow this deal until tomorrow"). Read on his machine, never
+# copied. What the recon showed, and nothing else:
+#   - the trade's own page, /nba/16778/<team id>/viewtrade?trid=<N> (team 1, Nick's: the bot is his
+#     team's co-manager; the page's analytics say yTeamID=1). NOT reached through My Team, where a
+#     weekly recap popup blocks the Transactions banner (12-21): the bot opens it straight, by trid;
+#   - "Players to Trade from... <team>" twice: each side's outgoing players (a#playernote with
+#     data-ys-playerid) and "<year> Draft Picks:" with hidden o_picks[] / a_picks[] inputs valued
+#     "<team id>_<round>"; then "<team> (Players to Drop)": the drop attached to the trade;
+#   - div#buttonbar: form[action="/nba/16778/1/allowtrade"] (hidden crumb and trid; the save is an
+#     <a href="#"> "Allow Trade", a.Btn-positive) and form[action=".../disallowtrade"] (a.Btn-
+#     negative, NEVER touched: only the allow form's selectors are in the table, FORBIDDEN_TRADE_
+#     WORDS refuses any other). Without the allow form (12-20) the require step stops the line.
+#   - where an Allow lands is not in the recon (nothing was pressed): landing_url_patterns are the
+#     league's own pages; the first "on" approval shows which.
+# THE TRADE ID: Yahoo's read-only API lists a team's pending trades (yahoo-fantasy-api 2.12.3's
+# Team.proposed_trades()) with keys "<game>.l.<league>.pt.<N>": N is taken as the page's trid
+# (make_pending_trade_ids). The recon's first trade of the season is trid=1, while the trade Yahoo
+# processed is transaction tr.195: trid is the pending-trade counter, not the transaction id. NOT
+# verified against the live API (TR2 makes no live call): the 12-28 dry run reads both and walks
+# the page; `python scripts\bot_apply.py pending-ids` shows the API's keys while a trade is pending.
+# Pages and selectors use {league_id}, {team_id} (the commissioner's team, YahooBot.trade_team) and
+# {trade_id}.
+_TRADE_PAGE = "https://basketball.fantasysports.yahoo.com/nba/{league_id}/{team_id}/viewtrade?trid={trade_id}"
+_ALLOW_FORM = 'form[action="/nba/{league_id}/{team_id}/allowtrade"]'
+TRADE_PAGES = {
+    "allowed_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/viewtrade\?trid=\d+"],
+    "landing_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}(?:/viewtrade)?(?:\?[^#\s]*)?",
+                             _HOST + r"/nba/{league_id}(?:/(?:transactions|commishhome))?/?(?:\?[^#\s]*)?"],
+    "write_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/allowtrade"],
+    "pending_page": _TRADE_PAGE,
+    "pending_marker": 'div#buttonbar input[name="trid"][value="{trade_id}"]',
+    "reader": None,                                     # read_view_trade, set below (defined later)
+    "approve_page": _TRADE_PAGE,
+    "approve_marker": 'div#buttonbar input[name="trid"][value="{trade_id}"]',
+    "approve_steps": [{"do": "require", "selector": _ALLOW_FORM + ' input[name="trid"][value="{trade_id}"]',
+                       "why": "Yahoo shows no Allow Trade for trade {trade_id}: the other manager hasn't "
+                              "accepted it yet, or a player in it has already started today's game (Yahoo: "
+                              "\"you cannot allow this deal until tomorrow\")"}],
+    "approve_submit": _ALLOW_FORM + " a.Btn-positive",
+}
 
 # The form's hidden stage input: 1 on every page the recon saw. A submit that lands on
 # the same form at another stage means Yahoo wants a second step (a confirm, or a drop
@@ -1005,7 +1087,7 @@ class YahooBot:
 
     def __init__(self, *, mode: str, team_keys: dict, out_dir, pages: dict = None,
                  launcher: Callable = None, window_date: str = None, trade_mode: str = "off",
-                 trade_pages: dict = None):
+                 trade_pages: dict = None, trade_team: str = None):
         if check_mode(mode) == "off":
             raise ValueError("auto_apply is off: no bot is made (every line goes to the checklist)")
         if window_date is not None and not _ISO_DAY_RE.match(str(window_date)):
@@ -1017,6 +1099,10 @@ class YahooBot:
         self.trade_mode = trade_phase_mode(mode, trade_mode) if trade_mode != "off" else "off"
         self.allow = Allowlist(self.pages, team_keys, trade_mode=self.trade_mode)
         self.out_dir = Path(out_dir)
+        # TR2: whose team's address the trade pages sit under (the commissioner's: the bot co-manages it)
+        if trade_team is not None and trade_team not in self.allow.fields:
+            raise ValueError(f"trade_team {trade_team!r} is not one of the league's teams")
+        self.trade_team = trade_team
         self._launcher = launcher or playwright_launcher
         self._raw = None
         self.page: Optional[GuardedPage] = None
@@ -1146,6 +1232,12 @@ class YahooBot:
     def il_activate(self, player: str, player_id=None) -> ActionOutcome:
         return self._act("il_activate", player, player_id)
 
+    def il_swap(self, player: str, player_id=None, other: str = None, other_id=None) -> ActionOutcome:
+        """TR2: `player` into the IL slot and `other` out of it to BN, one Edit Roster save."""
+        if not other:
+            raise BotError("an IL swap names the player brought up (other)")
+        return self._act("il_swap", player, player_id, other=other, other_id=other_id)
+
     def available(self, player: str, player_id=None) -> tuple:
         """G3d (Nick, 12-08: "check the add before the drop"). READ-ONLY, in both modes: open
         the chosen team's Add Player page and walk the add's own steps up to its availability
@@ -1198,14 +1290,16 @@ class YahooBot:
             return ""
         return ""
 
-    def _act(self, action: str, player: str, player_id=None) -> ActionOutcome:
+    def _act(self, action: str, player: str, player_id=None, *, other: str = None,
+             other_id=None) -> ActionOutcome:
         gp = self._need_open()
         if self.team is None:
             raise BotError("no team chosen (edit_rosters first)")
         team = self.team
         f = {**self.allow.fields[team], "player": player,
              "player_id": None if player_id is None else str(player_id),
-             "date": self.window_date}
+             "date": self.window_date, "other": other,
+             "other_id": None if other_id is None else str(other_id)}
         spec = self._open(action, f)
         for st in spec["steps"]:
             try:
@@ -1247,15 +1341,40 @@ class YahooBot:
         f.pop("team_id"), f.pop("team_key")
         return f
 
-    def pending_trades(self) -> list:
-        """TR1, read-only: open the commissioner's pending-trades page and read it
-        (TRADE_PAGES['reader'] on its HTML) into [PendingTrade]. A screenshot in
-        dry_run. Raises BotNotConfigured while the trade table is a placeholder."""
+    def _trade_fields(self) -> dict:
+        """TR2: the trade pages' fields: the commissioner's team's (the pages sit under his team's
+        address), else the league's alone (a table that uses no {team_id})."""
+        return dict(self.allow.fields[self.trade_team]) if self.trade_team else self._league_fields()
+
+    def pending_trades(self, trade_ids=None) -> list:
+        """TR1, read-only: read Yahoo's pending trades into [PendingTrade] (TRADE_PAGES['reader'] on
+        the HTML). TR2: when the table's pending page is a trade's own page ({trade_id}: Yahoo's
+        View Trade, the real table), each id in `trade_ids` (the read-only API's) is opened and read;
+        else the one list page, as TR1 built it. A screenshot of each in dry_run. Raises
+        BotNotConfigured while the trade table is a placeholder."""
         gp = self._need_open()
         if self.trade_mode == "off":
             raise BotError("the trade phase is off: no trade page is opened")
         t = self.pages.trades()
-        f = self._league_fields()
+        f = self._trade_fields()
+        if "{trade_id}" in str(t["pending_page"]):
+            if trade_ids is None:
+                raise BotError("no pending trade ids to open (the read-only API lists them)")
+            got = []
+            for tid in trade_ids:
+                ff = {**f, "trade_id": str(tid)}
+                gp.goto(_fill(t["pending_page"], ff))
+                if not self._raw.has(_fill(t["pending_marker"], ff)):
+                    raise PageMismatch(f"the page is not pending trade {tid}'s (its marker is missing)")
+                one = t["reader"](self._raw.content(), dict(self.allow.team_keys))
+                if not isinstance(one, list) or any(not isinstance(x, PendingTrade) for x in one) \
+                        or any(str(x.trade_id) != str(tid) for x in one):
+                    raise BotNotConfigured(f"TRADE_PAGES['reader'] must return trade {tid}'s PendingTrade")
+                got += one
+                if self.mode == "dry_run":
+                    self.screenshot(f"trade_{tid}_view")
+            log.info("pending trades read: %d", len(got))
+            return got
         gp.goto(_fill(t["pending_page"], f))
         if not self._raw.has(_fill(t["pending_marker"], f)):
             raise PageMismatch("the page is not the commissioner's pending trades (its marker is missing)")
@@ -1276,7 +1395,7 @@ class YahooBot:
         if self.trade_mode == "off":
             raise BotError("the trade phase is off: no trade is approved")
         t = self.pages.trades()
-        f = {**self._league_fields(), "trade_id": str(pending.trade_id), "date": self.window_date}
+        f = {**self._trade_fields(), "trade_id": str(pending.trade_id), "date": self.window_date}
         gp.goto(_fill(t["approve_page"], f))
         if not self._raw.has(_fill(t["approve_marker"], f)):
             raise PageMismatch(f"the page is not pending trade {pending.trade_id}'s (its marker is missing)")
@@ -1313,12 +1432,16 @@ class PendingTrade:
     teams: the two team keys; gets: {team key: {"players": frozenset of Yahoo ids, "picks":
     frozenset of (round, original owner's team key)}} (Yahoo keeps no draft year on a pick);
     drops: {team key: frozenset of ids} a drop attached to the trade; text: the page's words,
-    for the issue."""
+    for the issue. TR2: pick_years, the draft years the page names for its picks (Yahoo's View
+    Trade says "2027 Draft Picks"; empty when the page names none); allowable, whether the page
+    shows the Allow form (None: not read)."""
     trade_id: str
     teams: tuple
     gets: dict
     drops: dict = field(default_factory=dict)
     text: str = ""
+    pick_years: frozenset = frozenset()
+    allowable: Optional[bool] = None
 
 
 @dataclass
@@ -1336,6 +1459,9 @@ class TradeContext:
     next_draft: int
     deadline: object
     window_day: object
+    # TR2: () -> [Yahoo's pending trade ids], from the read-only API (make_pending_trade_ids); None
+    # with a table that reads one list page (TR1's tests)
+    trade_ids: Optional[Callable] = None
 
 
 def _id_index(pairs):
@@ -1384,14 +1510,15 @@ def expected_trade(entry: dict, team_keys: dict, ctx: TradeContext) -> tuple:
     for m in (A, B):
         if m not in team_keys:
             return None, f"no Yahoo team key for {m}"
-    probs = [ctx.id_problems[n] for s in (a, b) for n in s["gets"] if n in ctx.id_problems]
-    probs += [f"{n} has no Yahoo id" for s in (a, b) for n in s["gets"]
-              if n not in ctx.ids and n not in ctx.id_problems]
+    named = [n for s in (a, b) for n in list(s["gets"]) + list(s.get("drops") or [])]     # TR2: drops too
+    probs = [ctx.id_problems[n] for n in named if n in ctx.id_problems]
+    probs += [f"{n} has no Yahoo id" for n in named if n not in ctx.ids and n not in ctx.id_problems]
     if probs:
         return None, "; ".join(probs)
     gets, names, chat = {}, {}, []
     for s in (a, b):
         key = team_keys[s["manager"]]
+        giver = B if s is a else A
         picks = set()
         for lab in s.get("picks") or []:
             y, r, orig = _pick(lab)
@@ -1400,11 +1527,16 @@ def expected_trade(entry: dict, team_keys: dict, ctx: TradeContext) -> tuple:
                 continue
             if orig not in team_keys:
                 return None, f"no Yahoo team key for {orig} (the original owner of {lab})"
+            if orig != giver:                          # TR2: see read_view_trade's picks
+                return None, (f"{lab} is a pick {giver} got from {orig}: Yahoo's View Trade names a pick by a "
+                              "team and a round, and the recon showed only a team's own picks, so the bot can't "
+                              "confirm which pick Yahoo means. A person approves this trade")
             picks.add((r, team_keys[orig]))
         gets[key] = {"players": frozenset(str(ctx.ids[n]) for n in s["gets"]), "picks": frozenset(picks)}
         names[key] = list(s["gets"]) + [lab for lab in s.get("picks") or [] if lab not in chat]
+    drops = {team_keys[s["manager"]]: frozenset(str(ctx.ids[n]) for n in s.get("drops") or []) for s in (a, b)}
     return {"managers": (A, B), "teams": {team_keys[A]: A, team_keys[B]: B}, "gets": gets, "names": names,
-            "chat_picks": chat}, ""
+            "chat_picks": chat, "drops": drops, "next_draft": int(ctx.next_draft)}, ""
 
 
 def _say(p: PendingTrade, teams: dict) -> str:
@@ -1414,7 +1546,10 @@ def _say(p: PendingTrade, teams: dict) -> str:
 def match_pending(exp: dict, pendings: list) -> tuple:
     """(the one PendingTrade that matches exactly, "") or (None, why). Exactly: the same two
     teams; every player each side gets, by Yahoo id; every next-draft pick, by round and
-    original team; nothing more, nothing less; no drop attached. Two exact matches is no match."""
+    original team; nothing more, nothing less. TR2 (TR1 decision 3's alternative): a drop
+    attached to the Yahoo trade only when it is exactly the entry's drop that rides with the
+    trade ("...; Nick drops Jalen Smith"), each side, by Yahoo id; and the page's pick years are
+    the next draft's. Two exact matches is no match."""
     teams = exp["teams"]
     pair = set(teams)
     cands = [p for p in pendings if set(p.teams) == pair]
@@ -1432,9 +1567,18 @@ def match_pending(exp: dict, pendings: list) -> tuple:
                            f"{len(want['players'])} and {len(want['picks'])} in the entry"
                            + ("" if (len(gp), len(gk)) != (len(want["players"]), len(want["picks"]))
                               else " (different ones)"))
-            if p.drops.get(key):
-                why.append(f"Yahoo's trade carries a drop for {teams[key]} (a drop is posted as its own "
-                           "entry, never in the Yahoo trade)")
+            want_d = (exp.get("drops") or {}).get(key, frozenset())
+            got_d = frozenset(str(x) for x in p.drops.get(key) or ())
+            if got_d != want_d:
+                why.append(f"Yahoo's trade carries a drop for {teams[key]} that the entry doesn't name (a drop "
+                           f"that rides with the trade goes in the entry: `; {teams[key]} drops <player>`)"
+                           if got_d and not want_d else
+                           f"the entry has {teams[key]} drop {len(want_d)} player(s) with the trade, and Yahoo's "
+                           "trade carries no drop for him" if want_d and not got_d else
+                           f"Yahoo's trade drops a different player for {teams[key]} than the entry")
+        if p.pick_years and exp.get("next_draft") is not None and set(p.pick_years) != {int(exp["next_draft"])}:
+            why.append(f"Yahoo's picks are for the {', '.join(map(str, sorted(p.pick_years)))} draft, not the "
+                       f"{exp['next_draft']} draft")
         if why:
             diffs.append(f"{_say(p, teams)}: " + "; ".join(why))
         else:
@@ -1464,6 +1608,107 @@ def trade_shows(exp: dict, rosters: dict) -> str:
     if total and moved == total:
         return "all"
     return "none" if moved == 0 else "part"
+
+
+_SIDE_HEAD = "Players to Trade from..."
+_PLAYER_RE = re.compile(r'<a [^>]*?class="Nowrap name F-link playernote"[^>]*?data-ys-playerid="(\d+)"')
+_PICK_INPUT_RE = re.compile(r'name="[oa]_picks\[\]" value="([^"]*)"')
+
+
+def read_view_trade(html: str, team_keys: dict) -> list:
+    """TR2: TRADE_PAGES['reader'], from Nick's recon of Yahoo's View Trade page (12-20 and 12-21;
+    see TRADE_PAGES): [one PendingTrade]. Each "Players to Trade from..." section is one side's
+    OUTGOING players and picks, so they are what the other team gets; a "<team> (Players to
+    Drop)" table is that team's attached drop; the trade's id is the trid of the button bar's
+    forms; allowable says whether its Allow form is there. A pick's hidden value is "<team
+    id>_<round>", read as the ORIGINAL owner's team (the recon's two picks were each team's own,
+    so holder and original owner agree there; expected_trade sends any other pick to a person).
+    Anything the recon didn't show (not two sides, a team or a pick it can't read, a drop for a
+    team not in the trade) RAISES PageMismatch: the two teams stop, nothing is guessed."""
+    s = str(html)
+    bb = s.find('id="buttonbar"')
+    if bb < 0:
+        raise PageMismatch("Yahoo's View Trade page has no button bar (div#buttonbar)")
+    m = re.search(r'<input type="hidden" name="trid" value="(\d+)"', s[bb:])
+    if not m:
+        raise PageMismatch("no trade id (trid) on Yahoo's View Trade page")
+    tid = m.group(1)
+    allowable = re.search(r'<form[^>]*action="/nba/\d+/\d+/allowtrade"', s[bb:]) is not None
+    by_id = {team_fields(k)["team_id"]: k for k in team_keys.values()}
+    body = s[:bb]
+    starts = [x.start() for x in re.finditer(re.escape(_SIDE_HEAD), body)]
+    if len(starts) != 2:
+        raise PageMismatch(f"Yahoo's View Trade page shows {len(starts)} sides, not 2")
+    # Yahoo gives a heading a generated id some days (12-20's page) and not others (12-21's)
+    drop_hs = list(re.finditer(r'<h2 class="tablehead"[^>]*>\s*(.*?)\s*\(Players to Drop\)\s*</h2>', body))
+    if drop_hs and drop_hs[0].start() < starts[1]:
+        raise PageMismatch("a Players to Drop table before the second side on Yahoo's View Trade page")
+    ends = [starts[1], drop_hs[0].start() if drop_hs else bb]
+    sides = []
+    for a, b in zip(starts, ends):
+        sec = body[a:b]
+        tm = re.search(r'<a class="Grid-u"[^>]*? href="/nba/\d+/(\d+)"', sec)
+        nm = re.search(r'<h2[^>]*>\s*(.*?)\s*</h2>', sec)
+        if not tm or not nm or tm.group(1) not in by_id:
+            raise PageMismatch("a side of Yahoo's View Trade page names no team of the league")
+        picks, years, seen = set(), set(), 0
+        for pm in re.finditer(r'(\d{4}) Draft Picks:(.*?)</div>', sec, re.S):
+            for v in _PICK_INPUT_RE.findall(pm.group(2)):
+                vm = re.fullmatch(r"(\d+)_(\d+)", v)
+                if not vm or vm.group(1) not in by_id:
+                    raise PageMismatch(f"a pick on Yahoo's View Trade page reads {v!r}, not <team id>_<round>")
+                picks.add((int(vm.group(2)), by_id[vm.group(1)]))
+                years.add(int(pm.group(1)))
+                seen += 1
+        if seen != len(_PICK_INPUT_RE.findall(sec)):
+            raise PageMismatch("a pick on Yahoo's View Trade page outside a \"<year> Draft Picks\" line")
+        sides.append({"key": by_id[tm.group(1)], "name": _html.unescape(nm.group(1)).strip(),
+                      "players": frozenset(_PLAYER_RE.findall(sec)), "picks": frozenset(picks), "years": years})
+    A, B = sides
+    if A["key"] == B["key"]:
+        raise PageMismatch("both sides of Yahoo's View Trade page are one team")
+    names = {A["name"]: A["key"], B["name"]: B["key"]}
+    drops = {}
+    for i, d in enumerate(drop_hs):
+        key = names.get(_html.unescape(d.group(1)).strip())
+        seg = body[d.end():drop_hs[i + 1].start() if i + 1 < len(drop_hs) else bb]
+        ids = frozenset(_PLAYER_RE.findall(seg))
+        if key is None or not ids or key in drops:
+            raise PageMismatch("a Players to Drop table on Yahoo's View Trade page names no side of the trade")
+        drops[key] = ids
+    text = (f"Yahoo trade {tid}: {A['name']} sends {len(A['players'])} player(s) and {len(A['picks'])} pick(s), "
+            f"{B['name']} sends {len(B['players'])} and {len(B['picks'])}"
+            + "".join(f"; {n} drops {len(drops[k])}" for n, k in names.items() if k in drops)
+            + ("" if allowable else " (no Allow on the page)"))
+    return [PendingTrade(trade_id=tid, teams=(A["key"], B["key"]),
+                         gets={B["key"]: {"players": A["players"], "picks": A["picks"]},
+                               A["key"]: {"players": B["players"], "picks": B["picks"]}},
+                         drops=drops, text=text, pick_years=frozenset(A["years"] | B["years"]),
+                         allowable=allowable)]
+
+
+TRADE_PAGES["reader"] = read_view_trade
+
+PENDING_TRADE_KEY_RE = re.compile(r"^\d+\.l\.\d+\.pt\.(?P<id>\d+)$")
+
+
+def make_pending_trade_ids(lg, team_keys: dict) -> Callable:
+    """TR2: () -> [Yahoo's pending trade ids], through the READ-ONLY API: each team's pending
+    trades (yahoo-fantasy-api 2.12.3's Team.proposed_trades(), the read the cloud installs), each
+    key "<game>.l.<league>.pt.<N>" giving N, the View Trade page's trid (see TRADE_PAGES: not
+    verified against the live API; a key in any other shape RAISES, and the trade stops its two
+    teams). Every team in team_keys is asked; the ids come back once each, in order."""
+    def ids() -> list:
+        out = set()
+        for key in sorted(set(team_keys.values())):
+            for t in lg.to_team(key).proposed_trades() or []:
+                k = str((t or {}).get("transaction_key") or "")
+                mm = PENDING_TRADE_KEY_RE.match(k)
+                if not mm:
+                    raise ValueError(f"a pending trade whose key isn't <game>.l.<league>.pt.<N>: {k!r}")
+                out.add(mm.group("id"))
+        return sorted(out, key=int)
+    return ids
 
 
 # =============================================================================
@@ -1544,11 +1789,16 @@ def _present(player: str, player_id, names, roster: dict) -> bool:
     return _on(player, names)
 
 
-def shows_done(phase: str, player: str, roster: dict, player_id=None) -> bool:
-    """Does Yahoo's roster (through the read-only API) already show this line done?"""
+def shows_done(phase: str, player: str, roster: dict, player_id=None, other: str = None,
+               other_id=None) -> bool:
+    """Does Yahoo's roster (through the read-only API) already show this line done? A swap
+    (TR2): `player` in an IL slot, and `other` on the team out of it."""
     on_team = _present(player, player_id, roster["players"], roster)
     in_il = _present(player, player_id, roster["il"], roster)
     action = BOT_ACTION_FOR_PHASE[phase]
+    if action == "il_swap":
+        return in_il and _present(other, other_id, roster["players"], roster) \
+            and not _present(other, other_id, roster["il"], roster)
     if action == "il_place":
         return in_il
     if action == "drop":
@@ -1571,9 +1821,16 @@ def _id_mismatch(player: str, roster: dict, player_id) -> str:
     return ""
 
 
-def _cannot_start(phase: str, player: str, roster: dict, player_id=None) -> str:
+def _cannot_start(phase: str, player: str, roster: dict, player_id=None, other: str = None,
+                  other_id=None) -> str:
     """A line not done that cannot be applied as written: the reason, or ""."""
     action = BOT_ACTION_FOR_PHASE[phase]
+    if action == "il_swap":                            # TR2: both on the team, the one brought up in IL
+        if not _present(player, player_id, roster["players"], roster):
+            return f"{player} is not on the team's roster in Yahoo"
+        if not _present(other, other_id, roster["il"], roster):
+            return f"{other} is not in the team's IL slot in Yahoo"
+        return ""
     if action in ("il_place", "il_activate") \
             and not _present(player, player_id, roster["players"], roster):
         return f"{player} is not on the team's roster in Yahoo"
@@ -1604,9 +1861,23 @@ def check_lines(lines: list) -> list:
                 or p.get("backup_for") is not None:
             raise ValueError(f"line {x['n']}: a backup must be an add following its own queued add "
                              f"(backup_for {bf!r})")
+    for x in lines:                                  # TR2: a swap names the player brought up
+        if x["phase"] == "il_swap" and not x.get("other"):
+            raise ValueError(f"line {x['n']}: an IL swap names the player brought up from IL (other)")
     out = sorted(lines, key=lambda x: x["n"])
-    last = {}
+    last, last_u, rest = {}, {}, set()
     for x in out:
+        if x.get("unblock"):                         # TR2: a blocked team's clearing lines, first
+            if x["phase"] not in UNBLOCK_PHASE_ORDER or x["team"] in rest:
+                raise ValueError(f"line {x['n']} ({x['team']}: {x['phase']}): an unblock line is a drop, "
+                                 "an activation or a swap, before every other line of its team")
+            i = UNBLOCK_PHASE_ORDER.index(x["phase"])
+            if i < last_u.get(x["team"], -1):
+                raise ValueError(f"line {x['n']} ({x['team']}): a team's unblock lines run its drops, then "
+                                 "the activation or swap")
+            last_u[x["team"]] = i
+            continue
+        rest.add(x["team"])
         i = CHECKLIST_PHASE_ORDER.index(x["phase"])
         if i < last.get(x["team"], -1):
             raise ValueError(f"line {x['n']} ({x['team']}: {x['phase']}) comes after a later phase: "
@@ -1615,9 +1886,22 @@ def check_lines(lines: list) -> list:
     return out
 
 
+def il_slots_invalid(roster: dict, eligible_tags) -> str:
+    """TR2: "" when every player in the roster read's IL slots carries an IL-eligible tag (rule 2,
+    move_ledger.tag_il_eligible, the one definition), else what's wrong. The read must carry the
+    tags (make_read_roster's "tags"); without them the slots can't be confirmed."""
+    from .move_ledger import tag_il_eligible
+    tags = roster.get("tags")
+    if not isinstance(tags, dict):
+        return "the roster read carries no tags, so the IL slots can't be confirmed"
+    bad = [f"{n} ({tags.get(n) or 'no tag'})" for n in roster["il"] if not tag_il_eligible(tags.get(n), eligible_tags)]
+    return "" if not bad else "still in an IL slot without an IL-eligible tag: " + ", ".join(bad)
+
+
 def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[YahooBot], *,
                 sleep: Callable = None, confirm_reads: int = CONFIRM_READS,
-                confirm_wait_s: float = CONFIRM_WAIT_S, trades: Optional[TradeContext] = None) -> ApplyResult:
+                confirm_wait_s: float = CONFIRM_WAIT_S, trades: Optional[TradeContext] = None,
+                il_eligible_tags=None) -> ApplyResult:
     """Apply validated checklist lines (modules/move_ledger.checklist's "lines") in the
     checklist's order.
 
@@ -1666,7 +1950,15 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     records it in config/TRADES.json); not confirmed -> both teams stop, never pressed
     again. Anything that doesn't match stays pending in Yahoo and stops both teams with the
     reason. The trade pages unset (TRADE_PAGES, the recon) stop the two teams, never
-    the run. At the end the pending trades no entry matched are listed (res.pending)."""
+    the run. At the end the pending trades no entry matched are listed (res.pending).
+
+    TR2 (12-21), a team blocked by a healthy player in its IL slot (rule 3). Its own lines that
+    clear the slot come first, marked "unblock" (move_ledger.checklist): its drops, then the
+    activation or the swap (an "il_swap" line the bot now makes itself: one Edit Roster save).
+    Before that team's next line, the bot confirms through the API that every player in its IL
+    slots carries an IL-eligible tag (il_slots_invalid, il_eligible_tags: the config's; the read
+    re-tried like a confirmation). Not valid: the team stops there, and the rest of its lines are
+    a person's. dry_run walks the lines and notes where the check would run."""
     check_mode(mode)
     lines = check_lines(lines)
     res = ApplyResult(mode=mode, lines=[])
@@ -1688,6 +1980,14 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     if driver.mode != mode:
         raise ValueError(f"the driver is in {driver.mode!r} mode, the run in {mode!r}")
     pause = sleep if sleep is not None else driver.wait
+    unblock_last = {}                # TR2: team -> its last "unblock" line's n
+    for y in lines:
+        if y.get("unblock"):
+            unblock_last[y["team"]] = max(unblock_last.get(y["team"], 0), int(y["n"]))
+    if unblock_last and il_eligible_tags is None:
+        raise ValueError("apply_lines: a checklist with unblock lines needs il_eligible_tags "
+                         "(roster_moves.il_eligible_tags; TR2)")
+    il_checked = set()               # TR2: teams whose IL slots were checked after their unblock lines
 
     stopped_teams = {}               # team -> "team stopped at line n: reason"
     run_stop = ""                    # every remaining line, any team
@@ -1727,6 +2027,35 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             if phase in ("drop", "drop_after_join"):
                 unfreed.append(player)
             log.warning("line %d stopped (%s): %s", n, team, reason)
+
+        # TR2: after a blocked team's clearing lines, its IL slots must be valid before anything else
+        if team in unblock_last and team not in il_checked and not x.get("unblock"):
+            il_checked.add(team)
+            ub = by_n.get(unblock_last[team])
+            if mode == "dry_run":
+                if ub is not None:
+                    ub.reason += (("; " if ub.reason else "") + f"dry run: here the bot would confirm through the "
+                                  f"API that {team}'s IL slots are valid, before his other lines")
+            else:
+                bad, read_error = "", ""
+                for i in range(max(1, int(confirm_reads))):
+                    if i:
+                        pause(confirm_wait_s)
+                    try:
+                        bad, read_error = il_slots_invalid(_roster(read_roster, team), il_eligible_tags), ""
+                    except Exception as e:
+                        bad, read_error = "unread", type(e).__name__
+                        continue
+                    if not bad:
+                        break
+                if bad:
+                    stop_team(f"after the lines that clear {team}'s IL slot (to line {unblock_last[team]}), "
+                              + (f"the roster could not be read through the API ({read_error})" if read_error
+                                 else f"Yahoo's API shows {bad}")
+                              + ": Yahoo allows no other move, so the rest of his lines are a person's")
+                    continue
+                if ub is not None:
+                    ub.reason += ("; " if ub.reason else "") + "then: his IL slots are valid (API)"
 
         if phase == "add" and x.get("queue") is not None and x["queue"] in gone:   # G3d
             line(x, STOPPED, f"gone before the queued drop (line {gone[x['queue']]}): not tried again; "
@@ -1787,11 +2116,19 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             if seen == "part":
                 stop_trade("Yahoo shows part of the trade already: a person checks it")
                 continue
+            tids = None                                  # TR2: Yahoo's pending trade ids (the API's)
+            if pend_cache is None and trades.trade_ids is not None:
+                try:
+                    tids = list(trades.trade_ids())
+                except Exception as e:
+                    stop_trade(f"not approved: Yahoo's pending trades couldn't be listed through the read-only API "
+                               f"({type(e).__name__}: {e})")
+                    continue
             submits_before = driver.submits
             outcome, failure, match, mwhy = None, None, None, ""
             try:
                 if pend_cache is None:
-                    pend_cache = driver.pending_trades()
+                    pend_cache = driver.pending_trades(tids)
                 match, mwhy = match_pending(exp, pend_cache)
                 if match is not None:
                     matched_ids.add(match.trade_id)
@@ -1879,10 +2216,11 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         if why:
             stop_team(why)
             continue
-        if shows_done(phase, player, before, pid):
+        oth, oth_id = x.get("other"), x.get("other_id")          # TR2: a swap's player brought up
+        if shows_done(phase, player, before, pid, oth, oth_id):
             line(x, SKIPPED, "Yahoo already shows this move")
             continue
-        why = _cannot_start(phase, player, before, pid)
+        why = _cannot_start(phase, player, before, pid, oth, oth_id)
         if why:
             stop_team(why)
             continue
@@ -1958,7 +2296,10 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         outcome, failure = None, None
         try:
             driver.edit_rosters(team)
-            outcome = getattr(driver, BOT_ACTION_FOR_PHASE[phase])(player, pid)
+            if phase == "il_swap":                   # TR2: one Edit Roster save of both players
+                outcome = driver.il_swap(player, pid, oth, oth_id)
+            else:
+                outcome = getattr(driver, BOT_ACTION_FOR_PHASE[phase])(player, pid)
         except BotSessionExpired as e:
             failure = e
             res.session_expired = FRESH_SIGNIN_TEXT
@@ -2005,7 +2346,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             if i:
                 pause(confirm_wait_s)
             try:
-                if shows_done(phase, player, _roster(read_roster, team), pid):
+                if shows_done(phase, player, _roster(read_roster, team), pid, oth, oth_id):
                     confirmed = True
                     break
             except Exception as e:
@@ -2028,7 +2369,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         names = {k: m for m, k in driver.allow.team_keys.items()}
         try:
             if pend_cache is None and driver.pages.trades_ready():
-                pend_cache = driver.pending_trades()
+                pend_cache = driver.pending_trades(trades.trade_ids() if trades.trade_ids is not None else None)
         except Exception as e:                       # a list for the issue: never a line's outcome
             res.pending.append(f"Yahoo's pending trades couldn't be read at the end ({type(e).__name__})")
         for p in pend_cache or []:
@@ -2086,16 +2427,19 @@ def resolve_player_ids(lines: list, pairs) -> list:
     for x in lines:
         x = dict(x)
         if x.get("phase") in BOT_ACTION_FOR_PHASE:
-            name = x["player"]
-            ids = index.get(name)
-            if not ids:
-                problems.append(f"line {x['n']}: {name} has no Yahoo id on file (PLAYERLIST, "
-                                "the transaction log)")
-            elif len(ids) > 1:
-                problems.append(f"line {x['n']}: {name} matches {len(ids)} Yahoo ids "
-                                f"({', '.join(sorted(ids))}): two players, one name")
-            else:
-                x["player_id"] = next(iter(ids))
+            for key, idkey in (("player", "player_id"), ("other", "other_id")):   # TR2: a swap's two
+                if key == "other" and x.get("phase") != "il_swap":
+                    continue
+                name = x.get(key)
+                ids = index.get(name) if name else None
+                if not ids:
+                    problems.append(f"line {x['n']}: {name} has no Yahoo id on file (PLAYERLIST, "
+                                    "the transaction log)")
+                elif len(ids) > 1:
+                    problems.append(f"line {x['n']}: {name} matches {len(ids)} Yahoo ids "
+                                    f"({', '.join(sorted(ids))}): two players, one name")
+                else:
+                    x[idkey] = next(iter(ids))
         out.append(x)
     if problems:
         raise PlayerIdError("the bot refuses: " + "; ".join(problems))
@@ -2105,9 +2449,11 @@ def resolve_player_ids(lines: list, pairs) -> list:
 def make_read_roster(lg, team_keys: dict, *, strip=None, il_slots=None) -> Callable:
     """read_roster(team) through the READ-ONLY API: lg.to_team(key).roster() for one
     team (yahoo_fantasy_api's League), as check_rosters.live_rosters reads all four.
-    Returns {"players": [names], "il": [names in an IL slot], "ids": {name: Yahoo id}};
-    names accent-stripped as the transaction sync spells them. A player with no id, or a
-    team not in team_keys, raises."""
+    Returns {"players": [names], "il": [names in an IL slot], "ids": {name: Yahoo id}, "tags":
+    {name: his tag, fetch_injury_statuses.normalize_injury_status (HEALTHY for none)}}; names
+    accent-stripped as the transaction sync spells them. A player with no id, or a team not in
+    team_keys, raises. TR2: the tags confirm a blocked team's IL slots are valid (il_slots_invalid)."""
+    from .fetch_injury_statuses import normalize_injury_status
     if strip is None:
         from .fetch_injury_statuses import strip_accents as strip
     if il_slots is None:
@@ -2117,7 +2463,7 @@ def make_read_roster(lg, team_keys: dict, *, strip=None, il_slots=None) -> Calla
     def read_roster(team: str) -> dict:
         if team not in team_keys:
             raise ValueError(f"{team!r} is not one of the league's teams")
-        players, il, ids = [], [], {}
+        players, il, ids, tags = [], [], {}, {}
         for p in lg.to_team(team_keys[team]).roster():
             name = strip(p["name"])
             pid = p.get("player_id")
@@ -2125,9 +2471,10 @@ def make_read_roster(lg, team_keys: dict, *, strip=None, il_slots=None) -> Calla
                 raise ValueError(f"Yahoo's roster for {team} has a player with no id")
             players.append(name)
             ids[name] = str(int(pid))
+            tags[name] = normalize_injury_status(p.get("status"))
             if str(p.get("selected_position", "")).upper() in slots:
                 il.append(name)
-        return {"players": players, "il": il, "ids": ids}
+        return {"players": players, "il": il, "ids": ids, "tags": tags}
     return read_roster
 
 
