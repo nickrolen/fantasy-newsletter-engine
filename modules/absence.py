@@ -58,6 +58,11 @@ amended IA1, Nick 11-28; IA2, 11-29)
   6. Nick's rest entry (IA2)               -> a game 1-5 leave: b2b, his
                                               team's second night is a miss;
                                               1 in N, a keyed 1/N draw.
+  6b. a return ramp (RR1, return_ramp)     -> on the same games as 6: his
+                                              team's second nights in his first
+                                              days back, an extra keyed chance
+                                              ("ramp", player, date) OR'd with
+                                              6 (TagBlock.rest_missed).
   7. otherwise the caller's per-game rate (with a rest entry: "net" or "keep",
      REST ENTRIES below).
 Steps 3-6 are ONE function, plan_games (DECIDED GAMES below); every engine

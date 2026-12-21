@@ -609,17 +609,28 @@ class TagBlock(NamedTuple):
     extra: tuple = ()                 # IA1: ((games, k), ...) chains the NBA report starts
     rest: frozenset = frozenset()     # IA2: a b2b rest entry's nights (GamePlan.rest) -- certain misses
     rest_draw: tuple = ()             # IA2: (draws, player, P) for a "1 in N" entry: keyed ("rest", player, date)
+    ramp_draw: tuple = ()             # RR1: (draws, player, {date: q}) -- his return ramp's b2b nights, keyed ("ramp", player, date)
 
     def rest_missed(self, d: date):
         """IA2: bool over simulations -- his rest entry sits him on d -- or None
         when the entry says nothing about d (absence.py step 6). The caller
-        (entry_available) asks only on a game the chain and the report leave."""
+        (entry_available) asks only on a game the chain and the report leave.
+        RR1: on a return ramp's back-to-back second night, an extra keyed chance
+        q (return_ramp.b2b_chance) OR'd with the entry: a b2b entry's certain
+        sit stays certain, and the night is never below what it was."""
+        r = None
         if d in self.rest:
-            return np.ones(len(self.k), dtype=bool)
-        if self.rest_draw:
+            r = np.ones(len(self.k), dtype=bool)
+        elif self.rest_draw:
             draws, player, p = self.rest_draw
-            return draws.uniforms("rest", player, d) < p
-        return None
+            r = draws.uniforms("rest", player, d) < p
+        if self.ramp_draw:
+            draws, player, nights = self.ramp_draw
+            q = nights.get(d)
+            if q:
+                x = draws.uniforms("ramp", player, d) < q
+                r = x if r is None else (r | x)
+        return r
 
     def missed(self, d: date):
         """bool over simulations, or None if d is not an open chain game."""
@@ -697,7 +708,10 @@ def tag_blocks(
     outs = nba_outs if nba_outs is not None else getattr(injury_statuses, "nba_outs", None)
     dec = absence.decided_checked(decided if decided is not None
                                   else getattr(injury_statuses, "decided", None))
-    if not injury_statuses and not outs and not dec:
+    # RR1: return ramps' b2b nights (PlayerProjection.ramp; none with return_ramp.apply "off")
+    ramps = {name: p.ramp.b2b for tp in team_projections.values() for name, p in tp.players.items()
+             if getattr(p, "ramp", None) is not None and p.ramp.b2b} if draws is not None else {}
+    if not injury_statuses and not outs and not dec and not ramps:
         return {}
     ridx = absence.rest_index(dec)                  # IA2: Nick's live rest entries
     teams_of = ({name: p.nba_team.upper() for tp in team_projections.values() for name, p in tp.players.items()}
@@ -778,6 +792,16 @@ def tag_blocks(
                     continue                    # the tag covers it: no change
                 out[name] = TagBlock([d], np.zeros(n, dtype=int), 1, f"NBA report: out {d.isoformat()}",
                                      frozenset({d}))
+    for name, nights in ramps.items():
+        # RR1: the ramp's nights ride on his block (entry_available asks rest_missed only on a game the
+        # chain, the report and the overrides leave); a player with no block gets one that carries only them
+        blk = out.get(name)
+        if blk is None:
+            out[name] = TagBlock([], np.zeros(draws.n, dtype=int), 0,
+                                 "return ramp: back-to-back chances only (no chain tag in play)",
+                                 ramp_draw=(draws, name, dict(nights)))
+        else:
+            out[name] = blk._replace(ramp_draw=(draws, name, dict(nights)), basis=f"{blk.basis}; return ramp")
     return out
 
 

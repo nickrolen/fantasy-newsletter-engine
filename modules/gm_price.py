@@ -690,6 +690,29 @@ def _plan_obj(manager: str, priced: Sequence):
     return av.Plan(manager, steps, (), "gm", None, None, None)
 
 
+def ramp_notes(inputs, manager: str, req: Request) -> list:
+    """RR1: one line, once, for each player on his roster or added by the request whose return ramp still has
+    games to come (return_ramp.note): "Kon Knueppel: back from 7 weeks out: projected limited for his first 5
+    games". None with return_ramp.apply "off" (no projection carries a ramp)."""
+    from .data_loader import PlayerIndex
+    from . import return_ramp as rr
+    st = (getattr(inputs, "managers", None) or {}).get(manager)
+    names = list(st.active) + list(st.il) if st is not None else []
+    names += [s.add for s in req.steps if s.kind == "move" and s.add]
+    idx, out, seen = PlayerIndex(dict(getattr(inputs, "projections", None) or {})), [], set()
+    for n in names:
+        p = idx.get(n)
+        r = getattr(p, "ramp", None)
+        if r is None or p.player_name in seen:
+            continue
+        if max(list(r.factors) + list(r.b2b) + [r.return_game]) < inputs.anchor:
+            continue                                   # its games are behind us
+        seen.add(p.player_name)
+        note = rr.note(r)
+        out.append(f"{p.player_name}: {note[0].lower()}{note[1:]}.")
+    return out
+
+
 def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ties: Mapping,
                   rules=None, checks: Checks = None, regular_season: bool = True,
                   window_label: str = None, league_config: dict = None) -> dict:
@@ -721,6 +744,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     if chat and any(s.kind == "move" and s.claim and s.claim_week is None for s in req.steps):
         notes.append(f"The window has closed: every move now is a chat claim joining week {first}'s Monday "
                      "(\"claim\" changes nothing).")
+    notes += ramp_notes(inputs, m, req)                                         # RR1
     base0 = ag.plan_weeks(inputs, m, av._plan(inputs), weeks, settings, opp_m, tie_m)
     cur, done, out_steps, monday_priced = inputs, [], [], []
     t0 = time.perf_counter()

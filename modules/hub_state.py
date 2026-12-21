@@ -495,7 +495,7 @@ class Availability:
 
     def __init__(self, rosters: dict, il_slots: dict, tags: dict, overrides: dict,
                  this_week: int, player_info: dict, team_dates: dict, weeks: dict, today: date,
-                 nba_outs: dict = None, decided: dict = None):
+                 nba_outs: dict = None, decided: dict = None, ramps: dict = None):
         """team_dates: {NBA team: its game dates}; weeks: {fantasy week:
         (first day, last day)}. from_data() reads both from the engine.
         today: the league day; an O tag counts its games from here.
@@ -509,7 +509,10 @@ class Availability:
         the lines price through absence.plan_games. IA2: decided["rest"],
         Nick's live rest entries: a b2b entry's second nights show him out,
         marked as a rest (rests(), grid status "rest"); a "1 in N" entry
-        changes no night here (which night is a draw), only his chip."""
+        changes no night here (which night is a draw), only his chip.
+        ramps (RR1): {player: return_ramp.Ramp} (projections._ramps; None with
+        return_ramp.apply "off"): his status line's note while it has games to
+        come (decided_chips). It changes no night here (its sits are chances)."""
         from .data_loader import PlayerIndex
         from . import absence
         if not isinstance(today, date):
@@ -531,6 +534,7 @@ class Availability:
         self._rest = PlayerIndex(dict(self.decided.get("rest") or {}))
         self._rest_review = PlayerIndex({str(e.get("player_name")): str(e.get("review_on") or "")
                                          for e in (self.overrides.get("rest") or [])})
+        self.ramps = ramps
         for m, names in rosters.items():
             for n in names:
                 if (self.info.get(n) or {}).get("nba_team") is None:
@@ -541,11 +545,12 @@ class Availability:
     def from_data(cls, data, rosters, il_slots, tags, overrides, this_week, player_info, today,
                   nba_outs: dict = None, decided: dict = None):
         from .simulator_betting import team_season_dates
+        from .projections import _ramps
         weeks = {int(w["week"]): (date.fromisoformat(str(w["start_date"])[:10]),
                                   date.fromisoformat(str(w["end_date"])[:10]))
                  for w in data.schedule.get("weeks", [])}
         return cls(rosters, il_slots, tags, overrides, this_week, player_info,
-                   team_season_dates(data), weeks, today, nba_outs, decided)
+                   team_season_dates(data), weeks, today, nba_outs, decided, _ramps(data))
 
     def week_of(self, d: date) -> int:
         for w, (a, b) in self.weeks.items():
@@ -645,6 +650,10 @@ class Availability:
                 word = {"plays": "available", "Q": "Questionable", "D": "Doubtful", "O": "Out"}[v]
                 out.append({"text": f"NBA report: {word} for {nxt:%a} {nxt.month:02d}-{nxt.day:02d}",
                             "kind": "note"})
+        r = self.ramps.get(name) if self.ramps else None
+        if r is not None and max(list(r.factors) + list(r.b2b) + [r.return_game]) >= self.today:
+            from .return_ramp import note
+            out.append({"text": note(r), "kind": "note"})          # RR1: once, while it has games to come
         return out
 
     def for_free_agents(self, names, tags: dict, extra_info: dict = None,
@@ -667,7 +676,7 @@ class Availability:
                 if (info.get(n) or {}).get("nba_team") is None:
                     info[n] = v
         return Availability({FREE_AGENTS: list(names)}, {}, tags, self.overrides, self.this_week,
-                            info, self.team_dates, self.weeks, self.today, None, decided)
+                            info, self.team_dates, self.weeks, self.today, None, decided, self.ramps)
 
     def with_rosters(self, rosters: dict, il_slots: dict, tags: dict,
                      joiner_decided: dict = None) -> "Availability":
@@ -680,7 +689,7 @@ class Availability:
             dec = dict(self.decided)
             dec["nba_report"] = {**dict(self.decided.get("nba_report") or {}), **joiner_decided["nba_report"]}
         return Availability(rosters, il_slots, tags, self.overrides, self.this_week, self.info,
-                            self.team_dates, self.weeks, self.today, dict(self.nba_outs), dec)
+                            self.team_dates, self.weeks, self.today, dict(self.nba_outs), dec, self.ramps)
 
     def plays(self, name: str, d: date) -> bool:
         """His team plays on d and he is not out (OFS, an O tag's next 3

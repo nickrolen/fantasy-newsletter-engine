@@ -257,6 +257,11 @@ class PlayerProjection:
     # always with minutes_limits.apply "off". game_fp_params is its one reader.
     minutes_factors: Optional[dict] = None
 
+    # RR1: his return ramp (modules/return_ramp.Ramp) while one is live, else None -- and always None with
+    # return_ramp.apply "off". Its game factors are merged into minutes_factors (a stated limit wins on its dates);
+    # its b2b chances are read by simulator_betting.tag_blocks; its note by the card and the GM's pricing.
+    ramp: Optional[object] = None
+
     def __post_init__(self):
         if self.out_weeks is None:
             self.out_weeks = []
@@ -450,6 +455,21 @@ def _minutes_factors(data: FantasyData):
     return PlayerIndex(ml.factors(over, team_season_dates(data))) or None
 
 
+def _ramps(data: FantasyData):
+    """RR1: {player: return_ramp.Ramp}, a PlayerIndex; None when nothing is ramped (none live, or return_ramp.apply
+    "off": then nothing is read, and every projection is exactly what it was)."""
+    from . import return_ramp as rr
+    c = rr.config()
+    if c["apply"] != "on":
+        return None
+    from . import player_actuals as pa
+    from .simulator_betting import team_season_dates
+    team_of = dict(zip(data.playerlist["player_name"].astype(str), data.playerlist["player_nba_team"].astype(str)))
+    over = getattr(data, "injury_overrides", None) or {}
+    played = rr.played_days(pa.load(getattr(data, "base_path", "."), required=False))
+    return PlayerIndex(rr.plans(over.get("players") or [], played, team_of, team_season_dates(data), c)) or None
+
+
 def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
     """
     Load projections for all players from PLAYERLIST.
@@ -458,6 +478,7 @@ def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
     """
     projections = {}
     limits = _minutes_factors(data)
+    ramps = _ramps(data)
 
     for _, row in data.playerlist.iterrows():
         name = row["player_name"]
@@ -475,6 +496,10 @@ def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
         # Get return info if any
         return_info = data.get_player_return_info(name) or {}
 
+        factors = limits.get(name) if limits else None
+        ramp = ramps.get(name) if ramps else None
+        if ramp is not None and ramp.factors:
+            factors = {**ramp.factors, **(factors or {})}     # RR1: a stated minutes limit wins on its games
         proj = PlayerProjection(
             player_name=name,
             nba_team=str(row.get("player_nba_team", "")),
@@ -488,7 +513,8 @@ def load_player_projections(data: FantasyData) -> dict[str, PlayerProjection]:
             total_week_games=return_info.get("total_week_games"),
             return_date=return_info.get("return_date"),
             out_from=parse_out_from(data.get_player_out_from(name)),
-            minutes_factors=limits.get(name) if limits else None,
+            minutes_factors=factors,
+            ramp=ramp,
         )
 
         projections[name] = proj
@@ -700,7 +726,8 @@ def game_fp_params(player: PlayerProjection, variance_factor: float = 1.0,
     """(mean, std) of one game's fantasy points -- the one definition, used
     by the keyed week engine (simulator_betting). mean <= 0 means the player
     scores 0.0. game_date (IS1): on a game his minutes limit covers, both are
-    scaled by its factor (PlayerProjection.minutes_factors).
+    scaled by its factor (PlayerProjection.minutes_factors); RR1: so are his
+    return ramp's first games back, merged into the same map.
     """
     # effective_fppg: the projection shrunk toward actuals by k/(k+k0).
     # Falls back to projected_fppg when there's no actual data yet.
