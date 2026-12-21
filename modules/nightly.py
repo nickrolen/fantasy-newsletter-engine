@@ -162,8 +162,10 @@ exits 0 and prices nothing.
 --scheduled (the cron fires every 30 minutes through the early morning): exit
 0 and do nothing unless the guard admits the firing: the league clock is in
 [00:00, 06:00) and tonight's run hasn't happened (output/nightly_last.json,
-written by record_night after every nightly-mode run; a failed night is
-retried once). GitHub delays and drops scheduled firings (11-05: the first
+written by record_night after every nightly-mode run; a refused night is
+retried by every later firing of the night, up to run_guard.NIGHTLY_MAX_ATTEMPTS
+-- SG1, 12-21: it was retried once, and the last two firings' green no-ops hid
+a refused night). GitHub delays and drops scheduled firings (11-05: the first
 scheduled night never fired), so one late or lost firing only delays the night.
 With --pretip, --scheduled admits only [first tip - 45 min, first tip) on a
 window day instead. Both decisions are scripts/run_guard.py's (standard
@@ -367,8 +369,11 @@ def scheduled_guard_admits(now_utc: datetime, base_path=".") -> bool:
 
 def record_night(base_path, run_row: dict, ok: bool, now=None) -> dict:
     """After every nightly-mode run: output/nightly_last.json, the marker the
-    guard reads (one run a night; a failed night retried once). A run on the
-    same league day adds an attempt; ok sticks once any attempt succeeded."""
+    guard reads (one run a night; a refused night is retried by the night's later
+    firings, up to run_guard.NIGHTLY_MAX_ATTEMPTS). A run on the same league day
+    adds an attempt; ok sticks once any attempt succeeded. SG1: "error" is this
+    run's error's first line when it failed (None when it ran OK), so the guard's
+    no-op can say what refused."""
     from .data_loader import atomic_write_json
     from .league_clock import league_now
     rg = run_guard()
@@ -381,9 +386,34 @@ def record_night(base_path, run_row: dict, ok: bool, now=None) -> dict:
          "attempts": (prev["attempts"] + 1) if same else 1,
          "ok": bool(ok or (same and prev["ok"])),
          "run_id": run_row.get("run_id"),
-         "finished_at": run_row.get("finished_at")}
+         "finished_at": run_row.get("finished_at"),
+         "error": None if ok else (str(run_row.get("error") or "").splitlines() or ["(no error recorded)"])[0][:200]}
     atomic_write_json(path, m)
     return m
+
+
+def night_summary(marker: dict, ok: bool) -> str:
+    """SG1: the nightly run's line about the night, printed after its outcome line and put on the job's
+    summary page: which attempt this was and, on a refusal, whether the night's later firings retry it or
+    its attempts are used up (run_guard.NIGHTLY_MAX_ATTEMPTS, the one limit). marker: record_night's."""
+    rg = run_guard()
+    n, cap = int(marker["attempts"]), int(rg.NIGHTLY_MAX_ATTEMPTS)
+    if ok:
+        return f"NIGHT OK: tonight's nightly ran OK (attempt {n})"
+    if marker["ok"]:
+        return f"NIGHT OK EARLIER: this run refused (attempt {n}), but tonight's nightly already ran OK"
+    if n >= cap:
+        return (f"NIGHT REFUSED: attempt {n} of {cap}, attempts used up: no firing retries tonight; "
+                "force a Nightly once it's fixed")
+    return f"NIGHT REFUSED: attempt {n} of {cap}; any later firing tonight retries it"
+
+
+def _step_summary(line: str) -> None:
+    """Under the workflow: one line on the job's summary page ($GITHUB_STEP_SUMMARY)."""
+    out = os.environ.get("GITHUB_STEP_SUMMARY")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"### {line}\n")
 
 
 def pretip_guard_admits(now_utc: datetime, base_path=".") -> tuple:
@@ -2111,7 +2141,10 @@ def main(argv=None) -> int:
             print(f"closing run for week {c['week']} REFUSED in {row['seconds']} s: {row['error']} "
                   f"(recorded in {RUNS_FILE.as_posix()}); the closing line CHANGED: the nightly run "
                   "does not start")
-            record_night(a.base_path, row, ok=False)
+            mk = record_night(a.base_path, row, ok=False)
+            if mk:
+                print(night_summary(mk, False))
+                _step_summary(night_summary(mk, False))
             return _ran(True, 1)
         if c["outcome"] != "not due":
             closing_block = closing_summary(c)
@@ -2134,11 +2167,16 @@ def main(argv=None) -> int:
         run.ctx["closing_block"] = closing_block
     print(f"{mode} run {run.run_id}")
     row = run.execute()
+    night = None
     if mode == "nightly":
-        record_night(a.base_path, row, ok=row["exit"] == 0)
+        mk = record_night(a.base_path, row, ok=row["exit"] == 0)
+        night = night_summary(mk, row["exit"] == 0) if mk else None
     print(f"{mode} run {row['outcome'].upper()} in {row['seconds']} s"
           + (f": {row['error']}" if row["error"] else "")
           + f" (recorded in {RUNS_FILE.as_posix()})")
+    if night:
+        print(night)
+        _step_summary(night)
     flags = (row.get("ledger") or {}).get("flags") or []
     if flags:
         print(f"MOVE LEDGER: {len(flags)} flag(s) to look at:")

@@ -151,6 +151,8 @@ jobs:
       go: ${{ steps.guard.outputs.go == 'true' || steps.poll.outputs.go == 'true' || steps.guard.outputs.closing == 'true' }}
       kind: ${{ steps.poll.outputs.go == 'true' && 'poll' || steps.guard.outputs.closing == 'true' && 'closing' || inputs.mode }}
       reason: ${{ steps.guard.outputs.reason || steps.poll.outputs.reason }}
+      # SG1: the guard found tonight's nightly not run OK and nothing left to try (exit 2): red, its own words
+      night_not_ok: ${{ steps.guard.outputs.night_not_ok }}
     steps:
       - name: ENGINE_COMMIT, the night's marker, the closing lines and the refetched schedule (the private repo)
         uses: actions/checkout@v6
@@ -205,6 +207,12 @@ jobs:
           python3 engine/scripts/run_guard.py "$MODE" --base-path engine --state-dir state > guard.log 2>&1
           rc=$?
           cat guard.log
+          if [ "$rc" -eq 2 ]; then
+            # SG1 (12-21): a no-op while tonight's nightly is not recorded OK (refused, attempts used up)
+            echo "reason=$(tail -n 1 guard.log | cut -c1-200)" >> "$GITHUB_OUTPUT"
+            echo "night_not_ok=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
           if [ "$rc" -ne 0 ]; then
             echo "reason=$(tail -n 1 guard.log | cut -c1-160)" >> "$GITHUB_OUTPUT"
             exit 1
@@ -250,10 +258,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REASON: ${{ needs.guard.outputs.reason }}
+          NIGHT_NOT_OK: ${{ needs.guard.outputs.night_not_ok }}
         run: |
-          title="Nightly run failed: guard: ${REASON:-see the run log}"
-          printf 'The %s guard failed: %s\n\nRun: %s\n\nThis issue closes on the next good run.\n' \
-            "$MODE" "${REASON:-see the run log}" "$RUN_URL" > body.md
+          if [ "$NIGHT_NOT_OK" = true ]; then
+            title="Nightly run failed: tonight's nightly has not run OK"
+            printf '%s\n\nRun: %s\n\nThis issue closes on the next good run.\n' \
+              "${REASON:-No run: see the run log}" "$RUN_URL" > body.md
+          else
+            title="Nightly run failed: guard: ${REASON:-see the run log}"
+            printf 'The %s guard failed: %s\n\nRun: %s\n\nThis issue closes on the next good run.\n' \
+              "$MODE" "${REASON:-see the run log}" "$RUN_URL" > body.md
+          fi
           gh label create run-failed --repo "$GITHUB_REPOSITORY" --color B60205 \
             --description "A nightly or pre-tip run failed" --force
           n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label run-failed --state open \

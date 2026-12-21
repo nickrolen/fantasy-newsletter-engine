@@ -157,6 +157,8 @@ def idea_html(x: dict, m: str, cls_of: dict, gm_url: str = None) -> str:
     o.append("</div>")
     for who, w in zip([sd["m"] for sd in x["sides"]], why):
         o.append(f'<p class="ti-help {tcls(who)}">{clean(w)}</p>')
+    if x.get("value"):                       # SG1: each side's value, his first (trade_ideas.value_line)
+        o.append(f'<p class="ti-mv">{clean("Value: " + DOT.join(x["value"]))}</p>')
     o.append(f'<details class="ti-nums"><summary>The numbers</summary>{card_html(c, head=False)}</details>')
     if gm_url:
         of = "|" + "|".join(sd["m"] for sd in x["sides"]) + "|"

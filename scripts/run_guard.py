@@ -74,14 +74,43 @@ reads a tip.
                                  (schedule_file; task 33)
 
 THE NIGHT'S MARKER (output/nightly_last.json, league state): {"league_day",
-"attempts", "ok", "run_id", "finished_at"}, written by modules/nightly.py after
+"attempts", "ok", "run_id", "finished_at"} and, since SG1, "error" (the last
+failed attempt's first line, or null), written by modules/nightly.py after
 every nightly-mode run. The guard admits a nightly firing when the league
-clock is in [00:00, NIGHTLY_LAST_HOUR) and the marker is missing, is for an
-earlier league day, or records a failed night with fewer than
-NIGHTLY_MAX_ATTEMPTS attempts. A malformed marker raises.
+clock is in [00:00, cutoff) and the marker is missing, is for an earlier
+league day, or records a failed night with fewer than NIGHTLY_MAX_ATTEMPTS
+attempts. A malformed marker raises.
 
-Prints the decision and why. Exit 0 either way; when $GITHUB_OUTPUT is set it
-also writes go=true|false there for the workflow.
+SG1 (12-21): A REFUSED NIGHT IS RETRIED BY EVERY LATER FIRING. On 12-21 the
+00:01 and 00:35 nightlies refused (a hub check); with two attempts allowed,
+the 01:01 and 01:35 firings stopped here ("waiting for a run by hand") and
+went green in 17-21 s, and a green no-op read as a good night while the hub
+was stale. Now NIGHTLY_MAX_ATTEMPTS is the Nightly job's firings
+(deploy/state-repo/cron-job-org.json; a test pins the two), so each firing
+after a refusal retries, and a no-op says what it is:
+
+  nightly_verdict(...) -> {"go", "why", "kind", "headline", "night_ok"}
+      kind: "first" (no run yet tonight), "retry" (a refused night, attempts
+      left), "ran" (tonight ran OK), "used_up" (refused, no attempts left),
+      "outside" (outside the night's window). headline: one line that starts
+      "Run:" or "No run:" ("No run: tonight's nightly already ran OK at 00:09";
+      "No run: tonight's nightly refused 4 times, attempts used up").
+
+Under GitHub Actions the CLI prints the headline as a notice annotation and
+writes it to the job's step summary ($GITHUB_STEP_SUMMARY), so the run's page
+says "No run: ..." at the top. (The run's title in the Actions list is fixed
+by GitHub when the firing is dispatched, before the guard decides: it can't
+say it. tests/test_sg1_*.py.)
+
+A NIGHT THAT DIDN'T RUN OK IS NEVER A GREEN NO-OP (SG1): a nightly firing that
+does nothing while tonight's run is not recorded OK ("used_up", or "outside"
+with a refused night or no night at all) exits NIGHT_NOT_OK (2), so the guard
+job fails, the Actions list shows it red, and the workflow's guard-failed job
+comments on (or opens) the failure issue with the headline. Any other no-op
+("ran", "outside" after a good night, every pretip and afternoon no-op) exits 0.
+
+Prints the decision and why. Exit 0 (or 2, above); when $GITHUB_OUTPUT is set
+it also writes go=true|false there for the workflow.
 """
 
 from __future__ import annotations
@@ -99,7 +128,9 @@ PRETIP_LEAD = timedelta(minutes=45)
 NIGHTLY_LAST_HOUR = 6          # league clock: the night's window always runs at least to 6:00 AM
 NIGHTLY_LATEST_HOUR = 12       # ... and, for a late firing, at most to noon (11-07)
 NIGHTLY_TIP_MARGIN = timedelta(minutes=60)   # ... and never past the day's first tip less this
-NIGHTLY_MAX_ATTEMPTS = 2       # a failed night is retried once, then waits for Nick
+NIGHTLY_MAX_ATTEMPTS = 4       # SG1: every firing of the night (cron-job.org's Nightly job: 00:01, 00:35,
+                               # 01:01, 01:35; a test pins the two) retries a refused night (was 2: 12-21)
+NIGHT_NOT_OK = 2               # SG1: the exit of a nightly no-op while tonight's run is not recorded OK
 MARKER_REL = "output/nightly_last.json"
 MODES = ("nightly", "pretip", "afternoon")
 
@@ -240,29 +271,76 @@ def night_cutoff(base, day: date, tz: ZoneInfo, state_dir=None) -> tuple:
     return cut, f"first tip {tip:%H:%M}; window to {cut:%H:%M}"
 
 
-def nightly_decision(now_utc: datetime, tz: ZoneInfo, marker: dict = None, cutoff: datetime = None,
-                     cutoff_why: str = None) -> tuple:
-    """(admitted, why). Admitted when the league clock is in [00:00, cutoff)
-    and tonight's run has not happened: no marker, a marker for an earlier
-    league day, or a failed night with attempts left. `cutoff` (night_cutoff)
-    defaults to NIGHTLY_LAST_HOUR on the league clock."""
+def _hm(iso) -> str:
+    """HH:MM of a marker's ISO time on its own clock (the league's), or "" when it has none."""
+    try:
+        return datetime.fromisoformat(str(iso)).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return ""
+
+
+def _times(n: int) -> str:
+    return "once" if n == 1 else "twice" if n == 2 else f"{n} times"
+
+
+def nightly_verdict(now_utc: datetime, tz: ZoneInfo, marker: dict = None, cutoff: datetime = None,
+                    cutoff_why: str = None) -> dict:
+    """{"go", "why", "kind", "headline", "night_ok"} (module docstring, SG1); night_ok: tonight's run is
+    recorded OK. Admitted when the
+    league clock is in [00:00, cutoff) and tonight's run has not happened OK: no
+    marker, a marker for an earlier league day, or a refused night with attempts
+    left (fewer than NIGHTLY_MAX_ATTEMPTS). `cutoff` (night_cutoff) defaults to
+    NIGHTLY_LAST_HOUR on the league clock."""
     now = _aware(now_utc).astimezone(tz)
+    clock = f"league clock {now:%Y-%m-%d %H:%M %Z}"
     if cutoff is None:
         cutoff = now.replace(hour=NIGHTLY_LAST_HOUR, minute=0, second=0, microsecond=0)
+    today = marker is not None and marker["league_day"] == now.date()
+    err = (marker or {}).get("error")
+    last = f" (last: {str(err).splitlines()[0][:120]})" if today and err else ""
     if now >= cutoff.astimezone(tz):
-        return False, (f"league clock {now:%Y-%m-%d %H:%M %Z}: outside the night's window "
-                       f"(00:00-{cutoff.astimezone(tz):%H:%M}{'; ' + cutoff_why if cutoff_why else ''})")
-    if marker is None:
-        return True, f"league clock {now:%Y-%m-%d %H:%M %Z}: no night recorded yet"
-    if marker["league_day"] < now.date():
-        return True, f"league clock {now:%Y-%m-%d %H:%M %Z}: tonight's run has not happened"
-    if marker["league_day"] > now.date():
+        why = (f"{clock}: outside the night's window "
+               f"(00:00-{cutoff.astimezone(tz):%H:%M}{'; ' + cutoff_why if cutoff_why else ''})")
+        if today and marker["ok"]:
+            head = f"No run: outside the night's window; tonight's nightly ran OK at {_hm(marker.get('finished_at'))}"
+        elif today:
+            head = (f"No run: outside the night's window, and tonight's nightly refused "
+                    f"{_times(marker['attempts'])}{last}")
+        else:
+            head = "No run: outside the night's window, and tonight's nightly has not run"
+        return {"go": False, "why": why, "kind": "outside", "headline": head, "night_ok": bool(today and marker["ok"])}
+    if marker is not None and marker["league_day"] > now.date():
         raise GuardError(f"{MARKER_REL} is for {marker['league_day']}, after today ({now.date()})")
+    if marker is None or not today:
+        why = f"{clock}: " + ("no night recorded yet" if marker is None else "tonight's run has not happened")
+        return {"go": True, "why": why, "kind": "first", "headline": "Run: tonight's nightly", "night_ok": False}
+    n = int(marker["attempts"])
     if marker["ok"]:
-        return False, f"tonight's run already happened ({marker.get('run_id')})"
-    if marker["attempts"] >= NIGHTLY_MAX_ATTEMPTS:
-        return False, f"tonight's run failed {marker['attempts']} time(s); waiting for a run by hand"
-    return True, f"tonight's run failed once ({marker.get('run_id')}); one more attempt"
+        at = _hm(marker.get("finished_at"))
+        return {"go": False, "why": f"tonight's run already happened ({marker.get('run_id')})", "kind": "ran",
+                "headline": "No run: tonight's nightly already ran OK" + (f" at {at}" if at else ""), "night_ok": True}
+    if n >= NIGHTLY_MAX_ATTEMPTS:
+        return {"go": False, "kind": "used_up", "night_ok": False,
+                "why": f"tonight's run failed {n} time(s), attempts used up; waiting for a run by hand",
+                "headline": (f"No run: tonight's nightly refused {_times(n)}, attempts used up{last}; "
+                             "force a Nightly once it's fixed")}
+    return {"go": True, "kind": "retry", "night_ok": False,
+            "why": f"tonight's run failed {_times(n)} ({marker.get('run_id')}); attempt {n + 1} of {NIGHTLY_MAX_ATTEMPTS}",
+            "headline": (f"Run: tonight's nightly, attempt {n + 1} of {NIGHTLY_MAX_ATTEMPTS} (refused {_times(n)}"
+                         + (f"; last: {str(err).splitlines()[0][:120]})" if err else ")"))}
+
+
+def nightly_decision(now_utc: datetime, tz: ZoneInfo, marker: dict = None, cutoff: datetime = None,
+                     cutoff_why: str = None) -> tuple:
+    """(admitted, why): nightly_verdict's go and why."""
+    v = nightly_verdict(now_utc, tz, marker, cutoff, cutoff_why)
+    return v["go"], v["why"]
+
+
+def night_not_ok(verdict: dict) -> bool:
+    """SG1: a nightly no-op while tonight's run is not recorded OK (exit NIGHT_NOT_OK, red): attempts used up,
+    or outside the window with a refused night or none."""
+    return not verdict["go"] and not verdict["night_ok"]
 
 
 def admits_nightly(now_utc: datetime, tz: ZoneInfo, marker: dict = None) -> bool:
@@ -471,11 +549,17 @@ def admits_afternoon(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
     return True, plan["why"]
 
 
+def nightly_verdict_at(now_utc: datetime, base=ROOT, state_dir=None) -> dict:
+    """nightly_verdict on the files: the night's cutoff and the marker (decide's nightly reading)."""
+    tz = league_zone(base)
+    cut, why = night_cutoff(base, _aware(now_utc).astimezone(tz).date(), tz, state_dir)
+    return nightly_verdict(now_utc, tz, read_marker(state_dir if state_dir else base), cut, why)
+
+
 def decide(mode: str, now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
     if mode == "nightly":
-        tz = league_zone(base)
-        cut, why = night_cutoff(base, _aware(now_utc).astimezone(tz).date(), tz, state_dir)
-        return nightly_decision(now_utc, tz, read_marker(state_dir if state_dir else base), cut, why)
+        v = nightly_verdict_at(now_utc, base, state_dir)
+        return v["go"], v["why"]
     if mode == "pretip":
         return admits_pretip(now_utc, base, state_dir)
     if mode == "afternoon":
@@ -494,16 +578,27 @@ def main(argv=None) -> int:
     now = datetime.fromisoformat(a.now.replace("Z", "+00:00")) if a.now else datetime.now(timezone.utc)
     base, state = Path(a.base_path), Path(a.state_dir) if a.state_dir else None
     poll = closing = False
+    verdict = None
     try:
         if a.mode == "pretip":
             kind, why = monday_decision(now, base, state)
             ok, poll, closing = kind == "pretip", kind == "poll", kind == "closing"
+        elif a.mode == "nightly":
+            verdict = nightly_verdict_at(now, base, state)
+            ok, why = verdict["go"], verdict["why"]
         else:
             ok, why = decide(a.mode, now, base, state)
     except (GuardError, ValueError) as e:
         print(f"GUARD REFUSED ({a.mode}): {e}")
         return 1
+    head = headline(a.mode, ok, poll, closing, why, verdict)
     print(f"{a.mode}: {'GO' if ok else 'POLL' if poll else 'CLOSING' if closing else 'nothing to do'} -- {why}")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::notice title={'Run' if (ok or poll or closing) else 'No run'}::{_gh_escape(head)}")
+    summ = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summ:
+        with open(summ, "a", encoding="utf-8") as f:
+            f.write(f"### {head}\n\n{a.mode}: {why}\n")
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as f:
@@ -511,7 +606,28 @@ def main(argv=None) -> int:
             f.write(f"poll={'true' if poll else 'false'}\n")
             if a.mode == "pretip":
                 f.write(f"closing={'true' if closing else 'false'}\n")
+    if verdict is not None and night_not_ok(verdict):
+        print(head)                 # the last line: the workflow's guard-failed job quotes it
+        return NIGHT_NOT_OK
     return 0
+
+
+def headline(mode: str, ok: bool, poll: bool, closing: bool, why: str, verdict: dict = None) -> str:
+    """SG1: the firing's one line, "Run: ..." or "No run: ...", for the run's page (the notice and the
+    step summary): the nightly's from nightly_verdict, the other modes' from their decision."""
+    if verdict is not None:
+        return verdict["headline"]
+    name = {"pretip": "Monday's pre-tip run", "afternoon": "the afternoon tag check"}.get(mode, mode)
+    if closing:
+        return f"Run: the closing line ({why})"
+    if poll:
+        return f"Run: a Monday poll ({why})"
+    return f"Run: {name} ({why})" if ok else f"No run: {name} isn't due ({why})"
+
+
+def _gh_escape(s: str) -> str:
+    """A workflow command's message: %, CR and LF escaped (GitHub's rule)."""
+    return str(s).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 if __name__ == "__main__":

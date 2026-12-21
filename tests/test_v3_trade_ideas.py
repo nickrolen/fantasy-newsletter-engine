@@ -269,7 +269,7 @@ def _build(inp, monkeypatch, prices, rules=R, today=date(2026, 11, 1), status=No
         return prices(trade)
     ns, info = ns or _ns(inp)
     blob = ti.build(_ctx(inp), rules=rules, sims=300, now=datetime(2026, 11, 1, 12), noise=SimpleNamespace(title_floor=0.005),
-                    ns=ns, info=info, finish={}, price_fn=fake)
+                    ns=ns, info=info, finish={}, price_fn=fake, games=50.0)
     return blob, seen, tw
 
 

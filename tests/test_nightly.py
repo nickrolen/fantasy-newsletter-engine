@@ -75,13 +75,15 @@ def test_a_late_or_dropped_firing_only_delays_the_night():
     assert not rg.nightly_decision(six, LA, None)[0]
 
 
-def test_a_failed_night_is_retried_once():
+def test_a_failed_night_is_retried_by_every_later_firing():
+    # SG1 (12-21): was "retried once" (2 attempts); the 01:01 and 01:35 firings then hid a refused night
     from modules import nightly as N
     rg = N.run_guard()
     f = datetime(2026, 11, 6, 9, 1, tzinfo=timezone.utc)
     d = date(2026, 11, 6)
-    assert rg.nightly_decision(f, LA, {"league_day": d, "attempts": 1, "ok": False})[0]
-    assert not rg.nightly_decision(f, LA, {"league_day": d, "attempts": 2, "ok": False})[0]
+    for n in range(1, rg.NIGHTLY_MAX_ATTEMPTS):
+        assert rg.nightly_decision(f, LA, {"league_day": d, "attempts": n, "ok": False})[0], n
+    assert not rg.nightly_decision(f, LA, {"league_day": d, "attempts": rg.NIGHTLY_MAX_ATTEMPTS, "ok": False})[0]
 
 
 def test_a_marker_from_the_future_or_malformed_raises(tmp_path):

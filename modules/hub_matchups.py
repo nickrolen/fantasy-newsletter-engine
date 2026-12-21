@@ -435,15 +435,24 @@ def _p1(x) -> str:
 
 
 def _pts(x) -> str:
-    """Points as the paragraph prints them: one decimal (the newsletter's own
-    habit). A margin is always the difference of the two PRINTED scores
-    (_margin), so the paragraph's arithmetic checks out to the reader."""
-    return f"{float(x):,.1f}"
+    """Points as the paragraph prints them: hub_v2/text.num1, DEC1's one definition,
+    so a paragraph prints a score exactly as the card does (SG1, 12-21: Nick's
+    1556.0500000000002 printed 1,556.1 here and 1,556.0 on the card). A margin is
+    always the difference of the two PRINTED scores (_margin), so the paragraph's
+    arithmetic checks out to the reader."""
+    from .hub_v2.text import num1
+    return num1(x)
 
 
 def _margin(x, y) -> str:
-    m = round(abs(round(float(x), 1) - round(float(y), 1)), 1)
-    return f"{m:,.1f}" if m > 0 else f"{abs(float(x) - float(y)):,.2f}"
+    """The gap of the two scores AS PRINTED (hub_charts._printed_gap, the result
+    line's own: 44fb547). When the printed scores are equal but the scores aren't,
+    the gap shows two decimals ("won by 0.04"), never "won by 0.0" (DEC1, D5)."""
+    from .hub_charts import _printed_gap
+    from .hub_v2.text import printed1
+    if printed1(x) == printed1(y) and float(x) != float(y):
+        return f"{abs(float(x) - float(y)):,.2f}"
+    return _printed_gap(x, y)
 
 
 def _games(x) -> str:

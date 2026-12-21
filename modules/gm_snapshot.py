@@ -457,11 +457,14 @@ def trade_ideas_part(ctx) -> dict:
             trades[x["id"]] = {"request": x["request"], "teams": [x["a"], x["b"]],
                                "summary": x["summary"][x["a"]], "why": [x["why"][x["a"]], x["why"][x["b"]]],
                                "schedule_fit": bool(x.get("schedule_fit")),
-                               "priced_for": {k: (x["lines"][k] or {}).get("status") for k in (x["a"], x["b"])}}
+                               "priced_for": {k: (x["lines"][k] or {}).get("status") for k in (x["a"], x["b"])},
+                               "value": x.get("value")}           # SG1: each side's gives/gets, points of value
     return {"as_of": cur.get("as_of"), "error": "the night's trade ideas couldn't be made" if cur.get("error")
             else None, "note": "Engine-made trade ideas that help both teams on at least one line (a week's win "
-            "%, title odds, money, or next season: keepers and picks), priced nightly with the GM's own trade "
-            "pricing. Public: every GM sees every team's.", "trades": trades, "teams": teams}
+            "%, title odds, money, or next season: keepers and picks), where neither team gives far more value "
+            "than it gets (value: this season's points over the best free agent, plus next season's keepers and "
+            "picks as a season's points; each trade's value has both sides' gives and gets), priced nightly with "
+            "the GM's own trade pricing. Public: every GM sees every team's.", "trades": trades, "teams": teams}
 
 
 def _trade_deadline() -> str:

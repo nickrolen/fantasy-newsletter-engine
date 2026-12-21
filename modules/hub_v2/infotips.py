@@ -454,7 +454,9 @@ TIPS["advice_scorecard"] = ("Scorecard",
 # V3 (12-11): Advice's Trade ideas card (modules/trade_ideas.py, hub_v2/ideas_card.py)
 TIPS["trade_ideas"] = ("Trade ideas",
                        "Trades the engine found that help both teams on at least one line: a week's win %, title "
-                       "odds, money or next season (keepers and picks). Each is priced like a GM trade, from the "
+                       "odds, money or next season (keepers and picks), and where neither team gives far more "
+                       "than it gets. Value: this season's points over the best free agent, plus next season's "
+                       "keepers and picks, as a season's points. Each is priced like a GM trade, from the "
                        "Monday it would take effect. Ranked for this team, by his team status. Updated nightly; "
                        "an idea whose players moved is dropped. Everyone sees every team's ideas.")
 # R2a (12-14): My team > Front office's cards (hub_v2/front_office, hub_v2/trade_center); the tones' legend

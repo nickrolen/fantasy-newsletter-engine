@@ -72,6 +72,21 @@ HOW AN IDEA IS MADE (no model; every number from the engine's own functions):
     v3's YOUNG_AGE, 23), upside (POT - OVR at least `upside_min`) or a game-changer (projected FPPG among the
     league's top `game_changer_rank`). Up to `per_team` ideas with a positive score, no two sharing a
     player he trades; fewer when fewer pass, and the card says so.
+ 8. THE VALUE CHECK (SG1, 12-21; Nick: "a joke of a trade", "borderline laughable"): after the filter, an idea
+    is dropped when one side GIVES FAR MORE VALUE THAN IT GETS, whatever his status's weighting (the filter
+    needs only one line to gain, so Daniels + Lendeborg for Nurkic passed on Hayden's week's win %). A side's
+    value, in points, is the same measure both ways (side_value):
+    - this season: each player's points over the rest of the regular season (the screen's own
+      marginal_value.roster_week_totals for him alone, summed over the title weeks) above the best healthy
+      free agent's (best_fill: anyone can add him), never below zero -- the players he gives and the
+      engine's drops, against the players he gets and the engine's adds (an add is a free agent: ~0);
+    - next season: NextSeason's own line split in two (the keepers he loses, then the keepers he gains on
+      the roster after: the two add up to the filter's next-season change exactly), and each pick over his
+      draft's last live round (the pick he'd have anyway) -- in points per team game, times a regular
+      season's team games (season_games: next season's points, as a season).
+    gives - gets at least FAIR_GAP_POINTS and at least FAIR_GAP_SHARE of what he gives = far more; the fate
+    says so in plain words ("Hayden gives far more than he gets: ..."). Pricing is never changed: this only
+    filters what is shown.
 
 READ-ONLY but for write(): nothing else is written.
 """
@@ -100,6 +115,11 @@ FEW_TEXT_N = "Only {n} ideas help both sides today."
 STALE_TEXT = "Tonight's run brings new ideas."
 DEADLINE_TEXT = "The trade deadline has passed."
 MOVED_TEXT = "An idea whose players moved is gone."
+# SG1 (12-21): the value check (docstring, 8). Proposed config keys trade_ideas.fair_gap_points and
+# trade_ideas.fair_gap_share (_to_delete/sg1/config_patch.json; TR2 owns league_config.json today): until the
+# reviewer merges them, these constants are the rule.
+FAIR_GAP_POINTS = 100.0        # a side gives at least this many points of value more than it gets ...
+FAIR_GAP_SHARE = 0.25          # ... and at least this share of what it gives: "far more"
 
 
 class IdeasError(RuntimeError):
@@ -457,6 +477,87 @@ def gate(m: str, gives_picks: Sequence[PickRef], gets: Sequence[str], status: st
 
 
 # =============================================================================
+# the value check (SG1; docstring, 8)
+# =============================================================================
+
+def season_games(data, reg_through: int) -> float:
+    """A regular season's team games: the mean over the NBA's teams of their games in fantasy weeks 1 to
+    reg_through (simulator_betting.team_season_dates, schedule_week_dates): the next-season line (points per
+    team game) as a season's points. RAISES IdeasError when the schedule can't say."""
+    from .simulator_betting import schedule_week_dates, team_season_dates
+    wk = schedule_week_dates(data)
+    miss = [w for w in range(1, int(reg_through) + 1) if w not in wk]
+    if miss:
+        raise IdeasError(f"SCHEDULE.json lacks regular-season week(s) {miss}: a season's games can't be counted")
+    days = [d for w in range(1, int(reg_through) + 1) for d in wk[w]]
+    lo, hi = min(days), max(days)
+    tg = team_season_dates(data)
+    if not tg:
+        raise IdeasError("the NBA schedule has no games: a season's games can't be counted")
+    return float(sum(sum(1 for d in ds if lo <= d <= hi) for ds in tg.values()) / len(tg))
+
+
+@dataclass(frozen=True)
+class SideValue:
+    """What one side of a trade gives and gets, in points of value (docstring, 8)."""
+    now_gives: float
+    now_gets: float
+    next_gives: float
+    next_gets: float
+
+    @property
+    def gives(self) -> float:
+        return self.now_gives + self.next_gives
+
+    @property
+    def gets(self) -> float:
+        return self.now_gets + self.next_gets
+
+    def public(self) -> dict:
+        return {"gives": round(self.gives, 2), "gets": round(self.gets, 2),
+                "now_gives": round(self.now_gives, 2), "now_gets": round(self.now_gets, 2),
+                "next_gives": round(self.next_gives, 2), "next_gets": round(self.next_gets, 2)}
+
+
+def side_value(m: str, roster: Sequence[str], out_players: Sequence[str], in_players: Sequence[str],
+               picks_out: Sequence[PickRef], picks_in: Sequence[PickRef], *, ns: NextSeason,
+               now_over: Callable[[str], float], pick_over: Callable[[PickRef], float], games: float) -> SideValue:
+    """His side of a trade (docstring, 8). out_players: the players he gives and the engine's drops; in_players:
+    the players he gets and the engine's adds; roster: his whole roster before (IL slots included, as the
+    next-season line reads it). now_over(name): points over the best free agent this regular season (>= 0);
+    pick_over(pick): its value over his draft's last live round, per team game; games: season_games."""
+    out_set = set(out_players)
+    mid = [n for n in roster if n not in out_set]
+    after = _after(roster, out_players, in_players)
+    k_gives = ns.keepers(m, list(roster)) - ns.keepers(m, mid)
+    k_gets = ns.keepers(m, after) - ns.keepers(m, mid)
+    return SideValue(now_gives=float(sum(now_over(n) for n in out_players)),
+                     now_gets=float(sum(now_over(n) for n in in_players)),
+                     next_gives=float(games) * (k_gives + sum(pick_over(p) for p in picks_out)),
+                     next_gets=float(games) * (k_gets + sum(pick_over(p) for p in picks_in)))
+
+
+def lopsided(v: SideValue, *, points: float = FAIR_GAP_POINTS, share: float = FAIR_GAP_SHARE) -> bool:
+    """He gives far more than he gets: at least `points` more, and at least `share` of what he gives."""
+    gap = v.gives - v.gets
+    return gap >= float(points) and gap >= float(share) * v.gives
+
+
+def value_reason(m: str, v: SideValue) -> str:
+    """The plain-words reason an idea is dropped (the fate)."""
+    from .hub_v2.text import num1
+    return (f"{m} gives far more than he gets: {num1(v.gives)} points of value for {num1(v.gets)} "
+            f"(this season {num1(v.now_gives)} for {num1(v.now_gets)}, next season {num1(v.next_gives)} for "
+            f"{num1(v.next_gets)})")
+
+
+def value_line(m: str, v: Mapping) -> str:
+    """One side's value as the card can show it ("Nick gets 294.0 for 199.8": points of value, docstring 8)."""
+    from .hub_v2.text import num1
+    return f"{m} gets {num1(v['gets'])} for {num1(v['gives'])}"
+
+
+# =============================================================================
 # the build
 # =============================================================================
 
@@ -467,8 +568,9 @@ def _after(roster: Sequence[str], gives: Sequence[str], gets: Sequence[str]) -> 
 
 def _priced_lines(pub: dict, m: str) -> dict:
     t = pub["teams"][m]
+    near = set(pub.get("near_weeks") or [x["week"] for x in t["weeks"]][:2])      # GD1: the ideas' lines stay at two weeks
     return {"weeks": [{"week": x["week"], "change": x["change"], "bar": x["bar"], "within": x["within"]}
-                      for x in t["weeks"]],
+                      for x in t["weeks"] if x["week"] in near],
             "title": {k: t["title"][k] for k in ("change", "bar", "within")},
             "money": {k: t["money"][k] for k in ("change", "bar", "within")}}
 
@@ -506,10 +608,10 @@ def why_line(m: str, gains: Sequence[str]) -> str:
 
 
 def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSeason = None, info: dict = None,
-          finish: Mapping = None, settings=None, log=None, price_fn=None) -> dict:
+          finish: Mapping = None, settings=None, log=None, price_fn=None, games: float = None) -> dict:
     """The night's ideas (the state file's content). ctx: gm_context.Context. ns/info: next_season_inputs'
     (built here when None). price_fn(trade, base_pass) -> gm_trade.price's result (tests); default the real
-    pricing. Writes nothing."""
+    pricing. games: season_games (counted on ctx.data when None). Writes nothing."""
     from . import advice_goals as ag, advice_v2 as av, gm_trade as gt
     from .data_loader import CURRENT_SEASON
     from .draft_values import regular_through
@@ -636,6 +738,26 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
     passed = [c for c in every if screen_ok(c, rules)]
     out["screened"] = {"singles": len(singles), "doubles": len(doubles), "swaps": len(swaps), "passed": len(passed)}
 
+    # --- the value check's inputs (docstring, 8): each player's points over the best free agent this regular
+    # season, on the screen's own context; each pick over his draft's last live round; a season's games
+    if games is None:
+        games = season_games(ctx.data, regular_through(CURRENT_SEASON))
+    if not fill:
+        raise IdeasError("no healthy free agent: the value check has no replacement level")
+    reg = set(scr.title_weeks)
+    season_pts = {}
+
+    def now_over(n: str) -> float:
+        if n not in season_pts:
+            season_pts[n] = sum(v for w, v in scr.points([n]).items() if w in reg)
+        return max(0.0, season_pts[n] - season_pts[fill]) if n != fill else 0.0
+
+    now_over(fill)
+
+    def pick_over(p: PickRef) -> float:
+        return float(ns.pick_value(p)) - float(ns.pick_value(PickRef(int(p.year), int(tw.live_rounds(p.year)),
+                                                                     p.owner)))
+
     # --- the shortlist: each team's best by his own rank, no two sharing a player he trades
     lists = {}
     for m in managers:
@@ -699,10 +821,10 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
         log(f"priced {i + 1} of {len(order)} in {rec['seconds']} s")
     secs["pricing"] = round(time.perf_counter() - t4, 2)
 
-    # --- the filter and the steer
+    # --- the filter, the value check and the steer
     for n, (c, trade, pub, rec) in enumerate(priced, 1):
         tid = f"t{n}"
-        lines, ok = {}, True
+        lines, ok, value = {}, True, {}
         for m in (c.a, c.b):
             gv = list(c.gives(m)) + list((pub.get("drops") or {}).get(m) or [])
             gt_ = list(c.gets(m)) + list((pub.get("adds") or {}).get(m) or [])
@@ -714,12 +836,19 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
             lines[m] = {"next": round(nxt, 4), "gains": gains, "rank": round(priced_rank(pl, nxt, status[m], rules), 4),
                         "status": status[m], "gate": c.screen[m]["gate"]}
             ok = ok and bool(gains) and lines[m]["rank"] >= rules.partner_min_score
+            value[m] = side_value(m, list(st[m].roster()), gv, gt_, c.picks_out(m), c.picks_in(m), ns=ns,
+                                  now_over=now_over, pick_over=pick_over, games=games)
         fit = all(any(_gain(x) for x in _priced_lines(pub, m)["weeks"]) for m in (c.a, c.b))
         rec["id"] = tid
         rec["priced"] = {m: {k: lines[m][k] for k in ("next", "gains", "rank")} for m in (c.a, c.b)}
+        rec["drops"], rec["adds"] = pub.get("drops") or {}, pub.get("adds") or {}
+        rec["value"] = {m: value[m].public() for m in (c.a, c.b)}
         why_not = [f"no line helps {m} beyond the noise" for m in (c.a, c.b) if not lines[m]["gains"]]
         why_not += [f"{m}'s own score {lines[m]['rank']:+.2f} is under the partner bar" for m in (c.a, c.b)
                     if lines[m]["gains"] and lines[m]["rank"] < rules.partner_min_score]
+        unfair = [value_reason(m, value[m]) for m in (c.a, c.b) if lopsided(value[m])]
+        why_not += unfair
+        ok = ok and not unfair
         rec["fate"] = "kept: helps both sides" if ok else "dropped: " + "; ".join(why_not)
         if not ok:
             continue
@@ -731,7 +860,7 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
             "cards": {c.a: pub["card"], c.b: pub["card_partner"]},
             "summary": {c.a: pub["summary"] if "summary" in pub else gt.summary_text(pub),
                         c.b: pub["summary_partner"]},
-            "lines": lines, "schedule_fit": fit,
+            "lines": lines, "schedule_fit": fit, "value": rec["value"],
             "why": {m: why_line(m, lines[m]["gains"]) for m in (c.a, c.b)}}
     for m in managers:
         mine = sorted([t for t in out["trades"].values() if m in (t["a"], t["b"]) and t["lines"][m]["rank"] > 0],
@@ -890,10 +1019,11 @@ def side_items(line: str, m: str) -> list:
 
 
 def team_view(cur: dict, manager: str) -> dict:
-    """One team's card: {"ideas": [{"card", "why", "steer", "fit", "sides", "ask", "with"}], "note", "error"} --
-    the strings the hub and the GM show (the card is G2's own card() from his side). R2a: "sides" [{"m", "items"}]
-    (his first: the card's own side lines, split by side_items), "with" (the other manager) and "ask" (the GM link's
-    text: ASK_HEAD + the trade's request, the text propose_trade prices)."""
+    """One team's card: {"ideas": [{"card", "why", "steer", "fit", "sides", "ask", "with", "value"}], "note",
+    "error"} -- the strings the hub and the GM show (the card is G2's own card() from his side). R2a: "sides"
+    [{"m", "items"}] (his first: the card's own side lines, split by side_items), "with" (the other manager) and
+    "ask" (the GM link's text: ASK_HEAD + the trade's request, the text propose_trade prices). SG1: "value" [his
+    line, the other's] (value_line: "Nick gets 294.0 for 199.8"), None for an idea priced before the value check."""
     from .team_status import priced_for
     t = (cur.get("teams") or {}).get(manager) or {"ideas": [], "note": None}
     ideas = []
@@ -901,10 +1031,12 @@ def team_view(cur: dict, manager: str) -> dict:
         o = x["b"] if x["a"] == manager else x["a"]
         card = x["cards"][manager]
         sides = [{"m": who, "items": side_items(line, who)} for who, line in zip(card["cols"], card["sides"])]
+        val = x.get("value")                     # SG1: an idea priced before the value check has none
         ideas.append({"id": x["id"], "card": card, "why": [x["why"][manager], x["why"][o]],
                       "steer": priced_for((x["lines"][manager] or {}).get("status")),
                       "fit": "Schedule fit" if x.get("schedule_fit") else None, "request": x["request"],
-                      "sides": sides, "with": o, "ask": ASK_HEAD + str(x["request"])})
+                      "sides": sides, "with": o, "ask": ASK_HEAD + str(x["request"]),
+                      "value": [value_line(manager, val[manager]), value_line(o, val[o])] if val else None})
     note = t.get("note")
     if t.get("moved") and ideas:
         note = (note + " " if note else "") + MOVED_TEXT
