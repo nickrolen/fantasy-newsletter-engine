@@ -365,6 +365,8 @@ data/projection_log.jsonl
 
 # VTY1 (12-09): the nightly's Value to you by range (modules/hub_v2/team_value): league state
 output/fa_value_ranges.json
+# HD1 (12-21): the week-ahead card at Monday's close (modules/hub_v2/week_ahead): league state
+output/week_ahead_monday.json
 
 # ID1 (12-09): the drafted injury entries' record (modules/injury_drafts): league state
 output/injury_drafts.json

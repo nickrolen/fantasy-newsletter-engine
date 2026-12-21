@@ -1712,6 +1712,18 @@ class Run:
             hub_state.write_players(self.base, players_out)
         if self.mode == "nightly" and night_out.get("night") is not None:
             hub_matchups.write_night(self.base, night_out["night"], run_id=self.run_id)
+        # HD1: the week-ahead card's numbers at Monday's close, kept once (its small "was"); soft
+        wa_note = ""
+        try:
+            from .data_loader import load_nba_schedule
+            from .hub_v2 import week_ahead as _wa
+            from .nba_schedule import schedule_path
+            mus_ = (players_out.get("moved") or {}).get("matchups") or (payload.get("v2") or {}).get("matchups") or []
+            note_ = _wa.write_monday(self.base, payload, mus_, load_nba_schedule(schedule_path(self.base)),
+                                     self.now, self.run_id)
+            wa_note = f" -- {note_}" if note_ else ""
+        except Exception as e:                       # noqa: BLE001 -- the card shows no "was"; the hub goes on
+            wa_note = f" -- WEEK-AHEAD RECORD NOT WRITTEN: {type(e).__name__}: {e}".splitlines()[0][:300]
         # WR1: the free agents this hub shows, for its snapshot
         fb_ = payload.get("free_agents") or {}
         listed = {r["name"] for r in (fb_.get("rows") or []) + (fb_.get("range_rows") or [])
@@ -1770,7 +1782,7 @@ class Run:
                + (" -- OVER BUDGET" if rep.get("over_budget") else "")
                + (f" -- lazy files over the cap: {rep['over_cap']}" if rep.get("over_cap") else "")) \
             + "".join(f" -- {x}" for x in _v2data_notes(payload, players_out)) \
-            + fa_rec_note                                                           # VTY1
+            + fa_rec_note + wa_note                                                 # VTY1, HD1
 
     def _ratings_record(self, rt: dict, published: bool) -> dict:
         """4c1: the ratings step's record (the run's "ratings" block), and the

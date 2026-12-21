@@ -5,6 +5,7 @@ import copy
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -405,3 +406,13 @@ def test_the_early_looks_heading_on_the_page():
     assert [x["eyebrow"] for x in tl(hm.preview_paras(WAIT, "Marcus", "Dana"))] == ["Monday\u2019s preview"]
     night = {"head": "Tonight's update \u00b7 Tue 12-01", "night": "2026-11-30", "text": "Dana leads.", "f": None}
     assert [x["kind"] for x in tl([night] + hm.preview_paras(WAIT, "Marcus", "Dana", LN))] == ["night", "preview"]
+
+
+def test_the_hub_step_keeps_mondays_numbers_softly():
+    """The nightly's hub step writes the record after the payload, from the matchups its side file took out."""
+    src = (Path(__file__).resolve().parents[1] / "modules" / "nightly.py").read_text(encoding="utf-8")
+    step = src[src.index("    def step_hub(self):"):]
+    step = step[:step.index("\n    def ", 10)]
+    assert step.index("hub_state.write(self.base, payload)") < step.index("_wa.write_monday(self.base, payload, mus_")
+    assert '(players_out.get("moved") or {}).get("matchups")' in step and "+ fa_rec_note + wa_note" in step
+    assert "WEEK-AHEAD RECORD NOT WRITTEN" in step

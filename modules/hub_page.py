@@ -1017,7 +1017,8 @@ def shell_html(bundle_json: str, version: str = "v1", fonts=()) -> str:
     the page load fonts from the hub's own address too ('self'), and the head
     preloads each file, so the fonts download while the page is unlocked and
     a phone keeps them across publishes (their names change only with their
-    bytes). No fonts: the shell as before."""
+    bytes). No fonts: the shell as before. v2 may also read api.github.com
+    (WR1: the "Checked" line's time, from the hub repo's live-check release)."""
     if version not in SHELL_VERSIONS:
         raise ValueError(f"shell version {version!r}: one of {SHELL_VERSIONS}")
     if "</" in bundle_json:
@@ -1033,7 +1034,7 @@ def shell_html(bundle_json: str, version: str = "v1", fonts=()) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta name="robots" content="noindex">',
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
-        "script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.github.com; "
+        "script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'" + (" https://api.github.com" if version == "v2" else "") + "; "
         "frame-src blob:; img-src data: blob:" + ("; font-src data:" if version == "v2" else "")
         + (" 'self'" if fonts else "") + "\">"]
         + [f'<link rel="preload" href="{f}" as="font" type="font/woff2" crossorigin>' for f in fonts] + [

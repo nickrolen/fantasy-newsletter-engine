@@ -117,6 +117,7 @@ def test_the_new_shell_gunzips_allows_its_fonts_and_names_an_old_browser():
     s = hub_page.shell_html('{"v":1}', "v2")
     csp = re.search(r'Content-Security-Policy" content="([^"]+)"', s).group(1)
     assert csp.endswith("img-src data: blob:; font-src data:") and "default-src 'none'" in csp
+    assert "connect-src 'self' https://api.github.com;" in csp           # WR1's Checked line reads its time there
     assert "DecompressionStream('gzip')" in s and "B.z!=='gzip'" in s
     assert hub_page.OLD_BROWSER_TEXT == "This browser is too old to open the hub. Update iOS or Chrome."
     assert hub_page.OLD_BROWSER_TEXT in s and "Wrong passphrase." in s

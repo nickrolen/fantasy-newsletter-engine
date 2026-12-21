@@ -41,7 +41,8 @@ def test_the_manifest_names_the_rules():
                      "output/injury_drafts.json", "output/mvp_odds.json", "output/nba_top_night.json",  # ID1
                      "output/night_paragraph.json",
                      "output/nightly_last.json", "output/stakes.json", "output/title_odds_latest.json",
-                     "output/trade_ideas.json"]                                     # V3 (12-11)
+                     "output/trade_ideas.json",                                     # V3 (12-11)
+                     "output/week_ahead_monday.json"]                               # HD1 (12-21)
     assert man.merge_rule("config/ROSTERS.json") is None
     assert sm.MERGE_RULES == smg.RULES
 
