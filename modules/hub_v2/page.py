@@ -1646,7 +1646,8 @@ def render(vm: dict, *, cards: dict = None) -> str:
              f'<button type="button" class="lh-iconbtn" data-go="search" aria-label="Search players">{pp.SEARCH}</button>'
              '</span></div>'
              f'<div class="lh-fresh"><span class="lh-fresh__dot" id="fresh-dot"{" hidden" if vm["stale"] else ""}></span>'
-             f'<span>Updated <span class="v2-age">{clean(vm["age"])}</span> ({clean(vm["generated_text"])})</span></div>'
+             f'<span>Updated <span class="v2-age">{clean(vm["age"])}</span> ({clean(vm["generated_text"])})</span>'
+             '<span id="v2-checked" hidden></span></div>'
              f'<span class="v2-lock">{clean(vm["line_text"])}</span>'
              f'<span class="v2-lock">{clean(vm["lock"])}</span>'
              + (f'<span class="v2-lock">{clean(vm["nba"]["text"])}</span>' if (vm.get("nba") or {}).get("text") else "")
@@ -2103,6 +2104,18 @@ function age(){
   var dot=document.getElementById('fresh-dot');if(dot){dot.hidden=(ms>=lim);}
 }
 age();setInterval(age,60000);
+// WR1: when the hub was last checked, if that is later than when it was built
+function checked(){
+  var el=document.getElementById('v2-checked');if(!el||!window.fetch){return;}
+  fetch('https://api.github.com/repos/nickrolen/newsletter-hub/releases/tags/live-check',{cache:'no-store'})
+  .then(function(r){return r.ok?r.json():null;}).then(function(j){
+    var ms=j?Date.parse(String(j.body||'').trim()):NaN,on=ms>Number(hub.getAttribute('data-epoch'))&&ms<=Date.now()+60000;
+    el.hidden=!on;
+    if(on){el.textContent='Checked '+new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',
+      timeZone:'America/Los_Angeles'})+' Pacific \u00b7 nothing changed';}
+  }).catch(function(){el.hidden=true;});
+}
+checked();setInterval(checked,300000);
 // R4 (rule A.12): the chosen pill of a scrolling row is never under its right-edge fade
 function mid(b){var r=b.parentNode;
   if(r.scrollWidth>r.clientWidth){r.scrollLeft=b.offsetLeft-r.offsetLeft-(r.clientWidth-b.offsetWidth)/2;}}

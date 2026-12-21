@@ -273,6 +273,18 @@ jobs:
             exit 1
           fi
 
+      # WR1 s.3: the hub's "Checked 1:00 PM" line: this check's time, in one release's notes in the
+      # public hub repo (no commit, no Pages build; a time and nothing else). Soft
+      - name: "Check: tell the hub nothing changed"
+        if: steps.poll.outputs.go == 'false' && steps.poll.outputs.new == '0'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.HUB_DEPLOY_TOKEN }}
+        run: |
+          t="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          gh release edit live-check --repo "$HUB_REPO" --notes "$t" \
+            || gh release create live-check --repo "$HUB_REPO" --title "When the hub last checked" --notes "$t"
+
   # The guard itself failed (a missing file or tip time): the failure issue.
   guard-failed:
     needs: guard

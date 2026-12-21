@@ -767,6 +767,10 @@ def test_the_page_is_offline():
         if gm:   # the one web address: Home's link to the GM chat's own page (12-02), a link, never a load
             assert h.count(f'href="{gm}"') == 1
             h = h.replace(f'href="{gm}"', 'href=""')
+        # WR1: the one read off the page: when the hub was last checked (a time in a release's notes)
+        live = "fetch('https://api.github.com/repos/nickrolen/newsletter-hub/releases/tags/live-check'"
+        assert h.count(live) == 1
+        h = h.replace(live, "fetch(''")
         assert "http://" not in h and "https://" not in h
         assert not [u for u in re.findall(r"url\(([^)]*)\)", h) if not u.startswith("data:")]
         assert not re.search(r"\bsrc=\"(?!data:)", h)

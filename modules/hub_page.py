@@ -1033,7 +1033,7 @@ def shell_html(bundle_json: str, version: str = "v1", fonts=()) -> str:
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
         '<meta name="robots" content="noindex">',
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; "
-        "script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
+        "script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://api.github.com; "
         "frame-src blob:; img-src data: blob:" + ("; font-src data:" if version == "v2" else "")
         + (" 'self'" if fonts else "") + "\">"]
         + [f'<link rel="preload" href="{f}" as="font" type="font/woff2" crossorigin>' for f in fonts] + [
