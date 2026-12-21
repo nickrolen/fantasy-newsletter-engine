@@ -1687,6 +1687,65 @@ def plan_roster(P: dict, manager: str, week: int) -> tuple:
     return frozenset(v["active"]) | frozenset(v["il"]), frozenset(v["il"])
 
 
+def grid_roster(P: dict, manager: str, week: int) -> tuple:
+    """GD1: (active, il) in `week` as plan P has them, REAL players only (sorted
+    lists; the plan's stand-ins are not players, so the grid never draws them):
+    the roster the games grid counts a plan's week on (hub_v2.ranges.PlanRoster),
+    so a grid and the win % priced on P read one plan (12-21: Franz Wagner's
+    return at the next window). RAISES like plan_roster for a week P lacks."""
+    wk = P.get(int(week))
+    if wk is None or manager not in wk:
+        raise KeyError(f"the roster plan has no week {week} for {manager}")
+    v = wk[manager]
+    stand = set(PlanSpec.standins(P))
+    return (sorted(n for n in v["active"] if n not in stand), sorted(n for n in v["il"] if n not in stand))
+
+
+def grid_rosters(P: dict, manager: str, weeks: Sequence[int]) -> dict:
+    """{week: [active, il]} (grid_roster) for each of `weeks` P has: JSON-able."""
+    out = {}
+    for w in weeks:
+        if int(w) in P and manager in P[int(w)]:
+            a, i = grid_roster(P, manager, int(w))
+            out[int(w)] = [a, i]
+    return out
+
+
+def roster_diff(base: Mapping, other: Mapping) -> dict:
+    """GD1: {str(week): {"a+", "a-", "i+", "i-"}} -- what grid_rosters `other`
+    changes against `base` in each week (players into / out of the active
+    roster, into / out of the IL slots; empty keys and unchanged weeks left
+    out): the compact form advice_latest.json carries per option."""
+    out = {}
+    for w in sorted({int(x) for x in other}):
+        a1, i1 = other.get(w) or other.get(str(w))
+        b = base.get(w) or base.get(str(w))
+        if b is None:
+            raise KeyError(f"week {w}: no base roster to compare with")
+        a0, i0 = b
+        e = {"a+": sorted(set(a1) - set(a0)), "a-": sorted(set(a0) - set(a1)),
+             "i+": sorted(set(i1) - set(i0)), "i-": sorted(set(i0) - set(i1))}
+        e = {k: v for k, v in e.items() if v}
+        if e:
+            out[str(w)] = e
+    return out
+
+
+def apply_diff(base: Mapping, diff: Mapping, weeks: Sequence[int]) -> dict:
+    """roster_diff's inverse: {week: [active, il]} for each of `weeks` (base's,
+    with diff's changes applied). RAISES when base lacks a week."""
+    out = {}
+    for w in weeks:
+        b = base.get(int(w)) or base.get(str(w))
+        if b is None:
+            raise KeyError(f"week {w}: no base roster")
+        e = diff.get(str(w)) or diff.get(int(w)) or {}
+        a = [n for n in b[0] if n not in set(e.get("a-") or [])] + list(e.get("a+") or [])
+        i = [n for n in b[1] if n not in set(e.get("i-") or [])] + list(e.get("i+") or [])
+        out[int(w)] = [sorted(a), sorted(i)]
+    return out
+
+
 def _week_points(ctx, roster: Sequence[str], week: int) -> float:
     """Mean startable points of `roster` (active players) in `week`, by
     marginal_value. Every name must be in the context: roster_totals would
@@ -2340,6 +2399,128 @@ def price_early(inputs: MondayInputs, manager: str, settings: Settings,
     return tuple(out)
 
 
+# =============================================================================
+# GD1 s.4: the IL choice values an early return (BUG_HUNT_NOTES 12-21 item 4)
+# =============================================================================
+#
+# Nick, 12-21: Franz Wagner (due 12-28) and Jalen Johnson (due 01-04) both out all week, one IL slot: "Franz
+# belongs on the active roster so an early return can play". IL slots are fixed until the next window (rule 5):
+# a player in IL who comes back early sits until it; one on the active roster plays the day he's back. Both out
+# all week, the week's numbers are the same either way (neither plays: the entry rule, roster_plan.out_all_week);
+# what differs is (a) an early return -- which the engine's absence model never draws (a return date is a fact
+# to it), so no price can show it -- and (b) the later windows as the roster plan plays them. So the offer is a
+# RULE (il_swap_offer), and its price (price_il_swap) is the plan with the swap against the plan as it stands,
+# on the step scale like H55's early activation: shown with the rule's reason, recommended when the plan takes
+# the swap and the price loses nothing beyond the noise.
+
+def il_swap_offer(inputs: MondayInputs, manager: str) -> Optional[dict]:
+    """The swap at the horizon's first window, or None: in the plan as it
+    stands, X sits in an IL slot and Y on the active roster there, BOTH out for
+    the whole week (roster_plan.out_all_week), Y IL-eligible at the window
+    (MondayInputs.il_ok: today's tag for a Monday move, the entry rule for a
+    chat move), and X's return date before Y's (roster_plan._return_date; a
+    player with no date is "unknown", never swapped). With several pairs, the
+    soonest X and the latest Y. {"week", "activate": X, "place": Y,
+    "activate_back", "place_back"} (ISO dates). A later plan step: None."""
+    if inputs.prior.get(manager):
+        return None
+    w1 = int(inputs.horizon[0])
+    P0 = _plan(inputs)
+    v = (P0.get(w1) or {}).get(manager)
+    if v is None:
+        return None
+    stand = set(PlanSpec.standins(P0))
+    players = inputs.plan.args["players"]
+
+    def back(n):
+        return roster_plan._return_date(players.get(n))
+
+    def out_week(n):
+        return roster_plan.out_all_week(players.get(n), w1)
+    def eligible(n):
+        try:
+            return inputs.il_ok(n)
+        except ValueError:
+            return False               # a chat move's eligibility unknown (no il_eligible given): never offered
+    xs = [n for n in v["il"] if n not in stand and out_week(n) and back(n) is not None]
+    ys = [n for n in v["active"] if n not in stand and out_week(n) and back(n) is not None and eligible(n)]
+    pairs = [(x, y) for x in xs for y in ys if back(x) < back(y)]
+    if not pairs:
+        return None
+    x, y = min(pairs, key=lambda p: (back(p[0]), -back(p[1]).toordinal(), p[0], p[1]))
+    return {"week": w1, "activate": x, "place": y, "activate_back": back(x).isoformat(),
+            "place_back": back(y).isoformat()}
+
+
+def swap_known(inputs: MondayInputs, manager: str, offer: dict) -> dict:
+    """The swap as known moves at its window: Y into the slot (IL+Y), X out of
+    it onto the active roster (IL-X); no add, no drop (the ledger's own order:
+    placements, then activations -- roster_plan._apply_known)."""
+    return {int(offer["week"]): {manager: {"il_place": [offer["place"]], "drop": [], "add": [],
+                                           "il_activate": [offer["activate"]]}}}
+
+
+@dataclass(frozen=True)
+class SwapPriced:
+    """GD1 s.4: the IL swap priced against the plan as it stands (H55's early
+    activation's scale and numbers). taken: the plan kept the swap at the
+    window (X active, Y in IL); False -- its own IL rule re-decided the slots
+    -- means no numbers (why says so). recommended: taken and no loss beyond
+    the noise (score >= -hold_bar): its early-return value is outside the
+    model, so a swap the plan prices level is the better side of it."""
+    offer: dict
+    taken: bool
+    why: str
+    score: float = 0.0
+    recommended: bool = False
+    dwp: tuple = ()
+    wp_base: tuple = ()
+    dpts: tuple = ()
+    dstarts: tuple = ()
+    dT_horizon: float = 0.0
+    dT_later: float = 0.0
+    dpts_later: float = 0.0
+    lbar: float = 0.0
+    dT_rs: float = 0.0
+    dT_po: float = 0.0
+    dpts_later_by_week: tuple = ()
+    drops_base: tuple = ()          # real players the plan as it stands drops at the next window, and the swap doesn't
+
+    def title_odds(self, config, regular_season: bool):
+        return Priced.title_odds(self, config, regular_season)
+
+
+def price_il_swap(inputs: MondayInputs, manager: str, settings: Settings,
+                  weighting: Weighting = None) -> Optional[SwapPriced]:
+    """il_swap_offer's swap priced (SwapPriced), or None with no offer. The plan
+    refusing it (a part it can't apply) or re-deciding the slots is "not taken",
+    never an error: the offer still stands on its rule."""
+    offer = il_swap_offer(inputs, manager)
+    if offer is None:
+        return None
+    weighting = weighting or RECOMMENDED
+    w1 = int(offer["week"])
+    try:
+        P = _plan(inputs, swap_known(inputs, manager, offer))
+    except (ValueError, KeyError, AssertionError) as e:
+        return SwapPriced(offer, False, f"the roster plan can't apply it: {e}")
+    v = P[w1][manager]
+    if offer["activate"] not in v["active"] or offer["place"] not in v["il"]:
+        return SwapPriced(offer, False, "the roster plan's own IL rule re-decided the slots at the window")
+    b = _price_base(inputs, manager, settings)
+    r = _measure(inputs, manager, settings, b, P)
+    P0 = _plan(inputs)
+    stand = set(PlanSpec.standins(P0)) | set(PlanSpec.standins(P))
+    nxt = w1 + 1
+    d0 = [n for n in ((P0.get(nxt) or {}).get(manager) or {}).get("dropped") or [] if n not in stand]
+    d1 = set(((P.get(nxt) or {}).get(manager) or {}).get("dropped") or [])
+    x = SwapPriced(offer, True, "", 0.0, False, r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"],
+                   r["dT_later"], r["dpts_later"], b["lbar"], r["dT_rs"], r["dT_po"], r["by_week"],
+                   tuple(n for n in d0 if n not in d1))
+    sc = option_key(weighting, x)[0]
+    return replace(x, score=sc, recommended=sc >= -settings.hold_bar)
+
+
 def option_key(weighting: Weighting, x) -> tuple:
     """rank_key for a whole option (H54: A's plan total or activation, B's
     hold), anything with Priced's numbers: the flat rule and the score are
@@ -2440,6 +2621,8 @@ class Plan:
     il: Optional[ILChoice] = None
     # H55: each mid-week returner the plan keeps in IL, activated now instead (EarlyPriced), ()
     early: tuple = ()
+    # GD1 s.4: the IL swap (an earlier returner out of the slot, a later one into it), priced, or None
+    il_swap: Optional["SwapPriced"] = None
 
     @property
     def held(self) -> bool:
@@ -2536,7 +2719,11 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
     early = price_early(inputs, manager, settings, weighting)          # H55: early activation
     if timings is not None and early:
         timings.append(("early", round(_time.perf_counter() - t0, 2)))
-    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il, early)
+    t0 = _time.perf_counter()
+    swap = price_il_swap(inputs, manager, settings, weighting)         # GD1 s.4: the IL choice
+    if timings is not None and swap is not None:
+        timings.append(("il_swap", round(_time.perf_counter() - t0, 2)))
+    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il, early, swap)
 
 
 def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
@@ -2592,6 +2779,7 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
             act_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "activation"), None)
             hold_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "hold"), None)
             early_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "early"), None)
+            swap_s = next((x[1] for x in tl if isinstance(x, tuple) and x[0] == "il_swap"), None)   # GD1 s.4
             tl = [x for x in tl if not isinstance(x, tuple)]
             n = len(plans[m].steps)
             later = tl[:-1] if n else tl
@@ -2599,6 +2787,8 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
                           "activation": act_s, "hold": hold_s}
             if early_s is not None:
                 timings[m]["early"] = early_s
+            if swap_s is not None:
+                timings[m]["il_swap"] = swap_s                  # GD1 s.4
     adds = {m: set(pl.adds) for m, pl in plans.items()}
     out = {}
     for m in sorted(plans):

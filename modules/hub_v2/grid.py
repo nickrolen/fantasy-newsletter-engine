@@ -270,7 +270,7 @@ def move_border(a, b) -> str:
 
 
 def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callable,
-               base_day: Optional[Callable] = None, earlier_label: Optional[str] = None) -> dict:
+               base_day: Optional[Callable] = None, earlier_label=None) -> dict:
     """The base grid with a move applied: by_week {week: move_days rows for
     that week's grid days} (the same days, in order; each row carries its
     day_after Day). Returns {"weeks": [{"w", "label", "lead", "total",
@@ -282,7 +282,8 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
     Given with base_day, a week whose change against the roster as it is differs
     from the move's own net says both: "+1 starts (Balanced's move +1, this move
     +0)", so the grid's total and the card's own "same starts" never look like a
-    contradiction.
+    contradiction. GD1: earlier_label may be a function of the week (the plan's
+    own change differs week by week: "Wagner's return" from his window).
 
     BN1 (Nick, 12-04): EVERY cell is the with-the-move cell, day_cell on the
     row's day_after (its starts, its "+N", its fill, its hole): the base cell
@@ -342,8 +343,9 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
             raise GridError(f"week {wk['w']}: the base days' starts {r0} are not the base grid's {wk['lo']}")
         ch = s0 - r0 if base_day is not None else net     # decision 1: against the grid shown
         chg = f"{_signed(ch)} starts"
-        if base_day is not None and earlier_label and ch != net:     # Nick 12-10: the split
-            chg += f" ({earlier_label} {_signed(ch - net)}, this move {_signed(net)})"
+        lab = earlier_label(int(wk["w"])) if callable(earlier_label) else earlier_label    # GD1: per week
+        if base_day is not None and lab and ch != net:     # Nick 12-10: the split
+            chg += f" ({lab} {_signed(ch - net)}, this move {_signed(net)})"
         weeks.append({"w": wk["w"], "label": wk["label"], "lead": wk["lead"],
                       "total": f"{rng(s0, s1)} starts", "change": chg,
                       "dir": "up" if ch > 0 else "down" if ch < 0 else "", "cells": cells})
@@ -396,3 +398,54 @@ def why_line(xs: Sequence[dict], *, noise: bool, pts: Optional[float] = None,
     if not ppts:
         return ""
     return f"same starts, {ppts}" if (counted or starts is not None) else ppts
+
+
+# =============================================================================
+# GD1: two roster plans on the grid (the GM's move and trade cards; Advice's move rows read
+# ranges.plan_days the same way)
+# =============================================================================
+
+def plan_weeks_of(wk_dates: Dict[int, Sequence[date]], weeks: Sequence[int], first_day: date) -> List[dict]:
+    """The grid's weeks for a pricing card: [{"w", "label", "days"}] for each of
+    `weeks`, its days from first_day (a week under way shows its rest, as
+    days_of labels it: "Wk 9 . Dec 21-27 . rest"). A week with no day left is
+    left out."""
+    out = []
+    for w in weeks:
+        allds = list(wk_dates.get(int(w)) or [])
+        ds = [d for d in allds if d >= first_day]
+        if not ds:
+            continue
+        lab = f"Wk {int(w)} {DOT} {_span(allds[0], allds[-1])}" + (f" {DOT} rest" if ds[0] != allds[0] else "")
+        out.append({"w": int(w), "label": lab, "days": ds})
+    return out
+
+
+def plan_view(src, m: str, weeks: Sequence[dict], before: Callable, after: Callable, today: date,
+              positions: Callable, others: Sequence = (), memo: dict = None) -> dict:
+    """THE CARD'S GRID (GD1; Nick 12-21: "I sure would like to see my games grid
+    here"): team m over `weeks` (plan_weeks_of's), every cell the with-the-move
+    cell on the AFTER plan's roster (day_cell, BN1), bordered where it differs
+    from the BEFORE plan's (move_border), each week's total and its change: the
+    look of Advice's "Your next 3 weeks . with the move" (moved_view itself).
+    before / after: week -> (active, il) of a roster plan (ranges.plan_days).
+    Every tap detail is kept on its cell (a card has no base grid to share one
+    with). Returns {"weeks": [view weeks], "notes": the explanation lines,
+    "delta": {week: net starts}, "rows": {week: plan_days rows}}."""
+    from .ranges import plan_days
+    base, by = [], {}
+    for wk in weeks:
+        rows = plan_days(src, m, before, after, wk["days"], others, memo)
+        lo = sum(x["day_before"].starts[0] for x in rows)
+        hi = sum(x["day_before"].starts[1] for x in rows)
+        base.append({"w": wk["w"], "label": wk["label"], "lead": _lead(wk["days"]),
+                     "total": f"{rng(lo, hi)} starts", "lo": lo,
+                     "cells": [day_cell(x["day_before"], today) for x in rows]})
+        by[int(wk["w"])] = rows
+    a_of = {x["d"]: x["day_before"] for rows in by.values() for x in rows}
+    mv = moved_view(base, by, positions, base_day=lambda d: a_of[d])
+    for bw, w in zip(base, mv["weeks"]):
+        for bc, c in zip(bw["cells"], w["cells"]):
+            if "dd" not in c and bc.get("dd"):
+                c["dd"] = bc["dd"]                 # the same players either way: the card keeps its own copy
+    return {"weeks": mv["weeks"], "notes": mv["notes"], "delta": mv["delta"], "rows": by}

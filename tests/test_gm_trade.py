@@ -302,7 +302,7 @@ def test_a_picks_only_trade_prices_to_exactly_zero(world):
     for m in ("Nick", "Benton"):
         t = res["teams"][m]
         assert t["title"]["change"] == 0.0 and t["money"]["change"] == 0.0 and t["title"]["se"] == 0.0
-        assert [x["change"] for x in t["weeks"]] == [0.0, 0.0]
+        assert [x["change"] for x in t["weeks"]] == [0.0, 0.0, 0.0]          # GD1: three weeks
 
 
 def test_a_player_trade_moves_only_the_two_teams_and_is_paired(world):
@@ -321,8 +321,10 @@ def test_a_player_trade_moves_only_the_two_teams_and_is_paired(world):
     d = aft.dollars[:, j] - base.dollars[:, j]
     assert nick["money"]["change"] == round(float(aft.dollars[:, j].mean() - base.dollars[:, j].mean()), 2)
     assert nick["money"]["se"] == round(float(d.std(ddof=1) / np.sqrt(d.size)), 2)
-    # the weeks are the trade's first two, with the made-up schedule's opponents
-    assert [x["week"] for x in nick["weeks"]] == [9, 10]
+    # GD1 (Nick 12-19): the weeks are the trade's first THREE, with the made-up schedule's opponents; the first
+    # two stay named for trade ideas' "next 2 weeks" lines
+    assert [x["week"] for x in nick["weeks"]] == [9, 10, 11]
+    assert res["weeks"] == [9, 10, 11] and res["near_weeks"] == [9, 10]
     assert nick["weeks"][0]["opponent"] == "Hayden" and res["teams"]["Benton"]["weeks"][0]["opponent"] == "Garrett"
     # and the same trade priced again gives the same numbers
     res2 = _price(world, _trade(a_gets=["Benton1"], b_gets=["Nick1"]))
@@ -474,8 +476,8 @@ def test_the_card_is_strings_only_and_reads_the_mock(world):
     assert c["head"] == "Trade priced" and c["from"] == "from Mon 12-14" and c["cols"] == ["Nick", "Benton"]
     assert c["sides"] == ["Nick gets Benton's 2027 1st + Benton1", "Benton gets Nick's 2027 1st + Nick1"]
     labels = [r["label"] for r in c["rows"]]
-    assert labels[:4] == ["Title odds", "Expected money, both pots", "Win % wk 9", "Win % wk 10"]
-    assert set(labels[4:]) == {"Keep chance: Benton1", "Keep chance: Nick1"}
+    assert labels[:5] == ["Title odds", "Expected money, both pots", "Win % wk 9", "Win % wk 10", "Win % wk 11"]
+    assert set(labels[5:]) == {"Keep chance: Benton1", "Keep chance: Nick1"}
     assert c["rows"][2]["cells"][0]["sub"] == "vs Hayden"
     assert "→" in c["rows"][0]["cells"][0]["v"]
     assert [b["k"] for b in c["picks"][0]["bars"]] == ["Pick 1", "Pick 2", "Pick 3", "Pick 4"]

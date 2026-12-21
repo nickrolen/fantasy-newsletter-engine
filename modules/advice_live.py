@@ -1405,6 +1405,54 @@ def early_dict(ep, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool)
     return d
 
 
+SWAP_NOTE = "against the plan as it stands"
+
+
+def il_swap_text(x: dict) -> str:
+    """GD1 s.4: "Swap Franz Wagner and Jalen Johnson in your IL slots: Wagner onto the active roster, Johnson
+    into IL (no add, no drop)." """
+    a, p = x["activate"], x["place"]
+    return (f"Swap {a} and {p} in your IL slots: {a.split(' ')[-1]} onto the active roster, {p.split(' ')[-1]} "
+            "into IL (no add, no drop).")
+
+
+def il_swap_why(x: dict) -> str:
+    """Its reason in a line: who is back when, and what an early return does in each place."""
+    a, p = x["activate"].split(" ")[-1], x["place"].split(" ")[-1]
+    return (f"{p} is due back later ({_day(x['place_back'])}) than {a} ({_day(x['activate_back'])}), so {a} can "
+            "play an early return.")
+
+
+def il_swap_dict(sp, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool) -> dict:
+    """advice_latest.json's "il_swap" (GD1 s.4): the swap (advice_v2.il_swap_offer), whether the roster plan
+    took it, its numbers against the plan as it stands when it did (advice_v2.price_il_swap: H55's scale), the
+    real players the plan as it stands drops at the next window and the swap doesn't, recommended, and the
+    texts. The engine has no early returns: its price is the plan's later windows only (the reason says
+    the rest)."""
+    o = sp.offer
+    d = {"kind": "il_swap", "baseline": "plan", "week": int(o["week"]), "activate": o["activate"],
+         "place": o["place"], "activate_back": o["activate_back"], "place_back": o["place_back"],
+         "taken": bool(sp.taken), "why_not": sp.why or None, "recommended": bool(sp.recommended)}
+    d["text"] = il_swap_text(d)
+    d["why"] = il_swap_why(d)
+    if not sp.taken:
+        return d
+    regular = phase_of(hz.weeks[0]) == "regular_season"
+    no_stakes = phase_of(hz.weeks[0]) == "cup"
+    t = None if no_stakes else sp.title_odds(cfg, regular)
+    d.update({"dwp": [round(x, 6) for x in sp.dwp], "wp_base": [None if x is None else round(x, 6) for x in sp.wp_base],
+              "dpts": [round(x, 3) for x in sp.dpts], "dstarts": [round(x, 3) for x in sp.dstarts],
+              "dT_horizon": round(sp.dT_horizon, 6), "dT_later": round(sp.dT_later, 6), "dT_rs": round(sp.dT_rs, 6),
+              "dT_po": round(sp.dT_po, 6), "dpts_later": round(sp.dpts_later, 3), "flat": False,
+              "title_odds": None if t is None else round(t, 6),
+              "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
+              "score": round(float(sp.score), 6), "drops_base": list(sp.drops_base)})
+    bare = numbers_text(d, horizon, opponents, show_title=False)
+    full = numbers_text(d, horizon, opponents, show_title=show_title)
+    d["texts"] = {"numbers": f"{bare}, {SWAP_NOTE}{full[len(bare):]}"}
+    return d
+
+
 def with_hold_texts(d: dict, horizon: dict, opponents: dict, *, show_title: bool) -> dict:
     """The hold's "text" and "texts" from its numbers (and vs_activate)."""
     vs = d["vs_activate"]
@@ -1553,6 +1601,10 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
         # H55: each mid-week returner the plan keeps in IL, activated now instead
         e["early"] = [early_dict(x, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
                       for x in (getattr(pl, "early", ()) if pl is not None else ())]
+        # GD1 s.4: the IL swap (an earlier returner onto the active roster, a later one into his slot)
+        sw = getattr(pl, "il_swap", None) if pl is not None else None
+        if sw is not None:
+            e["il_swap"] = il_swap_dict(sw, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
         if held:
             # the plan is the hold: no move this window; A's steps and total kept beside it
             e["activate_plan"], e["activate_total"] = e["plan"], e["plan_total"]
@@ -2153,6 +2205,22 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
         bp = ((res.get(m) or {}).get("balanced") or {}).get("packages")
         if bp is not None:
             bal[m]["packages"] = bp                     # AR4: Balanced's packages (price_all's last pass)
+    # GD1 (12-21): standing pat's roster plan on the grid's weeks, per manager -- the base every option's
+    # "plan_grid" diff is against (advice_goals.base_grid_plan), so the hub's grid applies the same
+    # returns and activation drops the win % prices. Its signature marks every entry priced on it: a
+    # goal carried from an earlier run on another base is drawn the old way (never against this base)
+    plan_grid, plan_sig = {}, {}
+    for m in sorted(inputs.managers):
+        if m in failed:
+            continue
+        try:
+            plan_grid[m] = {str(w): v for w, v in ag.base_grid_plan(inputs, m, grid).items()}
+            plan_sig[m] = plan_grid_sig(plan_grid[m])
+        except Exception as ex:                    # noqa: BLE001 -- soft: the hub then draws the old way
+            plan_grid[m] = {"error": f"{type(ex).__name__}: {ex}"}
+    for m, b in bal.items():
+        if m in plan_sig and not b.get("error"):
+            b["plan_base"] = plan_sig[m]
     prev = None
     if not nightly_run:
         try:
@@ -2174,6 +2242,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             if g in priced:
                 e = dict(res[m][g.key])
                 e["as_of"], e["refresh"] = as_of, ("move" if g.near else "nightly")
+                if m in plan_sig:
+                    e["plan_base"] = plan_sig[m]             # GD1: its options' plan_grid diffs are against it
                 e["adds_left_priced"] = int(inputs.managers[m].adds_left)
             elif prev and (prev.get("managers") or {}).get(m, {}).get(g.key) and \
                     "claim" not in prev["managers"][m][g.key]:
@@ -2222,7 +2292,16 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             "ros_public": ag.ros_public(), "postseason_public": ag.postseason_public(),
             "goals": picker, "managers": mans, "carried": bool(prev),
             "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal, "no_adds": no_adds,
-            "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget())}
+            "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget()),
+            "plan_grid": plan_grid, "plan_grid_sig": plan_sig}
+
+
+def plan_grid_sig(rosters: dict) -> str:
+    """GD1: a short signature of a manager's base plan on the grid (goals
+    "plan_grid"): an entry whose "plan_base" differs was priced on another
+    base, and its options' diffs must not be drawn against this one."""
+    import hashlib
+    return hashlib.sha256(json.dumps(rosters, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
 def _add_budget() -> int:

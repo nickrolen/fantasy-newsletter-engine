@@ -16,12 +16,15 @@
 // T2: one more, a trade offer he received ("offer": {oid, from, trade}; its live state is the Worker's): public/offers.js.
 // A trade "result" card may carry offer: <id> (his free re-price of that offer: no Send on it). V5 decision 13: a
 // moves "result" card may carry status, the engine's team status line (gm_price.status_line), drawn under its table.
+// GD1 (12-21): a moves "result" card carries grid (the engine's games grid with the move: gm_price's grid.view, the
+// hub's own cells), and a trade's card grids (both teams', his first: gm_trade.card's "grids"); public/grid.js.
 
 import { moveCardText } from "./moves.js";
 import { pctOf, signedPctOf, signed1 } from "./numfmt.js";
 import { journalCardText } from "./journal.js";
 import { statusCardText } from "./status.js";
 import { offerCardText } from "./offers.js";
+import { gridOf } from "./grid.js";
 
 export const CARD = "\u0001gm-card:v1\n";
 export const KINDS = ["propose", "declined", "result", "refused", "failed", "move", "mdone", "journal", "jdone", "status", "sdone",
@@ -205,8 +208,9 @@ export function resultCard(res, moves, pid = null, job = null) {
   }
   // V5 decision 13 (Nick 12-10): his team status line, the engine's words (gm_price.status_line), only when he set one
   const status = typeof j.status_line === "string" ? j.status_line.slice(0, 300) : "";
+  const grid = gridOf(j.grid?.view);                     // GD1: his games grid with the move (the engine's strings)
   return { kind: "result", pid, job, moves, head: "Engine price", sub, rows, flags: [...new Set(flags)].slice(0, 4),
-    summary: String(res?.summary || ""), ...(status ? { status } : {}) };
+    summary: String(res?.summary || ""), ...(status ? { status } : {}), ...(grid ? { grid } : {}) };
 }
 
 // The engine's refusal, its own words without the grammar's list of forms.
@@ -257,7 +261,21 @@ function tradeCardOf(c) {
     picks: arr(c.picks, 8).map((p) => ({ h: str(p?.h, 80), sub: str(p?.sub, 120),
       bars: arr(p?.bars, 6).map((b) => ({ k: str(b?.k, 20), p: str(b?.p, 10), w: str(b?.w, 10), h: str(b?.h, 400) })) })),
     foot: arr(c.foot, 6).map((x) => str(x)),
+    // GD1: both teams' games grids with the trade, his first (gm_trade.card's "grids")
+    grids: fitGrids(arr(c.grids, 2).map((g) => ({ m: str(g?.m, 40), head: str(g?.head, 80), grid: gridOf(g) }))
+      .filter((g) => g.grid)),
   };
+}
+
+// GD1: a card is stored in the chat whole (encrypted, LIMITS.ctChars on the Worker): two teams' grids over a 14-day
+// week can run ~30 KB. Past GRID_CHARS the other team's day details go first (his own grid keeps every tap), then his.
+export const GRID_CHARS = 30000;
+export function fitGrids(gs) {
+  const size = () => JSON.stringify(gs).length;
+  for (let i = gs.length - 1; i >= 0 && size() > GRID_CHARS; i--) {
+    for (const w of gs[i].grid.weeks) for (const c of w.cells) c.dd = null;
+  }
+  return gs;
 }
 
 // The trade's result card, from gm_trade.public's JSON: the engine's own card strings (nothing formatted here),

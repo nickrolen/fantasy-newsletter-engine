@@ -158,7 +158,8 @@ export function readMessage(moves, res) {
   if (isTrade(moves) && res?.verdict === "answered") {                 // G2
     return `${head}\nTrade: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
       + "He can see the result card above. Give your read in 2-4 short sentences: what the trade does for each team "
-      + "from the Monday it takes effect (title odds, expected money, the next two weeks), whether each change clears "
+      + "from the Monday it takes effect (title odds, expected money, the next three weeks and each team's games grid), "
+      + "whether each change clears "
       + "the noise, and, for any pick, where it's likely to land and what that slot has brought back. The card marks "
       + "a change within the noise (\"~\", and the footer's \"Within the noise\") and only then: a change it doesn't "
       + "mark cleared the noise, on either side. Name any drop or add the engine chose (the card's lines), and an "
@@ -168,7 +169,8 @@ export function readMessage(moves, res) {
   }
   if (res?.verdict === "answered") {
     return `${head}\nRequest: ${moves}\nPriced${res.run ? ` on ${res.run}` : ""}.\n\n${String(res.summary || "").slice(0, 12000)}\n\n`
-      + "He can see the result card above. Give your read in 2-4 short sentences: what it does week by week, "
+      + "He can see the result card above, with his games grid. Give your read in 2-4 short sentences: what it does "
+      + "week by week, "
       + "whether it clears the noise, the title odds, and anything to watch (another team wanting the player, "
       + "the dropped player's keep chance). Use only these numbers and the snapshot's; don't repeat the whole card.";
   }
@@ -191,7 +193,8 @@ export const PROPOSE_DEF = {
       + "(Y into an open IL slot); \"+X -Y IL+Z\"; \"+X to IL\" (an injured free agent straight into an open IL slot); "
       + "\"hold X\" first (keep a returner in IL at this window); \"hold X week N\" first with a claim joining week N "
       + "(keep a returner still out that Monday in IL at that later window, the claim priced on that); "
-      + "\"; weeks 8-10\" for the weeks to report." },
+      + "\"; weeks 8-10\" ONLY when he names the weeks he wants reported: leave it out otherwise (the engine reports "
+      + "the next 3 weeks, Advice's grid, by default; never copy league.move.weeks into it)." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },
   required: ["moves", "why"] },
 };
@@ -199,7 +202,8 @@ export const PROPOSE_DEF = {
 export const PROPOSE_TRADE_DEF = {
   name: PROPOSE_TRADE,
   description: "Offer to have the engine price a trade involving his team, for BOTH teams: title odds, expected money "
-    + "(both pots) and win % for the two weeks from the Monday it takes effect, each traded player's keep chance, and "
+    + "(both pots), win % and both teams' games grids for the three weeks from the Monday it takes effect, each traded "
+    + "player's keep chance, and "
     + "each traded pick's draft-slot odds with what that slot has brought back. It draws a confirm card on his screen; "
     + "HIS tap on Price it starts it (a few minutes; it uses 1 of his daily pricings), and the numbers land in this chat "
     + "later. Use it only when the answer needs a trade's numbers. At most one proposal an answer.",

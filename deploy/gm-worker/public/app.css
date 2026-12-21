@@ -215,3 +215,30 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .bslip .pbtns,.bcard .pbtns,.bslipbar .pbtns{margin-top:10px}
 .bwarn{border-color:#FDE68A;background:#FFFBEB}
 .bchip{margin-left:8px;font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;background:#DCFCE7;color:#166534}
+/* GD1: the pricing cards' games grid (public/grid.js): the hub's grid (hub_v2/page_grid.py) on the GM page's tokens */
+.gd{display:flex;flex-direction:column;gap:4px;margin-top:10px;border-top:1px solid var(--sunken);padding-top:8px}
+.gd-h{font-size:13px;font-weight:800}
+.gd-wk{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:6px;font-size:12px;font-weight:700;color:var(--ink2)}
+.gd-wk span{font-weight:600;color:var(--ink3);text-align:right}
+.gd-wk .gd-up{color:var(--up)}.gd-wk .gd-down{color:var(--down)}
+.gd-g{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.gd-dh{font-size:11px;color:var(--ink3);text-align:center;font-weight:700}
+button.gd-c{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;cursor:pointer;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:2px 0 4px;text-align:center}
+.gd-c i{font-style:normal;font-size:11px;color:var(--ink3);line-height:1.1}
+.gd-c b{font-size:17px;font-weight:800;line-height:1.15;color:var(--ink);white-space:nowrap}
+.gd-c em{font-style:normal;font-size:11px;font-weight:700;color:var(--ink3);line-height:1.15;overflow-wrap:anywhere;padding:0 2px}
+.gd-c.gd-light{background:var(--qt)}
+.gd-c.gd-over{background:var(--sunken)}
+.gd-c.gd-off{background:transparent;border-style:dashed}
+.gd-c.gd-hole{border-color:var(--ink2);box-shadow:inset 0 0 0 1px var(--ink2)}
+.gd-c.gd-hole em{color:var(--ink2)}
+.gd-c.gd-mup{border-color:var(--up);box-shadow:inset 0 0 0 1px var(--up)}
+.gd-c.gd-mdn{border-color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.gd-c.gd-mbn{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+.gd-c.gd-today i{color:var(--ink);font-weight:800}
+.gd-c[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:-2px}
+.gd-c:focus-visible{outline:3px solid #93C5FD;outline-offset:2px}
+.gd-dd{background:var(--subtle);border-radius:6px;padding:10px;font-size:13px;margin-top:6px}
+.gd-dd h4{margin:0 0 4px;font-size:13px}
+.gd-dd p{margin:2px 0!important;color:var(--ink2)}
+.gd-note{font-size:12px;color:var(--ink2);margin:4px 0 0!important}

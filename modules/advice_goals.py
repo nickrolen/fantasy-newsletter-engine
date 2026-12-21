@@ -497,6 +497,7 @@ class GoalPriced:
     first: Optional[float] = None   # AR2: Rest of season's first-pass target, when re-priced at more sims
     # AB1: a postseason goal's target per draw against standing pat (its paired SE)
     draws: Optional[np.ndarray] = field(default=None, compare=False, repr=False)
+    plan_grid: dict = field(default_factory=dict)   # GD1: the move's plan on the grid's weeks (grid_plan_diff)
 
 
 def week_changes(gp: GoalPriced) -> dict:
@@ -762,9 +763,7 @@ def grid_all(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequenc
     never say "same starts" when the engine's starts differ."""
     if not weeks:
         return {}, {}, {}
-    w1, w2 = inputs.horizon
-    step = av.activation_step(inputs, manager)
-    P = av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
+    P = move_plan(inputs, manager, p)
     mine = plan_weeks(inputs, manager, P, weeks, settings, opponents, ties)
     base = plan_weeks(inputs, manager, av._plan(inputs), weeks, settings, opponents, ties)
     out, pts, starts = {}, {}, {}
@@ -774,6 +773,35 @@ def grid_all(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequenc
         pts[int(w)] = float(x.pts - y.pts)
         starts[int(w)] = _dstarts(x, y)
     return out, pts, starts
+
+
+def move_plan(inputs: av.MondayInputs, manager: str, p: av.Priced) -> dict:
+    """The roster plan a priced move's grid weeks are priced on (grid_all's):
+    known_for with its follow-up drop and the activation step, on `inputs`."""
+    w1, w2 = inputs.horizon
+    step = av.activation_step(inputs, manager)
+    return av._plan(inputs, av.known_for(p.move, w1, p.followup_drop, w2, step=step))
+
+
+def base_grid_plan(inputs: av.MondayInputs, manager: str, weeks: Sequence[int]) -> dict:
+    """GD1: standing pat's roster on the grid's weeks -- the plan the win %
+    compares every move with (advice_v2._plan, without the manager's own plan
+    steps: the same base on every stage) -- as advice_v2.grid_rosters'
+    {week: [active, il]}. advice_latest.json carries it per manager
+    (goals "plan_grid"); each option carries its own plan as a diff to it."""
+    return av.grid_rosters(av._plan(inputs, prior=False), manager, weeks)
+
+
+def grid_plan_diff(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[int]) -> dict:
+    """GD1 (Nick 12-21: the grid and the win % "must come from the same plan"):
+    plan P's roster on the grid's weeks against base_grid_plan's, as
+    advice_v2.roster_diff's {str(week): {"a+", "a-", "i+", "i-"}}: what the
+    hub's grid applies for this move, every return and activation drop at
+    every window included (the 12-21 case: a returner kept in his IL slot on
+    the grid through a week the win % had him back)."""
+    if not weeks:
+        return {}
+    return av.roster_diff(base_grid_plan(inputs, manager, weeks), av.grid_rosters(P, manager, weeks))
 
 
 def _dstarts(x: "WeekDraws", y: "WeekDraws") -> Optional[float]:
@@ -787,7 +815,8 @@ def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Seque
     if not grid:
         return gp
     g, gpts, gst = grid_all(inputs, manager, gp.priced, grid, settings, opponents, ties)
-    return _replace(gp, grid=g, grid_pts=gpts, grid_starts=gst)
+    pg = grid_plan_diff(inputs, manager, move_plan(inputs, manager, gp.priced), grid)
+    return _replace(gp, grid=g, grid_pts=gpts, grid_starts=gst, plan_grid=pg)
 
 
 def noise(gp: GoalPriced) -> bool:
@@ -1140,6 +1169,7 @@ def balanced_entry(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid
     def one(p, inp, rank=None):
         d = move_dict(p)
         g, gpts, gst = grid_all(inp, manager, p, grid, settings, opponents, ties)
+        d["plan_grid"] = grid_plan_diff(inp, manager, move_plan(inp, manager, p), grid)     # GD1
         d.update({"noise": bool(p.flat()),
                   "dwp_grid": {str(w): _r(v) for w, v in sorted(g.items())},
                   "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gpts.items())},
@@ -1271,6 +1301,7 @@ class Package:
     priced: Optional[av.Priced] = field(default=None, compare=False, repr=False)  # Balanced: measured as one
     stash: tuple = ()               # per move (back_week, standin_week): advice_v2.stash_weeks on the package's plan
     grid_starts: dict = field(default_factory=dict)  # MN1: {grid week: the expected starts change}
+    plan_grid: dict = field(default_factory=dict)    # GD1: the package's plan on the grid's weeks (grid_plan_diff)
 
     @property
     def ids(self) -> tuple:
@@ -1408,8 +1439,9 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
         key = (target if abs(target) >= av.FLAT_WIN else 0.0, pts)
     else:
         raise GoalError(f"the {goal.key} goal has no packages (single moves only)")
-    g, gpts, gst = {}, {}, {}
+    g, gpts, gst, pg = {}, {}, {}, {}
     if grid:
+        pg = grid_plan_diff(inputs, manager, P, grid)                  # GD1: the package's plan on the grid
         mine = plan_weeks(inputs, manager, P, grid, settings, opponents, ties)
         bw = base_weeks(grid)
         for w in grid:
@@ -1418,7 +1450,7 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
             gpts[int(w)] = float(x.pts - y.pts)
             gst[int(w)] = _dstarts(x, y)
     return Package(tuple(moves), tuple(followups), float(target), float(pts), key, float(screen), wk, base,
-                   g, gpts, pp, stash, grid_starts=gst)
+                   g, gpts, pp, stash, grid_starts=gst, plan_grid=pg)
 
 
 def _out_key(mo: av.Move) -> tuple:
@@ -1618,6 +1650,8 @@ def package_dict(pk: Package, rank: int, *, near: bool, weak: Optional[float], b
                            if w in pk.base},
          "screen": _r(pk.screen, 3),
          "weak": None if weak is None else {"gain": _r(weak), "bar": _r(bar)}}
+    if pk.grid:
+        d["plan_grid"] = pk.plan_grid          # GD1
     if pk.priced is not None:
         d["score"] = _r(pk.target)
         d["title_odds"] = None if title_odds is None else _r(title_odds(pk.priced))
@@ -1678,6 +1712,8 @@ def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None, near: boo
               "dstarts_grid": {str(w): _r(v, 3) for w, v in sorted(gp.grid_starts.items())},
               "dstarts_weeks": {str(w): _r(_dstarts(x, gp.base[w]), 3) for w, x in sorted(gp.weeks.items())
                                 if w in gp.base}})
+    if gp.grid:
+        d["plan_grid"] = gp.plan_grid          # GD1: the move's plan on the grid (base_grid_plan + this)
     if rank is not None:
         d["rank"] = rank
     return d

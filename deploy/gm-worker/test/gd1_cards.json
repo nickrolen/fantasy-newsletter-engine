@@ -1,0 +1,2399 @@
+{
+"move": {
+"verdict": "answered",
+"result": {
+"manager": "Marcus",
+"request": "Marcus: +Arjay Barrow -Fran Wagoner IL+Jay Jonsen",
+"horizon": {
+"kind": "monday",
+"weeks": [
+1,
+2
+],
+"first_week": 1,
+"budget_week": 1,
+"claim_week": null,
+"claim_joins": null
+},
+"report_weeks": [
+1,
+2,
+3
+],
+"steps": [
+{
+"step": 1,
+"kind": "monday",
+"text": "+Arjay Barrow -Fran Wagoner IL+Jay Jonsen",
+"move": {
+"kind": "il_swap",
+"add": "Arjay Barrow",
+"drop": "Fran Wagoner",
+"to_il": "Jay Jonsen",
+"describe": "add Arjay Barrow, drop Fran Wagoner, Jay Jonsen to IL"
+},
+"activation": null,
+"followup_drop": null,
+"followup_standin": false,
+"budget_week": 1,
+"joins_week": 1,
+"joins": "2026-11-02",
+"adds_left_before": 2,
+"adds_left_after": 1,
+"horizon": {
+"weeks": [
+1,
+2
+],
+"dwp": [
+0.011,
+-0.183
+],
+"wp_base": [
+0.523,
+0.794
+],
+"dpts": [
+9.619,
+-105.994
+],
+"dstarts": [
+0.0,
+-3.0
+],
+"flat": false,
+"dpts_later": -66.0
+},
+"weeks": [
+{
+"week": 1,
+"opponent": "Tyler",
+"days": 7,
+"wp_before": 0.523,
+"wp_after": 0.534,
+"dwp": 0.011,
+"pts_before": 1818.76,
+"pts_after": 1828.38,
+"dpts": 9.62,
+"dstarts": 0.0,
+"changes": true
+},
+{
+"week": 2,
+"opponent": "Dana",
+"days": 7,
+"wp_before": 0.794,
+"wp_after": 0.611,
+"dwp": -0.183,
+"pts_before": 1955.95,
+"pts_after": 1849.96,
+"dpts": -105.99,
+"dstarts": -3.0,
+"changes": true
+},
+{
+"week": 3,
+"opponent": "Dana",
+"days": 7,
+"wp_before": 0.81,
+"wp_after": 0.723,
+"dwp": -0.087,
+"pts_before": 1992.4,
+"pts_after": 1925.88,
+"dpts": -66.51,
+"dstarts": -1.0,
+"changes": true
+}
+],
+"noise": {
+"gain": -0.259,
+"se": 0.016002,
+"bar": null,
+"within": null
+},
+"odds": {
+"title": -0.045548,
+"playoff": 0.0
+},
+"drop_keep": 0.6,
+"also_wanted_by": [],
+"back_week": 3,
+"standin_week": null,
+"notes": [],
+"seconds": 0.07
+}
+],
+"total": {
+"weeks": [
+{
+"week": 1,
+"opponent": "Tyler",
+"days": 7,
+"wp_before": 0.523,
+"wp_after": 0.534,
+"dwp": 0.011,
+"pts_before": 1818.76,
+"pts_after": 1828.38,
+"dpts": 9.62,
+"dstarts": 0.0,
+"changes": true
+},
+{
+"week": 2,
+"opponent": "Dana",
+"days": 7,
+"wp_before": 0.794,
+"wp_after": 0.611,
+"dwp": -0.183,
+"pts_before": 1955.95,
+"pts_after": 1849.96,
+"dpts": -105.99,
+"dstarts": -3.0,
+"changes": true
+},
+{
+"week": 3,
+"opponent": "Dana",
+"days": 7,
+"wp_before": 0.81,
+"wp_after": 0.723,
+"dwp": -0.087,
+"pts_before": 1992.4,
+"pts_after": 1925.88,
+"dpts": -66.51,
+"dstarts": -1.0,
+"changes": true
+}
+],
+"noise": {
+"gain": -0.259,
+"se": 0.016002,
+"bar": null,
+"within": null
+},
+"odds": {
+"title": -0.045548,
+"playoff": 0.0
+},
+"horizon_dwp": [
+0.011,
+-0.183
+],
+"dpts_later": -66.0,
+"steps_sum_dwp": {
+"1": 0.011,
+"2": -0.183,
+"3": -0.087
+}
+},
+"notes": [],
+"pricing_seconds": 0.07,
+"settings": {
+"seed": 20261105,
+"price_sims": 1000,
+"screen_sims": 48,
+"long_sims": 200
+},
+"flat_win": 0.005,
+"grid": {
+"view": {
+"weeks": [
+{
+"w": 1,
+"label": "Wk 1 · Nov 2–8",
+"lead": 0,
+"total": "21 starts",
+"change": "+1 starts",
+"dir": "up",
+"cells": [
+{
+"iso": "2026-11-02",
+"dow": "M",
+"d": "2",
+"today": true,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Mon Nov 2: 3 start, light day",
+"dd": {
+"head": "Mon Nov 2 · 49 NBA games",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+}
+},
+{
+"iso": "2026-11-03",
+"dow": "T",
+"d": "3",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+1",
+"lo": 10,
+"aria": "Tue Nov 3: 10 start, 1 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Tue Nov 3 · 57 NBA games · with the move",
+"lines": [
+[
+"Play",
+"11",
+"Arjay Barrow, Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Sit (over the 10)",
+"1",
+"Arjay Barrow"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-04",
+"dow": "W",
+"d": "4",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Wed Nov 4: 3 start, light day",
+"dd": {
+"head": "Wed Nov 4 · 49 NBA games",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+}
+},
+{
+"iso": "2026-11-05",
+"dow": "T",
+"d": "5",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "0",
+"em": "",
+"lo": 0,
+"aria": "Thu Nov 5: 0 start, light day",
+"dd": {
+"head": "Thu Nov 5 · 45 NBA games",
+"lines": [
+[
+"Play",
+"0",
+"—"
+],
+[
+"Start",
+"0",
+"—"
+]
+]
+}
+},
+{
+"iso": "2026-11-06",
+"dow": "F",
+"d": "6",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "0",
+"em": "",
+"lo": 0,
+"aria": "Fri Nov 6: 0 start, light day",
+"dd": {
+"head": "Fri Nov 6 · 50 NBA games",
+"lines": [
+[
+"Play",
+"0",
+"—"
+],
+[
+"Start",
+"0",
+"—"
+]
+]
+}
+},
+{
+"iso": "2026-11-07",
+"dow": "S",
+"d": "7",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 7: 3 start, light day",
+"dd": {
+"head": "Sat Nov 7 · 48 NBA games",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+}
+},
+{
+"iso": "2026-11-08",
+"dow": "S",
+"d": "8",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "2",
+"em": "",
+"lo": 2,
+"aria": "Sun Nov 8: 2 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 8 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"2",
+"Arjay Barrow, Spare"
+],
+[
+"Start",
+"2",
+"Arjay Barrow, Spare"
+]
+]
+},
+"mv": "up"
+}
+]
+},
+{
+"w": 2,
+"label": "Wk 2 · Nov 9–15",
+"lead": 0,
+"total": "21 starts",
+"change": "−1 starts",
+"dir": "down",
+"cells": [
+{
+"iso": "2026-11-09",
+"dow": "M",
+"d": "9",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Mon Nov 9: 3 start, light day (start lost)",
+"dd": {
+"head": "Mon Nov 9 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-10",
+"dow": "T",
+"d": "10",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Tue Nov 10: 1 start, light day (start gained)",
+"dd": {
+"head": "Tue Nov 10 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Arjay Barrow"
+],
+[
+"Start",
+"1",
+"Arjay Barrow"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-11",
+"dow": "W",
+"d": "11",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Wed Nov 11: 3 start, light day (start lost)",
+"dd": {
+"head": "Wed Nov 11 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-12",
+"dow": "T",
+"d": "12",
+"today": false,
+"off": false,
+"kind": "normal",
+"hole": false,
+"n": "10",
+"em": "",
+"lo": 10,
+"aria": "Thu Nov 12: 10 start",
+"dd": {
+"head": "Thu Nov 12 · 55 NBA games",
+"lines": [
+[
+"Play",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-13",
+"dow": "F",
+"d": "13",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "0",
+"em": "",
+"lo": 0,
+"aria": "Fri Nov 13: 0 start, light day (start lost)",
+"dd": {
+"head": "Fri Nov 13 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"0",
+"—"
+],
+[
+"Start",
+"0",
+"—"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-14",
+"dow": "S",
+"d": "14",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 14: 3 start, light day",
+"dd": {
+"head": "Sat Nov 14 · 48 NBA games",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+}
+},
+{
+"iso": "2026-11-15",
+"dow": "S",
+"d": "15",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Sun Nov 15: 1 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 15 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Arjay Barrow"
+],
+[
+"Start",
+"1",
+"Arjay Barrow"
+]
+]
+},
+"mv": "up"
+}
+]
+},
+{
+"w": 3,
+"label": "Wk 3 · Nov 16–22",
+"lead": 0,
+"total": "23 starts",
+"change": "−1 starts",
+"dir": "down",
+"cells": [
+{
+"iso": "2026-11-16",
+"dow": "M",
+"d": "16",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Mon Nov 16: 3 start, light day (start lost)",
+"dd": {
+"head": "Mon Nov 16 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-17",
+"dow": "T",
+"d": "17",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "2",
+"em": "",
+"lo": 2,
+"aria": "Tue Nov 17: 2 start, light day (start gained)",
+"dd": {
+"head": "Tue Nov 17 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"2",
+"Arjay Barrow, Jay Jonsen"
+],
+[
+"Start",
+"2",
+"Jay Jonsen, Arjay Barrow"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-18",
+"dow": "W",
+"d": "18",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Wed Nov 18: 3 start, light day (start lost)",
+"dd": {
+"head": "Wed Nov 18 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-19",
+"dow": "T",
+"d": "19",
+"today": false,
+"off": false,
+"kind": "normal",
+"hole": false,
+"n": "10",
+"em": "",
+"lo": 10,
+"aria": "Thu Nov 19: 10 start",
+"dd": {
+"head": "Thu Nov 19 · 55 NBA games",
+"lines": [
+[
+"Play",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-20",
+"dow": "F",
+"d": "20",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Fri Nov 20: 1 start, light day (start lost)",
+"dd": {
+"head": "Fri Nov 20 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Jay Jonsen"
+],
+[
+"Start",
+"1",
+"Jay Jonsen"
+]
+]
+},
+"mv": "dn"
+},
+{
+"iso": "2026-11-21",
+"dow": "S",
+"d": "21",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 21: 3 start, light day",
+"dd": {
+"head": "Sat Nov 21 · 48 NBA games",
+"lines": [
+[
+"Play",
+"3",
+"Bench 0, Bench 1, Bench 2"
+],
+[
+"Start",
+"3",
+"Bench 0, Bench 1, Bench 2"
+]
+]
+}
+},
+{
+"iso": "2026-11-22",
+"dow": "S",
+"d": "22",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Sun Nov 22: 1 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 22 · 46 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Arjay Barrow"
+],
+[
+"Start",
+"1",
+"Arjay Barrow"
+]
+]
+},
+"mv": "up"
+}
+]
+}
+],
+"notes": []
+}
+},
+"as_of": "2026-11-02T08:30:00-08:00",
+"sources": {}
+},
+"summary": "**Price:** `Marcus: +Arjay Barrow -Fran Wagoner IL+Jay Jonsen`\nMonday move (this week's window); adds count in week 1. Priced 2026-11-02 08:30 Pacific on the tags and stakes of run ?.\n\nStep 1: add Arjay Barrow, drop Fran Wagoner, Jay Jonsen to IL; week 1 adds left 2 → 1\n  Wk 1: vs Tyler 52.3% → 53.4% (+1.1%); points +9.6; starts +0.0\n  Wk 2: vs Dana 79.4% → 61.1% (−18.3%); points −106.0; starts −3.0\n  Wk 3: vs Dana 81.0% → 72.3% (−8.7%); points −66.5; starts −1.0\n  Title odds (League Champion) −4.6%; Playoff Champion +0.0% (from the bracket weeks' points only)\n  Fran Wagoner's keep chance: 60.0%\n\nStarts and bench by day (Team › Schedule's count, before → after; bench: players with a game left on the bench):\n  Wk 1: 20 → 21 (+1); light days 6 → 6; overflow days 0 → 1; empty seat-days C×12, F×6, G×6, PF×6, PG×2, SF×3, SG×3, Util×12 → C×12, F×6, G×6, PF×6, PG×2, SF×3, SG×2, Util×12\n    Tue 11-03: 10 starts; bench 0 → 1\n    Sun 11-08: +1 start (1 → 2)\n  Wk 2: 22 → 21 (−1); light days 6 → 6; overflow days 0 → 0; empty seat-days C×12, F×6, G×6, PF×4, PG×2, SF×3, SG×3, Util×12 → C×12, F×6, G×6, PF×6, PG×1, SF×3, SG×3, Util×12\n    Mon 11-09: −1 start (4 → 3)\n    Tue 11-10: +1 start (0 → 1)\n    Wed 11-11: −1 start (4 → 3)\n    Fri 11-13: −1 start (1 → 0)\n    Sun 11-15: +1 start (0 → 1)\n  Wk 3: 24 → 23 (−1); light days 6 → 6; overflow days 0 → 0; empty seat-days C×12, F×6, G×6, PF×4, PG×1, SF×3, SG×2, Util×12 → C×12, F×6, G×6, PF×6, SF×3, SG×2, Util×12\n    Mon 11-16: −1 start (4 → 3)\n  ",
+"priced_at": "2026-11-02T16:31:00Z",
+"run": "the 8:30 AM run"
+},
+"trade": {
+"verdict": "answered",
+"result": {
+"card": {
+"head": "Trade priced",
+"from": "from Mon 11-02",
+"sides": [
+"Marcus gets Tyler 0",
+"Tyler gets Bench 0"
+],
+"drops": [],
+"cols": [
+"Marcus",
+"Tyler"
+],
+"rows": [
+{
+"k": "title",
+"label": "Title odds",
+"cells": [
+{
+"v": "40.0% → 42.0%",
+"d": "+2.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.4,
+0.42,
+0.02
+]
+},
+{
+"v": "40.0% → 42.0%",
+"d": "+2.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.4,
+0.42,
+0.02
+]
+}
+]
+},
+{
+"k": "money",
+"label": "Expected money, both pots",
+"cells": [
+{
+"v": "+$10 → +$12",
+"d": "+$2",
+"dir": "up",
+"noise": ""
+},
+{
+"v": "+$10 → +$12",
+"d": "+$2",
+"dir": "up",
+"noise": ""
+}
+]
+},
+{
+"k": "wk1",
+"label": "Win % wk 1",
+"cells": [
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+},
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+}
+]
+},
+{
+"k": "wk2",
+"label": "Win % wk 2",
+"cells": [
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+},
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+}
+]
+},
+{
+"k": "wk3",
+"label": "Win % wk 3",
+"cells": [
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+},
+{
+"v": "50.0% → 53.0%",
+"d": "+3.0%",
+"dir": "up",
+"noise": "",
+"raw": [
+0.5,
+0.53,
+0.03
+]
+}
+]
+}
+],
+"picks": [],
+"foot": [
+"Priced · 300 sims"
+],
+"grids": [
+{
+"m": "Marcus",
+"head": "Marcus’s games grid · with the trade",
+"weeks": [
+{
+"w": 1,
+"label": "Wk 1 · Nov 2–8",
+"lead": 0,
+"total": "23 starts",
+"change": "+3 starts",
+"dir": "up",
+"cells": [
+{
+"iso": "2026-11-02",
+"dow": "M",
+"d": "2",
+"today": true,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Mon Nov 2: 3 start, light day",
+"dd": {
+"head": "Mon Nov 2 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+],
+[
+"Start",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-03",
+"dow": "T",
+"d": "3",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+1",
+"lo": 10,
+"aria": "Tue Nov 3: 10 start, 1 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Tue Nov 3 · 57 NBA games · with the move",
+"lines": [
+[
+"Play",
+"11",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9, Tyler 0"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Sit (over the 10)",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-04",
+"dow": "W",
+"d": "4",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Wed Nov 4: 3 start, light day",
+"dd": {
+"head": "Wed Nov 4 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+],
+[
+"Start",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-05",
+"dow": "T",
+"d": "5",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Thu Nov 5: 1 start, light day (start gained)",
+"dd": {
+"head": "Thu Nov 5 · 45 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Tyler 0"
+],
+[
+"Start",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-06",
+"dow": "F",
+"d": "6",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Fri Nov 6: 1 start, light day (start gained)",
+"dd": {
+"head": "Fri Nov 6 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Tyler 0"
+],
+[
+"Start",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-07",
+"dow": "S",
+"d": "7",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 7: 3 start, light day",
+"dd": {
+"head": "Sat Nov 7 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+],
+[
+"Start",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-08",
+"dow": "S",
+"d": "8",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "2",
+"em": "",
+"lo": 2,
+"aria": "Sun Nov 8: 2 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 8 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"2",
+"Tyler 0, Spare"
+],
+[
+"Start",
+"2",
+"Tyler 0, Spare"
+]
+]
+},
+"mv": "up"
+}
+]
+},
+{
+"w": 2,
+"label": "Wk 2 · Nov 9–15",
+"lead": 0,
+"total": "25 starts",
+"change": "+3 starts",
+"dir": "up",
+"cells": [
+{
+"iso": "2026-11-09",
+"dow": "M",
+"d": "9",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "4",
+"em": "",
+"lo": 4,
+"aria": "Mon Nov 9: 4 start, light day",
+"dd": {
+"head": "Mon Nov 9 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"4",
+"Bench 1, Bench 2, Fran Wagoner, Tyler 0"
+],
+[
+"Start",
+"4",
+"Fran Wagoner, Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-10",
+"dow": "T",
+"d": "10",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Tue Nov 10: 1 start, light day (start gained)",
+"dd": {
+"head": "Tue Nov 10 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Tyler 0"
+],
+[
+"Start",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-11",
+"dow": "W",
+"d": "11",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "4",
+"em": "",
+"lo": 4,
+"aria": "Wed Nov 11: 4 start, light day",
+"dd": {
+"head": "Wed Nov 11 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"4",
+"Bench 1, Bench 2, Fran Wagoner, Tyler 0"
+],
+[
+"Start",
+"4",
+"Fran Wagoner, Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-12",
+"dow": "T",
+"d": "12",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+1",
+"lo": 10,
+"aria": "Thu Nov 12: 10 start, 1 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Thu Nov 12 · 55 NBA games · with the move",
+"lines": [
+[
+"Play",
+"11",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9, Tyler 0"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Sit (over the 10)",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-13",
+"dow": "F",
+"d": "13",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "2",
+"em": "",
+"lo": 2,
+"aria": "Fri Nov 13: 2 start, light day (start gained)",
+"dd": {
+"head": "Fri Nov 13 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"2",
+"Fran Wagoner, Tyler 0"
+],
+[
+"Start",
+"2",
+"Fran Wagoner, Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-14",
+"dow": "S",
+"d": "14",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 14: 3 start, light day",
+"dd": {
+"head": "Sat Nov 14 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+],
+[
+"Start",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-15",
+"dow": "S",
+"d": "15",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Sun Nov 15: 1 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 15 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Tyler 0"
+],
+[
+"Start",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "up"
+}
+]
+},
+{
+"w": 3,
+"label": "Wk 3 · Nov 16–22",
+"lead": 0,
+"total": "27 starts",
+"change": "+3 starts",
+"dir": "up",
+"cells": [
+{
+"iso": "2026-11-16",
+"dow": "M",
+"d": "16",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "4",
+"em": "",
+"lo": 4,
+"aria": "Mon Nov 16: 4 start, light day",
+"dd": {
+"head": "Mon Nov 16 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"4",
+"Bench 1, Bench 2, Fran Wagoner, Tyler 0"
+],
+[
+"Start",
+"4",
+"Fran Wagoner, Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-17",
+"dow": "T",
+"d": "17",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "2",
+"em": "",
+"lo": 2,
+"aria": "Tue Nov 17: 2 start, light day (start gained)",
+"dd": {
+"head": "Tue Nov 17 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"2",
+"Tyler 0, Jay Jonsen"
+],
+[
+"Start",
+"2",
+"Jay Jonsen, Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-18",
+"dow": "W",
+"d": "18",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "4",
+"em": "",
+"lo": 4,
+"aria": "Wed Nov 18: 4 start, light day",
+"dd": {
+"head": "Wed Nov 18 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"4",
+"Bench 1, Bench 2, Fran Wagoner, Tyler 0"
+],
+[
+"Start",
+"4",
+"Fran Wagoner, Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-19",
+"dow": "T",
+"d": "19",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+1",
+"lo": 10,
+"aria": "Thu Nov 19: 10 start, 1 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Thu Nov 19 · 55 NBA games · with the move",
+"lines": [
+[
+"Play",
+"11",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9, Tyler 0"
+],
+[
+"Start",
+"10",
+"Core 0, Core 1, Core 2, Core 3, Core 4, Core 5, Core 6, Core 7, Core 8, Core 9"
+],
+[
+"Sit (over the 10)",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-20",
+"dow": "F",
+"d": "20",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Fri Nov 20: 3 start, light day (start gained)",
+"dd": {
+"head": "Fri Nov 20 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Fran Wagoner, Tyler 0, Jay Jonsen"
+],
+[
+"Start",
+"3",
+"Fran Wagoner, Jay Jonsen, Tyler 0"
+]
+]
+},
+"mv": "up"
+},
+{
+"iso": "2026-11-21",
+"dow": "S",
+"d": "21",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "3",
+"em": "",
+"lo": 3,
+"aria": "Sat Nov 21: 3 start, light day",
+"dd": {
+"head": "Sat Nov 21 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+],
+[
+"Start",
+"3",
+"Bench 1, Bench 2, Tyler 0"
+]
+]
+}
+},
+{
+"iso": "2026-11-22",
+"dow": "S",
+"d": "22",
+"today": false,
+"off": false,
+"kind": "light",
+"hole": false,
+"n": "1",
+"em": "",
+"lo": 1,
+"aria": "Sun Nov 22: 1 start, light day (start gained)",
+"dd": {
+"head": "Sun Nov 22 · 46 NBA games · with the move",
+"lines": [
+[
+"Play",
+"1",
+"Tyler 0"
+],
+[
+"Start",
+"1",
+"Tyler 0"
+]
+]
+},
+"mv": "up"
+}
+]
+}
+],
+"notes": []
+},
+{
+"m": "Tyler",
+"head": "Tyler’s games grid · with the trade",
+"weeks": [
+{
+"w": 1,
+"label": "Wk 1 · Nov 2–8",
+"lead": 0,
+"total": "70 starts",
+"change": "+0 starts",
+"dir": "",
+"cells": [
+{
+"iso": "2026-11-02",
+"dow": "M",
+"d": "2",
+"today": true,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Mon Nov 2: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Mon Nov 2 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-03",
+"dow": "T",
+"d": "3",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Tue Nov 3: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Tue Nov 3 · 57 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-04",
+"dow": "W",
+"d": "4",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Wed Nov 4: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Wed Nov 4 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-05",
+"dow": "T",
+"d": "5",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Thu Nov 5: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Thu Nov 5 · 45 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-06",
+"dow": "F",
+"d": "6",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Fri Nov 6: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Fri Nov 6 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-07",
+"dow": "S",
+"d": "7",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Sat Nov 7: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Sat Nov 7 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-08",
+"dow": "S",
+"d": "8",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Sun Nov 8: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Sun Nov 8 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+}
+]
+},
+{
+"w": 2,
+"label": "Wk 2 · Nov 9–15",
+"lead": 0,
+"total": "70 starts",
+"change": "+0 starts",
+"dir": "",
+"cells": [
+{
+"iso": "2026-11-09",
+"dow": "M",
+"d": "9",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Mon Nov 9: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Mon Nov 9 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-10",
+"dow": "T",
+"d": "10",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Tue Nov 10: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Tue Nov 10 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-11",
+"dow": "W",
+"d": "11",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Wed Nov 11: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Wed Nov 11 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-12",
+"dow": "T",
+"d": "12",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Thu Nov 12: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Thu Nov 12 · 55 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-13",
+"dow": "F",
+"d": "13",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Fri Nov 13: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Fri Nov 13 · 50 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-14",
+"dow": "S",
+"d": "14",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Sat Nov 14: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Sat Nov 14 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-15",
+"dow": "S",
+"d": "15",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Sun Nov 15: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Sun Nov 15 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+}
+]
+},
+{
+"w": 3,
+"label": "Wk 3 · Nov 16–22",
+"lead": 0,
+"total": "70 starts",
+"change": "+0 starts",
+"dir": "",
+"cells": [
+{
+"iso": "2026-11-16",
+"dow": "M",
+"d": "16",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Mon Nov 16: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Mon Nov 16 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-17",
+"dow": "T",
+"d": "17",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Tue Nov 17: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Tue Nov 17 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-18",
+"dow": "W",
+"d": "18",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Wed Nov 18: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Wed Nov 18 · 49 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-19",
+"dow": "T",
+"d": "19",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Thu Nov 19: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Thu Nov 19 · 55 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-20",
+"dow": "F",
+"d": "20",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Fri Nov 20: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Fri Nov 20 · 47 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+},
+{
+"iso": "2026-11-21",
+"dow": "S",
+"d": "21",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+5",
+"lo": 10,
+"aria": "Sat Nov 21: 10 start, 5 more with a game on the bench",
+"dd": {
+"head": "Sat Nov 21 · 48 NBA games · with the move",
+"lines": [
+[
+"Play",
+"15",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Bench 0, Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4"
+],
+[
+"Sit (over the 10)",
+"5",
+"Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+}
+},
+{
+"iso": "2026-11-22",
+"dow": "S",
+"d": "22",
+"today": false,
+"off": false,
+"kind": "over",
+"hole": false,
+"n": "10",
+"em": "+4",
+"lo": 10,
+"aria": "Sun Nov 22: 10 start, 4 more with a game on the bench (bench changed)",
+"dd": {
+"head": "Sun Nov 22 · 46 NBA games · with the move",
+"lines": [
+[
+"Play",
+"14",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5, Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+],
+[
+"Start",
+"10",
+"Tyler 1, Tyler 10, Tyler 11, Tyler 12, Tyler 13, Tyler 14, Tyler 2, Tyler 3, Tyler 4, Tyler 5"
+],
+[
+"Sit (over the 10)",
+"4",
+"Tyler 6, Tyler 7, Tyler 8, Tyler 9"
+]
+]
+},
+"mv": "bn"
+}
+]
+}
+],
+"notes": []
+}
+]
+}
+},
+"summary": "Trade priced, from Mon 11-02: Marcus trade Tyler: gives Bench 0; gets Tyler 0\n- Tyler gets Bench 0\n- Marcus gets Tyler 0\n                                               Tyler | Marcus\nTitle odds                      40.0% → 42.0% (+2.0%) | 40.0% → 42.0% (+2.0%)\nExpected money, both pots           +$10 → +$12 (+$2) | +$10 → +$12 (+$2)\nWin % wk 1                      50.0% → 53.0% (+3.0%) | 50.0% → 53.0% (+3.0%)\nWin % wk 2                      50.0% → 53.0% (+3.0%) | 50.0% → 53.0% (+3.0%)\nWin % wk 3                      50.0% → 53.0% (+3.0%) | 50.0% → 53.0% (+3.0%)\nTyler's starts (the games grid): wk 1 70 → 70 (0); wk 2 70 → 70 (0); wk 3 70 → 70 (0)\nMarcus's starts (the games grid): wk 1 20 → 23 (+3); wk 2 22 → 25 (+3); wk 3 24 → 27 (+3)\nPriced · 300 sims",
+"priced_at": "2026-11-02T16:40:00Z"
+}
+}

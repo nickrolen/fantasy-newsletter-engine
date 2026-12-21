@@ -54,6 +54,7 @@ a claim joining 12-21 had been drawn from 12-14).
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from typing import Callable, Dict, List, Optional
 
@@ -62,6 +63,7 @@ from .text import hub_words, pct_move1, num1, signed1, printed1
 
 DOT = " · "
 MINUS = "−"
+RSQ = "\u2019"                 # GD1: "Wagner\u2019s return" (the hub's apostrophe)
 DASH = "—"
 # AR2 s.4: an option whose goal number is within the noise of option 1's (advice_goals.near_top)
 def updated_short(text) -> str:
@@ -378,6 +380,13 @@ class Builder:
         info = getattr(self.src.av, "info", {}) or {}
         fa_info = getattr(self.fa_av, "info", {}) if self.fa_av is not None else {}
         self.positions = lambda n: list(((info.get(n) or fa_info.get(n) or {}).get("positions")) or [])
+        # GD1 (12-21): standing pat's roster plan on the grid's weeks (advice_live's goals "plan_grid") and
+        # its signature: a move whose entry was priced on this base draws its grid on the plans the win %
+        # is priced on (plan_rows); anything else draws as before (the earlier steps and the move)
+        gl = latest.get("goals") or {}
+        self.plan_base = {m: v for m, v in (gl.get("plan_grid") or {}).items() if isinstance(v, dict)
+                          and "error" not in v}
+        self.plan_sig = dict(gl.get("plan_grid_sig") or {})
 
     # ---- the grid ------------------------------------------------------------
     def _grid_from(self, latest: dict) -> int:
@@ -445,6 +454,57 @@ class Builder:
             return None
         return out
 
+    def plan_ok(self, m: str, entry: Optional[dict]) -> bool:
+        """GD1: the entry's options carry plan diffs against THIS run's base for m."""
+        return bool(entry) and m in self.plan_base and bool(self.plan_sig.get(m)) \
+            and entry.get("plan_base") == self.plan_sig.get(m)
+
+    def _plan_of(self, m: str, diff: dict) -> tuple:
+        """(before, after): week -> (active, il) of standing pat's plan and the move's."""
+        from .. import advice_v2 as av
+        weeks = [int(w["w"]) for w in self.weeks]
+        base = {int(w): v for w, v in self.plan_base[m].items()}
+        aft = av.apply_diff(base, diff or {}, [w for w in weeks if w in base])
+        return base.get, aft.get
+
+    def plan_rows(self, m: str, diff: dict, from_day: date) -> Optional[Dict[int, list]]:
+        """GD1: the move's days on the two roster plans its win % is priced on
+        (ranges.plan_days: standing pat's plan and the move's, week by week,
+        every return and activation drop at every window) -- before from_day
+        the move's plan is standing pat's. None when a player's games can't be
+        counted."""
+        from . import ranges
+        before, after = self._plan_of(m, diff)
+        others = (self.fa_av, getattr(self.src, "next_av", None))
+        out = {}
+        try:
+            for wk in self.weeks:
+                rows = []
+                for d in wk["days"]:
+                    aft = after if d >= from_day else before
+                    rows += ranges.plan_days(self.src, m, before, aft, [d], others, self.memo)
+                out[int(wk["w"])] = rows
+        except (ranges.RangeError, KeyError, TypeError):
+            return None
+        return out
+
+    def plan_label(self, m: str):
+        """GD1: the week's split label (moved_view's earlier_label) -- what the
+        plan as it stands changes against the roster as it is that week: "X's
+        return" (one returner), "the returns", or "the plan"."""
+        def lab(w: int):
+            v = self.plan_base.get(m, {}).get(str(w))
+            ds = [x["days"] for x in self.weeks if int(x["w"]) == int(w)]
+            if v is None or not ds or not ds[0]:
+                return None
+            av_ = self.src.av_on(ds[0][0])
+            il = av_.il.get(m) or {}
+            back = [n for n in v[0] if n in il]
+            if len(back) == 1:
+                return f"{back[0].split(' ')[-1]}{RSQ}s return"
+            return "the returns" if back else "the plan"
+        return lab
+
     def _from(self, e: dict) -> date:
         f = e.get("from")
         if f is None:
@@ -453,7 +513,7 @@ class Builder:
 
     # ---- a move --------------------------------------------------------------
     def move(self, m: str, d: dict, earlier: list, *, roster: str, joins: date, adds_text: str,
-             goal_weeks: List[int] = ()) -> dict:
+             goal_weeks: List[int] = (), plan: bool = False) -> dict:
         """The move's entry (its grid, tiles, cost and compare numbers) -- one
         per (roster, earlier steps, move), shared by every chip that lists it.
         AR4: d may be a package (its "moves"): one entry, every move of it
@@ -462,13 +522,15 @@ class Builder:
         parts = list(d["moves"]) if d.get("moves") else [d]
         mvs = [_mv(x) for x in parts]
         mvarg = mvs if d.get("moves") else mvs[0]
-        sig = (m, roster, _sig(earlier, mvarg))
+        use_plan = bool(plan) and isinstance(d.get("plan_grid"), dict)
+        sig = (m, roster, _sig(earlier, mvarg)) + (("plan", json.dumps(d["plan_grid"], sort_keys=True))
+                                                    if use_plan else ())
         hit = self.memo.get(("move", sig))
         if hit is not None:
             return hit
         n_ = self.memo["_n"] = self.memo.get("_n", 0) + 1
         mid = f"mv{n_}"
-        by = self.days(m, earlier, mvarg, joins)
+        by = self.plan_rows(m, d["plan_grid"], joins) if use_plan else self.days(m, earlier, mvarg, joins)
         g = d.get("dwp_grid") or {}
         out = {"id": mid, "roster": roster, "grid": None, "notes": [], "missing": "", "tiles": [], "cost": [],
                "head": "", "cmp": None}
@@ -478,7 +540,7 @@ class Builder:
                            + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts)
         out["head"] = mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")
         # MN1: the only step a move is priced after is the plan's activation (no claim on Balanced's plan)
-        elabel = "the activation" if earlier else None
+        elabel = self.plan_label(m) if use_plan else ("the activation" if earlier else None)
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
         title = ({"label": "Title odds", "value": _pct(d.get("title_odds")), "dir": _dir(d.get("title_odds"))}
                  if self.show_title else None)
@@ -650,6 +712,10 @@ class Builder:
         if not held:
             # H55: a mid-week returner worth activating now rather than at the next window
             firsts += [early_line(d) for d in e.get("early") or [] if d.get("recommended")]
+            sw = e.get("il_swap") or {}
+            if sw.get("recommended") and sw.get("text"):
+                # GD1 s.4 (Nick 12-21): the later returner in the slot, the sooner one where an early return plays
+                firsts.append(hub_words(f"{sw['text']} {sw.get('why') or ''}".strip()))
         if firsts:
             p["pre"] = "First: " + " ".join(firsts)
         if key == "balanced":
@@ -673,10 +739,11 @@ class Builder:
                 # the goals block failed: Balanced's own plan steps still list
                 opts = [dict(d, rank=i) for i, d in enumerate(plan[:1], 1)]
             goal = {"key": "balanced", "target": "balanced", "weeks": [w for w in hz["weeks"] if w is not None]}
+            pok = self.plan_ok(m, src)                    # GD1
             self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
-                       budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+                       budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
             self._packs(p, m, goal, x, (src or {}).get("packages"), earlier0, joins=self.eff, roster="now",
-                        moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+                        moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
             if not p["rows"]:
                 p["stop"] = self._stop(m, goal, closest, hub_words(e.get("v2_empty") or al.EMPTY_V2[stop_code]))
             return p
@@ -711,10 +778,11 @@ class Builder:
         p["vs"] = VS_TEXT.get(vs, "")
         goal = {"key": key, "target": x["target"], "weeks": list(x["weeks"])}
         opts = ge.get("options") or []
+        pok = self.plan_ok(m, ge)                         # GD1
         self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
-                   budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+                   budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
         self._packs(p, m, goal, x, ge.get("packages"), earlier0, joins=self.eff, roster="now", moves=moves,
-                    budget=int(hz["budget_week"]), left=int(e["adds_left"]))
+                    budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
         if not p["rows"]:
             p["stop"] = self._stop(m, goal, ge.get("closest"), al.EMPTY_V2["pat"])
         return p
@@ -747,13 +815,13 @@ class Builder:
                f" ({lab}), within the noise."
 
     def _rows(self, p: dict, m: str, goal: dict, opts: list, earlier: list, *,
-              joins: date, roster: str, moves: dict, budget: int, left: int):
+              joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False):
         from .. import advice_live as al
         gw = self._gw(goal)
         for i, d in enumerate(opts, 1):
             adds = al.adds_text(left) if left > 0 else "No add left"
             lead = f"1 add{DOT}Week {budget}"
-            mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=adds, goal_weeks=gw)
+            mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=adds, goal_weeks=gw, plan=plan)
             moves[mvd["id"]] = mvd
             why = self._why(mvd, d, goal, gw)
             val, lab = _value(goal, d, self.show_title)
@@ -783,7 +851,7 @@ class Builder:
 
     # ---- AR4: the "adds to use" selector and its packages ------------------------
     def _packs(self, p: dict, m: str, goal: dict, x: dict, pk: Optional[dict], earlier: list, *,
-               joins: date, roster: str, moves: dict, budget: int, left: int):
+               joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False):
         """p["packs"]: the selector (1 .. the league's adds a week; a count past
         the adds left in the goal's budget week disabled with its line) and,
         for each count from 2 up to the adds left, the engine's packages as
@@ -801,7 +869,7 @@ class Builder:
             rows = []
             for i, d in enumerate(((pk.get("by_k") or {}).get(str(k))) or [], 1):
                 rows.append(self._pack_row(m, goal, d, i, k, earlier, joins=joins, roster=roster, moves=moves,
-                                           budget=budget, left=left))
+                                           budget=budget, left=left, plan=plan))
             lists[str(k)] = rows
             if not rows:
                 empty[str(k)] = PACK_NONE.format(n=_word(k))
@@ -811,13 +879,13 @@ class Builder:
                       "lists": lists, "empty": empty}
 
     def _pack_row(self, m: str, goal: dict, d: dict, i: int, k: int, earlier: list, *, joins: date, roster: str,
-                  moves: dict, budget: int, left: int) -> dict:
+                  moves: dict, budget: int, left: int, plan: bool = False) -> dict:
         gw = self._gw(goal)
         uses = (f"both Week {budget} adds" if k == 2 and left == 2 else
                 f"all {k} Week {budget} adds" if k == left else f"{k} of your {left} Week {budget} adds")
         lead = uses
         mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=uses[0].upper() + uses[1:],
-                        goal_weeks=gw)
+                        goal_weeks=gw, plan=plan)
         moves[mvd["id"]] = mvd
         why = self._why(mvd, d, goal, gw)
         val, lab = _value(goal, d, self.show_title)

@@ -69,7 +69,13 @@ HOW IT IS PRICED (one definition each; nothing recounted):
   - expected money, both pots = League > Money's own computation: title_odds_run.readouts (ledger_block)
     shaped as a title-odds run and read by hub_v2.money_view.build (its "check" expected nets) -- the
     same payouts and pots, never re-derived;
-  - win % for the trade's first two weeks: the pass's week_results (a regular-season T is half a win);
+  - win % for the trade's first THREE weeks (GD1, Nick 12-19: "the next 3 (so in this case, 9, 10, and 11)... So it
+    matches the moves advice format?" -- "Yes"): the trade's week and the next two, Advice's window rule; the
+    pass's week_results, which every season pass already simulates (no extra time; a regular-season T is half a
+    win). "near_weeks" keeps the first two: trade ideas' "next 2 weeks" lines (their screen stays at two);
+  - THE GRID (GD1, price_live): for BOTH teams, each day of those weeks from the window, before and after, on the
+    roster plans the passes play (advice's plan with the ledger's known moves, and with the trade added:
+    advice_v2.grid_rosters), drawn as Advice's grid (gm_price.plan_grid: one definition with the move card);
   - each traded (and dropped) player's keep chance: advice's ManagerState.keep (keepability v3, the
     R0 keep chances advice and GP1 show);
   - THE NOISE: each change's paired standard error over the iterations (title: the champion indicator;
@@ -98,7 +104,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence
 
-from .gm_price import PriceRefused
+from .gm_price import PriceRefused, REPORT_WEEKS
 
 GRAMMAR = ("<Manager> trade <Manager>: gives <player or pick>[, ...]; gets <player or pick>[, ...]"
            "[; <Manager> drops <player>[, ...]][; <Manager> adds <player>[, ...]]")
@@ -698,7 +704,11 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
             return None
         return max(z * se, pfloor) if prob else z * se
 
-    weeks = [w for w in (trade.window_week, trade.window_week + 1) if w in base.week_results]
+    want = [int(trade.window_week) + k for k in range(REPORT_WEEKS)]
+    weeks = [w for w in want if w in base.week_results]
+    if weeks != [w for w in want if w <= max(base.week_results)]:
+        raise _refuse(f"weeks {[w for w in want if w not in base.week_results]} are not in the season pass's "
+                      "draws: the trade's weeks are reported from the pass, never simulated again")
     teams = {}
     for m in (trade.a, trade.b):
         j = base.managers.index(m)
@@ -755,7 +765,7 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
             "drops": {m: list(v) for m, v in trade.drops.items()},
             "adds": {m: list(v) for m, v in (trade.adds or {}).items()},
             "chosen": _chosen_public(trade.chosen),
-            "teams": teams, "players": players, "picks": picks, "weeks": weeks,
+            "teams": teams, "players": players, "picks": picks, "weeks": weeks, "near_weeks": weeks[:2],
             "sims": int(sims), "seed": int(seed),
             "noise": {"z": z, "title_floor": pfloor if rules is not None else None},
             "seconds": {"passes": round(t_pass, 2), "total": round(time.perf_counter() - t0, 2)},
@@ -842,8 +852,27 @@ def trade_sims(cfg: dict = None) -> int:
     return int(v)
 
 
+def trade_grids(ctx, trade: Trade, weeks) -> dict:
+    """GD1 (Nick 12-19: "Not being able to see my game grid seems pretty lame, yeah?"): {manager: grid} for
+    both sides -- gm_price.plan_grid on the roster plans the two season passes play: advice's plan with the
+    ledger's known moves (ctx.inputs' PlanSpec: roster_plan.for_run's) and the same with the trade added at its
+    window (Trade.known: the season pass's own encoding), every return and activation drop at every window
+    included, so the grid and the win % read one plan. Each day of `weeks` from the window (or today)."""
+    from . import advice_v2 as av
+    from .gm_price import plan_grid
+    g = ctx.grid()
+    P0 = av._plan(ctx.inputs, prior=False)
+    P1 = av._plan(ctx.inputs, trade.known(), prior=False)
+    first_day = max(g.today, trade.window_day)
+    out = {}
+    for m in (trade.a, trade.b):
+        b, a = av.grid_rosters(P0, m, weeks), av.grid_rosters(P1, m, weeks)
+        out[m] = plan_grid(g, m, weeks, b.get, a.get, first_day)
+    return out
+
+
 def price_live(base_path=".", text: str = "", manager: str = None, now: datetime = None, ctx=None,
-               sims: int = None) -> dict:
+               sims: int = None, with_grid: bool = True) -> dict:
     """The trade on today's files, seen by `manager` (default: the request's first). Returns the result with
     "as_of", the run the tags came from, and the seconds."""
     from . import advice_goals as ag, gm_context
@@ -870,6 +899,10 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
         trade = with_choices(trade, gc.choose(ctx.inputs, trade, rules=rules))
     t_choice = round(time.perf_counter() - t_c, 2)
     res = price(ctx.data, trade, sims=sims, now=ctx.now, rules=rules, **pricing_args(ctx, tw))
+    t_g = time.perf_counter()
+    if with_grid:
+        res["grid"] = trade_grids(ctx, trade, res["weeks"])
+    res["seconds"]["grid"] = round(time.perf_counter() - t_g, 2) if with_grid else None
     res["seconds"]["context"] = t_ctx
     res["seconds"]["checks"] = round(t_c - t0 - t_ctx, 2)
     res["seconds"]["choices"] = t_choice
@@ -1034,7 +1067,7 @@ def _order(res: dict, first: str = None) -> list:
 
 def card(res: dict, first: str = None) -> dict:
     """The result card's strings (the mock, 12-08): the head, the window, the two sides, the two-column table
-    (title odds, expected money both pots, win % for the two weeks, each traded player's keep chance), the
+    (title odds, expected money both pots, win % for the three weeks, each traded player's keep chance), the
     picks' "where it lands" bars with each slot's history, and the footer lines. Numbers formatted here only.
     first (T2): the side whose column, side line and move lines come first (default: the pricing's manager)."""
     cols = _order(res, first)
@@ -1113,8 +1146,14 @@ def card(res: dict, first: str = None) -> dict:
         foot.append("Picks aren't in the odds above.")
     if noisy:
         foot.append("Within the noise: " + ", ".join(noisy) + ".")
+    grids = []
+    for m in cols:                                          # GD1: his team first, as the columns
+        v = ((res.get("grid") or {}).get(m) or {}).get("view")
+        if v:
+            grids.append({"m": m, "head": f"{m}{chr(8217)}s games grid {chr(183)} with the trade",
+                          "weeks": v["weeks"], "notes": v.get("notes") or []})
     return {"head": "Trade priced", "from": f"from {_md(res['window']['day'])}", "sides": sides, "drops": drops,
-            "cols": cols, "rows": rows, "picks": picks, "foot": foot}
+            "cols": cols, "rows": rows, "picks": picks, "foot": foot, "grids": grids}
 
 
 def summary_text(res: dict, c: dict = None) -> str:
@@ -1132,5 +1171,16 @@ def summary_text(res: dict, c: dict = None) -> str:
         out.append(f"{p['h']} ({p['sub']}):")
         for bar in p["bars"]:
             out.append(f"  {bar['k']}" + (f" {bar['p']}" if bar.get("p") else "") + f" -- {bar['h']}")
+    for m in c["cols"]:                                     # GD1: each team's starts, the card's grid weeks
+        gr = (res.get("grid") or {}).get(m)
+        if not gr:
+            continue
+        parts = []
+        for w in gr["weeks"]:
+            b, a = w["starts"]
+            dd = a - b
+            ds = f"+{dd}" if dd > 0 else (MINUS + str(-dd) if dd < 0 else "0")
+            parts.append(f"wk {w['week']} {b} {ARROW} {a} ({ds})")
+        out.append(f"{m}'s starts (the games grid): " + "; ".join(parts))
     out += c["foot"]
     return "\n".join(out)

@@ -43,6 +43,7 @@ import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES, offerTable } from "./pricing.js";
+import { gridEl } from "./grid.js";
 import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 import { askFromHash } from "./ask.js";                                         // R2a: the hub's #ask= link
 import { journalCardView, journalOutcome } from "./journal.js";
@@ -717,6 +718,7 @@ function cardEl(c) {
       tbl.append(tr);
     }
     box.append(tbl);
+    if (c.grid) box.append(gridEl(c.grid, "Your games grid \u00b7 with the move"));   // GD1: the engine's grid
     if (c.status) box.append(el("p", "psm", c.status));     // V5 decision 13: his team status line (the engine's)
     for (const f of c.flags || []) box.append(el("span", "flag", f));
   } else if (c.kind === "refused") {
@@ -791,6 +793,7 @@ function tradeTableEl(t) {
     }
     f.append(box);
   }
+  for (const g of t.grids || []) f.append(gridEl(g.grid, g.head));     // GD1: both teams' grids, his first
   for (const x of t.foot || []) f.append(el("p", "psm", x));
   return f;
 }

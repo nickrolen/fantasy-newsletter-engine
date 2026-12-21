@@ -649,3 +649,120 @@ def move_starts(src: "Source", fa_av, m: str, earlier: Sequence[dict], move: dic
     xs = move_days(src, fa_av, m, earlier, move, days)
     return {"delta": sum(x["delta"] for x in xs), "gained": [x["d"] for x in xs if x["delta"] > 0],
             "lost": [x["d"] for x in xs if x["delta"] < 0]}
+
+
+# =============================================================================
+# GD1 (claude/HANDOFF_GD1_PRICING_CARDS_AND_GRIDS_2026-12-21.md s.3; Nick 12-21, "If I gained 4
+# games in 1 week, obviously my win percentage is going to go up"): A ROSTER PLAN ON THE GRID.
+# The win % of a move is priced on the season pass's roster plan (advice_v2._plan): who is on the
+# roster and who sits in an IL slot in EACH week, with every return the plan makes at each window
+# and the plan's activation drop. The grid used to apply the move to the rosters as they stand
+# (Moved), so a player in IL due back at a later window stayed in his slot on the grid through
+# that week while the win % had him back (12-21: Franz Wagner, +4 starts and -4.0%). These count
+# a week on the plan's own roster for it -- the same day_fill, the same players' days -- so the
+# grid and the win % read one plan. Used by Advice's move grids, the GM's move card and its
+# trade card (one source).
+# =============================================================================
+
+class PlanRoster:
+    """An Availability (`av`) with team m's roster set to a roster plan's for
+    one week: `active` (the players who can start) and `il` (in IL slots: an
+    IL slot does not score), real players only (the plan's stand-ins are not
+    players and are never drawn). Every player keeps his own status: one on
+    any of av's rosters reads av's; one on none of them (a free agent the plan
+    adds, a claimed player joining at the window) reads the first of `others`
+    that has him on a roster (the free agents' Availability, next week's).
+    A name none of them has RAISES (RangeError): his games can't be counted.
+    Everything else is av's own, so day_fill counts it exactly as Team >
+    Schedule does."""
+
+    def __init__(self, av, m: str, active: Sequence[str], il: Sequence[str], others: Sequence = ()):
+        from ..hub_state import Availability
+        from ..data_loader import PlayerIndex
+        self._av = av
+        srcs = [av] + [o for o in others if o is not None]
+        idx = [PlayerIndex({n: n for ns in o.rosters.values() for n in ns}) for o in srcs]
+        self._owner = {}
+
+        def place(n):
+            for o, ix in zip(srcs, idx):
+                hit = ix.get(n)
+                if hit is not None:
+                    self._owner[hit] = o
+                    return hit
+            raise RangeError(f"{n} (on {m}'s roster in the plan) is on none of the grid's rosters or free "
+                             "agents: his games cannot be counted")
+        act = [place(n) for n in active]
+        ils = [place(n) for n in il]
+        self.rosters = {**av.rosters, m: act + [n for n in ils if n not in act]}
+        self.il = {**av.il, m: PlayerIndex({n: True for n in ils})}
+        info = {}
+        for o in reversed(srcs):
+            info.update(dict(o.info))
+        self.info = PlayerIndex(info)
+        self.team_dates = av.team_dates
+        self._grid = Availability.grid_players
+
+    def grid_status(self, n, d):
+        return self._owner.get(n, self._av).grid_status(n, d)
+
+    def grid_players(self, manager, d):
+        return self._grid(self, manager, d)
+
+
+def plan_day(src: "Source", m: str, d: date, roster: Optional[tuple], others: Sequence = ()) -> Day:
+    """m's day on a plan's roster (active, il) for d's week; None: the roster
+    as it is (Team > Schedule's own day, src.day)."""
+    if roster is None:
+        return src.day(m, d)
+    v = PlanRoster(src.av_on(d), m, roster[0], roster[1], others)
+    return day_fill(v, m, d, src.light_max, src.standins, src.nba(d))
+
+
+def plan_days(src: "Source", m: str, before: Callable, after: Callable, days: Sequence[date],
+              others: Sequence = (), memo: dict = None) -> List[dict]:
+    """GD1: move_days' rows (the same keys: the grid, the explanation lines and
+    the why line read them unchanged) for a change between two roster plans:
+    before(week) / after(week) -> (active, il) of the plan in that week, or
+    None for the roster as it is. "delta" is after's starts minus before's on
+    each day; "ins" / "outs" the players who play on after's roster and not on
+    before's, and the reverse; "in_names" / "out_names" every such player;
+    "drop_names" those on no roster of after at all."""
+    memo = {} if memo is None else memo
+    out = []
+    for d in days:
+        w = src.week_of(d)
+        rb, ra = before(w), after(w)
+        kb = None if rb is None else (tuple(rb[0]), tuple(rb[1]))
+        ka = None if ra is None else (tuple(ra[0]), tuple(ra[1]))
+        key = ("plan", m, kb, ka, d)
+        if key in memo:
+            out.append(memo[key])
+            continue
+        a = memo.get(("pday", m, kb, d))
+        if a is None:
+            a = memo[("pday", m, kb, d)] = plan_day(src, m, d, rb, others)
+        b = memo.get(("pday", m, ka, d))
+        if b is None:
+            b = memo[("pday", m, ka, d)] = plan_day(src, m, d, ra, others)
+        on_a = set(a.sure) | set(a.maybe)
+        on_b = set(b.sure) | set(b.maybe)
+        act_a = set(rb[0]) if rb is not None else {n for n in src.av_on(d).rosters.get(m, [])
+                                                   if n not in (src.av_on(d).il.get(m) or {})}
+        act_b = set(ra[0]) if ra is not None else {n for n in src.av_on(d).rosters.get(m, [])
+                                                   if n not in (src.av_on(d).il.get(m) or {})}
+        all_b = (set(ra[0]) | set(ra[1])) if ra is not None else set(src.av_on(d).rosters.get(m, []))
+        delta = b.starts[0] - a.starts[0]
+        ins_p = sorted(n for n in b.sure if n not in on_a)
+        outs_p = sorted(n for n in a.sure if n not in on_b)
+        full = delta == 0 and a.count[0] >= SEATS and bool(ins_p)
+        x = {"d": d, "nba": a.nba, "n": a.count[0], "s": a.starts[0], "delta": delta,
+             "lost": a.lost, "seats": list(a.seats), "lost_after": b.lost, "seats_after": list(b.seats),
+             "n_after": b.count[0], "started": list(a.sure_started), "started_after": list(b.sure_started),
+             "plays": list(a.sure), "pts": round(b.pts[0] - a.pts[0], 3), "ins": ins_p, "outs": outs_p,
+             "in_names": sorted(act_b - act_a), "out_names": sorted(act_a - act_b),
+             "drop_names": sorted(n for n in act_a if n not in all_b), "full": bool(full),
+             "day_before": a, "day_after": b}
+        memo[key] = x
+        out.append(x)
+    return out

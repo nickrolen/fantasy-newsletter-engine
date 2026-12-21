@@ -884,9 +884,13 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     # the activation at this window, as the plan has it before and after (the grid's base: a hold
     # takes a returner out of it)
     acts = []
-    for P in (av._plan(inputs), P_all):
+    P0 = av._plan(inputs)
+    for P in (P0, P_all):
         v = (P.get(int(w1)) or {}).get(m) or {}
         acts.append({"back": list(v.get("activated") or []), "drops": list(v.get("activation_drops") or [])})
+    # GD1 (12-21): the grid reads the SAME two plans the numbers do -- standing pat (P0) and the whole
+    # request (P_all) -- week by week, every return and activation drop at every window included
+    pgrid = {"before": av.grid_rosters(P0, m, weeks), "after": av.grid_rosters(P_all, m, weeks)}
     return {"manager": m, "request": format_request(req), "horizon": {
                 "kind": "chat" if chat else "monday", "weeks": [w1, w2], "first_week": first,
                 "budget_week": first - (1 if chat else 0), "claim_week": claim_week,
@@ -897,7 +901,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                          "screen_sims": settings.screen_sims, "long_sims": settings.long_sims},
             "flat_win": av.FLAT_WIN, "_known": {"monday": monday_known, "claim": claim_known,
                                                  "claim_week": claim_week, "act_before": acts[0],
-                                                 "act_after": acts[1]}}
+                                                 "act_after": acts[1], "plan_grid": pgrid}}
 
 
 def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules, regular_season: bool,
@@ -1015,12 +1019,78 @@ def _act_steps(a: Optional[dict]) -> list:
 
 def grid(g, manager: str, result: dict) -> dict:
     """The grid for a priced result: per reported week, each day from the
-    move's first day, Team > Schedule's fill before (standing pat: the plan's
-    activation at this window, if any) and after (the plan's activation with
-    the request -- a hold keeps a returner out of it -- and every step in
-    effect that day: a claim from its window). g: gm_context.Grid. Each day
-    row carries the starts and (BN1) the bench both ways -- the hub cell's
-    "+N" -- and "changed": starts or bench differ."""
+    move's first day, Team > Schedule's fill before and after. GD1 (12-21):
+    "before" is standing pat's roster plan and "after" the plan with the whole
+    request (price_request's "plan_grid": advice_v2.grid_rosters of the two
+    plans the numbers are priced on), week by week -- every return and its
+    activation drop at every window, a hold, a claim from its window -- so the
+    grid and the win % read one plan (the 12-21 case: a returner kept in his
+    IL slot on the grid through a week the price had him back). A result from
+    before GD1 (no "plan_grid") draws the old way: the plan's activation at
+    this window and the steps. g: gm_context.Grid. Each day row carries the
+    starts and (BN1) the bench both ways -- the hub cell's "+N" -- and
+    "changed": starts or bench differ. "view" (GD1 s.1): the card's grid, the
+    hub's own cells and week totals (hub_v2.grid.plan_view: Advice's "with the
+    move" look), strings only."""
+    from .hub_v2 import grid as gd
+    kw = result["_known"]
+    pg = kw.get("plan_grid")
+    if not pg:
+        return _grid_old(g, manager, result)
+    first_day = max(g.today, g.wk_dates[result["horizon"]["first_week"]][0])
+    bef = {int(w): v for w, v in pg["before"].items()}
+    aft = {int(w): v for w, v in pg["after"].items()}
+    return plan_grid(g, manager, result["report_weeks"], bef.get, aft.get, first_day)
+
+
+def _positions(g):
+    info = getattr(g.src.av, "info", {}) or {}
+    fa = getattr(g.fa_av, "info", {}) if g.fa_av is not None else {}
+    return lambda n: list(((info.get(n) or fa.get(n) or {}).get("positions")) or [])
+
+
+def plan_grid(g, manager: str, weeks, before, after, first_day: date) -> dict:
+    """GD1: the grid of two roster plans for `manager` (before / after: week ->
+    (active, il), advice_v2.grid_roster's), each day of `weeks` from first_day:
+    the rows (numbers: summary_text's) and the card's "view" (hub_v2.grid.
+    plan_view's strings). One definition for the move card and both teams of
+    the trade card."""
+    from collections import Counter
+    from .hub_v2 import grid as gd
+    shown = gd.plan_weeks_of(g.wk_dates, [int(w) for w in weeks], first_day)
+    others = (g.fa_av, g.src.next_av)
+    view = gd.plan_view(g.src, manager, shown, before, after, g.today, _positions(g), others=others,
+                        memo={})
+    out = []
+    for wk in shown:
+        rows, tot = [], {"starts": [0, 0], "light": [0, 0], "over": [0, 0], "empty": [{}, {}]}
+        for x in view["rows"][wk["w"]]:
+            a, b = x["day_before"], x["day_after"]
+            ea = dict(Counter(a.open_s[0])) if a.nba else {}
+            eb = dict(Counter(b.open_s[0])) if b.nba else {}
+            for i, (y, e) in enumerate(((a, ea), (b, eb))):
+                tot["starts"][i] += y.starts[0]
+                tot["light"][i] += int(y.light)
+                tot["over"][i] += int(y.over)
+                for k, v in e.items():
+                    tot["empty"][i][k] = tot["empty"][i].get(k, 0) + v
+            bb, ba = gd.bench_count(a), gd.bench_count(b)
+            rows.append({"d": x["d"].isoformat(), "nba": a.nba, "before": a.starts[0], "after": b.starts[0],
+                         "delta": b.starts[0] - a.starts[0], "kind_before": a.kind, "kind_after": b.kind,
+                         "empty_before": ea, "empty_after": eb, "maybe": [len(a.maybe), len(b.maybe)],
+                         "bench_before": bb, "bench_after": ba,
+                         "changed": bool(b.starts[0] != a.starts[0] or bb != ba)})
+        out.append({"week": int(wk["w"]), "days": rows, "starts": tot["starts"], "light_days": tot["light"],
+                    "over_days": tot["over"], "empty_seats": tot["empty"]})
+    return {"weeks": out, "counts": "Team > Schedule's: the sure players' exact fill (a Q's game not counted)",
+            "plans": "the roster plans the numbers are priced on, week by week (returns at each window)",
+            "view": {"weeks": view["weeks"], "notes": view["notes"]}}
+
+
+def _grid_old(g, manager: str, result: dict) -> dict:
+    """The grid before GD1 (a result priced without "plan_grid"): the plan's
+    activation at this window and the request's steps on the rosters as they
+    stand."""
     from .hub_v2 import grid as gd
     src, fa_av = g.src, g.fa_av
     kw = result["_known"]
