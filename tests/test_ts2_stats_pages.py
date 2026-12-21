@@ -244,18 +244,19 @@ def test_a_failure_in_the_run_is_soft_and_named_for_the_run_row(tmp_path):
 
 # ---------------------------------------------------------------- History > Records
 
-def test_the_season_records_are_a_records_group(syn):
+def test_the_season_records_are_record_book_lists(syn):
+    """RK1: each season count in its card of the record book (record_book.CARDS), beside the book's own lists."""
     p, vm, _ = syn
-    gs = [g for g in vm["league"]["history"]["records"]["groups"] if g["label"] == "Team seasons"]
-    assert len(gs) == 1                              # the record book's own group, extended
-    names = [lst["label"] for lst in gs[0]["lists"] if lst["key"].startswith(tp.LIST_KEY)]
-    assert names == [n for _k, n, _h in ts.SEASON_RECORDS]
-    assert gs[0]["lists"][0]["key"] and not gs[0]["lists"][0]["key"].startswith(tp.LIST_KEY)   # its own lists first
-    lost = next(lst for lst in gs[0]["lists"] if lst["key"] == tp.LIST_KEY + "0")["rows"]
-    assert lost[0]["who"] in H.MGRS and lost[0]["ctx"] in (TF.PAST, f"{TF.CUR} (so far)")
+    gs = vm["league"]["history"]["records"]["groups"]
+    mine = {lst["key"]: lst for g in gs for lst in g["lists"] if lst["key"].startswith(tp.LIST_KEY)}
+    assert set(mine) == {tp.LIST_KEY + r[1] for r in ts.SEASON_RECORDS}
+    assert len({g["label"] for g in gs}) == len(gs)             # one card per name: the GM reads them by it
+    lost = mine[tp.LIST_KEY + "points_lost"]["rows"]
+    assert lost[0]["who"] in H.MGRS and lost[0]["ctx"].startswith((TF.PAST, f"{TF.CUR} so far"))
+    assert all(r["ctx"].startswith(TF.PAST) for r in mine[tp.LIST_KEY + "start_rate"]["rows"])   # a rate waits
     from modules.hub_v2 import page_league
     h = page_league.chip_html(vm["league"]["history"], "records", page._mono)
-    assert ">Team seasons</h2>" in h and "Most points lost in a season" in h
+    assert "Most points lost" in h and ">Injuries</h2>" in h
 
 
 # ---------------------------------------------------------------- publish: lazy, small, checked

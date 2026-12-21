@@ -365,29 +365,32 @@ def test_head_to_head_is_symmetric_and_splits_the_postseason():
 
 
 def test_the_record_book_equals_records_json():
+    """RK1: every stored list as RECORDS has it, the rest as record_book.compute made them
+    (tests/test_rk1_record_book.py), placed by record_book.CARDS."""
+    from modules import record_book as RB
     inp = _inputs()
     _, h = L.build(inp)
     at = inp["records_alltime"]
     shown = {lst["key"]: lst for g in h["records"]["groups"] for lst in g["lists"]}
-    book = [k for k, *_ in L.RECORD_BOOK]
-    i = book.index("best_keeper_value") + 1                    # 4c7 D: the awards' measures, from AWARDS_PAST
-    assert list(shown) == book[:i] + ["best_pickup", "lopsided_trade"] + book[i:]
-    assert "best_waiver_pickup" not in book and "trade_winner" not in book
-    ap = inp["awards_past"]["alltime"]
-    assert [r["who"] for r in shown["best_pickup"]["rows"]] == [f"{x['label']} \u00b7 {x['m']}" for x in ap["pickup"]]
+    assert list(shown) == [k for c in RB.CARDS for k in c[3] if not k.startswith("team_season_")
+                           and k != "team_week_blunders"]            # team_stats' join after the League tab
+    assert "best_waiver_pickup" not in shown and "trade_winner" not in shown
+    ap = inp["awards_past"]["alltime"]                          # 4c7 D: the awards' measures, from AWARDS_PAST
+    assert [r["who"] for r in shown["best_pickup"]["rows"]] == [x["label"] for x in ap["pickup"]]
+    assert [r["ctx"].split(" \u00b7 ")[0] for r in shown["best_pickup"]["rows"]] == [x["m"] for x in ap["pickup"]]
     assert [r["who"] for r in shown["lopsided_trade"]["rows"]] == [L._trade_label(x["label"]) for x in ap["trade"]]
     assert all(re.search(r"\u21c4 \w+, (?:Oct|Nov|Dec|Jan|Feb|Mar) \d+$", r["who"]) for r in shown["lopsided_trade"]["rows"])
-    for key, _label, _g, val, who in L.RECORD_BOOK:
+    for key, (val, who, _ctx) in L.SHOW.items():
         top = at[f"{key}_top10"]
-        assert [r["value"] for r in shown[key]["rows"]] == [val(e) for e in top]
-        assert [r["who"] for r in shown[key]["rows"]] == [who(e) for e in top]
-    assert [t["key"] for t in h["records"]["tiles"]] == L.TILES
+        assert [r["value"] for r in shown[key]["rows"]] == [val(e) for e in top], key
+        assert [r["who"] for r in shown[key]["rows"]] == [who(e) for e in top], key
     tip = shown["highest_weekly_score"]["rows"][0]["tip"]
     assert tip["h"] == "2024-25 \u00b7 Week 1 \u00b7 Sun Oct 20" and "won by" in tip["f"]
-    with pytest.raises(L.LeagueError, match="closest_game_top10"):
-        bad = _inputs()
-        del bad["records_alltime"]["closest_game_top10"]
-        L.build(bad)
+    bad = _inputs()                                             # RK1: one missing list never takes the page down
+    del bad["records_alltime"]["closest_game_top10"]
+    rec = L.build(bad)[1]["records"]
+    assert "closest_game" not in {x["key"] for g in rec["groups"] for x in g["lists"]}
+    assert any(x.startswith("Closest game:") for x in rec["skipped"])
 
 
 def test_the_draft_equals_the_draft_files_with_ovr_from_the_right_days():

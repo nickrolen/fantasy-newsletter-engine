@@ -349,7 +349,9 @@ def test_the_parts_are_formatted_lazy_small_and_pass_the_text_audits():
     files, refs, sizes = P.seal(parts, key)
     assert max(sizes.values()) < publish.LAZY_CAP_BYTES
     pieces = {P.part_id(k): P.text_of(v) for g in ("teams", "all") for k, v in parts[g].items()}
-    pieces["records"] = P.text_of(parts["records"])
+    # RK1: the season counts' words, as the record book prints them
+    pieces["records"] = " \u00b7 ".join(f'{x["label"]} {x["name"]} {r["value"]} {r["who"]} {r["ctx"]}'
+                                       for x in P.history_lists(parts["records"], 7) for r in x["rows"])
     assert PC.champion_audit(pieces) == [] and PC.rule_audit(pieces) == []
 
 

@@ -79,7 +79,10 @@ def season_stats(season: str, current: bool) -> dict:
     notes = ["points lost: made-up values (the synthetic league)"]
     return {"season": season, "current": current, "managers": list(MGRS), "values": values, "detail": detail,
             "support": support, "notes": notes, "weekly": weekly, "finished_weeks": fin,
-            "last_day": None, "weeks_logged": weeks}
+            "last_day": None, "weeks_logged": weeks,
+            # RK1: the counts by week (they add up to the season's) and the season's last week
+            "by_week": {m: {w: {k: values[m][k] / len(weeks) for k in ts.WEEK_COUNTS} for w in weeks} for m in MGRS},
+            "last_week": 23, "regular_weeks": len([w for w in fin if w <= 21])}
 
 
 def title_odds() -> dict:

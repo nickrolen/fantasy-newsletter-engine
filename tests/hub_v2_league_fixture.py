@@ -305,7 +305,7 @@ def reports() -> dict:
 
 
 def _rec_entry(i: int) -> dict:
-    """One made-up record-book row that every RECORD_BOOK formatter can read."""
+    """One made-up record-book row that every record-book formatter (league.SHOW) can read."""
     m = MGRS[i % 4]
     o = MGRS[(i + 1) % 4]
     return {"score": 2000.0 - 10 * i, "manager": m, "season": "2024-25", "week": 1 + i % 3, "margin": 300.5 - i,
@@ -313,17 +313,43 @@ def _rec_entry(i: int) -> dict:
             "fantasy_points": 90.5 - i, "player_name": f"{m} Guard", "date": "2024-10-20", "delta": 12.5 - i,
             "weekly_fp": 300.5 - i, "weekly_fppg": 70.5 - i, "games": 4, "fppg": 55.5 - i, "count": 40 - i, "gp": 60,
             "consecutive_seasons": 7 - i, "combined_fp": 500.5 - i, "player1": f"{m} Guard", "player2": f"{m} Big",
-            "post_trade_fp": 2500.0 - i}
+            "post_trade_fp": 2500.0 - i,
+            # RK1: the fields the deeper record book prints
+            "avg_fppg": 49.5 - i, "avg_fp": 52.5 - i, "starters": 9, "total_games": 60, "winner_score": 1500.5 + i,
+            "loser_score": 1200.5 - i, "combined": 2701.0 - i, "tied": False, "ties": 0, "weeks": 21, "points": 30000.5 - i,
+            "fppg_per_week": 1500.5 - i, "minutes": 24 + i, "game_fp": 90.5 - i, "season_avg": 45.5, "std_dev": 8.5 + i,
+            "under_20_count": 17 - i, "total_starts": 49, "under_15_count": 11 - i, "share": (11 - i) / 49,
+            "seasons": 8, "start_season": "2017-18", "end_season": "2023-24", "round": 5, "expected_fppg": 31.5,
+            "expected_total_fp": 1250.5, "seasons_kept": 5}
 
 
 def records_alltime() -> dict:
     from modules.hub_v2 import league
-    out = {f"{key}_top10": [_rec_entry(i) for i in range(3)] for key, *_rest in league.RECORD_BOOK}
+    out = {f"{key}_top10": [_rec_entry(i) for i in range(3)] for key in league.SHOW if key not in league.COMPUTED}
+    # RK1: two entries set in the latest recorded week (records_week 8)
+    for key in ("highest_weekly_score", "best_duo_week"):
+        out[f"{key}_top10"][1].update(season="2026-27", week=8)
     # MC2: the franchise player per manager (backfill_player_records.franchise_badges_from's shape)
     out["franchise_badges"] = {m: {"player": f"{m} Guard", "total_fp": 18402.5 - 900 * i, "gp": 512 - 30 * i,
                                    "seasons": 7 - i, "first": "2017-18", "last": "2024-25"}
                                for i, m in enumerate(MGRS)}
     return out
+
+
+def record_book() -> dict:
+    """RK1: record_book.compute's result for the made-up league: its own lists,
+    one with a new #1 and five more new entries, and the running lists
+    unchanged since the week before."""
+    from modules.hub_v2 import league
+    from modules import record_book as RB
+    lists = {k: [_rec_entry(i) for i in range(3)] for k in league.COMPUTED}
+    lists["most_points_in_loss"][0].update(season="2026-27", week=8)
+    for k in ("fewest_points_in_win", "highest_matchup", "lowest_matchup", "worst_game_minutes"):
+        lists[k][2].update(season="2026-27", week=8)
+    at = records_alltime()
+    before = {k: at.get(f"{k}_top10") or lists[k] for k in RB.HOLDER}
+    return {"lists": lists, "before": before, "details": {}, "errors": {}, "minutes": {}, "minutes_risk": {},
+            "keepers_unmatched": 0}
 
 
 def potw_log() -> dict:
@@ -443,7 +469,7 @@ def inputs(p: dict) -> dict:
     }
     import r3_grades_fixture                     # R3: the made-up GRADES.json and Vs projection
     out.update(r3_grades_fixture.graded(out))
-    return out
+    return league.with_record_book(out, record_book())
 
 
 def sync_power(inp: dict) -> dict:

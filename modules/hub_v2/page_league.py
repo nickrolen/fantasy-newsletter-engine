@@ -29,7 +29,7 @@ from .page_stats import _rk                          # rule A.8: the hub's one r
 from .text import clean, colh_btn
 
 TAP_CLASSES = ("v2-lg-cell", "v2-lg-why", "v2-lg-game", "v2-lg-issue", "v2-lg-sum", "v2-lg-tile",
-               "v2-gr-sum", "v2-gr-nums") \
+               "v2-gr-sum", "v2-gr-nums", "v2-rb-go", "v2-rb-more") \
     + page_money.TAP_CLASSES
 PARTS = ("awards", "money")             # League's lazy segments beside History's chips (4c5; MV1)
 DOT = " &middot; "
@@ -94,6 +94,25 @@ CSS = """
 .v2-lg-sum span:last-child{font-size:var(--type-meta-size);font-weight:700;color:var(--ink-2);white-space:nowrap}
 .v2-lg-rec{display:grid;grid-template-columns:var(--space-20) minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft)}
 .v2-lg-rec .v2-lg-who{display:flex;flex-direction:column;min-width:0;font-size:var(--type-body-size);overflow-wrap:anywhere}
+.v2-rb{display:flex;flex-direction:column;gap:var(--space-20);min-width:0}
+.lh-seg[data-seg="records"]{grid-auto-columns:auto;overflow-x:auto;scrollbar-width:none}
+.lh-seg[data-seg="records"]::-webkit-scrollbar{display:none}
+.lh-seg[data-seg="records"] button{padding:0 var(--space-4)}
+.v2-rb-sum{cursor:pointer;min-height:var(--tap-min);display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;padding:var(--space-8) 0;list-style:none}
+.v2-rb-sum::-webkit-details-marker{display:none}
+.v2-rb-sum:focus-visible{outline:var(--hairline) solid var(--accent)}
+.v2-rb-main{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;overflow-wrap:anywhere}
+.v2-rb-main b{font-size:var(--type-row-size);font-weight:800;color:var(--ink)}
+.v2-rb-new{display:inline-block;margin-left:var(--space-6);padding:0 var(--space-6);border-radius:var(--radius-pill);background:var(--accent);color:var(--surface);font-size:var(--type-small-size);font-weight:800;text-transform:uppercase;white-space:nowrap}
+.v2-rb-go{all:unset;box-sizing:border-box;cursor:pointer;width:100%;min-height:var(--tap-min);display:grid;grid-template-columns:calc(var(--space-32) * 2) minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft)}
+.v2-rb-go:first-child{border-top:0}
+[data-rbrest] .v2-rb-go:first-child{border-top:var(--hairline) solid var(--line-soft)}
+.v2-rb-go:focus-visible{outline:var(--hairline) solid var(--accent)}
+.v2-rb-badge{justify-self:start;padding:var(--space-2) var(--space-6);border-radius:var(--radius-6);background:var(--surface-sunken);color:var(--ink-2);font-size:var(--type-small-size);font-weight:800;text-align:center}
+.v2-rb-badge--first{background:var(--accent);color:var(--surface)}
+.v2-rb-more{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);display:flex;align-items:center;justify-content:center;font-size:var(--type-meta-size);font-weight:800;color:var(--accent)}
+.v2-rb-more[hidden]{display:none}
+.v2-rb-more:focus-visible{outline:var(--hairline) solid var(--accent)}
 .v2-lg-n{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);text-align:center}
 .v2-lg-game{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);min-width:var(--tap-min);display:inline-flex;align-items:center;justify-content:flex-end;gap:var(--space-4)}
 .v2-lg-game[aria-expanded="true"] .v2-lg-val{text-decoration:underline}
@@ -213,6 +232,24 @@ function spick(key,season){
   for(var j=0;j<ps.length;j++){var on=ps[j].getAttribute('data-spick-of')===key+'|'+season;ps[j].hidden=!on;
     if(on&&ps[j].getAttribute('data-part')){lgPart(ps[j]);}}
 }
+// RK1: the record book's sections; the one showing is kept in the route (#/league/history/records/<section>)
+function rbSec(key){
+  var seg=document.querySelector('.lh-seg[data-seg="records"]');if(!seg||!key){return;}
+  if(!seg.querySelector('button[data-pane="'+key+'"]')){return;}
+  seen['records']=key;pick(seg,key);
+}
+function rbRoute(key){try{history.replaceState(history.state,'','#/league/history/records/'+key);}catch(x){}}
+document.addEventListener('click',function(e){
+  if(!e.target.closest){return;}
+  var t=e.target.closest('.lh-seg[data-seg="records"] button[data-pane]');
+  if(t){rbRoute(t.getAttribute('data-pane'));return;}
+  t=e.target.closest('[data-rbmore]');
+  if(t){var rest=t.parentNode.querySelector('[data-rbrest]');if(rest){rest.hidden=false;}t.hidden=true;return;}
+  t=e.target.closest('[data-rbgo]');
+  if(t){var go=t.getAttribute('data-rbgo').split('|');rbSec(go[0]);rbRoute(go[0]);
+    var d=document.querySelector('details[data-rblist="'+go[1]+'"]');
+    if(d){d.open=true;if(d.scrollIntoView){d.scrollIntoView({block:'center'});}}}
+});
 function lgDraft(season){spick('draft',season);}
 // 5b: the title-odds chart (an encrypted part when published), opened when
 // League > Standings is on screen
@@ -268,6 +305,7 @@ window.lgRoute=function(parts){
     if(c==='h2h'&&parts.length>3){lgPair(decodeURIComponent(parts[2])+'|'+decodeURIComponent(parts[3]));}
     if(c==='draft'){spick('draft',parts[2]?decodeURIComponent(parts[2]):(q.s||''));}
     if(c==='trades'){spick('trades',q.s||'');}
+    if(c==='records'){rbSec(parts[2]?decodeURIComponent(parts[2]):(seen['records']||''));}
   });
 };
 document.addEventListener('click',function(e){
@@ -885,40 +923,85 @@ def _tiles(tiles: list) -> str:
     return "".join(o)
 
 
-def _records(r: dict) -> str:
-    o = ['<div class="lh-kpis v2-lg-tiles">']
-    for t in r["tiles"]:
-        inner = (f'<span class="lh-label">{clean(t["label"])}</span><span class="lh-kpi__value">{clean(t["value"])}</span>'
-                 f'<span class="lh-kpi__ctx">{clean(t["who"])} &middot; {clean(t["ctx"])}</span>')
-        if t["tip"]:
-            o.append(f'<div class="lh-kpi"><button type="button" class="v2-lg-tile"{_tip(t["tip"])} '
-                     f'aria-label="{clean(t["label"])}: {clean(t["value"])}, {clean(t["who"])}. Tap for the game.">'
-                     f"{inner}</button></div>")
-        else:
-            o.append(f'<div class="lh-kpi">{inner}</div>')
+def _rb_info(g: dict) -> str:
+    """A record-book card's InfoTip (the engine's words, league.RECORD_INFOS)."""
+    if not g.get("info"):
+        return ""
+    from .page import INFO as icon
+    pid = "rbtip-" + clean(g["label"]).lower().replace(" ", "-").replace(":", "")
+    return (f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
+            f'aria-label="How {clean(g["label"])} is measured">{icon}</button><span class="lh-info__pop" id="{pid}" '
+            f'role="note" hidden><b>{clean(g["title"])}</b>{clean(g["info"])}</span></span>')
+
+
+NEW_BADGE = '<span class="v2-rb-new">New</span>'
+
+
+def _rb_new(n: dict) -> str:
+    """RK1: "New in the record book": five, then the rest behind "Show all"."""
+    if not n:
+        return ""
+
+    def row(x):
+        return (f'<button type="button" class="v2-rb-go" data-rbgo="{clean(x["go"])}" '
+                f'aria-label="{clean(x["badge"])}, {clean(x["label"])}: {clean(x["who"])}, {clean(x["value"])}. '
+                f'Tap for the top ten."><span class="v2-rb-badge{" v2-rb-badge--first" if x["first"] else ""}">'
+                f'{clean(x["badge"])}</span><span class="v2-rb-main"><span class="lh-label">{clean(x["label"])}</span>'
+                f'<b>{clean(x["who"])}</b><span class="lh-sub">{clean(x["ctx"])}</span></span>'
+                f'<span class="v2-lg-val">{clean(x["value"])}</span></button>')
+    o = ['<section class="lh-card v2-gap8" data-section="records-new">' + _head(n["title"]) + "<div>"]
+    o += [row(x) for x in n["rows"][:5]]
     o.append("</div>")
-    for g in r["groups"]:
-        o.append(f'<section class="lh-card v2-lg-group"><h2 class="lh-eyebrow">{clean(g["label"])}</h2>')
-        for lst in g["lists"]:
-            top = lst["rows"][0]
-            o.append(f'<details><summary class="v2-lg-sum"><span>{clean(lst["label"])}</span>'
-                     f'<span>{clean(top["value"])}</span></summary>')
-            for x in lst["rows"]:
-                val = f'<span class="v2-lg-val">{clean(x["value"])}</span>'
-                if x["tip"]:
-                    val = (f'<button type="button" class="v2-lg-game"{_tip(x["tip"])} '
-                           f'aria-label="{clean(lst["label"])} #{clean(x["rank"])}: {clean(x["value"])}. Tap for the game.">'
-                           f"{val}</button>")
-                who = (_name(x["who"], x["href"]) if x["player"] and x["href"] else f"<span>{clean(x['who'])}</span>")
-                o.append(f'<div class="v2-lg-rec"><span class="v2-lg-n">{clean(x["rank"])}</span><span class="v2-lg-who">'
-                         f'{who}<span class="lh-sub">{clean(x["ctx"])}</span></span>{val}</div>')
-            o.append("</details>")
-        o.append("</section>")
-    if r.get("award_tiles") or r.get("award_note"):          # 4c6: the awards' best seasons
-        o.append('<section class="lh-card v2-gap8" data-section="award-records"><h2 class="lh-eyebrow">Awards</h2>'
-                 + (_tiles(r["award_tiles"]) if r.get("award_tiles") else "")
-                 + f'<span class="lh-sub">{clean(r.get("award_note") or "")}</span></section>')
-    o.append(f'<span class="lh-sub">{clean(r["note"])}</span>')
+    if n["rows"][5:]:
+        o.append('<div data-rbrest hidden>' + "".join(row(x) for x in n["rows"][5:]) + "</div>"
+                 f'<button type="button" class="v2-rb-more" data-rbmore aria-expanded="false">{clean(n["more"])}</button>')
+    return "".join(o) + "</section>"
+
+
+def _rb_list(lst: dict) -> str:
+    """One record: the holder shows; a tap opens its top ten (the game's tip
+    and the player's link are on those rows)."""
+    top = lst["rows"][0]
+    o = [f'<details data-rblist="{clean(lst["key"])}"><summary class="v2-rb-sum"><span class="v2-rb-main">'
+         f'<span class="lh-label">{clean(lst["label"])}</span><b>{clean(top["who"])}'
+         f'{NEW_BADGE if top["new"] else ""}</b><span class="lh-sub">{clean(top["ctx"])}</span></span>'
+         f'<span class="v2-lg-val">{clean(top["value"])}</span></summary>']
+    for x in lst["rows"]:
+        val = f'<span class="v2-lg-val">{clean(x["value"])}</span>'
+        if x["tip"]:
+            val = (f'<button type="button" class="v2-lg-game"{_tip(x["tip"])} '
+                   f'aria-label="{clean(lst["name"])} #{clean(x["rank"])}: {clean(x["value"])}. Tap for the game.">'
+                   f"{val}</button>")
+        who = _name(x["who"], x["href"], True) if x["player"] and x["href"] else f"<b>{clean(x['who'])}</b>"
+        o.append(f'<div class="v2-lg-rec"><span class="v2-lg-n">{clean(x["rank"])}</span><span class="v2-lg-who">'
+                 f'<span>{who}{NEW_BADGE if x["new"] else ""}</span><span class="lh-sub">{clean(x["ctx"])}</span></span>'
+                 f'{val}</div>')
+    return "".join(o) + "</details>"
+
+
+def _records(r: dict) -> str:
+    """RK1: the "New" card, then six sections (a segmented control), each its
+    cards; Awards holds the awards' best seasons."""
+    o = [_rb_new(r.get("new")), '<div class="v2-rb"><div class="lh-seg" role="tablist" data-seg="records">']
+    for i, (k, lab) in enumerate(r["sections"]):
+        o.append(f'<button type="button" role="tab" data-pane="{clean(k)}" aria-selected="{"true" if i == 0 else "false"}">'
+                 f"{clean(lab)}</button>")
+    o.append("</div>")
+    for i, (k, _lab) in enumerate(r["sections"]):
+        o.append(f'<div class="v2-lg-pane" data-pane-of="{clean(k)}"{"" if i == 0 else " hidden"}>')
+        if k == "awards":
+            o.append('<section class="lh-card v2-gap8" data-section="award-records"><h2 class="lh-eyebrow">Awards</h2>'
+                     + (_tiles(r["award_tiles"]) if r.get("award_tiles") else "")
+                     + f'<span class="lh-sub">{clean(r.get("award_note") or "")}</span></section>')
+        else:
+            cards = [g for g in r["groups"] if g["section"] == k]
+            for g in cards:
+                o.append('<section class="lh-card v2-lg-group">' + _head(g["title"], _rb_info(g)) + "<div>"
+                         + "".join(_rb_list(lst) for lst in g["lists"]) + "</div></section>")
+            if not cards:
+                o.append('<section class="lh-card"><p class="v2-p">These records couldn&#x27;t update on this run.</p></section>')
+        o.append("</div>")
+    o.append(f'</div><span class="lh-sub">{clean(r["note"])}</span>')
     return "".join(o)
 
 

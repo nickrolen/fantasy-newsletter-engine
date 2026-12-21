@@ -5,7 +5,7 @@ the pages). Everything here is formatted: the page computes nothing
 
     build(all_stats, title_odds=None) -> {"teams": {(season, manager): part},
                                           "all": {(season, chip): part},
-                                          "records": [...]}
+                                          "records": {season: numbers}}
         all_stats: {season: team_stats.season_stats(...)} (team_stats.
         all_seasons). title_odds: this season's {manager: {"pct", "spark"}}
         (title_odds(), from output/title_odds_history.jsonl), or None.
@@ -34,7 +34,8 @@ TS2 (11-29) adds, all formatted here (the page prints them):
     - an all-teams part for Summary too;
     - roster_today(): average age and team OVR, today's roster (the Players
       rows the team page carries), this season only;
-    - history_group(): the season records as a History > Records group;
+    - add_history_group(): the season counts and the one-week blunders as
+      History > Records lists (RK1: modules/record_book places them);
     - to_payload() / from_payload(): the parts as JSON (string keys) for the
       payload's side file (hub_v2/data.tstats_soft).
 """
@@ -405,10 +406,10 @@ def build(all_stats: dict, title_odds: Optional[dict] = None, roster: Optional[d
         for chip in ts.CHIPS:
             alls[(season, chip)] = (_all_summary(st, teams) if chip == "summary" else _all_part(st, chip, ranks))
         alls[(season, "roster")]["rows"] += _today_all(roster, st["managers"], st["current"])
-    recs = [{"name": r["name"], "rows": [{"season": x["season"], "manager": x["manager"],
-                                            "value": fmt(ts.STAT[r["key"]].unit, x["value"]), "final": x["final"]}
-                                           for x in r["rows"]]}
-            for r in ts.season_records(all_stats)]
+    # RK1: what History > Records' season counts need, still as numbers: the record book's week is
+    # known only where they join it (add_history_group)
+    recs = {s: {k: st[k] for k in ("current", "managers", "values", "support", "by_week", "weeks_logged",
+                                   "last_week", "regular_weeks")} for s, st in all_stats.items()}
     return {"teams": teams, "all": alls, "records": recs}
 
 
@@ -475,40 +476,58 @@ def _today_all(roster: Optional[dict], managers: list, current: bool) -> list:
             for k, lab, _b in TODAY]
 
 
-# -- History > Records: the season records as one more group
+# -- History > Records: the season counts and the one-week blunders
 
-GROUP = "Team seasons"                  # History > Records' own group for a team's season (league.RECORD_BOOK)
 LIST_KEY = "team_season_"
+WEEK_KEY = "team_week_blunders"
 
 
-def add_history_group(records: dict, season_records: list) -> dict:
-    """History > Records with the season records in its existing "Team
-    seasons" group (the record book's best and worst seasons, streaks),
-    after that group's own lists; a new group of that name when the book has
-    none. In place (idempotent: this module's lists are replaced); returns
-    records."""
-    g = history_group(season_records)
-    grp = next((x for x in records["groups"] if x.get("label") == GROUP), None)
-    if grp is None:
-        records["groups"].append(g)
-    else:
-        grp["lists"] = [x for x in grp["lists"] if not str(x.get("key", "")).startswith(LIST_KEY)] + g["lists"]
-    return records
+def add_history_group(records: dict, season_records: dict) -> dict:
+    """History > Records with team_stats' lists in their cards (record_book.
+    CARDS) and the "New" card made again with them in. season_records: build's
+    "records". In place (idempotent: this module's lists are replaced);
+    returns records. A list that fails is left out and named in "skipped"."""
+    from .. import record_book as RB
+    keep = [lst for g in records["groups"] for lst in g["lists"]
+            if lst["key"] != WEEK_KEY and not lst["key"].startswith(LIST_KEY)]
+    try:
+        mine = history_lists(season_records, records.get("week"))
+    except Exception as e:                           # noqa: BLE001 -- the rest of the record book stands
+        mine = []
+        records.setdefault("skipped", []).append(f"the season counts: {type(e).__name__}: {e}".splitlines()[0][:300])
+    records["groups"] = [{"lists": keep + mine}]
+    return RB.arrange(records)
 
 
-def history_group(records: list) -> dict:
-    """team_stats.season_records (formatted by build) as a History > Records
-    group, in league.records' row shape: rank, value, who (the manager),
-    ctx (the season; "so far" while it is in progress)."""
-    lists = []
-    for i, r in enumerate(records):
-        if not r["rows"]:
-            continue
-        lists.append({"key": f"{LIST_KEY}{i}", "label": r["name"],
-                      "rows": [{"rank": str(j), "value": x["value"], "who": x["manager"],
-                                "ctx": x["season"] + ("" if x["final"] else " (so far)"),
-                                "card": None, "player": "", "tip": None} for j, x in enumerate(r["rows"], 1)]})
-    return {"label": GROUP, "lists": lists}
+def history_lists(all_stats: dict, week: Optional[int]) -> list:
+    """team_stats.season_records and week_records as record-book lists, through
+    the latest recorded week (none: past seasons only): rank, value, who (the
+    manager), ctx (the season, "so far" while it runs, and its weeks), new
+    (against the same lists the week before)."""
+    from .. import record_book as RB
+    now = ts.season_records(all_stats, through=week)
+    was = {r["list"]: r["rows"] for r in ts.season_records(all_stats, through=week - 1)} if week else {}
+    out = []
+
+    def add(key, rows, new, ctx, value):
+        label, name, _k = RB.LISTS[key]
+        out.append({"key": key, "label": label, "name": name,
+                    "rows": [{"rank": str(j), "value": value(x), "who": x["manager"], "ctx": ctx(x), "card": None,
+                              "player": "", "tip": None, "new": bool(n)} for j, (x, n) in enumerate(zip(rows, new), 1)]})
+    for r in now:
+        if r["rows"]:
+            new = RB.new_since(r["rows"], was[r["list"]], RB.TEAM_HOLDER) if week else [False] * len(r["rows"])
+            add(LIST_KEY + r["list"], r["rows"], new,
+                lambda x: f"{x['season']}{'' if x['final'] else ' so far'} \u00b7 {x['weeks']} week"
+                          f"{'' if x['weeks'] == 1 else 's'}",
+                lambda x, u=ts.STAT[r["key"]].unit: fmt(u, x["value"]))
+    rows = ts.week_records(all_stats, "blunders", through=week)
+    if rows:
+        cur = next((s for s, st in all_stats.items() if st["current"]), None)
+        add(WEEK_KEY, rows, RB.new_in_week(rows, cur, week),
+            lambda x: f"{x['season']} \u00b7 Wk {x['week']} \u00b7 {fmt('pts', x['points'])} blunder points",
+            lambda x: fmt("n", x["value"]))
+    return out
 
 
 # -- the payload's side file: the parts as JSON

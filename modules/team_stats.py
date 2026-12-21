@@ -1427,7 +1427,11 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
     notes.append("points lost: " + S.value_note)
     return {"season": S.season, "current": S.current, "managers": list(S.managers), "values": values,
             "detail": detail, "support": support, "notes": notes, "weekly": weekly,
-            "finished_weeks": list(fin), "last_day": last_day, "weeks_logged": sorted({r.week for r in S.rows})}
+            "finished_weeks": list(fin), "last_day": last_day, "weeks_logged": sorted({r.week for r in S.rows}),
+            # RK1: the record book's counts by week (season_records, week_records), and the season's last week
+            "by_week": {m: {w: {k: getattr(c, k) for k in WEEK_COUNTS} for w, c in C[m]["weeks"].items()}
+                        for m in S.managers},
+            "last_week": max(S.weeks), "regular_weeks": sum(1 for w in fin if S.weeks[w].regular)}
 
 
 def who_it_cost(days: list, rows_by_day: dict) -> dict:
@@ -1549,40 +1553,75 @@ def support_table(all_stats: dict) -> dict:
 # History > Records: single-season bests and worsts (TS2 draws them)
 # =============================================================================
 
+# (stat, the list's key, name, "max" / "min", what the list takes, its weeks). RK1 (Nick's rule, 12-21):
+#   "count"  a total: every finished season, and this one as it runs
+#   "final"  a rate, an average or a balance: a season only once it's over
+# weeks: "all" (every logged week) or "regular" (the regular season's: the standings' window)
 SEASON_RECORDS = (
-    ("points_lost", "Most points lost in a season", "max"),
-    ("starts_lost", "Most starts lost in a season", "max"),
-    ("missed_games", "Most missed games in a season", "max"),
-    ("games_out", "Most games out in a season", "max"),
-    ("out_rate", "Highest out rate in a season", "max"),
-    ("blunders", "Most blunders in a season", "max"),
-    ("blunder_points", "Most blunder points in a season", "max"),
-    ("dead_starts", "Most dead starts in a season", "max"),
-    ("start_rate", "Best start rate in a season", "max"),
-    ("seats_filled", "Most seats filled in a season", "max"),
-    ("points_per_start", "Most points per start in a season", "max"),
-    ("luck", "Luckiest season (wins above all-play)", "max"),
-    ("luck", "Unluckiest season (wins below all-play)", "min"),
-    ("opp_vs_avg", "Toughest opponents (points above their average)", "max"),
-    ("consistency", "Steadiest season (lowest weekly SD)", "min"),
+    ("points_lost", "points_lost", "Most points lost in a season", "max", "count", "all"),
+    ("starts_lost", "starts_lost", "Most starts lost in a season", "max", "count", "all"),
+    ("missed_games", "missed_games", "Most missed games in a season", "max", "count", "all"),
+    ("games_out", "games_out", "Most games out in a season", "max", "count", "all"),
+    ("out_rate", "out_rate", "Highest out rate in a season", "max", "final", "all"),
+    ("blunders", "blunders", "Most blunders in a season", "max", "count", "all"),
+    ("blunder_points", "blunder_points", "Most blunder points in a season", "max", "count", "all"),
+    ("dead_starts", "dead_starts", "Most dead starts in a season", "max", "count", "all"),
+    ("start_rate", "start_rate", "Best start rate in a season", "max", "final", "all"),
+    ("seats_filled", "seats_filled", "Most seats filled in a season", "max", "final", "all"),
+    ("points_per_start", "points_per_start", "Most points per start in a season", "max", "final", "all"),
+    ("luck", "luck", "Luckiest season (wins above all-play)", "max", "final", "regular"),
+    ("luck", "luck_low", "Unluckiest season (wins below all-play)", "min", "final", "regular"),
+    ("opp_vs_avg", "opp_vs_avg", "Toughest opponents (points above their average)", "max", "final", "regular"),
+    ("consistency", "consistency", "Steadiest season (lowest weekly SD)", "min", "final", "all"),
 )
+# what season_stats keeps by week: every "count" stat above
+WEEK_COUNTS = ("points_lost", "starts_lost", "missed_games", "games_out", "blunders", "blunder_points", "dead_starts")
 
 
-def season_records(all_stats: dict, top: int = 10) -> list:
-    """[{"key", "name", "rows": [{"season", "manager", "value", "final"}]}]:
-    each record's top N manager-seasons across every season computed. A
-    season in progress is listed, marked not final."""
+def _over(st: dict, through: Optional[int]) -> bool:
+    """A finished season: a past one, or this one once its last week is recorded."""
+    return not st["current"] or (through is not None and through >= st["last_week"])
+
+
+def season_records(all_stats: dict, top: int = 10, through: Optional[int] = None) -> list:
+    """[{"key", "list", "name", "take", "rows": [{"season", "manager",
+    "value", "final", "weeks"}]}]: each record's top N manager-seasons across
+    every season computed. through: the latest recorded week: this season
+    counts up to it (None: this season is left out). A "final" list takes this
+    season only when that week is its last. weeks: how many the value covers."""
     out = []
-    for key, name, how in SEASON_RECORDS:
+    for key, lst, name, how, take, span in SEASON_RECORDS:
         rows = []
         for s, st in all_stats.items():
+            over = _over(st, through)
+            if not over and (take == "final" or not through):
+                continue
             for m in st["managers"]:
-                v = st["values"][m].get(key)
+                if over:
+                    v = st["values"][m].get(key)
+                    n = st["regular_weeks"] if span == "regular" else len(st["weeks_logged"])
+                else:
+                    ws = [w for w in st["by_week"][m] if w <= through]
+                    v, n = (round(sum(st["by_week"][m][w][key] for w in ws), 2) if ws else None), len(ws)
                 if v is not None and st["support"].get(key) is None:
-                    rows.append({"season": s, "manager": m, "value": v, "final": not st["current"]})
+                    rows.append({"season": s, "manager": m, "value": v, "final": over, "weeks": n})
         rows.sort(key=lambda r: (-r["value"] if how == "max" else r["value"], r["season"], r["manager"]))
-        out.append({"key": key, "name": name, "rows": rows[:top]})
+        out.append({"key": key, "list": lst, "name": name, "take": take, "rows": rows[:top]})
     return out
+
+
+def week_records(all_stats: dict, key: str, top: int = 10, through: Optional[int] = None) -> list:
+    """[{"season", "manager", "week", "value", "points"}]: one count's top N
+    manager-weeks (RK1: blunders), every season; this season's recorded weeks
+    only. points: that week's blunder points. A tie keeps the earlier week."""
+    rows = []
+    for s, st in all_stats.items():
+        for m, wk in st["by_week"].items():
+            for w, c in wk.items():
+                if (not st["current"] or (through and w <= through)) and c[key]:
+                    rows.append({"season": s, "manager": m, "week": w, "value": c[key], "points": c["blunder_points"]})
+    rows.sort(key=lambda r: (-r["value"], r["season"], r["week"], r["manager"]))
+    return rows[:top]
 
 
 def all_seasons(root=ROOT, data=None) -> dict:

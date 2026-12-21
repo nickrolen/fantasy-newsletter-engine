@@ -60,6 +60,7 @@ from datetime import date, datetime, time as _time, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from .. import record_book as RB
 from .text import share1, pct_move1, num1, signed1, day_text, md_text, stamp, span_text, hub_words, win_pct1, chance1 # R4: the hub's formats
 
 MINUS = "\u2212"
@@ -256,7 +257,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         span = stage_weeks(s, "cup")
         cup_weeks[s] = list(range(span[0], span[1] + 1)) if span else []
     potw_seasons = potw.get("seasons") or {}
-    return {
+    out = {
         "managers": list(managers), "teams": {m: dict(teams[m]) for m in managers},
         "season": CURRENT_SEASON, "now": now, "reg_weeks": int(regular_season_weeks_for(CURRENT_SEASON)),
         "weeks": data.schedule.get("weeks") or [], "weekly_scores": data.records.get("weekly_scores") or {},
@@ -283,6 +284,7 @@ def gather(base, *, data, power: dict, managers: list, teams: dict, newsletter: 
         "live_then": live_then, "live_error": live_error, "now_ovr": now_ovr, "ratings_error": ratings_error,
         "newsletter": newsletter, "issue_plain": plain, "issue_heads": heads,
     }
+    return with_record_book(out, record_book_inputs(base, data, out))
 
 
 # =============================================================================
@@ -1451,10 +1453,10 @@ def h2h(inp: dict, results: dict) -> dict:
 
 
 # =============================================================================
-# History: the record book (config/RECORDS.json all_time)
+# History: the record book (RK1; modules/record_book: the layout, the lists
+# computed from the log, and what is new). RECORDS.json is read, never written.
 # =============================================================================
 
-# (key, label, group, value(entry) -> str, who(entry) -> str, ctx extra)
 def _who_m(e):
     return e["manager"]
 
@@ -1467,6 +1469,9 @@ def _who_p(e):
     return f"{e['player_name']}{DOT}{e['manager']}"
 
 
+# The honours a manager's card reads (hub_v2/manager.py: his #1s and his other top-10 places), by
+# (key, label, group, value, who). RK1: "Best season" was the total-points list with its W-L printed;
+# it is now the regular-season record, and the points list says points.
 RECORD_BOOK = [
     ("highest_weekly_score", "Highest week", "Team weeks", lambda e: _int(e["score"]), _who_m),
     ("lowest_weekly_score", "Lowest week", "Team weeks", lambda e: _int(e["score"]), _who_m),
@@ -1475,12 +1480,10 @@ RECORD_BOOK = [
     ("highest_daily_team_score", "Best team day", "Team weeks", lambda e: _int(e["total_fp"]), _who_m),
     ("longest_win_streak", "Longest winning streak", "Team seasons", lambda e: f"{int(e['length'])} weeks", _who_m),
     ("longest_loss_streak", "Longest losing streak", "Team seasons", lambda e: f"{int(e['length'])} weeks", _who_m),
-    ("best_manager_season", "Best season", "Team seasons",
-     lambda e: _rec(int(e["wins"]), int(e["losses"])), _who_m),
-    ("worst_manager_season", "Worst season", "Team seasons",
-     lambda e: _rec(int(e["wins"]), int(e["losses"])), _who_m),
+    ("best_season_record", "Best season", "Team seasons",
+     lambda e: _rec(int(e["wins"]), int(e["losses"]), int(e["ties"])), _who_m),
+    ("best_manager_season", "Most points, one season", "Team seasons", lambda e: _int(e["total_fp"]), _who_m),
     ("highest_single_game", "Best player game", "Player games", lambda e: _d1(e["fantasy_points"]), _who_p),
-    ("lowest_single_game", "Worst player game", "Player games", lambda e: _d1(e["fantasy_points"]), _who_p),
     ("biggest_outperformance", "Biggest game over his average", "Player games",
      lambda e: "+" + _d1(e["delta"]), _who_p),
     ("best_rookie_single_game", "Best rookie game", "Player games", lambda e: _d1(e["fantasy_points"]), _who_p),
@@ -1510,10 +1513,301 @@ RECORD_BOOK = [
 # "Best trade pickup" (a player's Total FP, every game) left the record book's display. The ideas are
 # the awards', measured as the awards measure them: Best pickup (PAR for the manager who added him)
 # and Trade of the Year (the PAR gap, picks est.), all-time lists from AWARDS_PAST (alltime_lists).
-TILES = ["highest_weekly_score", "biggest_blowout", "closest_game", "highest_single_game"]
+
 # H56: records measured against the pick's slot (its expected value): trusted
 # seasons only (modules/draft_history.order_trusted)
-PICK_POSITION_RECORDS = ("biggest_draft_steal", "biggest_draft_bust")
+PICK_POSITION_RECORDS = ("biggest_draft_steal", "biggest_draft_bust", "biggest_draft_steal_totalfp",
+                         "biggest_draft_bust_totalfp")
+
+# The lists record_book.compute makes; RECORDS' own copy of one of these is never shown (it takes a
+# season in progress, or is measured another way: claude/RK1_RESULT_2026-12-21.md).
+COMPUTED = ("most_points_in_loss", "fewest_points_in_win", "highest_matchup", "lowest_matchup",
+            "best_season_record", "worst_season_record", "best_manager_season_fpweek",
+            "worst_manager_season_fpweek", "best_manager_season_fppg", "worst_manager_season_fppg",
+            "worst_game_minutes", "best_season_fppg", "most_consistent_player", "garbage_time_share",
+            "best_rookie_season_fppg", "best_keeper_value") + PICK_POSITION_RECORDS
+
+
+def _ctx(*bits) -> str:
+    return DOT.join(b for b in bits if b)
+
+
+def _wk(e) -> str:
+    return f"Wk {int(e['week'])}" if e.get("week") is not None else ""
+
+
+def _day_of(e) -> str:
+    return day_text(date.fromisoformat(str(e["date"])[:10]))
+
+
+def _n(v, one: str) -> str:
+    return f"{int(v):,} {one}" + ("" if int(v) == 1 else "s")
+
+
+def _mins(e) -> str:
+    return f"{int(e['minutes'])} min" if e.get("minutes") is not None else ""
+
+
+def _team_ctx(*more):
+    return lambda e: _ctx(e["season"], _wk(e), *(f(e) for f in more))
+
+
+def _team_day(*more):
+    return lambda e: _ctx(e["season"], _wk(e), _day_of(e), *(f(e) for f in more))
+
+
+def _p_week(*more):
+    return lambda e: _ctx(e["manager"], e["season"], _wk(e), *(f(e) for f in more))
+
+
+def _p_game(*more):
+    return lambda e: _ctx(e["manager"], e["season"], _wk(e), _day_of(e), *(f(e) for f in more))
+
+
+def _p_season(*more):
+    return lambda e: _ctx(e["manager"], e["season"], *(f(e) for f in more))
+
+
+def _points(k):
+    return lambda e: f"{_d1(e[k])} points"
+
+
+def _fppg(k):
+    return lambda e: f"{_d1(e[k])} FPPG"
+
+
+def _games(k="games"):
+    return lambda e: _n(e[k], "game")
+
+
+def _starters(e) -> str:
+    return _n(e["starters"], "starter")
+
+
+def _weeks(e) -> str:
+    return _n(e["weeks"], "week")
+
+
+def _finals(e) -> str:
+    """Both teams' scores, the winner's first."""
+    if e.get("winner_score") is None:
+        return ""
+    return f"{_d1(e['winner_score'])}{NDASH}{_d1(e['loser_score'])}"
+
+
+def _slot(unit):
+    """A pick against its slot: what he did and what his round usually gives."""
+    a, b = ("fppg", "expected_fppg") if unit == "FPPG" else ("total_fp", "expected_total_fp")
+    return lambda e: _ctx(e["manager"], e["season"], f"Round {int(e['round'])}",
+                          f"{_d1(e[a])} {unit}, {_d1(e[b])} expected")
+
+
+_VAL = {k: v for k, _l, _g, v, _w in RECORD_BOOK}
+
+
+def _player(e):
+    return e["player_name"]
+
+
+def _duo(e):
+    return f"{e['player1']} and {e['player2']}"
+
+
+# key: (value, holder, context). The holder stands in bold; the context is one grey line.
+SHOW = {
+    "highest_weekly_score": (_VAL["highest_weekly_score"], _who_m, _team_ctx(_games(), _fppg("fppg"))),
+    "lowest_weekly_score": (_VAL["lowest_weekly_score"], _who_m, _team_ctx(_games(), _fppg("fppg"))),
+    "team_fppg_week_high": (_fppg("avg_fppg"), _who_m, _team_ctx(_games(), _points("total_fp"))),
+    "team_fppg_week_low": (_fppg("avg_fppg"), _who_m, _team_ctx(_games(), _points("total_fp"))),
+    "most_points_in_loss": (lambda e: _d1(e["score"]), _who_m,
+                            _team_ctx(lambda e: f"{e['winner']} had {_d1(e['winner_score'])}")),
+    "fewest_points_in_win": (lambda e: _d1(e["score"]), _who_m,
+                             _team_ctx(lambda e: f"{e['loser']} had {_d1(e['loser_score'])}")),
+    "biggest_blowout": (_VAL["biggest_blowout"], _who_wl, _team_ctx(_finals)),
+    "closest_game": (_VAL["closest_game"], _who_wl, _team_ctx(_finals)),
+    "highest_matchup": (lambda e: _d1(e["combined"]),
+                        lambda e: f"{e['winner']} and {e['loser']}" if e["tied"] else _who_wl(e), _team_ctx(_finals)),
+    "lowest_matchup": (lambda e: _d1(e["combined"]),
+                       lambda e: f"{e['winner']} and {e['loser']}" if e["tied"] else _who_wl(e), _team_ctx(_finals)),
+    "highest_daily_team_score": (_VAL["highest_daily_team_score"], _who_m, _team_day(_starters)),
+    "best_daily_team_fppg": (_fppg("avg_fp"), _who_m, _team_day(_starters, _points("total_fp"))),
+    "worst_daily_team_fppg": (_fppg("avg_fp"), _who_m, _team_day(_starters, _points("total_fp"))),
+    "most_40plus_games_week": (lambda e: f"{int(e['count'])} of {int(e['total_games'])}", _who_m, _team_ctx()),
+    "most_sub20_games_week": (lambda e: f"{int(e['count'])} of {int(e['total_games'])}", _who_m, _team_ctx()),
+    "best_duo_week": (_VAL["best_duo_week"], _duo, _p_week()),
+    "best_duo_day": (lambda e: _d1(e["combined_fp"]), _duo, _p_game()),
+    "best_season_record": (_VAL["best_season_record"], _who_m, _team_ctx(_weeks, _points("points"))),
+    "worst_season_record": (_VAL["best_season_record"], _who_m, _team_ctx(_weeks, _points("points"))),
+    "longest_win_streak": (_VAL["longest_win_streak"], _who_m, _team_ctx()),
+    "longest_loss_streak": (_VAL["longest_loss_streak"], _who_m, _team_ctx()),
+    "best_manager_season": (_VAL["best_manager_season"], _who_m,
+                            _team_ctx(_weeks, lambda e: f"{_d1(e['fppg_per_week'])} a week")),
+    "best_manager_season_fpweek": (lambda e: _d1(e["fppg_per_week"]), _who_m, _team_ctx(_weeks, _points("total_fp"))),
+    "worst_manager_season_fpweek": (lambda e: _d1(e["fppg_per_week"]), _who_m, _team_ctx(_weeks, _points("total_fp"))),
+    "best_manager_season_fppg": (_fppg("fppg"), _who_m, _team_ctx(_weeks, _games())),
+    "worst_manager_season_fppg": (_fppg("fppg"), _who_m, _team_ctx(_weeks, _games())),
+    "best_duo_season": (_VAL["best_duo_season"], _duo, _p_season()),
+    "highest_single_game": (_VAL["highest_single_game"], _player, _p_game(_mins)),
+    "worst_game_minutes": (lambda e: _d1(e["fantasy_points"]), _player, _p_game(_mins)),
+    "biggest_outperformance": (_VAL["biggest_outperformance"], _player,
+                               _p_game(lambda e: f"{_d1(e['game_fp'])} on a {_d1(e['season_avg'])} average")),
+    "most_fp_single_week": (_VAL["most_fp_single_week"], _player, _p_week(_games())),
+    "best_fppg_single_week": (_VAL["best_fppg_single_week"], _player, _p_week(_games(), _points("weekly_fp"))),
+    "best_season_total_fp": (_VAL["best_season_total_fp"], _player, _p_season(_games("gp"), _fppg("fppg"))),
+    "best_season_fppg": (_VAL["best_season_fppg"], _player, _p_season(_games("gp"), _points("total_fp"))),
+    "most_consistent_player": (lambda e: _d1(e["std_dev"]), _player, _p_season(_games("gp"), _fppg("avg_fp"))),
+    "most_games_over_40": (_VAL["most_games_over_40"], _player, _p_season()),
+    "most_games_under_20": (lambda e: f"{int(e['under_20_count'])} of {int(e['total_starts'])}", _player, _p_season()),
+    "garbage_time_share": (lambda e: share1(100.0 * e["share"]), _player,
+                           _p_season(lambda e: f"{int(e['under_15_count'])} of {_n(e['total_starts'], 'start')}")),
+    "career_total_fp": (_VAL["career_total_fp"], _player,
+                        lambda e: _ctx(e["manager"], _n(e["seasons"], "season"), _n(e["gp"], "game"))),
+    "career_fppg": (_fppg("fppg"), _player,
+                    lambda e: _ctx(e["manager"], _n(e["seasons"], "season"), _n(e["gp"], "game"))),
+    "franchise_player": (_VAL["franchise_player"], _player,
+                         lambda e: _ctx(e["manager"], _n(e["seasons"], "season"), _n(e["gp"], "game"))),
+    "longest_player_tenure": (_VAL["longest_player_tenure"], _player,
+                              lambda e: _ctx(e["manager"], f"{e['start_season']} to {e['end_season']}")),
+    "best_rookie_single_game": (_VAL["best_rookie_single_game"], _player, _p_game(_mins)),
+    "best_rookie_fantasy_week": (_VAL["best_rookie_fantasy_week"], _player, _p_week(_games())),
+    "best_rookie_fppg_week": (_fppg("weekly_fppg"), _player, _p_week(_games(), _points("weekly_fp"))),
+    "best_rookie_season_total_fp": (_VAL["best_rookie_season_total_fp"], _player,
+                                    _p_season(_games("gp"), _fppg("fppg"))),
+    "best_rookie_season_fppg": (_fppg("fppg"), _player, _p_season(_games("gp"), _points("total_fp"))),
+    "biggest_draft_steal": (_VAL["biggest_draft_steal"], _player, _slot("FPPG")),
+    "biggest_draft_bust": (_VAL["biggest_draft_bust"], _player, _slot("FPPG")),
+    "biggest_draft_steal_totalfp": (lambda e: _signed1(e["delta"]), _player, _slot("points")),
+    "biggest_draft_bust_totalfp": (lambda e: _signed1(e["delta"]), _player, _slot("points")),
+    "best_keeper_value": (_VAL["best_keeper_value"], _player,
+                          lambda e: _ctx(e["manager"], f"kept {_n(e['seasons_kept'], 'season')}",
+                                         _n(e["gp"], "game"))),
+}
+
+# each card's InfoTip (for Nick's approval: claude/RK1_RESULT_2026-12-21.md)
+RECORD_INFOS = {
+    "Team week scores": "Every week since 2017-18, playoffs included. FPPG is points per start.",
+    "Matchups": "Every matchup since 2017-18, playoffs included. Highest- and lowest-scoring add both teams' points.",
+    "Team days": "Starters who played. The per-game days need at least five of them.",
+    "Inside the week": "Starts only. A blunder is a bench game you could have started. A duo is a team's two top "
+                       "scorers.",
+    "Team season results": "Best and worst go by regular-season winning percentage, then points, finished seasons "
+                           "only. Streaks count every week, playoffs included.",
+    "Team season scoring": "Every week of a season counts, playoffs included. Totals take this season as it runs; "
+                           "averages wait until it's over.",
+    "Team season lineups": "Every week of a season, playoffs included. Dead start: a starter who didn't play. Starts "
+                           "lost: missed games he'd have started. Points lost: what they'd have added. Rates wait "
+                           "until a season is over.",
+    "Team season injuries": "Every week of a season, playoffs included. Games out: missed games plus games in an IL "
+                            "slot. Out rate: games out as a share of all its players' games, once a season is over.",
+    "Team season luck": "Finished seasons only. Luck: wins above what the team would have playing everyone every "
+                        "week. Opponents: their points above their own average. Both are the regular season. "
+                        "Steadiest: the smallest swing from week to week, playoffs included.",
+    "Player games": f"Starts only. The worst game needs {RB.WORST_MIN_MINUTES} minutes. His average is his season with "
+                    "that manager, 10 starts or more.",
+    "Player weeks": "Starts only. Per game needs three starts.",
+    "Player seasons": "Starts only. Per game, consistency and garbage time need 30 starts and a finished season. "
+                      "Consistency is his typical swing from game to game. Garbage time is the share of his starts "
+                      f"under {RB.GARBAGE_UNDER} points.",
+    "Player careers": "Points in starts since 2017-18, any manager unless it says one.",
+    "Rookies": "Starts in his first NBA season. Per game needs three starts in a week, 30 in a season, and the "
+               "season finished.",
+    "Draft": "A pick's regular season for the manager who drafted him, against what his round usually gives: 20 "
+             "starts or more, finished seasons, 2024-25 on. Best keeper: his points in the seasons he was kept.",
+    "Pickups and trades": "The awards' own measures, finished seasons only. " + PAR_TIP,
+}
+
+
+def record_book_inputs(base, data, inp: dict, echo=print) -> dict:
+    """record_book.compute over this run's files, softly: a file that can't be
+    read costs the lists that need it, never the League tab. The log is
+    team_stats.history_rows' (read once a process: Team > Stats reads the same)."""
+    from .. import draft_values, team_stats as ts
+    from ..data_loader import league_rule
+    base, season = Path(base), inp["season"]
+    week = int(inp.get("records_week") or 0)
+    try:
+        hist = ts.history_rows(base)
+        past = [r for s in sorted(hist) if s != season for r in hist[s]]
+        current = list(ts.season_from_data(data).rows)
+        errors: Dict[str, str] = {}
+
+        def soft(what, fn, other):
+            try:
+                return fn()
+            except Exception as e:                   # noqa: BLE001 -- the lists that need it say so
+                errors[what] = f"{type(e).__name__}: {e}".splitlines()[0][:200]
+                return other
+
+        def none(_r):
+            raise RB.RecordBookError("no minutes on this run")
+        mins = soft("minutes played", lambda: RB.minutes_finder(base, season), none)
+        rb = RB.compute(
+            past=past, current=current, season=season, week=week, over=season_over(inp),
+            finals=finals(inp, week_results(inp)), standings=inp["all_standings"],
+            drafts=list(inp["all_drafts"]) + [dict(p, season=season) for p in inp["draft_current"].get("picks") or []],
+            pick_values=soft("draft round values", lambda: draft_values.load(base), None),
+            rookies=soft("rookie seasons", lambda: _json(base / "config" / "ROOKIE_SEASONS.json"), {}),
+            minutes_of=mins, regular_through=lambda s: _reg_through(inp, s),
+            tie_value=float(league_rule("tiebreaker_rules", "tie_win_value")))
+        rb["details"] = soft("game details", lambda: RB.with_details(inp["records_alltime"], past + current, mins), {})
+        rb["errors"].update(errors)
+    except Exception as e:                           # noqa: BLE001 -- the stored lists still show
+        rb = {"lists": {}, "before": {}, "details": {},
+              "errors": {"the lists from the league log": f"{type(e).__name__}: {e}".splitlines()[0][:300]}}
+    for k, why in rb["errors"].items():
+        echo(f"RECORD BOOK: {k} left out (the rest shows): {why}")
+    return rb
+
+
+def season_over(inp: dict) -> bool:
+    """This season is finished: its last scheduled week is recorded."""
+    wks = [int(w["week"]) for w in inp["weeks"]]
+    return bool(wks) and int(inp.get("records_week") or 0) >= max(wks)
+
+
+def with_record_book(inp: dict, rb: dict) -> dict:
+    """inp with the record book's own lists in "records_alltime" (a new dict:
+    RECORDS' is never touched), so History > Records and the manager cards read
+    one list: each COMPUTED list as computed, and gone when it failed; the
+    player games with their minutes; and every difference taken from its parts
+    as printed (DEC1): a margin, a game over an average, a pick against its slot."""
+    from .text import printed1
+    at = dict(inp["records_alltime"])
+    at.update(rb.get("details") or {})
+    for k in COMPUTED:
+        at.pop(f"{k}_top10", None)
+        if rb["lists"].get(k):
+            at[f"{k}_top10"] = [dict(e) for e in rb["lists"][k]]
+
+    def gap(key, a, b):
+        if isinstance(at.get(f"{key}_top10"), list):
+            at[f"{key}_top10"] = [dict(e, delta=round(printed1(e[a]) - printed1(e[b]), 1)) if a in e and b in e else e
+                                  for e in at[f"{key}_top10"]]
+    gap("biggest_outperformance", "game_fp", "season_avg")
+    for k in PICK_POSITION_RECORDS:
+        gap(k, *(("total_fp", "expected_total_fp") if k.endswith("_totalfp") else ("fppg", "expected_fppg")))
+    idx = _match_index(inp, week_results(inp))
+    for k in ("biggest_blowout", "closest_game"):
+        if isinstance(at.get(f"{k}_top10"), list):
+            at[f"{k}_top10"] = [_with_finals(e, idx) for e in at[f"{k}_top10"]]
+    return dict(inp, records_alltime=at, record_book=rb)
+
+
+def _with_finals(e: dict, idx: dict) -> dict:
+    from .text import printed1
+    g = idx.get((e.get("season"), int(e["week"]), e.get("winner")))
+    if g is None:
+        return e
+    a, _b, sa, sb = g
+    w, l = (sa, sb) if a == e["winner"] else (sb, sa)
+    return dict(e, winner_score=w, loser_score=l, margin=round(printed1(w) - printed1(l), 1))
+
+
+def finals(inp: dict, results: dict) -> list:
+    """Every final once: (season, week, a, b, score a, score b)."""
+    out = [(r["season"], int(r["week"]), r["manager_a"], r["manager_b"], float(r["score_a"]), float(r["score_b"]))
+           for r in inp["all_matchups"] if r["season"] != inp["season"]]
+    return out + [(inp["season"], int(w), a, b, sa, sb) for w, rows in results.items() for a, b, sa, sb, _o in rows]
 
 
 def _match_index(inp: dict, results: dict) -> dict:
@@ -1532,6 +1826,7 @@ def _match_index(inp: dict, results: dict) -> dict:
 
 
 def _game_tip(e: dict, idx: dict) -> Optional[dict]:
+    from .text import printed1
     s, w = e.get("season"), e.get("week")
     m = e.get("manager") or e.get("winner")
     if not s or w is None or not m or (s, int(w), m) not in idx:
@@ -1540,10 +1835,15 @@ def _game_tip(e: dict, idx: dict) -> Optional[dict]:
     if sa == sb:
         res = "tied"
     else:
-        win, lose = (a, b) if sa > sb else (b, a)
-        res = f"{win} won by {_d1(abs(sa - sb))}"
+        win = a if sa > sb else b
+        res = f"{win} won by {_d1(abs(printed1(sa) - printed1(sb)))}"       # the gap of the printed scores
     head = f"{s}{DOT}Week {int(w)}" + (f"{DOT}{day_text(date.fromisoformat(str(e['date'])[:10]))}" if e.get("date") else "")
     return {"h": head, "b": f"{a} {_d1(sa)}{DOT}{b} {_d1(sb)}", "f": res}
+
+
+def _named(key: str, rows: list) -> dict:
+    label, name, _k = RB.LISTS[key]
+    return {"key": key, "label": label, "name": name, "rows": rows}
 
 
 def alltime_lists(inp: dict) -> list:
@@ -1556,71 +1856,85 @@ def alltime_lists(inp: dict) -> list:
     out = []
     rows = []
     for i, r in enumerate(blob["alltime"]["pickup"], 1):
-        rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR", "who": f"{r['label']}{DOT}{r['m']}",
-                     "ctx": f"{r['season']}{DOT}added {md_text(date.fromisoformat(str(r['add_day'])[:10]))}", "card": _slug(r["player"]),
-                     "player": r["player"], "tip": {"h": f"{r['label']}, {r['season']}", "b": hub_words(r["shown"]),
-                                                    "f": hub_words(r["sub"])}})
+        rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR", "who": r["label"],
+                     "ctx": f"{r['m']}{DOT}{r['season']}{DOT}added {md_text(date.fromisoformat(str(r['add_day'])[:10]))}",
+                     "card": _slug(r["player"]), "player": r["player"], "new": False,
+                     "tip": {"h": f"{r['label']}, {r['season']}", "b": hub_words(r["shown"]), "f": hub_words(r["sub"])}})
     if rows:
-        out.append({"key": "best_pickup", "label": "Best pickup", "rows": rows})
+        out.append(_named("best_pickup", rows))
     rows = []
     for i, r in enumerate(blob["alltime"]["trade"], 1):
         rows.append({"rank": str(i), "value": _d1(r["value"]) + " PAR gap", "who": _trade_label(r["label"]),
-                     "ctx": f"{r['season']}{DOT}{hub_words(r['shown'])}", "card": None, "player": "",
+                     "ctx": f"{r['season']}{DOT}{hub_words(r['shown'])}", "card": None, "player": "", "new": False,
                      "tip": {"h": f"{_trade_label(r['label'])}, {r['season']}", "b": _past_sub("trade", r),
                              "f": "Each side's PAR in its own starts after the trade, plus its picks (est.)"}})
     if rows:
-        out.append({"key": "lopsided_trade", "label": "Most lopsided trade", "rows": rows})
+        out.append(_named("lopsided_trade", rows))
     return out
 
 
+def _new_flags(inp: dict, key: str, top: list) -> list:
+    """Which of a list's entries are new in the latest recorded week."""
+    kind, season, week = RB.kind(key), inp["season"], int(inp.get("records_week") or 0)
+    if not week or kind in ("average", "past"):
+        return [False] * len(top)
+    if kind == "week":
+        return RB.new_in_week(top, season, week)
+    if kind == "final":
+        return [season_over(inp) and e.get("season") == season for e in top]
+    before = ((inp.get("record_book") or {}).get("before") or {}).get(key)
+    if before is None:                               # named in the record book's errors
+        return [False] * len(top)
+    return RB.new_since(top, before, RB.HOLDER[key])
+
+
 def records(inp: dict, results: dict) -> dict:
+    """League > History > Records (RK1): the lists by section and card, each
+    entry with its holder, context and value; the "New in the record book"
+    card; the awards' tiles. team_stats' season counts join later
+    (team_stats_parts.add_history_group). A list that can't be shown is left
+    out and named in "skipped"."""
+    from .. import draft_history as DH
     at = inp["records_alltime"]
     idx = _match_index(inp, results)
-    groups: List[dict] = []
-    tiles = []
-    from .. import draft_history as DH
-    for key, label, group, val, who in RECORD_BOOK:
+    season, week = inp["season"], inp.get("records_week")
+    over = season_over(inp)
+    errors = (inp.get("record_book") or {"errors": {"the lists from the league log": "not computed"}})["errors"]
+    skipped = [f"{RB.LISTS[k][1] if k in RB.LISTS else k}: {why}" for k, why in errors.items()]
+    lists = []
+    for key, (val, who, ctx) in SHOW.items():
         top = at.get(f"{key}_top10")
-        if not isinstance(top, list) or not top:
-            raise LeagueError(f"config/RECORDS.json all_time has no {key}_top10")
-        if key in PICK_POSITION_RECORDS:
+        if key in PICK_POSITION_RECORDS and isinstance(top, list):
             # H56: a record measured against the pick's slot counts only seasons
-            # whose pick order is trusted (RECORDS.json is state; an entry from a
-            # punted season, written before H56, is never shown)
+            # whose pick order is trusted (an entry from a punted season is never shown)
             top = [e for e in top if DH.order_trusted(e["season"])]
-            if not top:
-                raise LeagueError(f"config/RECORDS.json {key}_top10 has no season with a trusted pick order")
-        rows = []
-        for i, e in enumerate(top, 1):
-            try:
-                v, w = val(e), who(e)
-            except (KeyError, TypeError, ValueError) as ex:
-                raise LeagueError(f"RECORDS {key}_top10 row {i}: {type(ex).__name__} {ex}") from None
-            ctx = str(e.get("season") or "")
-            if e.get("week") is not None:
-                ctx += f"{DOT}Wk {int(e['week'])}"
-            player = e.get("player_name")
-            rows.append({"rank": str(i), "value": v, "who": w, "ctx": ctx,
-                         "card": _slug(player) if player else None, "player": player or "",
-                         "tip": _game_tip(e, idx)})
-        g = next((x for x in groups if x["label"] == group), None)
-        if g is None:
-            g = {"label": group, "lists": []}
-            groups.append(g)
-        g["lists"].append({"key": key, "label": label, "rows": rows})
-        if key == "best_keeper_value":
-            g["lists"] += alltime_lists(inp)
-        if key in TILES:
-            tiles.append({"key": key, "label": label, "value": rows[0]["value"], "who": rows[0]["who"],
-                          "ctx": rows[0]["ctx"], "tip": rows[0]["tip"]})
-    tiles.sort(key=lambda t: TILES.index(t["key"]))
-    wk = inp.get("records_week")
-    return {"tiles": tiles, "groups": groups, "award_tiles": award_tiles(inp),
-            "award_note": ("The awards' best seasons, 2017-18 to 2025-26. Tap a tile."      # HC1 L18
-                           if inp.get("awards_past") is not None else (inp.get("awards_past_error") or "")),
-            # HC1 L14
-            "note": (f"The top ten of each record, 2017-18 on, through Week {wk}." if wk else
-                     "The top ten of each record, 2017-18 on.")}
+        if not isinstance(top, list) or not top:
+            if key not in errors:
+                skipped.append(f"{RB.LISTS[key][1]}: no entry ({'the league log' if key in COMPUTED else 'RECORDS.json'})")
+            continue
+        try:
+            rows = []
+            for i, (e, new) in enumerate(zip(top, _new_flags(inp, key, top)), 1):
+                player = e.get("player_name") or ""
+                live = RB.kind(key) == "running" and e.get("season") == season and not over
+                rows.append({"rank": str(i), "value": val(e), "who": who(e),
+                             "ctx": ctx(dict(e, season=f"{season} so far") if live else e),
+                             "card": _slug(player) if player else None, "player": player, "tip": _game_tip(e, idx),
+                             "new": bool(new)})
+        except (KeyError, TypeError, ValueError) as ex:
+            skipped.append(f"{RB.LISTS[key][1]}: row {len(rows) + 1}: {type(ex).__name__} {ex}")
+            continue
+        lists.append(_named(key, rows))
+    lists += alltime_lists(inp)
+    out = {"sections": [list(x) for x in RB.SECTIONS], "infos": dict(RECORD_INFOS), "season": season,
+           "week": int(week) if week else None, "groups": [{"lists": lists}], "new": None, "skipped": skipped,
+           "award_tiles": award_tiles(inp),
+           "award_note": ("The awards' best seasons, 2017-18 to 2025-26. Tap a tile."      # HC1 L18
+                          if inp.get("awards_past") is not None else (inp.get("awards_past_error") or "")),
+           # HC1 L14
+           "note": (f"2017-18 on, through Week {week}. Tap a record for its top ten." if week else
+                    "2017-18 on. Tap a record for its top ten.")}
+    return RB.arrange(out)
 
 
 # =============================================================================
