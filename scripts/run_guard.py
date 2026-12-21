@@ -9,24 +9,34 @@ run_guard.py -- does this scheduled firing run? (step 1c-ii)
                                             [first tip - 45 min, first tip) on a
                                             window day (a fantasy week's first day);
                                             outside it, while the Monday window is
-                                            open, the :00 and :30 firings POLL
-                                            (step 3b, monday_decision)
-    python scripts/run_guard.py afternoon   the afternoon tag check (step 3b): the
-                                            fixed firing (config live_refresh) that
-                                            falls in [first tip - 90, first tip - 30],
-                                            on a game day that is not a window day
+                                            open, every other firing CHECKS
+                                            (step 3b and WR1, monday_decision)
+    python scripts/run_guard.py afternoon   Tuesday to Sunday (step 3b, WR1): the
+                                            firing in [first tip - 90, first tip - 30]
+                                            refreshes; every other one, and Sunday
+                                            evening's, CHECKS (afternoon_decision)
 
 STEP 3b. The pre-tip job fires every 15 minutes through Monday. A firing
 the pre-tip window does not admit becomes a POLL when (a) the day is a window
 day with games, (b) the window is open: 12:01 AM to the last tip - 5 minutes
 (rule 4; price_lock.window_close), and (c) its slot minute is in
-live_refresh.monday_poll_slots (:00 and :30), so at most one poll every 30
-minutes. The guard tells them apart by the clock alone: a firing in
-[first tip - 45, first tip) is the pre-tip run, whatever its minute. The CLI
-writes go=true for a pre-tip run and poll=true for a poll; the workflow's poll
-steps then read Yahoo's transactions (scripts/monday_poll.py) and run the
-refresh only when one is new. Outside the window nothing polls: moves cannot
-happen then.
+live_refresh.monday_poll_slots. The guard tells them apart by the clock alone: a
+firing in [first tip - 45, first tip) is the pre-tip run, whatever its minute.
+The CLI writes go=true for a pre-tip run and poll=true for a poll; the
+workflow's poll steps then ask scripts/monday_poll.py whether anything changed,
+and run the refresh only when something did.
+
+WR1 (12-21; Nick: "Monday during the window is probably the time that its MOST
+important for the hub to be constantly refreshing"): the poll looks at tags, IL
+slots, rosters and the NBA report too, on every Monday firing (it was :00 and
+:30, transactions only: a noon O tag waited for the 3:15 PM run). One less than
+live_refresh.closing_room_minutes before the close starts nothing, so a refresh
+never holds the queue when the closing run comes. TUESDAY TO SUNDAY every firing
+of the afternoon job checks: the one 30-90 minutes before the first tip still
+always refreshes, and the others (before it, after an early tip, on a day with
+no games, a Monday that is not a window day, and live_refresh.sunday_check on
+Sunday evening) refresh only on a change. Prices stay locked while games are on:
+that is the run's own rule (price_lock), not this file's.
 
 H52, THE CLOSING RUN (Nick, 11-17): the closing line is priced in the cloud
 right after Monday's window closes, not at the 12:05 AM nightly. The same
@@ -391,11 +401,14 @@ def live_cfg(base=ROOT) -> dict:
     lead = _key(blob, "live_refresh", "afternoon_lead_minutes", where=where)
     tol = _key(blob, "live_refresh", "firing_tolerance_minutes", where=where)
     slots = _key(blob, "live_refresh", "monday_poll_slots", where=where)
+    room = _key(blob, "live_refresh", "closing_room_minutes", where=where)
+    sunday = _key(blob, "live_refresh", "sunday_check", where=where)
     days = _key(blob, "live_refresh", "afternoon_days", where=where)
     try:
         times = sorted(datetime.strptime(str(f), "%H:%M").time() for f in firings)
         lo, hi = (int(x) for x in lead)
-        tol, slots = int(tol), sorted(int(x) for x in slots)
+        tol, slots, room = int(tol), sorted(int(x) for x in slots), int(room)
+        sunday = datetime.strptime(str(sunday), "%H:%M").time()
         names = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         if any(d not in names for d in days):
             raise ValueError(f"afternoon_days {days} are not day names {names}")
@@ -404,11 +417,13 @@ def live_cfg(base=ROOT) -> dict:
         raise GuardError(f"{where} live_refresh is malformed ({e})") from None
     if not times or len(times) > 3:
         raise GuardError(f"{where} live_refresh.afternoon_firings must hold 1 to 3 times")
-    if not 0 < lo < hi or not 0 < tol < 15 or not slots or any(not 0 <= x < 60 for x in slots):
-        raise GuardError(f"{where} live_refresh: lead [{lo}, {hi}], tolerance {tol} or slots {slots} "
-                         "out of range")
+    if not 0 < lo < hi or not 0 < tol < 15 or not slots or any(not 0 <= x < 60 for x in slots) \
+            or not 0 <= room < 60:
+        raise GuardError(f"{where} live_refresh: lead [{lo}, {hi}], tolerance {tol}, slots {slots} or "
+                         f"closing room {room} out of range")
     return {"firings": times, "lead": (timedelta(minutes=lo), timedelta(minutes=hi)),
-            "tolerance": timedelta(minutes=tol), "slots": slots, "weekdays": weekdays}
+            "tolerance": timedelta(minutes=tol), "slots": slots, "weekdays": weekdays,
+            "closing_room": timedelta(minutes=room), "sunday": sunday}
 
 
 def tip_times(base, day: date, tz: ZoneInfo = None, state_dir=None) -> list:
@@ -464,9 +479,10 @@ def _slot(now: datetime, cfg: dict):
 
 
 def monday_decision(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
-    """(kind, why): kind "pretip" (the pre-tip run), "poll" (read Yahoo's
-    transactions; refresh if one is new), "closing" (H52: price the week's
-    closing line, the first firings after the close) or None (nothing to do)."""
+    """(kind, why): kind "pretip" (the pre-tip run), "poll" (ask scripts/
+    monday_poll.py whether anything changed; refresh if so), "closing" (H52:
+    price the week's closing line, the first firings after the close) or None
+    (nothing to do)."""
     tz = league_zone(base)
     now = _aware(now_utc).astimezone(tz)
     ok, why = admits_pretip(now_utc, base, state_dir)
@@ -496,6 +512,9 @@ def monday_decision(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
     if slot is None:
         return None, (f"{why}; the window is open but {now:%H:%M} is not a poll slot "
                       f"(:{', :'.join(f'{s:02d}' for s in cfg['slots'])})")
+    if close - now < cfg["closing_room"]:
+        return None, (f"{why}; the Monday window closes at {close:%H:%M} {close:%Z}: the closing run is next, "
+                      "and no refresh starts this close to it")
     return "poll", (f"poll: the Monday window is open ({start:%H:%M}-{close:%H:%M} {close:%Z}) and "
                     f"{now:%H:%M} is the :{slot:02d} slot")
 
@@ -549,6 +568,28 @@ def admits_afternoon(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
     return True, plan["why"]
 
 
+def afternoon_decision(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
+    """WR1: (kind, why) of one firing of the afternoon job: "afternoon" (the run 30-90 minutes before
+    the day's first tip, admits_afternoon: it always refreshes), "poll" (any other firing on a day that
+    is not a window day, and Sunday evening's: a refresh only on a change) or None (a window day, whose
+    pre-tip job checks every 15 minutes; or no firing's time)."""
+    ok, why = admits_afternoon(now_utc, base, state_dir)
+    if ok:
+        return "afternoon", why
+    tz = league_zone(base)
+    now = _aware(now_utc).astimezone(tz)
+    day, cfg = now.date(), live_cfg(base)
+    times = [*cfg["firings"], *([cfg["sunday"]] if day.weekday() == 6 else [])]
+    slot = next((t for t in times
+                 if timedelta(0) <= now - datetime.combine(day, t, tzinfo=tz) < cfg["tolerance"]), None)
+    if slot is None:
+        return None, why
+    if day in window_days(base):
+        return None, f"{day:%a %m-%d} is a window day: the pre-tip job checks every 15 minutes"
+    name = "Sunday evening's" if day.weekday() == 6 and slot == cfg["sunday"] else f"the {slot:%H:%M}"
+    return "poll", f"check: {name} firing ({day:%a %m-%d})"
+
+
 def nightly_verdict_at(now_utc: datetime, base=ROOT, state_dir=None) -> dict:
     """nightly_verdict on the files: the night's cutoff and the marker (decide's nightly reading)."""
     tz = league_zone(base)
@@ -587,14 +628,15 @@ def main(argv=None) -> int:
             verdict = nightly_verdict_at(now, base, state)
             ok, why = verdict["go"], verdict["why"]
         else:
-            ok, why = decide(a.mode, now, base, state)
+            kind, why = afternoon_decision(now, base, state)
+            ok, poll = kind == "afternoon", kind == "poll"
     except (GuardError, ValueError) as e:
         print(f"GUARD REFUSED ({a.mode}): {e}")
         return 1
     head = headline(a.mode, ok, poll, closing, why, verdict)
     print(f"{a.mode}: {'GO' if ok else 'POLL' if poll else 'CLOSING' if closing else 'nothing to do'} -- {why}")
     if os.environ.get("GITHUB_ACTIONS") == "true":
-        print(f"::notice title={'Run' if (ok or poll or closing) else 'No run'}::{_gh_escape(head)}")
+        print(f"::notice title={'Run' if (ok or closing) else 'Check' if poll else 'No run'}::{_gh_escape(head)}")
     summ = os.environ.get("GITHUB_STEP_SUMMARY")
     if summ:
         with open(summ, "a", encoding="utf-8") as f:
@@ -621,7 +663,7 @@ def headline(mode: str, ok: bool, poll: bool, closing: bool, why: str, verdict: 
     if closing:
         return f"Run: the closing line ({why})"
     if poll:
-        return f"Run: a Monday poll ({why})"
+        return f"Check: has anything changed? ({why})"        # WR1: monday_poll.py then says Run or No run
     return f"Run: {name} ({why})" if ok else f"No run: {name} isn't due ({why})"
 
 

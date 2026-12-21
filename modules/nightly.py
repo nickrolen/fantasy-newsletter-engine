@@ -202,6 +202,16 @@ STEP 3a (HANDOFF_STEP3A s.1), the refresh run:
   block), and gets one issue (scripts/returns_issue.py, label return-passed)
   when he is still tagged O/OFS or his tag is unknown.
 
+WR1 (HANDOFF_WR1_THE_HUB_STAYS_CURRENT_2026-12-21), the hub stays current:
+  - every run that builds the hub keeps on its row what it read ("live":
+    rosters, IL slots, tags, the listed free agents, the NBA report's word on
+    them); the guard job's check (scripts/monday_poll.py) compares Yahoo with
+    the latest one, and a change starts `--poll`, on any day;
+  - a poll's cause is what this run itself found changed (step moves), so a
+    second run for the same change stops there (NothingNew);
+  - while Monday's window is open a refresh prices Advice's goals again;
+  - every run but the nightly prices Value to you again for a changed roster.
+
 TASK 49 (HANDOFF_TRADE_BLOCK_2026-11-11), the trade block:
   - the nightly run's step 3a, trade_block, right after the sync: a listed
     player no longer on that manager's roster (traded, dropped) is taken off,
@@ -285,7 +295,8 @@ WINDOW_WAIT_S = 180
 REFRESH_MODES = ("refresh", "poll", "afternoon")
 # step 3b: the runs that READ the NBA's injury report (the runs before tip that
 # price); every other pricing run reuses the latest stored read
-REPORT_READERS = ("nightly", "pretip", "afternoon")
+# WR1: a poll reads it too -- a changed report is one of the things that start one
+REPORT_READERS = ("nightly", "pretip", "afternoon", "poll")
 STEP_TIMEOUT_S = 900
 
 # Advice v2 (V2 s.5): every mode that prices runs "advice", right after
@@ -306,9 +317,10 @@ STEPS = {
                       "ledger", "actuals", "hub"),
     "pretip": ("engine", "window", "logs", "sync", "settings", "tags", "nba_report", "ledger", "line",
                "title_odds", "advice", "projlog", "actuals", "hub"),
-    # Step 3b: a Monday poll that found a new Yahoo transaction (the guard job's
-    # scripts/monday_poll.py): the refresh, its cause named from what the sync logged
-    "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
+    # Step 3b, WR1: a check that found a change (the guard job's scripts/monday_poll.py): the
+    # refresh. "moves" names its cause from what this run itself read (transactions, rosters, IL
+    # slots, tags, the NBA report), so it comes after all of them
+    "poll": ("engine", "banked", "sync", "settings", "tags", "nba_report", "moves", "ledger", "line",
              "title_odds", "advice", "projlog", "actuals", "hub"),
     # Step 3b: the afternoon tag check, about an hour before the day's first tip
     # IW1: il_watch right after the sync (it reads the live IL slots the sync just wrote): a mid-week IL change
@@ -333,8 +345,8 @@ class StepRefused(RuntimeError):
 
 
 class NothingNew(RuntimeError):
-    """A poll whose sync logged no new transaction (another run logged it
-    first): nothing to refresh. Not a failure: the run stops, exit 0."""
+    """A poll that finds nothing changed since the hub was built (another run
+    covered it first): nothing to refresh. Not a failure: the run stops, exit 0."""
 
 
 class RunDeferred(RuntimeError):
@@ -349,6 +361,16 @@ def run_guard():
         sys.path.insert(0, scripts)
     import run_guard as rg
     return rg
+
+
+def poll_module():
+    """scripts/monday_poll.py (WR1): the one definition of what a run read (its snapshot) and of
+    what changed between two of them."""
+    scripts = str(Path(__file__).resolve().parent.parent / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import monday_poll as mp
+    return mp
 
 
 def scheduled_guard_decision(now_utc: datetime, base_path=".") -> tuple:
@@ -490,6 +512,8 @@ class Run:
         self.run_id = f"{self.now.isoformat(timespec='microseconds')}-{mode}"
         self.ctx = {}
         self.exception = None
+        # WR1: the check's changes (the guard job's found output), kept on the run's row
+        self.found = json.loads(os.environ.get("LIVE_FOUND") or "[]") if mode == "poll" else []
 
     # -- 1
     def step_engine(self):
@@ -1156,18 +1180,71 @@ class Run:
             out["lines"].append(f"Commissioner's call: {key} {text} (review {rv.month:02d}-{rv.day:02d})")
         return out
 
-    # -- poll (step 3b): the transactions the sync just logged name the cause
+    # -- WR1: what this run read, and what of it changed since the hub on display was built
+    def live_snapshot(self, listed=None):
+        """monday_poll.snapshot of this run's own reads (the sync's live slots, the tags, the NBA
+        report), or None when a step that reads them didn't run. listed: the free agents the hub
+        shows (step_hub's payload); before it, the last hub's."""
+        mp = poll_module()
+        slots = (self.ctx.get("sync") or {}).get("slots")
+        tags = self.ctx.get("tags")
+        if not slots or not all(slots.values()) or not hasattr(tags, "to_json"):
+            return None
+        blob = tags.to_json()
+        rep = None
+        if (self.ctx.get("nba_report") or {}).get("outcome") == "ok":
+            from . import nba_injury_report as nr
+            r = nr.latest(self.base)["report"]
+            rep = mp.report_block(r["entries"], r["filed_at"], self.today) if r else None
+        if listed is None:
+            listed = (self._hub_before() or {}).get("listed") or ()
+        rep = mp.for_players(rep, list(blob["rostered"]) + list(listed))
+        return mp.snapshot(slots, blob["rostered"], blob.get("free_agents") or {}, rep, listed)
+
+    def _hub_before(self):
+        """The snapshot the hub on display was built from (monday_poll.baseline), or None."""
+        if "hub_before" not in self.ctx:
+            from .jsonl_log import read_rows
+            p = self.base / RUNS_FILE
+            self.ctx["hub_before"] = poll_module().baseline(read_rows(p)) if p.is_file() else None
+        return self.ctx["hub_before"]
+
+    def live_changes(self, strict: bool = False) -> list:
+        """monday_poll.changes between that hub and this run's reads, once a run ([] when either is
+        missing: a run before WR1's first, or one that read no rosters). A failure is named on the
+        row (live_error) and is [] -- except in a poll's own cause step (strict), which raises."""
+        if "live_changes" not in self.ctx:
+            try:
+                now = self.live_snapshot()
+                was = self._hub_before()
+                self.ctx["live_changes"] = [] if now is None or was is None else \
+                    poll_module().changes(was, now, self.today)
+            except Exception as e:                      # noqa: BLE001 -- named, never silent
+                if strict:
+                    raise
+                self.ctx["live_error"] = f"{type(e).__name__}: {e}"[:300]
+                self.ctx["live_changes"] = []
+        return self.ctx["live_changes"]
+
+    # -- poll (step 3b, WR1): what this run read names the cause
     def step_moves(self):
         from . import transaction_log as tlog
         keys = list((self.ctx.get("sync") or {}).get("log", {}).get("new_keys") or [])
-        if not keys:
-            raise NothingNew("the sync logged no new transaction (another run logged it first): "
+        found = self.live_changes(strict=True)
+        if not keys and not found:
+            raise NothingNew("nothing changed since the hub was built (another run covered it first): "
                              "nothing to refresh")
-        rows = {t["key"]: t for t in tlog.transactions(self.base)}
-        missing = [k for k in keys if k not in rows]
-        if missing:
-            raise StepRefused(f"the transaction log lacks {missing}, which the sync reported appending")
-        self.cause = moves_cause([rows[k] for k in keys])
+        bits = []
+        if keys:
+            rows = {t["key"]: t for t in tlog.transactions(self.base)}
+            missing = [k for k in keys if k not in rows]
+            if missing:
+                raise StepRefused(f"the transaction log lacks {missing}, which the sync reported appending")
+            bits.append(moves_cause([rows[k] for k in keys], monday=self.today.weekday() == 0))
+            found = [x for x in found if x["k"] != "roster"]         # the transactions say it better
+        if found:
+            bits.append(poll_module().words(found))
+        self.cause = "; ".join(bits)
         return self.cause
 
     # -- afternoon (step 3b): what changed since the line, from the inputs
@@ -1180,6 +1257,9 @@ class Run:
             bits += [f"{len(got['moved'])} moved"] if got["moved"] else []
             text = "NBA schedule update: " + (", ".join(bits) or "games removed")
             self.cause = text if self.cause.startswith("afternoon check: ") else f"{self.cause}; {text}"
+        if self.cause == "afternoon check: no change" and self.live_changes():
+            # WR1: an IL swap or a listed free agent's tag moves no line, but the hub shows it
+            self.cause = poll_module().words(self.live_changes())
         return self.cause
 
     # -- 5b
@@ -1256,8 +1336,23 @@ class Run:
     # -- 7
     def _afternoon_unchanged(self) -> bool:
         """Step 3b: an afternoon check whose line came back unchanged (nothing
-        moved since the last line) writes nothing more: no title odds, no hub."""
-        return self.mode == "afternoon" and (self.ctx.get("line") or {}).get("outcome") == "unchanged"
+        moved since the last line) writes nothing more: no title odds, no hub.
+        WR1: unless something the hub shows did change (live_changes)."""
+        return self.mode == "afternoon" and (self.ctx.get("line") or {}).get("outcome") == "unchanged" \
+            and not self.live_changes()
+
+    def _reprice_goals(self) -> bool:
+        """WR1 (Nick, 12-21): while Monday's window is open, a refresh prices Advice's goals too, so
+        none offers a player someone just added. Every poll and entry does; a pre-tip run when
+        something changed since the hub was built (it is then the run that covers the change)."""
+        if self.mode not in ("poll", "refresh", "pretip"):
+            return False
+        rg = run_guard()
+        from .league_clock import league_tz
+        win = rg.window_open(rg.ROOT, self.today, league_tz(), self.base)
+        if win is None or not win[0] <= self.now < win[1]:
+            return False
+        return self.mode != "pretip" or bool(self.live_changes())
 
     def step_title_odds(self):
         from . import title_odds_run as tor
@@ -1341,15 +1436,20 @@ class Run:
     def step_advice(self):
         """Advice for every manager (modules/advice_live.run_step): built,
         advised and written; an error is recorded there and the run goes on.
-        An afternoon check that changed nothing writes nothing more."""
+        An afternoon check that changed nothing writes nothing more. WR1: on a
+        window day's refresh the goals are priced again too (_reprice_goals)."""
+        import inspect
         from . import advice_live as al
         if self._afternoon_unchanged():
             return "skipped: nothing changed since the last line"
+        # AP1's switch: passed only when advice_live has it
+        has = "reprice_goals" in inspect.signature(al.run_step).parameters
+        goals = has and self._reprice_goals()
         out = al.run_step(self.base, self.now, run_id=self.run_id, mode=self.mode, cause=self.cause,
-                          echo=self.echo)
+                          echo=self.echo, **({"reprice_goals": True} if goals else {}))
         self.ctx["advice"] = out["block"]
         self.ctx["advice_lines"] = out["lines"]
-        return out["detail"]
+        return out["detail"] + ("; goals re-priced (the window is open)" if goals else "")
 
     # -- 8
     def step_actuals(self):
@@ -1553,8 +1653,9 @@ class Run:
         # decisions 2-3: only the nightly run builds the matchup paragraph; a
         # refresh or a pre-tip run shows last night's, byte for byte
         night_out, cards_out, ratings_out, players_out, awards_out = {}, {}, {}, {}, {}
-        # VTY1: only the nightly prices Value to you over every range; the rest reuse its record
-        fa_value_out = {} if self.mode == "nightly" else None
+        # VTY1: only the nightly prices Value to you over every range; the rest reuse its record.
+        # WR1: and price it again for each manager whose roster changed since (fa_value_reprice)
+        fa_value_out = {}
         payload = hub_state.build(self.base, now=self.now, allow_engine_mismatch=self.allow_dirty,
                                   previous_engine_ok=self.mode in REFRESH_MODES,
                                   echo=lambda *a: None,
@@ -1565,7 +1666,8 @@ class Run:
                                   returns=self.ctx.get("returns") if self.ctx.get("il_watch") is None else
                                   open_flags_block(self.base, self.ctx["il_watch"]),
                                   cards_out=cards_out, ratings_out=ratings_out, players_out=players_out,
-                                  awards_out=awards_out, fa_value_out=fa_value_out)
+                                  awards_out=awards_out, fa_value_out=fa_value_out,
+                                  fa_value_reprice=self.mode != "nightly")
         # 5a: config hub.version. Under "v2" the new hub is the hub, so its
         # soft failures (the new keys, the ratings) are hard here, before
         # anything is written: the run fails, the failure issue opens, nothing
@@ -1610,13 +1712,20 @@ class Run:
             hub_state.write_players(self.base, players_out)
         if self.mode == "nightly" and night_out.get("night") is not None:
             hub_matchups.write_night(self.base, night_out["night"], run_id=self.run_id)
+        # WR1: the free agents this hub shows, for its snapshot
+        fb_ = payload.get("free_agents") or {}
+        listed = {r["name"] for r in (fb_.get("rows") or []) + (fb_.get("range_rows") or [])
+                  + ((payload.get("stash") or {}).get("rows") or [])}
         fa_rec_note = ""
+        if fa_value_out.get("repriced"):
+            fa_rec_note = (f" -- Value to you priced again for {', '.join(fa_value_out['repriced'])} "
+                           f"({fa_value_out['seconds']} s)")
         if fa_value_out and fa_value_out.get("record") is not None:      # VTY1: the day's Value to you
             from .hub_v2 import team_value as _tvm
             try:
                 _tvm.write_ranges(self.base, fa_value_out["record"])
             except OSError as e:                     # soft: the day's other runs then name it and show dashes
-                fa_rec_note = f" -- VALUE TO YOU RECORD NOT WRITTEN: {type(e).__name__}: {e}"
+                fa_rec_note += f" -- VALUE TO YOU RECORD NOT WRITTEN: {type(e).__name__}: {e}"
         self.ctx["headshots"] = hub_cards.coverage(self.base, payload) if cards is not None else None
         enc = bool(os.environ.get("HUB_PASSPHRASE"))
         res = build_hub.run(self.base, preview_only=not enc, echo=lambda *a: None)
@@ -1646,6 +1755,12 @@ class Run:
             bits = (f"{len(cards['cards'])} player cards ({cards['seconds']} s), headshots: {hs['with']} of "
                     f"{hs['rostered']} rostered")
         rep = res.get("report") or {}
+        # WR1: what this hub was built from: the next check compares Yahoo with it
+        try:
+            self.ctx["live"] = self.live_snapshot(listed)
+        except Exception as e:                       # noqa: BLE001 -- the hub is built; the check then
+            self.ctx["live_error"] = f"{type(e).__name__}: {e}"[:300]      # compares with an older one
+            fa_rec_note += f" -- WHAT THIS HUB READ NOT RECORDED: {self.ctx['live_error']}"
         return ("encrypted publish directory" if enc else "preview only (no HUB_PASSPHRASE)") \
             + f"; {bits}" \
             + (" -- ENGINE MISMATCH banner (dirty engine)" if payload["header"]["engine_mismatch"] else "") \
@@ -1841,6 +1956,12 @@ class Run:
             row["cause"] = self.cause
         if self.facts_only:
             row["facts_only"] = True
+        if self.ctx.get("live") is not None and outcome != "refused":      # WR1: only behind a built hub
+            row["live"] = self.ctx["live"]
+        if self.ctx.get("live_error"):
+            row["live_error"] = self.ctx["live_error"]
+        if self.found:                                           # WR1: what the check started this run for
+            row["found"] = self.found
         if self.ctx.get("trade_block") is not None:
             row["trade_block"] = self.ctx["trade_block"]
         if self.ctx.get("returns") is not None:
@@ -1892,10 +2013,10 @@ class Run:
         return row
 
 
-def moves_cause(rows: list) -> str:
+def moves_cause(rows: list, monday: bool = True) -> str:
     """A poll's cause, from the transactions themselves (transaction_log rows):
     "Monday move: Benton added PJ Washington, dropped Paul George";
-    several: "Monday moves: ...; ..."."""
+    several: "Monday moves: ...; ...". On another day (WR1): "Yahoo move: ..."."""
     bits = []
     for t in rows:
         if t["type"] == "trade":
@@ -1920,7 +2041,7 @@ def moves_cause(rows: list) -> str:
             bits.append(f"{m} {', '.join(acts)}")
     if not bits:
         raise StepRefused("the new transactions name no player: no cause can be built")
-    return ("Monday move: " if len(bits) == 1 else "Monday moves: ") + "; ".join(bits)
+    return ("Monday" if monday else "Yahoo") + (" move: " if len(bits) == 1 else " moves: ") + "; ".join(bits)
 
 
 def _tag_word(tag) -> str:

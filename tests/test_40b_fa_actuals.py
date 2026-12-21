@@ -686,7 +686,8 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
     cal = {c["workflow"]: c for c in am.calibrate(u, ROOT, _log(tmp_path))}
     # H53 F2 (12-11): the constants are December's; this November fixture day (advice ~10 s then) now models above it
     assert (cal["nightly.yml"]["actual"], cal["nightly.yml"]["model"]) == (7, 11.0)
-    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 6.4)
+    # WR1 (12-21): two of that day's three firings now check, and 75% of checks refresh (4 minutes): +6
+    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 12.4)
     bad = _csv(tmp_path, [("2026-11-12", "actions", 1, "minutes", "someone-elses-repo", "x.yml")])
     with pytest.raises(ValueError, match="someone-elses-repo"):
         am.read_usage(bad, ROOT)
@@ -741,7 +742,9 @@ def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes(tmp
                                          "entry.yml + overrides-push.yml"}
         assert abs(r["total"] - sum(r["by_workflow"].values())) <= 2           # rounding only
     typ = e["estimates"][0]
-    assert 900 <= typ["total"] <= 1300 and e["estimates"][1]["total"] < am.FREE_MINUTES     # H53 F2: December's jobs
+    # WR1 (12-21): the window's refreshes with goals; past the free minutes it bills, and typical fits the budget
+    assert 1500 <= typ["total"] <= 2300 and typ["dollars"] < am.BUDGET_DOLLARS
+    assert e["estimates"][1]["total"] > typ["total"]
 
 
 def test_the_usage_csv_command_prints_counted_and_free(tmp_path, capsys):

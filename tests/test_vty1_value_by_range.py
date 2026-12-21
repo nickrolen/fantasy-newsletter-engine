@@ -310,9 +310,11 @@ def test_compute_reuses_without_pricing_and_prices_only_when_asked():
     src = (ROOT / "modules" / "hub_v2" / "team_value.py").read_text(encoding="utf-8")
     body = src[src.index("def compute("):src.index("def _fa_values(")]
     assert 'if ranges is not None and mode not in ("price", "reuse"):' in body
-    price = body[body.index('elif mode == "price":'):body.index("            else:\n                res = reuse(")]
+    price = body[body.index('elif mode == "price":'):body.index("            else:\n                kw = dict(")]
     assert "span_price(" in price and "record(" in price and "reuse(" not in price
-    rest = body[body.index("            else:\n                res = reuse("):]
+    rest = body[body.index("            else:\n                kw = dict("):]
+    # WR1: a run that says so prices the changed managers again, and only then
+    assert "if reprice and todo:" in rest and rest.index("if reprice and todo:") < rest.index("reprice_changed(")
     assert "span_price(" not in rest
     assert "write_ranges(" not in body and "open(" not in body                 # the build writes no file
 
@@ -468,7 +470,7 @@ def test_the_build_passes_the_range_list_and_only_the_nightly_prices():
     assert '"range_list": sched_ctx_ranges(fcols, week, today' in call and '"fa_value_out": fa_value_out' in call
     nt = (ROOT / "modules" / "nightly.py").read_text(encoding="utf-8")
     hub = nt[nt.index("def step_hub("):nt.index("def _ratings_record(")]
-    assert 'fa_value_out = {} if self.mode == "nightly" else None' in hub
+    assert 'fa_value_reprice=self.mode != "nightly"' in hub        # WR1: the rest reprice changed rosters only
     assert "fa_value_out=fa_value_out" in hub and "_tvm.write_ranges(self.base, fa_value_out[\"record\"])" in hub
     assert hub.index("hub_state.write(self.base, payload)") < hub.index("_tvm.write_ranges(")
 
@@ -478,7 +480,8 @@ def test_the_teams_step_prices_with_the_out_dict_and_reuses_without():
     body = src[src.index("def teams_soft("):src.index("def _range_list(")]
     assert 'fa_out = ctx.get("fa_value_out")' in body
     assert "tvm.read_ranges(base)" in body
-    assert 'mode=None if rl is None else ("price" if fa_out is not None else "reuse")' in body
+    assert "price = fa_out is not None and not again" in body                                 # WR1
+    assert 'mode=None if rl is None else ("price" if price else "reuse")' in body
     assert 'fa_out["record"] = tv["fa_record"]' in body
     # no range list (P1 not applied): Players keep the two weeks, Market's ranges dash, the run row says so
     assert D._range_list({}) is None and D._range_list({"range_list": ()}) == []

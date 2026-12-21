@@ -30,13 +30,21 @@
 # the refresh is `nightly.py --refresh --facts-only` (no line, no title odds).
 #
 # Step 3b (claude/HANDOFF_STEP3B_TAG_FRESHNESS_2026-11-10.md):
-#   - Monday polling: a pre-tip firing the guard marks poll=true (a :00 or :30
-#     firing while Monday's window is open, outside the pre-tip window) reads
-#     Yahoo's latest transactions IN THE GUARD JOB (scripts/monday_poll.py, the
-#     two Yahoo client packages pinned below): that job bills its minute anyway,
-#     so a poll that finds nothing writes, commits and publishes nothing and
-#     costs nothing more. A new transaction starts the run job with kind poll:
-#     `nightly.py --poll` (sync, then a refresh named after the transactions).
+#   - Monday polling: a pre-tip firing the guard marks poll=true (any firing
+#     while Monday's window is open, outside the pre-tip window) asks IN THE
+#     GUARD JOB whether anything changed (scripts/monday_poll.py, the two Yahoo
+#     client packages pinned below): that job bills its minute anyway, so a
+#     check that finds nothing writes, commits and publishes nothing and costs
+#     nothing more. A change starts the run job with kind poll: `nightly.py
+#     --poll` (a refresh named after what changed).
+#   - WR1 (claude/HANDOFF_WR1_THE_HUB_STAYS_CURRENT_2026-12-21.md; Nick, 12-21):
+#     the check covers transactions, rosters, IL slots, tags and the NBA report,
+#     against what the hub on display was built from (the run record's "live"
+#     block); the afternoon job's other firings and Sunday evening's check the
+#     same way. A change found while a run holds or waits for the
+#     newsletter-state group waits for the next check (it needs the callers'
+#     actions: read): GitHub keeps ONE waiting run per group and cancels an older
+#     one, so a second waiting refresh could cancel an entry or the closing run.
 #   - mode "afternoon" (afternoon.yml, fired by cron-job.org at the times in
 #     config live_refresh.afternoon_firings): the guard admits today's firing;
 #     the run is `nightly.py --afternoon` (tags, the NBA report, a refresh).
@@ -146,11 +154,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # step 3b: a poll that found a new transaction starts the run job too
+      # step 3b, WR1: a check that found a change starts the run job too
       # H52: the closing run, the first firings after Monday's window closes
       go: ${{ steps.guard.outputs.go == 'true' || steps.poll.outputs.go == 'true' || steps.guard.outputs.closing == 'true' }}
       kind: ${{ steps.poll.outputs.go == 'true' && 'poll' || steps.guard.outputs.closing == 'true' && 'closing' || inputs.mode }}
       reason: ${{ steps.guard.outputs.reason || steps.poll.outputs.reason }}
+      # WR1: the changes that started the run (one line of JSON), kept on its row
+      found: ${{ steps.poll.outputs.found }}
       # SG1: the guard found tonight's nightly not run OK and nothing left to try (exit 2): red, its own words
       night_not_ok: ${{ steps.guard.outputs.night_not_ok }}
     steps:
@@ -164,7 +174,6 @@ jobs:
             /output/closing_line_week*.json
             /output/closing_none_week*.json
             /data/nba_schedule_*.refetched.json
-            /data/transaction_log.jsonl
           sparse-checkout-cone-mode: false
           filter: blob:none
           persist-credentials: false
@@ -218,18 +227,34 @@ jobs:
             exit 1
           fi
 
-      # -- step 3b: Monday polling, in this job (it bills a minute anyway)
+      # -- step 3b, WR1: the check, in this job (it bills a minute anyway). Its state files
+      #    (a few MB) are fetched only on a firing that checks
+      - name: 'Check: what the hub was built from (the private repo)'
+        if: steps.guard.outputs.poll == 'true'
+        uses: actions/checkout@v6
+        with:
+          path: live
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            /output/nightly_runs.jsonl
+            /data/transaction_log.jsonl
+            /config/RECORDS.json
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+          persist-credentials: false
+
       - name: 'Poll: the Yahoo client (pinned)'
         if: steps.guard.outputs.poll == 'true'
         run: |
           python3 -m venv "$RUNNER_TEMP/pv"
           "$RUNNER_TEMP/pv/bin/python" -m pip install -q yahoo-oauth==2.1.1 yahoo-fantasy-api==2.12.3
 
-      - name: "Poll: Yahoo's transactions since the last sync"
+      - name: "Check: has anything changed since the hub was built?"
         id: poll
         if: steps.guard.outputs.poll == 'true'
         env:
           YAHOO_OAUTH_JSON: ${{ secrets.YAHOO_OAUTH_JSON }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$YAHOO_OAUTH_JSON" ]; then
             echo "reason=the secret YAHOO_OAUTH_JSON is not set" >> "$GITHUB_OUTPUT"; exit 1
@@ -237,8 +262,9 @@ jobs:
           umask 077
           printf '%s' "$YAHOO_OAUTH_JSON" > "$RUNNER_TEMP/oauth2.json"
           set +e
-          "$RUNNER_TEMP/pv/bin/python" engine/scripts/monday_poll.py --base-path engine --state-dir state \
-            --oauth "$RUNNER_TEMP/oauth2.json" > poll.log 2>&1
+          "$RUNNER_TEMP/pv/bin/python" engine/scripts/monday_poll.py --base-path engine --state-dir live \
+            --oauth "$RUNNER_TEMP/oauth2.json" --mode "$MODE" --repo "$GITHUB_REPOSITORY" --run-id "$RUN_ID" \
+            > poll.log 2>&1
           rc=$?
           cat poll.log
           rm -f "$RUNNER_TEMP/oauth2.json"
@@ -667,6 +693,7 @@ jobs:
           ENTRY_CAUSE: ${{ steps.entry.outputs.cause }}
           FACTS_ONLY: ${{ steps.entry.outputs.facts_only }}
           KIND: ${{ needs.guard.outputs.kind }}
+          LIVE_FOUND: ${{ needs.guard.outputs.found }}
         run: |
           if [ "$MODE" = refresh ]; then
             if [ "$ENTRY" = true ] && [ "$APPLIED" != true ]; then
@@ -686,7 +713,7 @@ jobs:
             else
               set -- --refresh --cause "$c"
             fi
-          elif [ "$MODE" = pretip ] && [ "$KIND" = poll ]; then
+          elif [ "$KIND" = poll ]; then
             set -- --poll
           elif [ "$MODE" = pretip ] && [ "$KIND" = closing ]; then
             set -- --closing --scheduled

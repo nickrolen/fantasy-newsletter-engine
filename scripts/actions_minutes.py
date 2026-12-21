@@ -31,7 +31,12 @@ minute (a guard job that exits in seconds bills one):
   - which runs are admitted comes from scripts/run_guard.py's own functions
     over the season: one nightly a night, the afternoon run the guard picks
     on non-window game days, the Monday pre-tip runs and polls; a poll that
-    finds a move starts a refresh (POLL_REFRESHES_PER_MONDAY);
+    finds a change starts a refresh (POLL_REFRESHES_PER_MONDAY);
+  - WR1 (12-21): a window refresh prices Advice's goals too, so its advice step
+    is taken as a window Monday's nightly's (the run that prices every goal);
+    Tuesday to Sunday's other firings and Sunday evening's check, and
+    CHECK_REFRESH_SHARE of them find a change. An entry's refresh on a Monday
+    prices the goals too; it is modelled as any entry's, a few minutes under;
   - phone and desk entries (entry.yml, overrides-push.yml) are one refresh
     run each, ENTRIES_PER_WEEK;
   - H52: the closing run, right after Monday's window closes (the guard's
@@ -68,6 +73,8 @@ WEEKS_PER_MONTH = 4.35
 DAYS_PER_MONTH = 30.4
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 FREE_MINUTES = 2000
+DOLLARS_PER_MINUTE = 0.006               # past the free minutes, a Linux minute (Nick's billing page, 12-21)
+BUDGET_DOLLARS = 10.0                    # his Actions budget: GitHub stops the runs past it
 
 # (typical, worst). Calibrated on the 11-01..11-13 usage report (40b): a
 # nightly of 100-115 s billed 3 minutes, an afternoon run of 57-62 s 2, so the
@@ -82,7 +89,8 @@ POLL_GUARD_MIN = (1, 2)                  # a guard job that also polled Yahoo (M
 RUN_SECONDS = {                          # the python run, without advice (output/nightly_runs.jsonl)
     "nightly": (150, 280),               # 12-01..12-11: total 321 s median (203-549) less advice 173 (112-270)
     "pretip": (45, 90),                  # 11-09: 33-52 s
-    "poll": (50, 100),
+    "poll": (145, 225),                  # WR1: 12-14's three: 129 s, plus Value to you for one changed roster
+                                         # (~15 s a manager in the cloud, VTY1's estimate); worst, all four
     "afternoon": (105, 115),             # 12-01..12-11: total 163 s median (99-179) less advice 58
     "afternoon_unchanged": (30, 60),     # the line came back unchanged: no title odds, no hub
     "refresh": (80, 125),                # 12-01..12-11: total 128 s median (36-196) less advice 49
@@ -90,13 +98,20 @@ RUN_SECONDS = {                          # the python run, without advice (outpu
 }
 CLOSING_RUNS_PER_MONDAY = (1, 2)         # H52: priced at the first firing; worst, refused and retried once
 PRICES = {"nightly", "nightly_monday", "pretip", "poll", "afternoon", "refresh"}
-RUN_AS = {"nightly_monday": "nightly"}   # a window Monday's nightly: its own advice, the nightly's other steps
+RUN_AS = {"nightly_monday": "nightly",   # a window Monday's nightly: its own advice, the nightly's other steps
+          "check": "poll"}               # WR1: Tuesday to Sunday's check that found a change
+ADVICE_AS = {"poll": "nightly_monday",   # WR1: with every goal priced again (AP1's reprice_goals)
+             "check": "refresh"}         # no goals: an entry's refresh
 RUN_LOG = "output/nightly_runs.jsonl"    # modules/nightly.py's run record: every run's advice.seconds
 ADVICE_DAYS = 21                         # the log's last three weeks: two window Mondays or more, the engine as it is
 ADVICE_MIN_RUNS = 3                      # fewer than this in those weeks: the mode's last three, however old
 ADVICE_PERCENTILE = 90                   # the worst case's
 SHARE_PRICED_AFTERNOON = (0.7, 1.0)      # afternoons whose line changed (tags move most days)
-POLL_REFRESHES_PER_MONDAY = (5, 8)       # 11-02: 3, 11-09: 7 distinct half-hours with moves
+# WR1: between two tag records 12-25 minutes apart, 48% of the time a rostered or listed player's tag had
+# moved (27 pairs, 11-04..12-21; the records bunch where news is, so a third is the typical guess). Worst:
+# every check that isn't itself blocked by the refresh before it
+POLL_REFRESHES_PER_MONDAY = (15, 22)
+CHECK_REFRESH_SHARE = (0.75, 1.0)        # WR1: 2-5 hours apart: 33 of 41 pairs had a change
 ENTRIES_PER_WEEK = (16, 30)              # 12-01..12-11: 25 entry runs in 11 days (phone + GM); worst once every GM saves
 PLAN_SINCE = date(2026, 11, 11)          # task 6f: cron-job.org's plan; before it, GitHub's own crons
 
@@ -156,8 +171,8 @@ def run_job_minutes(mode: str, case: int, advice: dict) -> int:
     """One run job, billed: ceil((setup + run [+ advice]) / 60), at least 1.
     advice: advice_seconds' answer."""
     secs = SETUP_SECONDS[case] + RUN_SECONDS[RUN_AS.get(mode, mode)][case]
-    if mode in PRICES:
-        secs += advice[mode]["seconds"][case]
+    if RUN_AS.get(mode, mode) in PRICES:
+        secs += advice[ADVICE_AS.get(mode, mode)]["seconds"][case]
     return max(1, math.ceil(secs / 60))
 
 
@@ -213,6 +228,7 @@ def job(base, name: str) -> dict:
     return next(j for j in plan["jobs"] if j["name"] == name)
 
 
+AFTERNOON_JOBS = ("Afternoon tags", "Sunday evening")
 _NO_STATE = Path(__file__).resolve().parent / "__no_state__"     # never created: no closing lines on file
 
 
@@ -225,9 +241,11 @@ def season_counts(start: date, base=ROOT) -> dict:
     t0, t1 = (datetime.strptime(pre[k], "%H:%M").time() for k in ("from", "to"))
     step = timedelta(minutes=int(pre["every_minutes"]))
     afternoon, skipped, polls, pretips, mondays, game_days = 0, [], 0, 0, 0, 0
-    closing_firings, closing_mondays = 0, 0
+    closing_firings, closing_mondays, checks = 0, 0, 0
     d = start
     while d <= end:
+        checks += sum(1 for name, t in firings_on(base, d, tz) if name in AFTERNOON_JOBS
+                      and rg.afternoon_decision(t.astimezone(timezone.utc), base, base)[0] == "poll")
         plan = rg.afternoon_plan(base, d, tz, base)
         if plan["first_tip"] is not None:
             game_days += 1
@@ -255,7 +273,7 @@ def season_counts(start: date, base=ROOT) -> dict:
             "non_window_game_days": game_days, "afternoon_runs": afternoon, "afternoon_skipped": skipped,
             "coverage": round(afternoon / game_days, 3) if game_days else None,
             "window_mondays": mondays, "polls": polls, "pretip_runs": pretips,
-            "polls_per_monday": round(polls / mondays, 2) if mondays else 0.0,
+            "polls_per_monday": round(polls / mondays, 2) if mondays else 0.0, "checks": checks,
             "closing_firings": closing_firings, "closing_mondays": closing_mondays}
 
 
@@ -268,6 +286,8 @@ def estimate(start: date, base=ROOT, log=None) -> dict:
     cjo = cron_job_org(base)
     month = lambda per_week: per_week * WEEKS_PER_MONTH            # noqa: E731
     aft_runs = month(sc["afternoon_runs"] / sc["weeks"])
+    checks = month(sc["checks"] / sc["weeks"])
+    aft_firings = month(sum(cjo[j] for j in AFTERNOON_JOBS))
     mondays = month(sc["window_mondays"] / sc["weeks"])
     polls = sc["polls_per_monday"] * mondays
     pretips = month(sc["pretip_runs"] / sc["weeks"])
@@ -284,14 +304,16 @@ def estimate(start: date, base=ROOT, log=None) -> dict:
                            + pretips * run_job_minutes("pretip", i, advice)
                            + mondays * POLL_REFRESHES_PER_MONDAY[i] * run_job_minutes("poll", i, advice)
                            + closing_mondays * CLOSING_RUNS_PER_MONDAY[i] * run_job_minutes("closing", i, advice)),
-            "afternoon.yml": (month(cjo["Afternoon tags"]) * GUARD_MIN[i]
+            "afternoon.yml": ((aft_firings - checks) * GUARD_MIN[i] + checks * POLL_GUARD_MIN[i]
+                              + checks * CHECK_REFRESH_SHARE[i] * run_job_minutes("check", i, advice)
                               + aft_runs * (share * run_job_minutes("afternoon", i, advice)
                                             + (1 - share) * run_job_minutes("afternoon_unchanged", i, advice))),
             "entry.yml + overrides-push.yml": month(ENTRIES_PER_WEEK[i]) * run_job_minutes("refresh", i, advice),
         }
         total = sum(r.values())
         rows.append({"case": case, "by_workflow": {k: round(v) for k, v in r.items()}, "total": round(total),
-                     "share_of_free": round(total / FREE_MINUTES, 3)})
+                     "share_of_free": round(total / FREE_MINUTES, 3),
+                     "dollars": round(max(0.0, total - FREE_MINUTES) * DOLLARS_PER_MINUTE, 2)})
     return {"counts": sc, "github_crons_per_week": github_crons(base), "cron_job_org_per_week": cjo,
             "run_job_minutes": {m: [run_job_minutes(m, 0, advice), run_job_minutes(m, 1, advice)]
                                 for m in (*RUN_SECONDS, *RUN_AS)},
@@ -323,7 +345,8 @@ def firings_on(base, d: date, tz: ZoneInfo) -> list:
     return out
 
 
-WORKFLOW = {"Nightly": "nightly.yml", "Pre-tip": "pretip.yml", "Afternoon tags": "afternoon.yml"}
+WORKFLOW = {"Nightly": "nightly.yml", "Pre-tip": "pretip.yml", "Afternoon tags": "afternoon.yml",
+            "Sunday evening": "afternoon.yml"}
 
 
 def day_model(utc_day: date, advice: dict, base=ROOT, case: int = 0) -> dict:
@@ -335,7 +358,6 @@ def day_model(utc_day: date, advice: dict, base=ROOT, case: int = 0) -> dict:
     out = {}
     for d in (utc_day - timedelta(days=1), utc_day, utc_day + timedelta(days=1)):
         fs = firings_on(base, d, tz)
-        aft = rg.afternoon_plan(base, d, tz, base) if any(n == "Afternoon tags" for n, _t in fs) else None
         firsts = {}
         mon = [t for n, t in fs if n == "Pre-tip"]
         kinds = {t: rg.monday_decision(t.astimezone(timezone.utc), base, base)[0] for t in mon} \
@@ -352,9 +374,13 @@ def day_model(utc_day: date, advice: dict, base=ROOT, case: int = 0) -> dict:
                 if name not in firsts:                       # the guard admits the night's first firing
                     firsts[name] = t
                     m += run_job_minutes("nightly_monday" if d in mondays else "nightly", case, advice)
-            elif name == "Afternoon tags":
-                m += GUARD_MIN[case]
-                if aft is not None and aft["firing"] == t.strftime("%H:%M"):
+            elif name in AFTERNOON_JOBS:
+                kind = rg.afternoon_decision(t.astimezone(timezone.utc), base, base)[0]
+                if kind == "poll":                           # WR1: a check
+                    m += POLL_GUARD_MIN[case] + CHECK_REFRESH_SHARE[case] * run_job_minutes("check", case, advice)
+                else:
+                    m += GUARD_MIN[case]
+                if kind == "afternoon":
                     sh = SHARE_PRICED_AFTERNOON[case]
                     m += sh * run_job_minutes("afternoon", case, advice) + (1 - sh) * run_job_minutes(
                         "afternoon_unchanged", case, advice)
@@ -486,7 +512,8 @@ def main(argv=None) -> int:
     print(f"GitHub's own crons, firings a week: {e['github_crons_per_week']}")
     print(f"cron-job.org, firings a week: {e['cron_job_org_per_week']}")
     print(f"afternoon: {c['afternoon_runs']} of {c['non_window_game_days']} non-window game days run "
-          f"({c['coverage']:.1%}); Mondays: {c['window_mondays']}, {c['polls']} polls, {c['pretip_runs']} pre-tip runs")
+          f"({c['coverage']:.1%}), {c['checks']} checks; Mondays: {c['window_mondays']}, {c['polls']} polls, "
+          f"{c['pretip_runs']} pre-tip runs")
     print(f"the advice step's seconds (median, {ADVICE_PERCENTILE}th percentile) from the run record: "
           + ", ".join(f"{m} {v['seconds'][0]:.0f}/{v['seconds'][1]:.0f} ({v['runs']} runs since {v['from'][5:]})"
                       for m, v in e["advice_seconds"].items()))
@@ -496,7 +523,8 @@ def main(argv=None) -> int:
         print(f"\n{r['case']}, a month:")
         for k, v in r["by_workflow"].items():
             print(f"  {k:34s} {v:6d}")
-        print(f"  {'TOTAL':34s} {r['total']:6d}   ({r['share_of_free']:.0%} of the free {FREE_MINUTES})")
+        print(f"  {'TOTAL':34s} {r['total']:6d}   ({r['share_of_free']:.0%} of the free {FREE_MINUTES}; "
+              f"${r['dollars']:.2f} of the ${BUDGET_DOLLARS:.0f} budget)")
     return 0
 
 

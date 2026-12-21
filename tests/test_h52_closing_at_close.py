@@ -71,7 +71,8 @@ def guard_world(tmp_path, last=(19, 0)) -> Path:
         "league_structure": {"time_zone": "America/Los_Angeles"},
         "season": {"nba_schedule_file": "data/nba_schedule_test.json"},
         "live_refresh": {"afternoon_firings": ["08:30", "11:30", "15:30"], "afternoon_lead_minutes": [30, 90],
-                         "firing_tolerance_minutes": 10, "monday_poll_slots": [0, 30],
+                         "firing_tolerance_minutes": 10, "monday_poll_slots": [0, 15, 30, 45],
+                         "closing_room_minutes": 15, "sunday_check": "20:30",
                          "afternoon_days": ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}}))
     (base / "config" / "SCHEDULE.json").write_text(json.dumps({"weeks": [
         {"week": 5, "start_date": "2026-11-16", "end_date": "2026-11-22"},
@@ -92,7 +93,7 @@ def test_the_first_firings_after_the_close_are_the_closing_run(tmp_path):
     state.mkdir()
     k = lambda t: rg.monday_decision(utc(t), base, state)[0]       # noqa: E731
     assert k(la(2026, 11, 23, 18, 30)) == "poll"                    # the window is open
-    assert k(la(2026, 11, 23, 18, 45)) is None                      # open, not a poll slot
+    assert k(la(2026, 11, 23, 18, 45)) is None                      # WR1: 10 minutes to the close: the closing run is next
     assert k(la(2026, 11, 23, 19, 0)) == "closing"                  # the first firing at or after 18:55
     assert k(la(2026, 11, 23, 19, 15)) == "closing"                 # the one retry, while not on file
     assert k(la(2026, 11, 23, 19, 30)) is None                      # past the 30 minutes: 12:05 AM's job

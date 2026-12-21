@@ -706,9 +706,15 @@
         "_firing_tolerance_minutes": "How late a firing may land and still count as its scheduled slot (cron-job.org fires on time; GitHub's dispatch can lag a minute or two). Below the 15-minute spacing of the Monday firings, so one firing is never read as two slots.",
         "monday_poll_slots": [
             0,
-            30
+            15,
+            30,
+            45
         ],
-        "_monday_poll_slots": "Monday window polling reuses the pre-tip job's every-15-minute firings: a firing whose slot minute is one of these, inside the window (12:01 AM to the last tip - 5 minutes) and outside the pre-tip window [first tip - 45 min, first tip), polls Yahoo's transactions. So at most one poll every 30 minutes.",
+        "_monday_poll_slots": "Monday window polling reuses the pre-tip job's every-15-minute firings: a firing whose slot minute is one of these, inside the window (12:01 AM to the last tip - 5 minutes) and outside the pre-tip window [first tip - 45 min, first tip), checks whether anything the advice rests on changed since the hub was built (scripts/monday_poll.py: transactions, rosters, IL slots, tags, the NBA report) and starts a refresh only on a change. WR1 (Nick, 12-21): every firing; :00 and :30 only until then.",
+        "closing_room_minutes": 15,
+        "_closing_room_minutes": "WR1: a Monday check less than this long before the window closes starts nothing: the closing run is the next firing, and a refresh begun now would still hold the state's queue when it comes (the closing run syncs the last moves itself).",
+        "sunday_check": "20:30",
+        "_sunday_check": "WR1 (Nick, 12-21: an evening check on Sundays, the last day for claims that count for the week): a check like the afternoon's, at this league-clock time. It MUST equal the cron-job.org 'Sunday evening' job's time (tests pin it). 20:30: after every Sunday's last tip this season (19:30 at the latest), so the night's late scratches are in, with 3.5 hours left to post a claim before midnight.",
         "nba_report": {
             "_comment": "The NBA's official injury report (Nick, 11-10: 'Out' counts as out for that game at once, and is flagged). Read by the nightly run, the afternoon check and Monday's pre-tip runs; every read is stored in output/nba_injury_reports.jsonl. index_url is per season: update it at the season reset. The PDF names carry the filing time on the NBA's clock (time_zone), in cadence_minutes steps; when the index cannot be read, the latest report is found by trying the last probe_steps filing times. A report older than stale_hours is not applied (named in the run summary). A missing or unreadable report never stops a run.",
             "index_url": "https://official.nba.com/nba-injury-report-2026-27-season/",

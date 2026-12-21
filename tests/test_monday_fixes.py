@@ -57,8 +57,8 @@ def test_the_step_order_of_every_mode_is_pinned():
         "closing": ("engine", "window", "sync", "closing"),
         # H52: the cloud's closing run right after the close, then the hub
         "closing_hub": ("engine", "window", "sync", "closing", "actuals", "hub"),
-        # step 3b: a Monday poll's refresh, its cause from the synced transactions
-        "poll": ("engine", "banked", "sync", "moves", "settings", "tags", "nba_report", "ledger", "line",
+        # step 3b, WR1: a check's refresh, its cause from everything this run read (so after all of it)
+        "poll": ("engine", "banked", "sync", "settings", "tags", "nba_report", "moves", "ledger", "line",
                  "title_odds", "advice", "projlog", "actuals", "hub"),
         # step 3b: the afternoon tag check
         # (EN1: schedule, a no-op unless the schedule still has stand-ins)

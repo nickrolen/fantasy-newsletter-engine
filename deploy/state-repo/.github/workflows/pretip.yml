@@ -17,10 +17,10 @@ on:
     # whose first tip is 9:00 AM Pacific (MLK Day 2027-01-18, Presidents' Day
     # 2027-02-15) and forward to 19:30 Pacific; tests/test_cloud_run.py checks
     # every window day of the season against it.
-    # Step 3b: a firing outside the pre-tip window, while Monday's window is
-    # open (12:01 AM to the last tip - 5 min), on the :00 or :30 slot, POLLS
-    # Yahoo's transactions in the guard job instead (run.yml; scripts/
-    # monday_poll.py): a new one runs the refresh, nothing new runs nothing.
+    # Step 3b, WR1: a firing outside the pre-tip window, while Monday's window is
+    # open (12:01 AM to the last tip - 5 min), CHECKS in the guard job instead
+    # whether anything the advice rests on changed (run.yml; scripts/
+    # monday_poll.py): a change runs the refresh, no change runs nothing.
     # H52: the firings in the 30 minutes after the window closes (the last tip
     # - 5 min; 17:55 to 19:25 Pacific this season) are THE CLOSING RUN while
     # the week's closing line is not on file: `nightly.py --closing
@@ -30,6 +30,7 @@ on:
 permissions:
   contents: write
   issues: write
+  actions: read          # WR1: the check looks at the queue before it starts a refresh
 
 jobs:
   pretip:

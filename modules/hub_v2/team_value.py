@@ -73,6 +73,14 @@ fa_value_out); every other build reuses that night's record
     whose weeks moved (after the close) is re-derived from the by-week
     values: the sum over its weeks, its own best drop.
 
+WR1 (Nick, 12-21: "we should fix it for the future"): A CHANGED ROSTER IS PRICED
+AGAIN BY THE NEXT RUN, his alone. With reprice (every run but the nightly; never
+a desk build), compute() runs span_price for the managers reuse() found changed
+and keeps each one's own small record inside the night's ("repriced" {manager:
+a record of him alone, its own priced_at}). reuse() then reads each manager from
+his own record, so the others' numbers don't move by a bit. A failure leaves him
+at the dash, named.
+
 RAISES (TeamValueError) on a missing input. A missing stakes file (the
 bootstrap) is not raised: Title delta then shows a dash and says why.
 """
@@ -113,7 +121,8 @@ def horizon(now: datetime, week: int, wk_dates: dict, nba_schedule) -> tuple:
 def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str, List[str]],
             pool: List[str], tag_row: dict, tags: dict, sims: int = SIMS, seed: int = SEED,
             shortlist: int = SHORTLIST, fa: Optional[List[str]] = None, ranges: Optional[Sequence] = None,
-            mode: Optional[str] = None, prior: Optional[dict] = None, prior_note: Optional[str] = None) -> dict:
+            mode: Optional[str] = None, prior: Optional[dict] = None, prior_note: Optional[str] = None,
+            reprice: bool = False) -> dict:
     """{"weeks": [w...], "kind", "seconds", "sims", "values": {manager: {name:
     {"pts", "by_week": {w: pts}, "repl"}}}} or, with no window left this
     season, {"weeks": [], ...} and no values. tags: the hub's rostered tags
@@ -133,7 +142,10 @@ def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str,
     "drop"}}}}, "fa_stale" {"all": why or None, "managers": {manager: why}},
     "fa_source" ("priced" | "reused"), "fa_span" (the span's weeks) and, when
     priced, "fa_record" (write_ranges' record). "fa_values" is then Advice's
-    two weeks from the same pricing (today's number, to the bit). ranges
+    two weeks from the same pricing (today's number, to the bit). WR1: reprice,
+    with mode "reuse", prices each manager whose roster changed since `prior`
+    priced him (reprice_changed): then "fa_record" is the updated record and
+    "fa_repriced" names them; "fa_priced_by" {manager: his own time}. ranges
     None: Advice's two weeks only, as before VTY1."""
     from .. import marginal_value as mv
     from ..hub_state import free_agent_tags
@@ -218,11 +230,22 @@ def compute(*, data, now: datetime, week: int, wk_dates: dict, active: Dict[str,
                     "fa_record": record(res, now=now, kind=kind, horizon=weeks, active=active, sims=sims,
                                         seed=seed, ranges=ranges)}
             else:
-                res = reuse(prior, prior_note, now=now, horizon=weeks, active=active, fa=fa_n, ranges=ranges,
-                            wk_dates=wk_dates)
-                fa_values, extra = res["horizon"], {
+                kw = dict(now=now, horizon=weeks, active=active, fa=fa_n, ranges=ranges, wk_dates=wk_dates)
+                res, again, err = reuse(prior, prior_note, **kw), {}, None
+                todo = sorted(res["stale"]["managers"])
+                if reprice and todo:
+                    try:
+                        prior = reprice_changed(ctx, prior, {m: active[m] for m in todo}, fa_n, ranges, weeks,
+                                                by_week, teams, now=now, kind=kind, sims=sims, seed=seed)
+                        res = reuse(prior, prior_note, **kw)
+                        again = {"fa_record": prior, "fa_repriced": todo}
+                    except Exception as e:           # noqa: BLE001 -- his dash stays, and the run row says why
+                        err = f"{', '.join(todo)}: {type(e).__name__}: {e}".splitlines()[0][:300]
+                        res["stale"]["reprice_error"] = err
+                fa_values, extra = res["horizon"], dict({
                     "fa_ranges": res["ranges"], "fa_stale": res["stale"], "fa_source": "reused",
-                    "fa_span": res["span"], "fa_priced_at": res["priced_at"]}
+                    "fa_span": res["span"], "fa_priced_at": res["priced_at"],
+                    "fa_priced_by": res["priced_by"]}, **again)
         except Exception as e:                       # noqa: BLE001 -- "Value to you" is soft (5e)
             fa_error = f"{type(e).__name__}: {e}".splitlines()[0][:300]
             fa_values, extra = {}, {}
@@ -433,8 +456,25 @@ def record(res: dict, *, now: datetime, kind, horizon, active: Dict[str, List[st
             "by_week": bw}
 
 
+def reprice_changed(ctx, rec: dict, active: Dict[str, List[str]], fa: List[str], ranges: Sequence, horizon,
+                    week_dates: dict, teams_by_date: dict, *, now: datetime, kind, sims: int, seed: int) -> dict:
+    """WR1: `rec` with each of these managers priced again, alone: "repriced" {manager: his own
+    record}. Nothing else in `rec` changes. The same span, draws and free agents as span_price's
+    nightly pricing, on his roster as it is now."""
+    from .. import marginal_value as mv
+    out = dict(rec, repriced=dict(rec.get("repriced") or {}))
+    mv.release_caches(ctx)                           # the span changes ctx.days, as in compute
+    res = span_price(ctx, active, fa, ranges, horizon, week_dates, teams_by_date)
+    for m, R in active.items():
+        one = dict(res, horizon={m: res["horizon"][m]}, by_week={m: res["by_week"][m]},
+                   ranges={k: {m: v[m]} for k, v in res["ranges"].items()})
+        out["repriced"][m] = record(one, now=now, kind=kind, horizon=horizon, active={m: R}, sims=sims, seed=seed,
+                                    ranges=ranges)
+    return out
+
+
 def write_ranges(base, rec: dict) -> Path:
-    """The nightly writes the record (after the hub is written): LF, compact."""
+    """A run writes the record (after the hub is written): LF, compact."""
     p = Path(base) / RANGES_RELPATH
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8", newline="\n") as fh:
@@ -475,6 +515,33 @@ def _best(rows: dict, idx: List[int]) -> tuple:
 
 def reuse(rec: Optional[dict], note: Optional[str], *, now: datetime, horizon, active: Dict[str, List[str]],
           fa: List[str], ranges: Sequence, wk_dates: dict) -> dict:
+    """_reuse_one, with each manager priced again since the nightly (WR1: rec["repriced"]) read from
+    his own record and the rest from the night's. "priced_by" {manager: his own time}."""
+    kw = dict(now=now, horizon=horizon, fa=fa, ranges=ranges, wk_dates=wk_dates)
+    own = {m: r for m, r in ((rec or {}).get("repriced") or {}).items()
+           if m in active and r["league_day"] == rec["league_day"]}
+    out = _reuse_one(rec, note, active={m: v for m, v in active.items() if m not in own}, **kw)
+    out["priced_by"] = {}
+    if out["stale"]["all"]:
+        return out
+    if len(own) == len(active):                      # nobody reads the night's record: its ranges can't be stale
+        out["stale"]["ranges"] = {}
+        out["stale"].pop("horizon", None)
+    for m, r in own.items():
+        got = _reuse_one(r, None, active={m: active[m]}, **kw)
+        out["priced_by"][m] = r["priced_at"]
+        out["stale"]["managers"].update(got["stale"]["managers"])
+        if got["stale"]["ranges"] or got["stale"].get("horizon"):       # his weeks moved: his alone, a dash
+            out["stale"]["managers"].setdefault(
+                m, f"his weeks moved since he was priced ({str(r['priced_at'])[:16]}): the next run reprices him")
+        out["horizon"].update(got["horizon"])
+        for k, by in got["ranges"].items():
+            out["ranges"].setdefault(k, {}).update(by)
+    return out
+
+
+def _reuse_one(rec: Optional[dict], note: Optional[str], *, now: datetime, horizon, active: Dict[str, List[str]],
+               fa: List[str], ranges: Sequence, wk_dates: dict) -> dict:
     """Tonight's numbers on a build that doesn't price (the module docstring's
     rule). {"horizon": {manager: {name: {"pts", "by_week", "drop"}}},
     "ranges": {key: {manager: {name: {"pts", "drop"}}}}, "stale": {"all",

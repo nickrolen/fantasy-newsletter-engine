@@ -81,14 +81,14 @@ def firings(day: date):
 
 def expected_kind(t: datetime):
     """The rule, written out apart from run_guard: pre-tip in [first - 45, first);
-    else a poll on the :00/:30 firings while the window is open (12:01 AM to the
-    last tip - 5 min); H52: else the closing run in [close, close + 30 min) while
+    else a check on every firing while the window is open (12:01 AM to the last
+    tip - 5 min), but not in its last 15 minutes (WR1); H52: else the closing run in [close, close + 30 min) while
     the week's closing line (or its none record) is not on file; else nothing."""
     ts = tips(t.date())
     first, last = ts[0], ts[-1]
     if first - timedelta(minutes=45) <= t < first:
         return "pretip"
-    if la(t.date(), 0, 1) <= t < last - timedelta(minutes=5) and t.minute in (0, 30):
+    if la(t.date(), 0, 1) <= t <= last - timedelta(minutes=20):
         return "poll"
     close = last - timedelta(minutes=5)
     if close <= t < close + timedelta(minutes=30):
@@ -106,10 +106,10 @@ def test_the_poll_and_pretip_split_across_every_window_monday_of_the_season():
     for d in mons:
         kinds = [(t, rg.monday_decision(utc(t), ROOT, ROOT)[0]) for t in firings(d)]
         assert [k for _, k in kinds] == [expected_kind(t) for t, _ in kinds], d
-        # at most one poll every 30 minutes, and three pre-tip firings when the
+        # a check every 15 minutes (WR1), and three pre-tip firings when the
         # window opens after 07:45 (the earliest pre-tip firing is 07:00)
         polls = [t for t, k in kinds if k == "poll"]
-        assert all(b - a >= timedelta(minutes=30) for a, b in zip(polls, polls[1:])), d
+        assert all(b - a >= timedelta(minutes=15) for a, b in zip(polls, polls[1:])), d
         assert sum(k == "pretip" for _, k in kinds) == 3, d
         assert all(t < tips(d)[-1] - timedelta(minutes=5) for t in polls), d
 
@@ -121,7 +121,7 @@ def test_the_holiday_mondays_with_a_9_am_tip(holiday):
     k = {t.strftime("%H:%M"): rg.monday_decision(utc(t), ROOT, ROOT)[0] for t in firings(holiday)}
     assert [k["07:00"], k["07:30"], k["08:00"]] == ["poll"] * 3
     assert [k["08:15"], k["08:30"], k["08:45"]] == ["pretip"] * 3
-    assert k["09:00"] == "poll" and k["09:15"] is None
+    assert k["09:00"] == k["09:15"] == "poll"
 
 
 def test_no_poll_outside_the_window():
@@ -133,7 +133,8 @@ def test_no_poll_outside_the_window():
     assert after and all(rg.monday_decision(utc(t), ROOT, ROOT)[0] is None for t in after)
     # a late firing still reads as its own slot, never as two
     assert rg.monday_decision(utc(la(mon, 10, 13)), ROOT, ROOT)[0] == "poll"
-    assert rg.monday_decision(utc(la(mon, 10, 16)), ROOT, ROOT)[0] is None
+    assert ":15 slot" in rg.monday_decision(utc(la(mon, 10, 16)), ROOT, ROOT)[1]
+    assert rg.monday_decision(utc(la(mon, 10, 14)), ROOT, ROOT)[0] is None
 
 
 def test_the_window_close_is_price_locks():
@@ -144,25 +145,6 @@ def _log(tmp_path, keys):
     p = tmp_path / "data" / "transaction_log.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("".join(json.dumps({"row": "transaction", "key": k}) + "\n" for k in keys))
-
-
-def test_a_poll_with_nothing_new_says_go_false(tmp_path, monkeypatch):
-    _log(tmp_path, ["478.l.1.tr.1", "478.l.1.tr.2"])
-    out = tmp_path / "gh"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    fetch = lambda oauth, key: [{"transaction_key": "478.l.1.tr.2"}, {"transaction_key": "478.l.1.tr.1"}]
-    assert mp.main(["--base-path", str(ROOT), "--state-dir", str(tmp_path), "--oauth", "x"], fetch) == 0
-    assert out.read_text().splitlines() == ["go=false", "new=0"]
-    assert sorted(p.name for p in tmp_path.rglob("*") if p.is_file()) == ["gh", "transaction_log.jsonl"]
-
-
-def test_a_poll_with_a_new_transaction_says_go_true(tmp_path, monkeypatch):
-    _log(tmp_path, ["478.l.1.tr.1"])
-    out = tmp_path / "gh"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    fetch = lambda oauth, key: [{"transaction_key": "478.l.1.tr.3"}, {"transaction_key": "478.l.1.tr.1"}]
-    assert mp.main(["--base-path", str(ROOT), "--state-dir", str(tmp_path), "--oauth", "x"], fetch) == 0
-    assert out.read_text().splitlines() == ["go=true", "new=1"]
 
 
 def test_the_poll_refuses_rather_than_guess(tmp_path):
@@ -177,9 +159,9 @@ def test_the_poll_refuses_rather_than_guess(tmp_path):
 def test_the_poll_imports_only_the_standard_library_and_the_yahoo_clients():
     src = (ROOT / "scripts" / "monday_poll.py").read_text()
     mods = set(re.findall(r"^\s*(?:from|import)\s+([a-z_]+)", src, re.M))
-    assert mods <= {"__future__", "argparse", "json", "os", "sys", "pathlib", "yahoo_oauth",
-                    "yahoo_fantasy_api"}, mods
-    assert "modules" not in src.split('"""', 2)[2]
+    assert mods <= {"__future__", "argparse", "json", "os", "re", "sys", "time", "unicodedata", "urllib", "zlib",
+                    "datetime", "pathlib", "zoneinfo", "yahoo_oauth", "yahoo_fantasy_api"}, mods
+    assert not re.search(r"^\s*(?:from|import)\s+(?:modules|\.)", src, re.M)
 
 
 TX = [
@@ -217,8 +199,9 @@ def _poll_world(tmp_path, new_keys, calls):
             calls.append((name, run.cause))
         return f
     steps = {"engine": lambda: None, "banked": lambda: None, "sync": sync}
-    for n in ("settings", "tags", "nba_report", "ledger", "line", "title_odds", "actuals", "hub"):
+    for n in ("ledger", "line", "title_odds", "advice", "projlog", "actuals", "hub"):
         steps[n] = spy(n)
+    steps.update({n: (lambda: None) for n in ("settings", "tags", "nba_report")})     # before the cause (WR1)
     return run, steps
 
 
@@ -726,7 +709,7 @@ def test_the_line_and_the_season_pass_read_the_outs():
 
 
 def test_the_report_is_read_by_the_runs_before_tip_and_reused_by_the_rest():
-    assert nightly.REPORT_READERS == ("nightly", "pretip", "afternoon")
+    assert nightly.REPORT_READERS == ("nightly", "pretip", "afternoon", "poll")      # WR1: a check's refresh
     for mode, steps in nightly.STEPS.items():
         if "line" in steps:
             assert "nba_report" in steps and steps.index("tags") < steps.index("nba_report") < steps.index("line"), mode
@@ -840,7 +823,7 @@ def test_the_nba_note_is_payload_strings(tmp_path):
 
 def test_the_firing_counts_are_recomputed_from_the_files():
     assert am.github_crons(ROOT) == {}            # task 6f (11-11): GitHub's own crons are gone
-    assert am.cron_job_org(ROOT) == {"Nightly": 28, "Pre-tip": 52, "Afternoon tags": 21}
+    assert am.cron_job_org(ROOT) == {"Nightly": 28, "Pre-tip": 52, "Afternoon tags": 21, "Sunday evening": 1}
     assert am.cron_per_week("*/15 15-23 * * 1") == 36 and am.cron_per_week("*/15 0-3 * * 2") == 16
 
 
@@ -857,7 +840,9 @@ def test_the_worst_case_stays_under_the_cap_once_github_crons_go(tmp_path):
         for i in (1, 2, 3)), encoding="utf-8")
     e = am.estimate(date(2026, 11, 16), ROOT, log)
     worst = next(r for r in e["estimates"] if r["case"] == "worst")
-    assert worst["total"] < am.FREE_MINUTES, worst       # (was 1700; 05dc250's December entries went past it)
+    typical = next(r for r in e["estimates"] if r["case"] == "typical")
+    # WR1 (12-21): past the free minutes it bills (GITHUB_BILLING.md); a typical month fits Nick's budget
+    assert typical["dollars"] < am.BUDGET_DOLLARS and worst["total"] > typical["total"], e["estimates"]
     c = e["counts"]
     assert c["pretip_runs"] == 3 * c["window_mondays"]
-    assert 20 <= c["polls_per_monday"] <= 26
+    assert 40 <= c["polls_per_monday"] <= 48

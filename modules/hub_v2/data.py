@@ -626,18 +626,22 @@ def teams_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
                                 + (payload["free_agents"].get("range_rows") or [])))   # 5e: Value to you
         # VTY1: Value to you over every Market range -- priced by the nightly (its fa_value_out),
         # reused from its record (output/fa_value_ranges.json) by every other build
+        # WR1: ... and with fa_value_reprice, priced again for each manager whose roster changed since
         fa_out = ctx.get("fa_value_out")
+        again = bool(ctx.get("fa_value_reprice")) and fa_out is not None
         rl = _range_list(ctx)
-        prior, prior_note = (None, None) if (fa_out is not None or rl is None) else tvm.read_ranges(base)
+        price = fa_out is not None and not again
+        prior, prior_note = (None, None) if (price or rl is None) else tvm.read_ranges(base)
         tv = tvm.compute(data=ctx["data"], now=ctx["now"], week=ctx["week"], wk_dates=ctx["wk_dates"],
                          active=active, pool=list(ctx["pool"]) + [n for n in fa if n not in set(ctx["pool"])],
                          tag_row=ctx["tag_row"], tags=ctx["tags"], fa=fa, ranges=rl,
-                         mode=None if rl is None else ("price" if fa_out is not None else "reuse"),
-                         prior=prior, prior_note=prior_note)
+                         mode=None if rl is None else ("price" if price else "reuse"),
+                         prior=prior, prior_note=prior_note, reprice=again)
         if rl is None:                           # Players keep Advice's two weeks; Market's ranges: dashes, said
             tv["fa_stale"] = {"all": NO_RANGE_LIST, "managers": {}, "ranges": {}}
         if fa_out is not None and tv.get("fa_record") is not None:
             fa_out["record"] = tv["fa_record"]
+            fa_out["repriced"], fa_out["seconds"] = tv.get("fa_repriced") or [], tv.get("fa_seconds")
         prices = tvm.title_prices(base, list(payload["rosters"]), tv["weeks"]) if tv["weeks"] else ({}, "", "")
         wk = {int(w): list(v) for w, v in ctx["wk_dates"].items()}
         today = ctx["today"]
@@ -686,7 +690,8 @@ def fa_value_view(tv: dict, prices: tuple, managers: list, fa: list) -> dict:
     "managers": {manager: why}, "ranges": {key: why}} (a reused number the
     record can't stand behind is left out, and said), "source" ("priced" by
     the nightly | "reused" from its record), "priced_at" (the record's run)
-    and "span" (the weeks priced). A tv from before VTY1 (no fa_ranges)
+    and "span" (the weeks priced); WR1: "priced_by" {manager: his own
+    pricing's time} for each one priced again since. A tv from before VTY1 (no fa_ranges)
     gives no range values: Market's column is then a dash, never the two
     weeks' number under another range's name."""
     from .roster import _signed0, _signed1
@@ -694,7 +699,7 @@ def fa_value_view(tv: dict, prices: tuple, managers: list, fa: list) -> dict:
            "error": tv.get("fa_error"), "values": {}, "ranges": {},
            "stale": tv.get("fa_stale") or {"all": None, "managers": {}, "ranges": {}},
            "source": tv.get("fa_source"), "priced_at": tv.get("fa_priced_at"), "span": list(tv.get("fa_span") or []),
-           "managers": list(managers)}
+           "managers": list(managers), "priced_by": dict(tv.get("fa_priced_by") or {})}
     if out["error"] or not tv.get("weeks"):
         if not tv.get("weeks") and not out["error"]:
             out["error"] = "no window left this season"
@@ -789,6 +794,8 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
         out.append(f"Value to you's {k} range not shown (dashes): {why}")
     if st.get("horizon"):
         out.append(f"Value to you on Players not shown (dashes): {st['horizon']}")
+    if st.get("reprice_error"):                             # WR1
+        out.append(f"Value to you couldn't be priced again: {st['reprice_error']}")
     e = (league_key("managers") or {}).get("error")       # MC2
     if e:
         out.append(f"Manager cards couldn't update: {e}")
@@ -815,6 +822,10 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     e = (pl.get("card_sched") or {}).get("error")           # PC1
     if e:
         out.append(f"The player cards' Schedule tab couldn't update: {e}")
+    if v2.get("ahead_error"):                               # HD1
+        out.append(f"The week ahead not shown: {v2['ahead_error']}")
+    rb = (v2.get("league_history") or (side or {}).get("league_history") or {}).get("records") or {}      # RK1
+    out += [f"Record book: {x}" for x in rb.get("skipped") or []]
     return out
 
 
@@ -851,6 +862,8 @@ def sched_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
         v2.pop("sched", None)
         v2.pop("next_week", None)
         return None, err
+    from . import week_ahead                     # HD1: the matchup Summary's first card (soft on its own)
+    week_ahead.attach(payload, ctx, base=base, echo=echo)
     return v2, None
 
 

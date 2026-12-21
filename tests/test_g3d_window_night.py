@@ -326,7 +326,8 @@ def test_still_one_group_and_no_new_firing():
         assert "concurrency:" not in (WF / name).read_text(encoding="utf-8"), name
     assert sorted(p.name for p in WF.glob("*.yml")) == ["afternoon.yml", "ask.yml", "entry.yml", "newsletter.yml",
                                                        "nightly.yml", "overrides-push.yml", "pretip.yml", "run.yml"]
-    assert [j["name"] for j in _cron()["jobs"]] == ["Nightly", "Pre-tip", "Afternoon tags"]
+    assert [j["name"] for j in _cron()["jobs"]] == ["Nightly", "Pre-tip", "Afternoon tags",
+                                                       "Sunday evening"]      # WR1: Nick's, 12-21
 
 
 # =============================================================================

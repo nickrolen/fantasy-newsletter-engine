@@ -1241,7 +1241,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
           archive_index: dict = None, echo=print, night: str = "build", night_out: dict = None,
           nba_report: dict = None, returns: dict = None, cards_out: dict = None, ratings_out: dict = None,
           players_out: dict = None, awards_out: dict = None, mvp_odds_blob: dict = None,
-          v1_keys: bool = None, fa_value_out: dict = None) -> dict:
+          v1_keys: bool = None, fa_value_out: dict = None, fa_value_reprice: bool = False) -> dict:
     """The hub's payload. night (Step 3a): "build" builds the matchup
     paragraph (the nightly run, and a desk build); "reuse" shows the nightly
     run's stored one (a refresh, a pre-tip run). night_out, when given, gets
@@ -1267,6 +1267,10 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     and gets {"record"}: the nightly writes it (team_value.write_ranges,
     output/fa_value_ranges.json). Without it -- every other run, and a desk
     build -- the build REUSES that record (team_value.reuse) and prices none.
+    fa_value_reprice (WR1), with fa_value_out: reuse the record, and price
+    again only each manager whose roster changed since it priced him; the
+    updated {"record"} comes back with {"repriced": [managers], "seconds"}.
+    Every run but the nightly passes it (nightly.step_hub).
     players_out (4c2), when given, gets the new hub's Players file
     (hub_v2.data.players_file: v2.players, stamped with this payload): the
     payload itself never holds v2.players. Write it with write_players(base,
@@ -1790,7 +1794,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             "pool": [r["player_name"] for r in fa_records] + list(dropped), "ranges": rsrc,
             # VTY1: Value to you follows Market's ranges; only the nightly prices them
             "range_list": sched_ctx_ranges(fcols, week, today, {int(w): list(v) for w, v in wk_dates.items()}),
-            "fa_value_out": fa_value_out}, echo=echo)
+            "fa_value_out": fa_value_out, "fa_value_reprice": fa_value_reprice}, echo=echo)
     # 5d2 s.3: the Players tab's Detailed groups (modules/hub_v2/pcols.py),
     # after the roster's Detailed columns, whose strings they share
     if payload["v2"] is not None:

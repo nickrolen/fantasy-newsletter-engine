@@ -335,7 +335,7 @@ def test_value_to_you_rides_in_the_side_file_and_comes_back():
     assert "values" not in p["v2"]["fa_value"] and obj["moved"]["fa_value.values"] == want
     assert "fa_value.values" in p["v2"]["players_file"]["moved"]
     assert set(p["v2"]["fa_value"]) == {"weeks", "seconds", "n", "error",  # the rest stays
-                                        "stale", "source", "priced_at", "span", "managers"}   # (VTY1's)
+                                        "stale", "source", "priced_at", "span", "managers", "priced_by"}   # (VTY1's, WR1's)
     assert "fa_value.ranges" in p["v2"]["players_file"]["moved"]            # VTY1: by range, too
     v2data.attach_players(p, obj)
     assert p["v2"]["fa_value"]["values"] == want
