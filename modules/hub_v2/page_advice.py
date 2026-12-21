@@ -296,7 +296,9 @@ def _tiles(tiles: list, cost: list) -> str:
 
 def _row(r: dict, show_pin: bool = True) -> str:
     o = [f'<div class="ar-row"><button type="button" class="ar-mv" data-ar-mv="{clean(r["id"])}" aria-expanded="false">'
-         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}<em>{clean(r["why"])}</em>'
+         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}'
+         + "".join(f'<em class="ar-iline">{clean(x)}</em>' for x in r.get("il") or [])     # AP1: the plan in words
+         + f'<em>{clean(r["why"])}</em>'
          + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
          + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>']
     if show_pin:
@@ -368,7 +370,9 @@ def team_html(tv: dict, mark_of) -> str:
         if pk:
             o.append(_packs_html(p, tv["m"]) + '<div data-ar-kl="1">')
         if p["rows"]:
-            o.append('<div class="ar-list">' + "".join(_row(r) for r in p["rows"]) + "</div>")
+            # AP1: under "adds to use" as a cap, "1" lists whole plans too
+            o.append('<div class="ar-list">' + "".join(_pack_row(r) if "moves" in r else _row(r) for r in p["rows"])
+                     + "</div>")
         if p["stop"]:
             o.append(f'<p class="ar-stop">{clean(p["stop"])}</p>')
         if pk:

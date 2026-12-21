@@ -737,6 +737,9 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     weeks = report_weeks(first, req.weeks, inputs.world._weeks, report_from(req, first, chat, K_req))
     if not weeks:
         raise _refuse("No week left to report.")
+    # AP1 (config real_plans "on"): the moves as written -- no made-up pickup in a spot the request opens
+    # or leaves open, through every week reported (and a later claim's); off: unchanged
+    inputs = av.with_open(inputs, max([int(w) for w in weeks] + ([int(K_req) + 1] if K_req else [])))
     opp_m = {int(w): opponents[m][int(w)] for w in weeks}
     tie_m = {int(w): float(ties.get((m, int(w)), 0.5)) for w in weeks}
     label = window_label or f"week {first}"
@@ -776,6 +779,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
             "move": {"kind": mo.kind, "add": mo.add, "drop": mo.drop, "to_il": mo.to_il,
                      "describe": mo.describe()},
             "activation": step, "followup_drop": p.followup_drop, "followup_standin": bool(p.followup_standin),
+            **_open(P, w1, m),
             "budget_week": int(w1) - (1 if chat else 0), "joins_week": first,
             "joins": _monday(inputs.world, first),
             "adds_left_before": int(st.adds_left), "adds_left_after": int(st.adds_left) - 1,
@@ -865,6 +869,7 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                 "move": {"kind": mo.kind, "add": mo.add, "drop": mo.drop, "to_il": mo.to_il,
                          "describe": mo.describe()},
                 "activation": step, "followup_drop": p.followup_drop, "followup_standin": bool(p.followup_standin),
+                **_open(P, K, m),
                 "budget_week": K - 1, "joins_week": K, "joins": _monday(inputs.world, K),
                 "adds_left_before": int(st.adds_left), "adds_left_after": int(st.adds_left) - 1,
                 "horizon": {"weeks": list(ccur.horizon), "dwp": [_r(x) for x in p.dwp],
@@ -915,7 +920,10 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     # GD1 (12-21): the grid reads the SAME two plans the numbers do -- standing pat (P0) and the whole
     # request (P_all) -- week by week, every return and activation drop at every window included
     pgrid = {"before": av.grid_rosters(P0, m, weeks), "after": av.grid_rosters(P_all, m, weeks)}
-    return {"manager": m, "request": format_request(req), "horizon": {
+    opened = _open(P_all, claim_week if claim_week else w1, m)                  # AP1: said once, for the whole request
+    if opened.get("open"):
+        notes.append(open_text(opened["open"]))
+    return {"manager": m, "request": format_request(req), **opened, "horizon": {
                 "kind": "chat" if chat else "monday", "weeks": [w1, w2], "first_week": first,
                 "budget_week": first - (1 if chat else 0), "claim_week": claim_week,
                 "claim_joins": _monday(inputs.world, claim_week) if claim_week else None},
@@ -926,6 +934,17 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
             "flat_win": av.FLAT_WIN, "_known": {"monday": monday_known, "claim": claim_known,
                                                  "claim_week": claim_week, "act_before": acts[0],
                                                  "act_after": acts[1], "plan_grid": pgrid}}
+
+
+def _open(P: dict, week: int, m: str) -> dict:
+    """AP1: {"open": the active spots plan P leaves empty at the week's window}; {} with real plans off."""
+    n = ((P.get(int(week)) or {}).get(m) or {}).get("open")
+    return {} if n is None else {"open": int(n)}
+
+
+def open_text(n: int) -> str:
+    """AP1 rule 3: "1 spot left open." """
+    return f"{int(n)} spot{'' if int(n) == 1 else 's'} left open."
 
 
 def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules, regular_season: bool,
@@ -962,7 +981,12 @@ def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules
     if not_back:
         raise _refuse(f"{', '.join(not_back)}: the plan does not activate him at week {w1}'s window, so there "
                       "is nothing to hold.")
-    if all(n in early or n in kept for n in names):
+    if (later_week is None and av.real_on(cur) and set(names) == set(back)
+            and not av.keep_offer(cur, m, act)):
+        # AP1: every returner still tagged IL-eligible, the window open: held, and his moves stay open (H55's K)
+        known = av.keep_known(cur, m, act, ())
+        how = "il_stay"
+    elif all(n in early or n in kept for n in names):
         known = {w1: {m: {"il_place": [], "drop": [], "add": [], "il_activate": [],
                           "il_keep": [n for n in names if n not in kept]}}}
         how = "il_keep"
@@ -992,7 +1016,7 @@ def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules
     r = av._measure(cur, m, settings, av._price_base(cur, m, settings), P)
     kinds = {w: int(w) >= w1 for w in weeks} if later_week is not None else {}
     nw = ([w for w in weeks if int(w) >= w1] or list(weeks)) if later_week is not None else weeks
-    base_step.update({"known": known, "how": how, "activation": act,
+    base_step.update({"known": known, "how": how, "activation": act, **_open(P, w1, m),
                       "horizon": {"weeks": list(cur.horizon), "dwp": [_r(x) for x in r["dwp"]],
                                   "dpts": [_r(x, 3) for x in r["dpts"]],
                                   "flat": bool(abs(r["dwp"][0]) + abs(r["dwp"][1]) < av.FLAT_WIN),

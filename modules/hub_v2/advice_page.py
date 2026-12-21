@@ -109,6 +109,42 @@ _ORD = {2: "2nd", 3: "3rd", 4: "4th", 5: "5th"}
 _WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
 
 
+# AP1 (claude/ADVICE_REAL_PLANS_2026-12-21.md): a plan's own lines -- the returner it keeps in IL, the spots it
+# leaves open, and who comes back and goes at the next window; and a cap whose best plan is no plan
+CAP_NONE = "No add beats your roster as it is with {n}."
+CAP_NONE_ACT = "Activate {who}; no add beats it with {n}."
+
+
+def plan_lines(d: dict, k: int, left: int) -> list:
+    """AP1: the lines of a plan that carries advice_v2.plan_facts ([] for an advice file from before it).
+    k: the "adds to use" it is listed under; left: his adds left."""
+    if "start" not in d:
+        return []
+    out = []
+    held = list(d.get("held") or [])
+    nx = d.get("next") or {}
+    if held:
+        out.append(f"{' and '.join(held)} stay{'' if len(held) > 1 else 's'} in IL this week")
+    n = int(d.get("open") or 0)
+    if n:
+        spots = f"{n} spot{'' if n == 1 else 's'} left open"
+        out.append(spots + (f": tap {k + 1} to see {'it' if n == 1 else 'one'} filled" if k < left else ""))
+    if nx.get("drops") or (held and nx.get("back")):
+        when = gd.dmd(date.fromisoformat(nx["day"]))
+        bits = ([f"{' and '.join(nx['back'])} back"] if nx.get("back") else []) + \
+               ([f"{' and '.join(nx['drops'])} dropped"] if nx.get("drops") else [])
+        out.append(f"{when}: {', '.join(bits)}")
+    return out
+
+
+def cap_empty(k: int, act: Optional[dict]) -> str:
+    """AP1 rule 6: nothing within the cap beats the plain activation, or the roster as it is."""
+    n = f"{k} add{'' if k == 1 else 's'}"
+    gone = set((act or {}).get("drops") or [])
+    who = [x for x in (act or {}).get("back") or [] if x not in gone]
+    return CAP_NONE_ACT.format(who=" and ".join(who), n=n) if who else CAP_NONE.format(n=n)
+
+
 def _nth(k: int) -> str:
     return _NTH.get(int(k), f"{int(k)}th")
 
@@ -646,6 +682,23 @@ class Builder:
             view["panes"][x["key"]] = self.pane(m, x, e, g, earlier0, held, view["moves"])
         return view
 
+    def _two_starts(self, m: str, key: str, g: dict) -> bool:
+        """AP1: the chip's list compares activating the returner with keeping him in IL, so each row says which
+        it is and the shared "First: activate him" line would contradict the others."""
+        e = ((g.get("balanced") or {}).get(m) if key == "balanced" else
+             ((g.get("managers") or {}).get(m) or {}).get(key)) or {}
+        rows = list(e.get("options") or []) + [d for ds in ((e.get("packages") or {}).get("by_k") or {}).values()
+                                               for d in ds]
+        return any(d.get("start") == "hold" for d in rows)
+
+    def _start_line(self, d: dict, act: Optional[dict], two: bool) -> list:
+        """The activation, on a row of a list that compares both starts."""
+        if not two or d.get("start") != "now" or not act:
+            return []
+        gone = list(act.get("drops") or [])
+        back = [n for n in act.get("back") or [] if n not in gone]
+        return [f"{' and '.join(back)} activated" + (f", {' and '.join(gone)} dropped" if gone else "")] if back else []
+
     def _chip_order(self, picker: list) -> list:
         """Balanced, Wk N, Wk N+1, Wk N+2 (the grid's weeks: in_grid), the
         other ranges, Rest of season; a later single week (far_public) after
@@ -706,7 +759,7 @@ class Builder:
         if kept:
             # H55: the fourth option -- he stays in IL (still IL-eligible today) and the moves stay open
             firsts.append(keep_line(e.get("keep") or {}))
-        elif act and not held and act.get("text"):
+        elif act and not held and act.get("text") and not self._two_starts(m, key, g):
             # 4c3: the plan's activation comes first; every move here is priced after it (44a)
             firsts.append(hub_words(act["text"]))
         if not held:
@@ -740,12 +793,15 @@ class Builder:
                 opts = [dict(d, rank=i) for i, d in enumerate(plan[:1], 1)]
             goal = {"key": "balanced", "target": "balanced", "weeks": [w for w in hz["weeks"] if w is not None]}
             pok = self.plan_ok(m, src)                    # GD1
+            two = act if self._two_starts(m, key, g) else None
             self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
-                       budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
+                       budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok, act=two)
             self._packs(p, m, goal, x, (src or {}).get("packages"), earlier0, joins=self.eff, roster="now",
-                        moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
+                        moves=moves, budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok, act=two,
+                        step=act)
             if not p["rows"]:
-                p["stop"] = self._stop(m, goal, closest, hub_words(e.get("v2_empty") or al.EMPTY_V2[stop_code]))
+                p["stop"] = p.pop("cap_stop", None) or self._stop(
+                    m, goal, closest, hub_words(e.get("v2_empty") or al.EMPTY_V2[stop_code]))
             return p
         ge = ((g.get("managers") or {}).get(m) or {}).get(key) or {}
         p["sub"] = self._sub(x)
@@ -779,12 +835,13 @@ class Builder:
         goal = {"key": key, "target": x["target"], "weeks": list(x["weeks"])}
         opts = ge.get("options") or []
         pok = self.plan_ok(m, ge)                         # GD1
+        two = act if self._two_starts(m, key, g) else None
         self._rows(p, m, goal, opts, earlier0, joins=self.eff, roster="now", moves=moves,
-                   budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
+                   budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok, act=two)
         self._packs(p, m, goal, x, ge.get("packages"), earlier0, joins=self.eff, roster="now", moves=moves,
-                    budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok)
+                    budget=int(hz["budget_week"]), left=int(e["adds_left"]), plan=pok, act=two, step=act)
         if not p["rows"]:
-            p["stop"] = self._stop(m, goal, ge.get("closest"), al.EMPTY_V2["pat"])
+            p["stop"] = p.pop("cap_stop", None) or self._stop(m, goal, ge.get("closest"), al.EMPTY_V2["pat"])
         return p
 
     def _sub(self, x: dict) -> str:
@@ -815,7 +872,8 @@ class Builder:
                f" ({lab}), within the noise."
 
     def _rows(self, p: dict, m: str, goal: dict, opts: list, earlier: list, *,
-              joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False):
+              joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False,
+              act: Optional[dict] = None):
         from .. import advice_live as al
         gw = self._gw(goal)
         for i, d in enumerate(opts, 1):
@@ -832,6 +890,9 @@ class Builder:
                    "lines": _lines(d, self.key_of),
                    "why": lead + (DOT + sn if sn else "") + (DOT + why if why else ""),
                    "value": val, "label": lab, "risk": ""}
+            more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left)
+            if more:
+                row["il"] = more                       # AP1: the plan in words
             p["rows"].append(row)
 
     def _gw(self, goal: dict) -> list:
@@ -851,7 +912,8 @@ class Builder:
 
     # ---- AR4: the "adds to use" selector and its packages ------------------------
     def _packs(self, p: dict, m: str, goal: dict, x: dict, pk: Optional[dict], earlier: list, *,
-               joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False):
+               joins: date, roster: str, moves: dict, budget: int, left: int, plan: bool = False,
+               act: Optional[dict] = None, step: Optional[dict] = None):
         """p["packs"]: the selector (1 .. the league's adds a week; a count past
         the adds left in the goal's budget week disabled with its line) and,
         for each count from 2 up to the adds left, the engine's packages as
@@ -865,23 +927,30 @@ class Builder:
             return
         top = min(int(left), int(pk.get("k_max", left)), budget_n)
         lists, empty = {}, {}
-        for k in range(2, top + 1):
+        cap = bool(pk.get("cap"))                      # AP1: each list is the best plans of AT MOST k adds
+        for k in range(1 if cap else 2, top + 1):
             rows = []
             for i, d in enumerate(((pk.get("by_k") or {}).get(str(k))) or [], 1):
                 rows.append(self._pack_row(m, goal, d, i, k, earlier, joins=joins, roster=roster, moves=moves,
-                                           budget=budget, left=left, plan=plan))
+                                           budget=budget, left=left, plan=plan, act=act))
             lists[str(k)] = rows
             if not rows:
-                empty[str(k)] = PACK_NONE.format(n=_word(k))
+                empty[str(k)] = cap_empty(k, step) if cap else PACK_NONE.format(n=_word(k))
+        if cap:                                        # "1" is the capped list itself (a held start with no add included)
+            p["rows"] = lists.pop("1", [])
+            if not p["rows"]:
+                p["cap_stop"] = empty.pop("1")
         p["packs"] = {"left": top, "buttons": [{"k": k, "on": k <= top, "off": "" if k <= top else
                                                 PACK_NEED.format(k=k, nth=_nth(k), left=top)}
                                                for k in range(1, budget_n + 1)],
                       "lists": lists, "empty": empty}
 
     def _pack_row(self, m: str, goal: dict, d: dict, i: int, k: int, earlier: list, *, joins: date, roster: str,
-                  moves: dict, budget: int, left: int, plan: bool = False) -> dict:
+                  moves: dict, budget: int, left: int, plan: bool = False, act: Optional[dict] = None) -> dict:
         gw = self._gw(goal)
-        uses = (f"both Week {budget} adds" if k == 2 and left == 2 else
+        cap, k = k, len(d["moves"]) if "start" in d else k      # AP1: the plan's own adds, under the cap `cap`
+        uses = ("no add" if k == 0 else "1 add" if k == 1 else
+                f"both Week {budget} adds" if k == 2 and left == 2 else
                 f"all {k} Week {budget} adds" if k == left else f"{k} of your {left} Week {budget} adds")
         lead = uses
         mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=uses[0].upper() + uses[1:],
@@ -894,6 +963,7 @@ class Builder:
         il = []
         for x in d["moves"]:
             il += il_lines(x)
+        il = self._start_line(d, act, act is not None) + il + plan_lines(d, cap, left)
         w = d.get("weak")
         return {"id": mvd["id"], "rank": str(d.get("rank", i)),
                 "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of)} for x in d["moves"]],

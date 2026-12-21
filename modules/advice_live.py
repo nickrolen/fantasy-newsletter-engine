@@ -673,6 +673,10 @@ def build(base_path, now: datetime, data=None):
     # (league_config advice.team_status, required); Balanced or not set is today's Advice, bit for bit
     from . import team_status as tsm
     inp.team_status = tsm.status_rules(base, managers=managers)
+    # AP1 (config real_plans "on"): nobody's open spot is filled through the last week advice reports
+    # (the grid's); off: unchanged
+    from .advice_goals import GRID_WEEKS
+    inp = av.with_open(inp, int(hz.weeks[0]) + GRID_WEEKS - 1)
     meta["team_status"] = {m: r.status for m, r in sorted(inp.team_status.items())}
     meta.update({"anchor": anchor.isoformat(), "tag_chain": chain_meta, "tags_taken_at": tag_row["taken_at"],
                  "tags_run": tag_row["run_id"], "pool": len(pool), "unprojected_free_agents": len(unprojected),
@@ -1318,7 +1322,8 @@ def keep_why(k: dict, horizon: dict) -> str:
     word = "start" if abs(round(tot, 1)) == 1.0 else "starts"
     by = ", ".join(f"{st[j]:+.1f} in week {w}" for j, w in enumerate(ws) if w is not None)
     him = "him" if len(k["back"]) == 1 else "them"
-    s = f"Against activating {him} now, with the same moves: {tot:+.1f} lineup {word} ({by}).".replace("-", "\u2212")
+    how = "each with its own best moves" if k.get("own_moves") else "with the same moves"
+    s = f"Against activating {him} now, {how}: {tot:+.1f} lineup {word} ({by}).".replace("-", "\u2212")
     if k.get("next_week") is None:
         return s
     nxt = f"week {k['next_week']}\u2019s window ({_md(date.fromisoformat(k['next_day']))})"
@@ -1328,10 +1333,12 @@ def keep_why(k: dict, horizon: dict) -> str:
     return s + f" At {nxt} {who} back, with room: nobody goes."
 
 
-def keep_dict(il, a, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool) -> Optional[dict]:
+def keep_dict(il, a, *, hz, cfg, horizon: dict, opponents: dict, show_title: bool,
+              own_moves: bool = False) -> Optional[dict]:
     """advice_latest.json's "keep" (H55): the fourth option priced against
     doing nothing (C), "vs_activate" (K minus A, the same steps), "chosen"
-    and the texts; {"offered": false, "why_not"} when not offered."""
+    and the texts; {"offered": false, "why_not"} when not offered. own_moves
+    (AP1): its steps are the held start's own, not the activation's."""
     if il is None:
         return None
     kp = getattr(il, "keep", None)
@@ -1351,7 +1358,8 @@ def keep_dict(il, a, *, hz, cfg, horizon: dict, opponents: dict, show_title: boo
          "dT_rs": round(kp.dT_rs, 6), "dT_po": round(kp.dT_po, 6), "dpts_later": round(kp.dpts_later, 3),
          "flat": False, "title_odds": None if t is None else round(t, 6),
          "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds"),
-         "score": round(float(il.k_score), 6), "chosen": il.choice == "keep"}
+         "score": round(float(il.k_score), 6), "chosen": il.choice == "keep",
+         **({"own_moves": True} if own_moves else {})}
     d["vs_activate"] = _vs_activate(kp, a, cfg, hz)
     vs = d["vs_activate"]
     d["text"] = il_keep_text(d)
@@ -1529,7 +1537,8 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
         st = inputs.managers[m]
         opps = {str(w): st.opponents.get(w) for w in hz.weeks if w is not None}
         pl = a.plan
-        steps = list(pl.steps) if pl is not None else []
+        steps = list(getattr(pl, "out_steps", pl.steps)) if pl is not None else []     # AP1: K's own steps when it won
+        a_steps = list(pl.steps) if pl is not None else []
         act_p = getattr(pl, "activation", None) if pl is not None else None
         if act_p is not None and act_p.step != a.step:
             raise AdviceInputError(f"{m}: the priced activation {act_p.step} is not the advised step {a.step}")
@@ -1548,6 +1557,7 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
             raise AdviceInputError(f"{m}: the plan keeps him in IL, yet advice has a move this window")
         # 4c3: the steps' running sums start from the priced activation (the total includes it)
         cum = _cumulate(None, act) if act is not None and "dwp" in act else None
+        il_keep = getattr(pl, "il", None) if pl is not None else None
         for k, ps in enumerate(steps, 1):
             d = _move_dict(ps.priced, ps.score, inputs, hz, cfg)
             d["step"] = k
@@ -1562,7 +1572,7 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
         if e["plan"]:
             e["move"] = e["plan"][0]
             e["plan_stop"] = {"code": pl.stop, "text": STOP_TEXT.get(pl.stop, pl.stop)}
-            t = _total_dict(pl.total, inputs, hz, cfg)
+            t = _total_dict(pl.total if pl.total is not None else il_keep.keep, inputs, hz, cfg)
             t["includes_activation"] = act is not None and "dwp" in act
             t["text"] = plan_text(t, horizon, opps, show_title=show)
             rows = len(steps) + (1 if t["includes_activation"] else 0)
@@ -1577,16 +1587,17 @@ def latest_payload(*, run_id: str, mode: str, cause: Optional[str], now: datetim
         if il is not None:                                  # H54: option B and the choice
             if act is None or "dwp" not in act:
                 raise AdviceInputError(f"{m}: option B is priced, but the activation is not")
-            a_obj = pl.total if steps else pl.activation
+            a_obj = pl.total if a_steps else pl.activation
             e["hold"] = hold_dict(il, a_obj, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
-            e["keep"] = keep_dict(il, a_obj, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show)
-            e["il_choice"] = il_choice_dict(il, "plan_total" if steps else "activation")
+            e["keep"] = keep_dict(il, a_obj, hz=hz, cfg=cfg, horizon=horizon, opponents=opps, show_title=show,
+                                  own_moves=getattr(pl, "held_inputs", None) is not None)
+            e["il_choice"] = il_choice_dict(il, "plan_total" if a_steps else "activation")
         else:
             e["hold"], e["il_choice"], e["keep"] = None, None, None
         if il is not None and il.choice == "keep":
             # H55: the plan keeps him in IL and still makes its steps: the plan's line is K's own
             # (K against doing nothing, the steps included); A's total kept beside it
-            e["activate_total"] = e["plan_total"]
+            e["activate_total"] = e["plan_total"] if pl.total is not None else None
             if steps:
                 t = _total_dict(il.keep, inputs, hz, cfg)
                 t["includes_activation"], t["includes_keep"] = False, True
@@ -2121,6 +2132,61 @@ def goal_texts(e: dict, goal, no_adds: Optional[str] = None) -> dict:
             "caveat": GOALS_CAVEAT if (vs == "different" and not goal.near) else None}
 
 
+def player_marks(names, inputs) -> dict:
+    """AP1 (BUG_HUNT_NOTES 12-21 item 16): {player: what his price rests on today}: his tag, his injury
+    entry (out weeks, return date) and whose he is ("fa", "claimed" or the manager). A carried option whose
+    mark changed no longer stands."""
+    owner = {n: m for m, st in inputs.managers.items() for n in st.all_names()}
+    pool = set(inputs.pool)
+    out = {}
+    for n in sorted({x for x in names if x}):
+        try:
+            p = inputs.projection(n)
+        except KeyError:
+            p = None
+        out[n] = [str(inputs.status(n)), sorted(int(w) for w in (getattr(p, "out_weeks", None) or [])),
+                  None if p is None or p.return_date is None else str(p.return_date),
+                  owner.get(n) or ("claimed" if n in inputs.reserved else "fa" if n in pool else "gone")]
+    return out
+
+
+def _named(d: dict) -> list:
+    """Every player an option (or a package) names."""
+    parts = d["moves"] if d.get("moves") is not None else [d]
+    return [x for p in parts for x in (p.get("add"), p.get("drop"), p.get("to_il"), p.get("followup_drop")) if x] \
+        + list(d.get("held") or []) + list((d.get("next") or {}).get("drops") or [])
+
+
+def entry_marks(e: dict, inputs) -> dict:
+    """player_marks of every player a goal's entry names."""
+    ds = list(e.get("options") or []) + list(e.get("plan") or []) + ([e["closest"]] if e.get("closest") else [])
+    return player_marks([n for d in ds for n in _named(d)], inputs)
+
+
+def drop_stale_options(e: dict, m: str, inputs) -> Optional[dict]:
+    """AP1: a far goal carried from the last nightly, without the options that no longer stand: an add who is
+    rostered or claimed, a drop who is gone, or any named player whose tag or entry changed since it was priced
+    (entry_marks against today's). None (the goal is pending) when its first option is one of them -- the
+    ranking's top is gone -- or when it was priced before the marks were kept."""
+    if any(k in e for k in ("error", "pending", "not_priced")):
+        return e
+    was = e.get("marks")
+    if was is None:
+        return None
+    now = player_marks(list(was), inputs)
+    ok = lambda d: all(now.get(n) == was.get(n) for n in _named(d))                       # noqa: E731
+    opts = e.get("options") or []
+    if (opts and not ok(opts[0])) or not all(ok(d) for d in e.get("plan") or []):
+        return None
+    if e.get("closest") and not ok(e["closest"]):
+        return None
+    kept = [d for d in opts if ok(d)]
+    if len(kept) == len(opts):
+        return e
+    return {**e, "options": [dict(d, rank=i) for i, d in enumerate(kept, 1)],
+            "dropped_options": len(opts) - len(kept)}
+
+
 def _carried_stale(e: dict, adds_left: int) -> bool:
     """A far goal carried forward from the last nightly is stale when the
     manager's adds left (in the move's budget week) are not what it was priced
@@ -2145,7 +2211,7 @@ def grid_goals(goal) -> bool:
 
 
 def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: dict, settings, data=None,
-                  failed=()) -> dict:
+                  failed=(), reprice_goals: bool = False) -> dict:
     """advice_latest.json's "goals" (Part C.1): the picker's goals, and per manager
     each goal's plan, vs_balanced, target gain / SE / bar, cost and texts.
     MN1 (Nick, 12-10): every goal ranks the moves made NOW (this horizon, this
@@ -2158,6 +2224,9 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     were priced on, else marks them pending. One goal failing for one manager
     is recorded on that entry; anything failing here raises to run_step, which
     records it (ADVICE GOALS FAILED) and publishes Balanced as ever (C.7).
+    reprice_goals (AP1): price the far goals too, as the nightly does (a window
+    day's refresh). With real plans on, a carried goal loses the options that no
+    longer stand (drop_stale_options).
     failed (AF1): the managers whose Balanced failed this run: no goals for
     them ({}), and Balanced's entry says so; the run names them already."""
     from . import advice_goals as ag
@@ -2169,7 +2238,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     goals = [x for x in (ag.in_reach(g, first) for g in ag.goals_for(first, wk)) if x is not None]
     rules = ag.NoiseRules.from_config()
     public_far = ag.far_public()
-    nightly_run = mode == "nightly"
+    nightly_run = mode == "nightly" or bool(reprice_goals)
+    real = av_real_on(inputs)
     as_of = now.isoformat(timespec="seconds")
     priced = [g for g in goals if g.key != "balanced" and (g.near or nightly_run)]
     data = data or load_all_data(Path(base_path), current_week=None)
@@ -2199,7 +2269,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             continue
         tv = {w: float(ties.get((m, w), 0.5)) for w in opp[m]}
         try:
-            bal[m] = ag.balanced_entry(inputs, m, advice[m], grid, n_opt, settings, dict(opp[m]), tv, md)
+            bal[m] = (ag.balanced_options if real else ag.balanced_entry)(
+                inputs, m, advice[m], grid, n_opt, settings, dict(opp[m]), tv, md)
         except Exception as ex:                    # noqa: BLE001 -- soft, like every goal
             bal[m] = {"error": f"{type(ex).__name__}: {ex}", "options": [], "steps": [], "closest": None}
         bp = ((res.get(m) or {}).get("balanced") or {}).get("packages")
@@ -2245,12 +2316,17 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                 if m in plan_sig:
                     e["plan_base"] = plan_sig[m]             # GD1: its options' plan_grid diffs are against it
                 e["adds_left_priced"] = int(inputs.managers[m].adds_left)
+                if real and not g.near:
+                    e["marks"] = entry_marks(e, inputs)      # AP1: what a later run checks before carrying it
             elif prev and (prev.get("managers") or {}).get(m, {}).get(g.key) and \
                     "claim" not in prev["managers"][m][g.key]:
                 # (MN1: an entry priced as an AG3a chat claim is not a move made now: not carried)
                 e = dict(prev["managers"][m][g.key])        # carried forward: the last nightly's
                 if _carried_stale(e, int(inputs.managers[m].adds_left)):
                     e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
+                elif real:
+                    e = drop_stale_options(e, m, inputs) or {"key": g.key, "pending": GOALS_PENDING,
+                                                             "refresh": "nightly"}
             else:
                 e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             if "error" not in e and "pending" not in e and "not_priced" not in e:
@@ -2293,6 +2369,7 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             "goals": picker, "managers": mans, "carried": bool(prev),
             "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal, "no_adds": no_adds,
             "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget()),
+            **({"real_plans": True} if real else {}),
             "plan_grid": plan_grid, "plan_grid_sig": plan_sig}
 
 
@@ -2389,12 +2466,19 @@ def summary_lines(payload: dict) -> list:
     return out
 
 
+def av_real_on(inputs) -> bool:
+    from . import advice_v2 as av
+    return av.real_on(inputs)
+
+
 def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optional[str], data=None,
-             settings=None, echo=print) -> dict:
+             settings=None, echo=print, reprice_goals: bool = False) -> dict:
     """Build, advise, write. Returns {"block": the run record's "advice"
     block, "detail": the step's line, "lines": the run summary's lines}. Any
     error is recorded (both outputs, the block) and the run goes on. AF1: one
-    manager's error is his entry's alone ("failed"), and the others publish."""
+    manager's error is his entry's alone ("failed"), and the others publish.
+    reprice_goals (AP1): price every goal again, the far ones included, in a run
+    that isn't the nightly (goals_payload); False: they are carried."""
     from . import advice_v2 as av
     settings = settings or av.Settings()
     t0 = time.perf_counter()
@@ -2436,7 +2520,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
                 if goals_on():
                     goals = goals_payload(base_path, now, mode=mode, inputs=inp, hz=hz, advice=advice,
                                           settings=settings, data=data, **({"failed": sorted(errors)} if errors
-                                                                           else {}))
+                                                                           else {}),
+                                          **({"reprice_goals": True} if reprice_goals else {}))
             except Exception as ge:              # noqa: BLE001 -- soft: Balanced publishes as ever
                 goals = {"as_of": now.isoformat(timespec="seconds"), "mode": mode, "error":
                          f"{type(ge).__name__}: {ge}", "goals": [], "managers": {}}

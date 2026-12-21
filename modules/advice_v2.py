@@ -233,6 +233,21 @@ claude/HANDOFF_AB1_ADVICE_BATCH_2026-12-07.md s.1-2):
             against the plan as it stands on the step scale (option_key);
             recommended only above hold_bar. It costs no add.
 
+REAL PLANS (AP1, claude/ADVICE_REAL_PLANS_2026-12-21.md; config real_plans,
+roster_plan.real_plans; "off": nothing below happens):
+  as written   no stand-in fills an open spot of anybody advised, on either
+               side of a comparison, through the last week reported
+               (PlanSpec's open_through, with_open). The opponents' rosters
+               stay the season pass's (PlanSpec.season).
+  two starts   the plan's activation now, or every returner held in IL to the
+               next window (held_start), offered exactly when keep_offer allows
+               it. Held inputs carry `origin`, the run's own inputs: whatever is
+               priced on them is measured against origin's plan as it stands
+               (pat_plan), so both starts are on one scale.
+  K's steps    the fourth option's steps are the held start's own (Plan.
+               keep_steps), not the activation's; B is not a separate choice
+               when K is offered (it is K with no step).
+
 CONTESTED PLAYERS (decision 4): advise_all prices every manager's plan, then
 marks "also wanted by" on every step's add (another manager whose PLAN adds
 the same player, in any step) and picks each manager's BACKUP for step 1: his
@@ -550,6 +565,7 @@ class PlanSpec:
     roster_plan.build itself -- never a second copy of its rules."""
     args: dict
     _plans: dict = field(default_factory=dict, repr=False)
+    _season: Optional["PlanSpec"] = field(default=None, repr=False)
 
     def __post_init__(self):
         if "known" not in self.args:
@@ -566,6 +582,15 @@ class PlanSpec:
         if hit is None:
             hit = self._plans[key] = roster_plan.build(**{**self.args, "known": known})
         return hit
+
+    def season(self) -> "PlanSpec":
+        """AP1: the season pass's own plan: this one without open_through (itself
+        when it has none). What an opponent's roster is read off."""
+        if not self.args.get("open_through"):
+            return self
+        if self._season is None:
+            self._season = PlanSpec({**self.args, "open_through": {}})
+        return self._season
 
     @staticmethod
     def standins(plan: dict) -> dict:
@@ -623,6 +648,9 @@ class MondayInputs:
     # V5: {manager: StatusRule} for each manager who set win-now or rebuild (team_status.status_rules);
     # absent (Balanced, or not set): today's Advice for him, bit for bit
     team_status: dict = field(default_factory=dict)
+    # AP1: held_start's inputs only: the inputs they were made from; what they price is measured
+    # against ITS plan as it stands (pat_plan). None: against their own
+    origin: Optional["MondayInputs"] = field(default=None, repr=False)
     _standins: dict = field(default_factory=dict, repr=False)
     _sims: dict = field(default_factory=dict, repr=False)
     _ctx: dict = field(default_factory=dict, repr=False)
@@ -1349,7 +1377,7 @@ def candidate_moves(inputs: MondayInputs, manager: str, settings: Settings,
             mo = Move(manager, "add_open", f)
             moves.append(replace(mo, screen_points=_plan_title_value(inputs, manager, mo, ctx, pp)))
     newly_out = [n for n in R if n not in back and n not in lock and inputs.il_ok(n)]
-    if newly_out and len(R) >= st.active_capacity:
+    if newly_out and (len(R) >= st.active_capacity or (real_on(inputs) and len(IL) < st.il_capacity)):
         for pl in newly_out:
             rest = [n for n in R if n != pl]
             adds = best_adds(rest)
@@ -1444,7 +1472,7 @@ def _plan_title_value(inputs: MondayInputs, manager: str, mo: Move, ctx, per_poi
     w1, w2 = inputs.horizon
     fu = _followup(inputs, manager, mo)[0] if il_player(mo) else None
     P = _plan(inputs, known_for(mo, w1, fu, w2, step=activation_step(inputs, manager)))
-    P0 = _plan(inputs)
+    P0 = pat_plan(inputs)
     for Q in (P0, P):
         mv.add_players(ctx, PlanSpec.standins(Q))
     v = 0.0
@@ -1587,11 +1615,13 @@ def _leverage(inputs: MondayInputs, manager: str, week: Optional[int]) -> float:
     return sum(_leverage_parts(inputs, manager, week))
 
 
-def _plan(inputs: MondayInputs, extra: Optional[dict] = None, *, prior: bool = True) -> dict:
+def _plan(inputs: MondayInputs, extra: Optional[dict] = None, *, prior: bool = True,
+          season: bool = False) -> dict:
     """The season pass's roster plan, with `extra` known moves (a move,
     known_for) or as it stands; its stand-ins registered so their projections
     resolve (MondayInputs.projection). prior (H53): with the plan's earlier
-    steps (MondayInputs.prior) -- False for an opponent's roster."""
+    steps (MondayInputs.prior) -- False for an opponent's roster. season (AP1):
+    the season pass's own plan, open spots filled (an opponent's roster)."""
     if inputs.plan is None:
         raise ValueError("no roster plan (PlanSpec) on the inputs")
     earlier = getattr(inputs, "prior", None) if prior else None
@@ -1599,7 +1629,7 @@ def _plan(inputs: MondayInputs, extra: Optional[dict] = None, *, prior: bool = T
         extra = merge_known(*[earlier[m] for m in sorted(earlier)], extra or {})
     if extra and isinstance(extra, dict) and getattr(inputs, "horizon", None) is not None:
         extra = _hold_midweek(inputs, extra)       # (a stub with no horizon -- a unit test -- passes through)
-    P = inputs.plan.plan(extra)
+    P = (inputs.plan.season() if season else inputs.plan).plan(extra)
     sig = lambda x: (x.nba_team, list(x.positions), x.projected_fppg, x.projected_gp)
     clash = {n: p for n, p in PlanSpec.standins(P).items()
              if n in inputs._standins and sig(inputs._standins[n]) != sig(p)}
@@ -1616,6 +1646,76 @@ def _plan(inputs: MondayInputs, extra: Optional[dict] = None, *, prior: bool = T
             raise ValueError(f"two different stand-ins named {n!r}")
         inputs._standins[n] = p
     return P
+
+
+def opponents_plan(inputs: MondayInputs) -> dict:
+    """The plan an opponent's roster is read off: without the manager's own
+    earlier steps (H53) and as the season pass plays it (AP1)."""
+    return _plan(inputs, prior=False, season=True)
+
+
+def pat_plan(inputs: MondayInputs) -> dict:
+    """What a move is measured against: the plan as these inputs find it, or,
+    for a held start's (AP1), the plan of the inputs it was made from."""
+    return _plan(inputs if inputs.origin is None else inputs.origin)
+
+
+def real_on(inputs: MondayInputs) -> bool:
+    """AP1: real plans are on for these inputs (their roster plan's `real`)."""
+    plan = getattr(inputs, "plan", None)
+    return plan is not None and plan.args.get("real") is not None
+
+
+def with_open(inputs: MondayInputs, through: int) -> MondayInputs:
+    """AP1: the inputs with every manager's open spots left open through week
+    `through` (roster_plan.build's open_through). Unchanged with real plans off."""
+    if not real_on(inputs):
+        return inputs
+    want = {m: int(through) for m in inputs.managers}
+    if (inputs.plan.args.get("open_through") or {}) == want:
+        return inputs
+    return replace(inputs, plan=PlanSpec({**inputs.plan.args, "open_through": want}))
+
+
+def held_start(inputs: MondayInputs, manager: str) -> Optional[MondayInputs]:
+    """AP1: the second starting point: every returner of the activation step
+    stays in IL at this window (roster_plan's "il_stay") and comes back at the
+    next, the window still open for moves. None when real plans are off, with
+    no returner, for a later plan step, or when keep_offer refuses (the one
+    rule: a Monday window open today, each returner still tagged IL-eligible)."""
+    if not real_on(inputs) or inputs.prior.get(manager):
+        return None
+    step = activation_step(inputs, manager)
+    if keep_offer(inputs, manager, step):
+        return None
+    prior = dict(inputs.prior)
+    prior[manager] = keep_known(inputs, manager, step, ())
+    locked = dict(inputs.locked)
+    locked[manager] = frozenset(locked.get(manager, ())) | frozenset(step["back"])
+    return replace(inputs, prior=prior, locked=locked, origin=inputs)
+
+
+def plan_facts(inputs: MondayInputs, manager: str, P: dict, followups: Sequence[Optional[str]] = ()) -> dict:
+    """AP1: what a plan P says in words: "start" ("hold" on a held start, else
+    "now"), "held" (who stays in IL), "open" (active spots P leaves empty at the
+    move's window) and "next": the next window's returners and the real players
+    P drops there that standing pat's plan doesn't, the moves' own follow-up
+    drops left out (their line says them); None when nothing new is dropped and
+    nobody was held."""
+    w1, w2 = inputs.horizon
+    held = [] if inputs.origin is None else list(activation_step(inputs.origin, manager)["back"])
+    out = {"start": "hold" if held else "now", "held": held,
+           "open": int((P[int(w1)][manager]).get("open") or 0), "next": None}
+    if w2 is not None and int(w2) in P:
+        v, v0 = P[int(w2)][manager], pat_plan(inputs)[int(w2)][manager]
+        stand = PlanSpec.standins(P)
+        drops = [n for n in v.get("activation_drops") or [] if n not in stand
+                 and n not in (v0.get("activation_drops") or []) and n not in set(followups)]
+        back = list(v.get("activated") or [])        # everyone back that day: a drop is never said without who for
+        if drops or held:
+            out["next"] = {"week": int(w2), "day": window_day(inputs.plan, int(w2)).isoformat(),
+                           "back": back, "drops": drops}
+    return out
 
 
 def midweek_kept(inputs: MondayInputs, manager: str) -> list:
@@ -1819,8 +1919,8 @@ def _price_base(inputs: MondayInputs, manager: str, settings: Settings, base_pla
     whole plan are measured against; the opponents are unchanged."""
     st = inputs.managers[manager]
     hz = list(inputs.horizon)
-    P0 = _plan(inputs) if base_plan is None else base_plan
-    Popp = _plan(inputs, prior=False)
+    P0 = pat_plan(inputs) if base_plan is None else base_plan
+    Popp = opponents_plan(inputs)
     base = [None if w is None else plan_roster(P0, manager, w) for w in hz]
     base_sc, opp_sc, ties = [None, None], [None, None], [0.5, 0.5]
     for k, w in enumerate(hz):
@@ -2088,7 +2188,7 @@ def apply_step(inputs: MondayInputs, manager: str, p: Priced, *, first: bool) ->
     locked = dict(inputs.locked)
     locked[manager] = frozenset(lock)
     out = replace(inputs, managers={**inputs.managers, manager: nst},
-                  pool=tuple(n for n in inputs.pool if n != mo.add), prior=prior, locked=locked)
+                  pool=tuple(n for n in inputs.pool if n != mo.add), prior=prior, locked=locked, origin=None)
     out.check()
     return out
 
@@ -2442,8 +2542,13 @@ def il_swap_offer(inputs: MondayInputs, manager: str) -> Optional[dict]:
             return inputs.il_ok(n)
         except ValueError:
             return False               # a chat move's eligibility unknown (no il_eligible given): never offered
-    xs = [n for n in v["il"] if n not in stand and out_week(n) and back(n) is not None]
-    ys = [n for n in v["active"] if n not in stand and out_week(n) and back(n) is not None and eligible(n)]
+    act, ils = v["active"], v["il"]
+    if real_on(inputs):
+        # AP1: the plan itself now puts the later returner in the slot, so the offer is read off the
+        # roster as it is (after the activation step): what he has to do in Yahoo
+        act, ils, _b = after_step(inputs.managers[manager], activation_step(inputs, manager))
+    xs = [n for n in ils if n not in stand and out_week(n) and back(n) is not None]
+    ys = [n for n in act if n not in stand and out_week(n) and back(n) is not None and eligible(n)]
     pairs = [(x, y) for x in xs for y in ys if back(x) < back(y)]
     if not pairs:
         return None
@@ -2558,16 +2663,20 @@ class ILChoice:
 
 
 def choose_il(a, hold: Optional[HoldPriced], why_not: str, settings: Settings,
-              weighting: Weighting, keep: Optional["KeepPriced"] = None, keep_why_not: str = "") -> ILChoice:
+              weighting: Weighting, keep: Optional["KeepPriced"] = None, keep_why_not: str = "",
+              keep_covers_hold: bool = False) -> ILChoice:
     """B (or K) is the plan only when its score beats A's by more than
     hold_bar (activation is the default action); when both do, the higher
     score wins (a tie: B, the H54 option). a: A's whole option against C --
-    the plan's total when it has steps, else the activation."""
+    the plan's total when it has steps, else the activation. keep_covers_hold
+    (AP1): with K offered, B is K with no step, never a choice of its own (it
+    would say the window is blocked)."""
     a_key = option_key(weighting, a)
     b_score = None if hold is None else option_key(weighting, hold)[0]
     k_score = None if keep is None else option_key(weighting, keep)[0]
     cands = [(sc, name) for sc, name in ((b_score, "hold"), (k_score, "keep"))
-             if sc is not None and sc - a_key[0] > settings.hold_bar]
+             if sc is not None and sc - a_key[0] > settings.hold_bar
+             and not (name == "hold" and keep_covers_hold and keep is not None)]
     pick = "activate"
     if cands:
         best = max(sc for sc, _n in cands)
@@ -2623,6 +2732,17 @@ class Plan:
     early: tuple = ()
     # GD1 s.4: the IL swap (an earlier returner out of the slot, a later one into it), priced, or None
     il_swap: Optional["SwapPriced"] = None
+    # AP1 (real plans, K offered): the held start's inputs, its first ranking (step 1's candidates,
+    # each measured against the plain activation) and its own greedy steps; None / () otherwise
+    held_inputs: Optional[MondayInputs] = field(default=None, repr=False)
+    held_rec: Optional[Recommendation] = field(default=None, repr=False)
+    held_steps: tuple = ()
+    held_stages: tuple = field(default=(), repr=False)
+
+    @property
+    def out_steps(self) -> tuple:
+        """The steps he makes this window: the held start's own when K won on them (AP1)."""
+        return self.held_steps if self.kept and self.held_inputs is not None else self.steps
 
     @property
     def held(self) -> bool:
@@ -2636,7 +2756,7 @@ class Plan:
     @property
     def adds(self) -> list:
         """The players the plan adds this window: none when it holds him in IL."""
-        return [] if self.held else [s.priced.move.add for s in self.steps]
+        return [] if self.held else [s.priced.move.add for s in self.out_steps]
 
 
 def plan_total(inputs: MondayInputs, plan_steps: Sequence["PlanStep"], manager: str,
@@ -2658,6 +2778,23 @@ def plan_total(inputs: MondayInputs, plan_steps: Sequence["PlanStep"], manager: 
     r = _measure(inputs, manager, settings, b, _plan(inputs, known))
     return PlanTotal(r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
                      r["dpts_later"], b["lbar"], r["dT_rs"], r["dT_po"])
+
+
+def _greedy_steps(inputs: MondayInputs, manager: str, settings: Settings, weighting: Weighting,
+                  limit: int) -> tuple:
+    """AP1: (step 1's Recommendation, the PlanSteps, each step's inputs) of a
+    start's own greedy plan: plan_for's loop, on held_start's inputs."""
+    rec0 = rec = recommend(inputs, manager, settings, weighting)
+    cur, steps, stages = inputs, [], [inputs]
+    while rec.top is not None:
+        score = next(sc for sc, p in rec.ranked if p is rec.top)
+        steps.append(PlanStep(len(steps) + 1, rec.top, score, rec))
+        if len(steps) >= limit:
+            break
+        cur = apply_step(cur, manager, rec.top, first=len(steps) == 1)
+        stages.append(cur)
+        rec = recommend(cur, manager, settings, weighting)
+    return rec0, tuple(steps), tuple(stages)
 
 
 def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings(),
@@ -2707,11 +2844,16 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
     if timings is not None and act_s is not None:
         timings.append(("activation", act_s))          # 4c3: read off by advise_all
     il = None
+    h_inp, h_rec, h_steps, h_stages = None, None, (), ()
     if act is not None:                                 # H54: option B, and the choice
         t0 = _time.perf_counter()
         hold, why = price_hold(inputs, manager, settings)
-        keep, kwhy = price_keep(inputs, manager, settings, steps)      # H55: the fourth option
-        il = choose_il(total if total is not None else act, hold, why, settings, weighting, keep, kwhy)
+        h_inp = held_start(inputs, manager) if st.adds_left > 0 else None
+        if h_inp is not None:
+            h_rec, h_steps, h_stages = _greedy_steps(h_inp, manager, settings, weighting, limit)     # AP1
+        keep, kwhy = price_keep(inputs, manager, settings, steps if h_inp is None else h_steps)      # H55
+        il = choose_il(total if total is not None else act, hold, why, settings, weighting, keep, kwhy,
+                       keep_covers_hold=real_on(inputs))
         if timings is not None:
             timings.append(("hold", round(_time.perf_counter() - t0, 2)
                             if (hold is not None or keep is not None) else None))
@@ -2723,7 +2865,8 @@ def plan_for(inputs: MondayInputs, manager: str, settings: Settings = Settings()
     swap = price_il_swap(inputs, manager, settings, weighting)         # GD1 s.4: the IL choice
     if timings is not None and swap is not None:
         timings.append(("il_swap", round(_time.perf_counter() - t0, 2)))
-    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il, early, swap)
+    return Plan(manager, tuple(steps), tuple(stages), stop, total, act, il, early, swap,
+                h_inp, h_rec, tuple(h_steps), tuple(h_stages))
 
 
 def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
@@ -2793,6 +2936,8 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
     out = {}
     for m in sorted(plans):
         r, pl = recs[m], plans[m]
+        if pl.kept and pl.held_rec is not None:
+            r = pl.held_rec                            # AP1: the held start's own ranking
         step = activation_step(inputs, m)
         if r.top is None or pl.held:
             # H54: a plan that keeps him in IL makes no move this window: no top, no backup
@@ -2800,7 +2945,7 @@ def advise_all(inputs: MondayInputs, settings: Settings = Settings(),
             continue
         wanted = tuple(sorted(o for o in adds if o != m and r.top.move.add in adds[o]))
         anyone = set().union(*adds.values())
-        top_score = pl.steps[0].score
+        top_score = pl.out_steps[0].score
         backup = next(((s, p) for s, p in r.qualifying()
                        if p.move.add not in anyone), None)
         out[m] = Advice(m, r, r.top, top_score, wanted,

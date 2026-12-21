@@ -373,7 +373,7 @@ def plan_weeks(inputs: av.MondayInputs, manager: str, P: dict, weeks: Sequence[i
     """{week: WeekDraws} for plan P (roster_plan.build's dict) over `weeks`,
     against each week's opponent on the plan WITHOUT the manager's own steps
     (advice_v2._price_base's rule), with the price's seed and draws."""
-    Popp = av._plan(inputs, prior=False)
+    Popp = av.opponents_plan(inputs)
     out = {}
     for w in weeks:
         w = int(w)
@@ -498,6 +498,7 @@ class GoalPriced:
     # AB1: a postseason goal's target per draw against standing pat (its paired SE)
     draws: Optional[np.ndarray] = field(default=None, compare=False, repr=False)
     plan_grid: dict = field(default_factory=dict)   # GD1: the move's plan on the grid's weeks (grid_plan_diff)
+    facts: dict = field(default_factory=dict)       # AP1: advice_v2.plan_facts of the move's plan (real plans)
 
 
 def week_changes(gp: GoalPriced) -> dict:
@@ -589,7 +590,7 @@ def price_goal(inputs: av.MondayInputs, manager: str, goal: Goal, settings: av.S
     w1, w2 = inputs.horizon
     step = av.activation_step(inputs, manager)
     weekly = goal.target == "wins" or is_bracket(goal)
-    base = plan_weeks(inputs, manager, av._plan(inputs), goal.weeks, settings, opponents, ties) \
+    base = plan_weeks(inputs, manager, av.pat_plan(inputs), goal.weeks, settings, opponents, ties) \
         if weekly else {}
     out = []
     for p in priced:
@@ -765,7 +766,7 @@ def grid_all(inputs: av.MondayInputs, manager: str, p: av.Priced, weeks: Sequenc
         return {}, {}, {}
     P = move_plan(inputs, manager, p)
     mine = plan_weeks(inputs, manager, P, weeks, settings, opponents, ties)
-    base = plan_weeks(inputs, manager, av._plan(inputs), weeks, settings, opponents, ties)
+    base = plan_weeks(inputs, manager, av.pat_plan(inputs), weeks, settings, opponents, ties)
     out, pts, starts = {}, {}, {}
     for w in weeks:
         x, y = mine[int(w)], base[int(w)]
@@ -815,8 +816,10 @@ def with_grid(gp: GoalPriced, inputs: av.MondayInputs, manager: str, grid: Seque
     if not grid:
         return gp
     g, gpts, gst = grid_all(inputs, manager, gp.priced, grid, settings, opponents, ties)
-    pg = grid_plan_diff(inputs, manager, move_plan(inputs, manager, gp.priced), grid)
-    return _replace(gp, grid=g, grid_pts=gpts, grid_starts=gst, plan_grid=pg)
+    P = move_plan(inputs, manager, gp.priced)
+    pg = grid_plan_diff(inputs, manager, P, grid)
+    facts = av.plan_facts(inputs, manager, P, (gp.priced.followup_drop,)) if av.real_on(inputs) else {}
+    return _replace(gp, grid=g, grid_pts=gpts, grid_starts=gst, plan_grid=pg, facts=facts)
 
 
 def noise(gp: GoalPriced) -> bool:
@@ -964,23 +967,31 @@ def _adds(moves) -> list:
 
 
 def compare(inputs: av.MondayInputs, manager: str, gplan: GoalPlan, balanced: av.Plan,
-            settings: av.Settings, opponents, ties, rules: NoiseRules) -> dict:
+            settings: av.Settings, opponents, ties, rules: NoiseRules, first_only: bool = False) -> dict:
     """The goal's plan against Balanced's: vs_balanced ("same" | "different" |
     "noise" | "hidden" | "hold"), the target gain over Balanced with its SE
     and the bar, and the cost (goal - Balanced) week by week, in title odds,
-    adds, and roster weeks held."""
+    adds, and roster weeks held. first_only (AP1): one step against one step, each
+    from its own start: `inputs` is the goal's (a held start's carries its origin)
+    and Balanced's the one its first step was chosen on."""
     goal = gplan.goal
     if gplan.stop in ("hidden", "hold", "no_adds"):
         return {"vs_balanced": gplan.stop, "note": gplan.note}
     first = int(inputs.horizon[0])
     g_moves = [s.priced for s in gplan.steps]
     b_moves = [] if balanced is None or balanced.held else [s.priced for s in balanced.steps]
-    if [(p.move.kind, p.move.add, p.move.drop, p.move.to_il) for p in g_moves] == \
+    b_inputs = inputs
+    if first_only:
+        b_moves = [] if balanced is None or balanced.held else [s.priced for s in balanced.out_steps[:1]]
+        b_inputs = inputs.origin or inputs
+        if balanced is not None and balanced.kept and balanced.held_inputs is not None:
+            b_inputs = balanced.held_inputs
+    if (b_inputs.origin is None) == (inputs.origin is None) and [(p.move.kind, p.move.add, p.move.drop, p.move.to_il) for p in g_moves] == \
             [(p.move.kind, p.move.add, p.move.drop, p.move.to_il) for p in b_moves]:
         return {"vs_balanced": "same" if b_moves else "noise", "gain": 0.0, "se": 0.0,
                 "bar": None, "cost": None}
-    Pg = av._plan(inputs, plan_known(inputs, manager, g_moves)) if g_moves else av._plan(inputs)
-    Pb = av._plan(inputs, plan_known(inputs, manager, b_moves)) if b_moves else av._plan(inputs)
+    Pg = av._plan(inputs, plan_known(inputs, manager, g_moves)) if g_moves else av.pat_plan(inputs)
+    Pb = av._plan(b_inputs, plan_known(b_inputs, manager, b_moves)) if b_moves else av.pat_plan(inputs)
     # every week from the move's first through the goal's last, and Balanced's horizon
     # (a Week N goal still shows what it costs week N + 1)
     last = max([int(w) for w in goal.weeks] + [int(w) for w in inputs.weeks()])
@@ -1302,6 +1313,7 @@ class Package:
     stash: tuple = ()               # per move (back_week, standin_week): advice_v2.stash_weeks on the package's plan
     grid_starts: dict = field(default_factory=dict)  # MN1: {grid week: the expected starts change}
     plan_grid: dict = field(default_factory=dict)    # GD1: the package's plan on the grid's weeks (grid_plan_diff)
+    facts: dict = field(default_factory=dict)        # AP1: advice_v2.plan_facts of the package's plan (real plans)
 
     @property
     def ids(self) -> tuple:
@@ -1408,7 +1420,7 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
     stash = tuple(av.stash_weeks(P, manager, mo, w1) for mo in moves)
     bk = ("plan0", id(inputs), manager)
     if bk not in memo:
-        memo[bk] = av._plan(inputs)
+        memo[bk] = av.pat_plan(inputs)
     P0 = memo[bk]
 
     def base_weeks(ws):
@@ -1426,9 +1438,11 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
             memo[pk] = av._price_base(inputs, manager, settings)
         b = memo[pk]
         r = av._measure(inputs, manager, settings, b, P)
-        pp = av.Priced(moves[0], r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
-                       r["dpts_later"], b["lbar"], followups[0], r["by_week"], r["dT_rs"], r["dT_po"],
-                       rs_draws=r["rs_draws"])
+        # (AP1: a held start with no add is a plan of no move; it is measured the same way)
+        mo0 = moves[0] if moves else av.Move(manager, "hold", "")
+        pp = av.Priced(mo0, r["dwp"], b["wp_base"], r["dpts"], r["dstarts"], r["dT_horizon"], r["dT_later"],
+                       r["dpts_later"], b["lbar"], followups[0] if followups else None, r["by_week"], r["dT_rs"],
+                       r["dT_po"], rs_draws=r["rs_draws"])
         w = av.weighting_for(inputs, manager, av.RECOMMENDED)      # V5: his team status, if he set one
         target, pts = w.score(pp), float(sum(pp.dpts))
         key = av.rank_key(w, pp)
@@ -1450,7 +1464,8 @@ def price_package(inputs: av.MondayInputs, manager: str, goal: "Goal", moves: Se
             gpts[int(w)] = float(x.pts - y.pts)
             gst[int(w)] = _dstarts(x, y)
     return Package(tuple(moves), tuple(followups), float(target), float(pts), key, float(screen), wk, base,
-                   g, gpts, pp, stash, grid_starts=gst, plan_grid=pg)
+                   g, gpts, pp, stash, grid_starts=gst, plan_grid=pg,
+                   facts=av.plan_facts(inputs, manager, P, followups) if av.real_on(inputs) else {})
 
 
 def _out_key(mo: av.Move) -> tuple:
@@ -1585,7 +1600,10 @@ def search_packages(inputs: av.MondayInputs, manager: str, goal: "Goal", setting
             for mo in c:
                 if move_id(mo) not in rank:
                     rank[move_id(mo)] = len(rank)
-        must = [c for c in combinations(opts, k) if _glance(c, st, R, IL)] + \
+        # AP1: on a held start the best sets that drop nobody are always priced (nobody_dropped)
+        free = [] if inputs.origin is None else sorted(
+            (c for c in combos if not any(mo.drop for mo in c)), key=lambda c: -scr(c))[:2]
+        must = free + [c for c in combinations(opts, k) if _glance(c, st, R, IL)] + \
                [tuple(a) for a in anchors if len(a) == k and _glance(a, st, R, IL)] + \
                [c for c in comp if len(c) == k and _glance(c, st, R, IL)]
         order = must + sorted(combos, key=lambda c: (-scr(c), tuple(sorted(move_id(m_) for m_ in c))))
@@ -1611,6 +1629,8 @@ def search_packages(inputs: av.MondayInputs, manager: str, goal: "Goal", setting
         good.sort(key=lambda p: (-p.key[0], -p.key[1], p.ids))
         best_prev = good
         out[k] = good[:max(0, int(n))]
+        if inputs.origin is not None and not any(nobody_dropped("hold", p.moves) for p in out[k]):
+            out[k] += [p for p in good if nobody_dropped("hold", p.moves)][:1]
         if stats is not None:
             stats.setdefault("priced", {})[k] = len(priced)
             stats.setdefault("screened", {})[k] = len(combos)
@@ -1652,6 +1672,8 @@ def package_dict(pk: Package, rank: int, *, near: bool, weak: Optional[float], b
          "weak": None if weak is None else {"gain": _r(weak), "bar": _r(bar)}}
     if pk.grid:
         d["plan_grid"] = pk.plan_grid          # GD1
+    if pk.facts:
+        d.update(pk.facts)                     # AP1: start, held, open, next
     if pk.priced is not None:
         d["score"] = _r(pk.target)
         d["title_odds"] = None if title_odds is None else _r(title_odds(pk.priced))
@@ -1714,6 +1736,8 @@ def option_dict(gp: GoalPriced, move_dict, rank: Optional[int] = None, near: boo
                                 if w in gp.base}})
     if gp.grid:
         d["plan_grid"] = gp.plan_grid          # GD1: the move's plan on the grid (base_grid_plan + this)
+    if gp.facts:
+        d.update(gp.facts)                     # AP1: start, held, open, next
     if rank is not None:
         d["rank"] = rank
     return d
@@ -1794,6 +1818,10 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
     out = {}
     if title is None and any(g.target == "rs_title" for g in goals):
         title = TitleScreen.from_config()
+    if av.real_on(inputs):                       # AP1: both starts, the cap, one step a goal
+        return price_all_real(inputs, balanced, goals, settings, opponents, ties, rules, move_dict, grid=grid,
+                              options_n=options_n, grid_goals=grid_goals, title=title, union=union,
+                              packages=packages)
     for m in sorted(inputs.managers):
         bal = balanced[m].plan
         o = dict(opponents[m])
@@ -1905,3 +1933,267 @@ def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, 
         except Exception as ex:                          # noqa: BLE001 -- soft
             e = {"k_max": 0, "by_k": {}, "error": f"{type(ex).__name__}: {ex}"}
         ent["packages"] = e
+
+
+# =============================================================================
+# AP1: real plans -- both starts, "adds to use" as the cap (config real_plans "on")
+# =============================================================================
+#
+# Nick, 12-21 (claude/ADVICE_REAL_PLANS_2026-12-21.md): "advice should tell you what to do" -- a complete
+# plan with real names. For every goal the hub can show, the same search runs from each START
+# (advice_v2.held_start): the returner activated now, and the returner held in IL to the next window (only
+# when keep_offer allows it). Everything is measured against standing pat's plan (the plain activation),
+# so the two compare directly, and the best wins, whichever start it came from.
+#   options   the goal's single moves, both starts' in one ranking; when a start that has a qualifying move
+#             is not in the top options_n, its best is listed after them (he sees both compared);
+#   "adds to use" is THE CAP (rule 6): the list under k holds the best plans of AT MOST k adds: the held
+#             start with no add, the single moves and the packages. Holds, activations, IL placements and
+#             swaps cost no add. A plan says how many active spots it leaves open (advice_v2.plan_facts).
+# THE TIME: a goal prices one step per start (its second step fed nothing the page shows), and the hidden
+# far weeks price the first start only; a manager with nobody to hold pays for one start.
+
+STARTS = ("now", "hold")
+
+
+def _start_ranks(order) -> list:
+    """[(start, x)] sorted best first by each x's key; level plans keep the plain activation first."""
+    return sorted(order, key=lambda t: (-t[2][0], -t[2][1], STARTS.index(t[0]), t[3]))
+
+
+def cap_list(rows: Sequence[tuple], n: int, also: Sequence = ()) -> list:
+    """The best n of rows [(start, x, key, id)], then the best of each start with none among them, and the
+    best row each of `also` (a test on a row) accepts when none listed passes it: the plans the best were
+    compared with, in rank order."""
+    order = _start_ranks(rows)
+    out = order[:max(0, int(n))]
+    for want in [lambda t, s_=s_: t[0] == s_ for s_ in STARTS] + list(also):
+        if out and not any(want(t) for t in out):
+            other = next((t for t in order if want(t)), None)
+            if other is not None:
+                out.append(other)
+    return [(t[0], t[1]) for t in _start_ranks(out)]
+
+
+def nobody_dropped(start: str, moves: Sequence[av.Move]) -> bool:
+    """Nick's plan of 12-21: the returner held, two adds or more, nobody dropped at this window (the players
+    out go into the free IL slots)."""
+    return start == "hold" and len(moves) >= 2 and not any(mo.drop for mo in moves)
+
+
+def merge_goal(goal: "Goal", plans: Mapping[str, "GoalPlan"], n: int) -> tuple:
+    """(the goal's one GoalPlan, the start its first step comes from)."""
+    from dataclasses import replace as _replace
+    rows = [(s_, x, goal_key(x), move_id(x.priced.move)) for s_, gp in plans.items() for x in gp.options]
+    if not rows:
+        best = max(plans, key=lambda s_: (goal_key(plans[s_].closest) if plans[s_].closest else (-math.inf, 0.0),
+                                          s_ == "now"))
+        return plans[best], best
+    best = _start_ranks(rows)[0][0]
+    gp = plans[best]
+    return _replace(gp, options=tuple(x for _s, x in cap_list(rows, n)),
+                    priced_ids=frozenset().union(*[p.priced_ids for p in plans.values()]),
+                    union_ids=frozenset().union(*[p.union_ids for p in plans.values()])), best
+
+
+def capped_entry(starts: Mapping[str, av.MondayInputs], manager: str, goal: "Goal", settings: av.Settings,
+                 opponents, ties, rules: PackageRules, *, k_max: int, seeds: Mapping[str, Sequence[av.Move]],
+                 anchors: Mapping[str, Sequence] = None, grid: Sequence[int] = (), n: int = 3,
+                 z: Optional[float] = None, memo: Optional[dict] = None, title_odds=None) -> dict:
+    """packages_entry with "adds to use" as the cap: by_k["1"] .. by_k[k_max], each list the best plans of
+    at most k adds from every start (cap_list). A plan of k adds that beats the best smaller one by less
+    than the last add's bar is flagged as before."""
+    import time as _time
+    t0 = _time.perf_counter()
+    stats, memo = {}, {} if memo is None else memo
+    bar = max(0.0, _last_add_bar(goal, starts["now"], manager, settings)) if goal.target == "wins" \
+        else max(0.0, settings.last_add_bar)
+    found = []                                              # (start, Package)
+    for s_, inp in starts.items():
+        one = {}
+        if s_ == "hold":
+            none = price_package(inp, manager, goal, (), (), settings, opponents, ties, grid, memo)
+            if none is not None and none.key[0] > settings.hold_bar:
+                found.append((s_, none))
+        for mo in list(seeds.get(s_) or ())[:max(1, int(n))]:
+            fus = package_chain(inp, manager, (mo,), settings)
+            p = None if fus is None else price_package(inp, manager, goal, (mo,), fus, settings, opponents, ties,
+                                                       grid, memo)
+            # with one add left it must clear the last add's bar, as the single options do
+            if p is not None and av.qualifies(p.key, bar if int(k_max) == 1 else 0.0):
+                one[p.ids] = p
+        found += [(s_, p) for p in one.values()]
+        packs = search_packages(inp, manager, goal, settings, opponents, ties, rules, k_max=k_max,
+                                seeds=seeds.get(s_) or (), anchors=(anchors or {}).get(s_) or (), grid=grid,
+                                n=max(1, int(n)), memo=memo, stats=stats)
+        found += [(s_, p) for ps in packs.values() for p in ps]
+    by_k = {}
+    for k in range(1, int(k_max) + 1):
+        rows = [(s_, p, p.key, p.ids) for s_, p in found if len(p.moves) <= k]
+        shown = cap_list(rows, n, also=(lambda t: nobody_dropped(t[0], t[1].moves),))
+        ps = [p for _s, p in shown]
+        # the last add's worth is against the best smaller plan of the SAME start
+        less = {s_: max((p.target for x, p in found if x == s_ and len(p.moves) < k), default=None) for s_ in starts}
+        marks = near_top(ps, goal, z) if (z is not None and goal.target == "wins") else [False] * len(ps)
+        by_k[str(k)] = []
+        for i, ((s_, p), mk) in enumerate(zip(shown, marks), 1):
+            weak = (float(p.target - less[s_]) if len(p.moves) == k and k > 1 and less[s_] is not None
+                    and (p.target - less[s_]) < bar else None)
+            by_k[str(k)].append(package_dict(p, i, near=mk, weak=weak, bar=bar, title_odds=title_odds))
+    return {"k_max": int(max(0, k_max)), "by_k": by_k, "stats": stats, "cap": True,
+            "starts": list(starts), "seconds": round(_time.perf_counter() - t0, 2)}
+
+
+def balanced_options(inputs: av.MondayInputs, manager: str, adv: "av.Advice", grid: Sequence[int], options_n: int,
+                     settings: av.Settings, opponents, ties, move_dict) -> dict:
+    """balanced_entry with both starts (AP1): the single moves of the run's own ranking and the held
+    start's, in one ranking by RECOMMENDED's key."""
+    out = {"options": [], "steps": [], "closest": None}
+    pl = adv.plan
+    if pl is None or pl.held or inputs.managers[manager].adds_left <= 0:
+        return out
+    recs = balanced_recs(inputs, adv)
+
+    def one(p, inp, rank=None):
+        d = move_dict(p)
+        g, gpts, gst = grid_all(inp, manager, p, grid, settings, opponents, ties)
+        P = move_plan(inp, manager, p)
+        d["plan_grid"] = grid_plan_diff(inp, manager, P, grid)
+        d.update({"noise": bool(p.flat()), "dwp_grid": {str(w): _r(v) for w, v in sorted(g.items())},
+                  "dpts_grid": {str(w): _r(v, 3) for w, v in sorted(gpts.items())},
+                  "dstarts_grid": {str(w): _r(v, 3) for w, v in sorted(gst.items())}})
+        d.update(av.plan_facts(inp, manager, P, (p.followup_drop,)))
+        if rank is not None:
+            d["rank"] = rank
+        return d
+    wt = av.weighting_for(inputs, manager, av.RECOMMENDED)
+    rows = [(s_, (p, inp), av.rank_key(wt, p), move_id(p.move)) for s_, (inp, rec) in recs.items()
+            for _sc, p in rec.qualifying()]
+    out["options"] = [one(p, inp, i) for i, (_s, (p, inp)) in enumerate(cap_list(rows, options_n), 1)]
+    for k, s_ in enumerate(pl.out_steps):
+        inp = (pl.held_stages if pl.kept and pl.held_inputs is not None else pl.stages)[k]
+        src = one(s_.priced, inp)
+        out["steps"].append({"step": k + 1, **{x: src[x] for x in ("dwp_grid", "dpts_grid", "dstarts_grid")}})
+    if not rows:
+        near = [(s_, (rec.ranked[0][1], inp), av.rank_key(wt, rec.ranked[0][1]), move_id(rec.ranked[0][1].move))
+                for s_, (inp, rec) in recs.items() if rec.ranked]
+        if near:
+            p, inp = _start_ranks(near)[0][1]
+            out["closest"] = one(p, inp)
+    return out
+
+
+def balanced_recs(inputs: av.MondayInputs, adv: "av.Advice") -> dict:
+    """{start: (its inputs, its first ranking)} of a manager's Balanced plan."""
+    pl = adv.plan
+    now = pl.steps[0].rec if pl.steps else (adv.rec if adv.rec is not pl.held_rec else None)
+    out = {} if now is None else {"now": (inputs, now)}
+    if pl.held_inputs is not None and pl.held_rec is not None:
+        out["hold"] = (pl.held_inputs, pl.held_rec)
+    return out
+
+
+def price_all_real(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goals: Sequence[Goal],
+                   settings: av.Settings, opponents, ties: Mapping, rules: NoiseRules, move_dict, *,
+                   grid: Sequence[int] = (), options_n: int = 0, grid_goals=None,
+                   title: Optional["TitleScreen"] = None, union: bool = True,
+                   packages: Optional["PackageRules"] = None) -> dict:
+    """price_all with real plans on (the section's docstring): the same result shape, the union per start,
+    the same soft failures."""
+    import time as _time
+    out = {}
+    first = int(inputs.horizon[0])
+    for m in sorted(inputs.managers):
+        adv = balanced[m]
+        bal = adv.plan
+        o = dict(opponents[m])
+        tv = {w: float(ties.get((m, w), 0.5)) for w in o}
+        held = None if bal is None else bal.held_inputs
+        both = {"now": inputs, **({"hold": held} if held is not None else {})}
+        out[m], plans = {}, {}
+        far = lambda g: not (g.near or g.in_grid or g.target != "wins")               # noqa: E731
+
+        def one(g, U):
+            t0 = _time.perf_counter()
+            gps = {}
+            try:
+                gg = grid if (grid_goals is None or grid_goals(g)) else ()
+                starts = {"now": inputs} if far(g) else both
+                for s_, inp in starts.items():
+                    gps[s_] = plan_goal(inp, m, g, settings, o, tv, max_steps=1, balanced=bal, grid=gg,
+                                        options_n=options_n, extra=tuple(U.get(s_) or ()), title=title)
+                gp, best = merge_goal(g, gps, options_n)
+                c = compare(starts[best], m, gp, bal, settings, o, tv, rules, first_only=True)
+                e = entry(g, gp, c, move_dict, z=rules.z)
+            except GoalNotPriced as ex:
+                e, gps = {"key": g.key, "not_priced": str(ex)}, None
+            except Exception as ex:                     # noqa: BLE001 -- recorded, never stops the run
+                e, gps = {"key": g.key, "error": f"{type(ex).__name__}: {ex}"}, None
+            e["seconds"] = round(_time.perf_counter() - t0, 2)
+            return e, gps
+
+        todo = [g for g in goals if g.key != "balanced"]
+        ros = [g for g in todo if g.target == "rs_title"] if union else []
+        for g in [g for g in todo if g not in ros]:
+            out[m][g.key], plans[g.key] = one(g, {})
+        if union:
+            U, seen = {s_: [] for s_ in both}, set()
+
+            def add(s_, mo):
+                if (s_, move_id(mo)) not in seen:
+                    seen.add((s_, move_id(mo)))
+                    U[s_].append(mo)
+            if bal is not None and not bal.held and int(inputs.managers[m].adds_left) > 0:
+                for s_, (_i, rec) in balanced_recs(inputs, adv).items():
+                    for _sc, p in rec.qualifying()[:max(0, int(options_n))]:
+                        add(s_, p.move)
+            for g in todo:
+                for s_, gp in (plans.get(g.key) or {}).items() if g not in ros else ():
+                    for x in gp.options:
+                        add(s_, x.priced.move)
+            for g in ros:
+                out[m][g.key], plans[g.key] = one(g, U)
+                for s_, gp in (plans[g.key] or {}).items():
+                    for x in gp.options:
+                        add(s_, x.priced.move)
+            for g in [g for g in todo if g.near and plans.get(g.key)]:
+                gps = plans[g.key]
+                if any(gp.stop in ("hidden", "hold", "no_adds") for gp in gps.values()) or \
+                        all(move_id(mo) in gps[s_].priced_ids for s_ in gps for mo in U[s_]):
+                    continue
+                s0 = out[m][g.key].get("seconds") or 0.0
+                out[m][g.key], plans[g.key] = one(g, U)
+                out[m][g.key]["seconds"] = round(s0 + (out[m][g.key].get("seconds") or 0.0), 2)
+                out[m][g.key]["union_pass"] = True
+        if packages is None or not packages.on:
+            continue
+        # "adds to use": every wanted chip's capped lists, one memo (a plan two chips list is simulated once)
+        memo, left = {}, int(inputs.managers[m].adds_left)
+        gg_of = lambda g: grid if (grid_goals is None or grid_goals(g)) else ()       # noqa: E731
+        title_of = lambda pp: move_dict(pp).get("title_odds")                        # noqa: E731
+        bg = Goal("balanced", "Balanced", "", tuple(w for w in inputs.horizon if w is not None), NEAR, "balanced")
+        # Balanced's own plan of each start is always one of the sets priced, on every chip
+        anc = {} if bal is None else {s_: [[x.priced.move for x in st_]] for s_, st_ in
+                                      (("now", bal.steps), ("hold", bal.held_steps)) if len(st_) >= 2}
+
+        def packs(g, seeds, z):
+            try:
+                return capped_entry({s_: both[s_] for s_ in seeds}, m, g, settings, o, tv, packages, k_max=left,
+                                    seeds=seeds, anchors=anc, grid=gg_of(g), n=options_n, z=z, memo=memo,
+                                    title_odds=title_of)
+            except Exception as ex:                      # noqa: BLE001 -- soft, like every goal
+                return {"k_max": 0, "by_k": {}, "error": f"{type(ex).__name__}: {ex}"}
+        if packages.wants(bg, first):
+            e = {"k_max": 0, "by_k": {}}
+            if bal is not None and not bal.held and left > 0:
+                e = packs(bg, {s_: [p.move for _s, p in rec.ranked]
+                               for s_, (_i, rec) in balanced_recs(inputs, adv).items()}, None)
+            out[m]["balanced"] = {"packages": e}
+        for g in goals:
+            if g.key == "balanced" or not packages.wants(g, first) or g.key not in out[m]:
+                continue
+            gps, e = plans.get(g.key), {"k_max": 0, "by_k": {}}
+            if gps and left > 0 and "error" not in out[m][g.key] and \
+                    not any(gp.stop in ("hidden", "hold", "no_adds") for gp in gps.values()):
+                e = packs(g, {s_: [x.priced.move for x in gp.ranked] for s_, gp in gps.items()}, rules.z)
+            out[m][g.key]["packages"] = e
+    return out

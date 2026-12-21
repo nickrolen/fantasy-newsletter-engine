@@ -92,6 +92,24 @@ pass and every betting line. "Projected" is the projection (effective_fppg),
 never the persistent-error multiplier m. Real pickups and trades arrive
 through the roster sync, as before.
 
+REAL PLANS (AP1, claude/ADVICE_REAL_PLANS_2026-12-21.md; config real_plans,
+real_plans() below; apply "off": everything above, bit for bit). With it on:
+  - OPEN SPOTS STAY OPEN where a pricing reports (build's open_through:
+    {manager: the last week}): at every window through that week the manager
+    gets no stand-in, and an injured player beyond the slots is held, never
+    dropped for one ("open" in his week's entry: his empty active spots).
+    Step 3 fills them from the next window on, the same on both sides of a
+    comparison. Only advice and the pricers pass it; the lines and the title
+    odds fill every window as ever.
+  - THE LATER RETURNER GETS THE SLOT: when the injured outnumber the IL slots
+    they go by return (_return_order), not by value: a slot is fixed until the
+    next window (rule 5), so the sooner returner belongs where he can play.
+  - PLACED BEFORE A DROP: over 15 after an activation, a player out all week
+    goes into the slot the returner frees before anyone is dropped for him
+    (_place_first; _midweek for an early activation).
+  - The stand-in's level is real_plans.replacement_rank, measured on the
+    league's own pickups (claude/AP1_RESULT_2026-12-21.md s.2).
+
 REPLACEMENT LEVEL: the PLAYERLIST players on nobody's roster as the window
 opens (before its drops), with no override covering the week and not OFS
 (and not tagged O at the first window after the tags were read), ranked by
@@ -111,6 +129,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Optional
 
 
 def _league_now():
@@ -149,6 +168,23 @@ def rules() -> dict:
             "add_budget": int(LEAGUE_STRUCTURE["weekly_add_budget"]),
             "il_eligible_tags": {str(t).upper() for t in tags},
             "replacement_rank": rank}
+
+
+def real_plans(cfg: dict = None) -> Optional[dict]:
+    """AP1: config real_plans (required; every key: missing or malformed
+    raises): None with apply "off" (today's plan, bit for bit), else
+    {"replacement_rank": int}."""
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    g = (cfg or {}).get("real_plans")
+    if not isinstance(g, dict):
+        raise ValueError("config real_plans is missing (apply, replacement_rank)")
+    if g.get("apply") not in ("off", "on"):
+        raise ValueError(f"config real_plans.apply must be \"off\" or \"on\", not {g.get('apply')!r}")
+    rank = g.get("replacement_rank")
+    if isinstance(rank, bool) or not isinstance(rank, int) or rank < 1:
+        raise ValueError(f"config real_plans.replacement_rank must be a whole number >= 1, not {rank!r}")
+    return None if g["apply"] == "off" else {"replacement_rank": int(rank)}
 
 
 # The order managers are handed to build(). It cannot change the plan: every
@@ -799,8 +835,9 @@ def _pool_at_open(rostered, players, week, day, first_window, tag_idx, assume_he
 
 
 def _decide_window(m, week, s, out, P, drops, day_of, level_now, standin_gp, rules, no_standins,
-                   budget=None):
+                   budget=None, later_first=False):
     """One team's window when its injured outnumber its IL slots (s.3.5-3.6).
+    later_first (AP1): the slots go to the later returners (_return_order).
     (placed: active -> IL, displaced: IL -> active, decisions, to_drop)."""
     from . import injured_drop as idr
     from .data_loader import PlayerIndex
@@ -836,7 +873,8 @@ def _decide_window(m, week, s, out, P, drops, day_of, level_now, standin_gp, rul
     else:
         value = {n: idr.value_after_return_without_keepers(cand[n], stakes, cfg) for n in contested}
     order = sorted(sorted(contested), key=lambda n: _return_order(P(n)), reverse=True)
-    order = sorted(order, key=lambda n: -value[n])          # stable: ties by the longer absence
+    if not later_first:
+        order = sorted(order, key=lambda n: -value[n])      # stable: ties by the longer absence
     slots = order[:rules["il_slots"]]
     excess = order[rules["il_slots"]:]
     placed = [n for n in out if n in slots]
@@ -917,7 +955,7 @@ class WindowMemo:
         key = tuple(id(fixed[k]) for k in by_id) + (
             json.dumps({str(m): int(n) for m, n in (fixed["start_adds_used"] or {}).items()}, sort_keys=True),
             int(fixed["start_week"]), fixed["open_day"], fixed["standin_gp"], bool(fixed["assume_healthy"]),
-            frozenset(fixed["no_standins"]), tuple(fixed["managers"]))
+            frozenset(fixed["no_standins"]), tuple(fixed["managers"]), bool(fixed.get("real")))
         hit = self._tables.get(key)
         if hit is None:
             hit = self._tables[key] = _WindowTable(self, [fixed[k] for k in by_id])
@@ -945,7 +983,7 @@ class _WindowTable:
         return self._pools[key]
 
     @staticmethod
-    def key(week, manager, s: dict, entry, carried, extra: dict):
+    def key(week, manager, s: dict, entry, carried, extra: dict, stays_open: bool = False):
         """What the window reads of the manager; None when it is never stored."""
         if entry and entry.get("il_hold"):
             return None
@@ -953,7 +991,7 @@ class _WindowTable:
                     for n, p in ((n, extra.get(n)) for n in s["active"] + s["il"]) if p is not None)
         return (int(week), manager, tuple(s["active"]), tuple(s["il"]), frozenset(s["standins"]), sig,
                 int(s["open_count"]), frozenset(s["joined"]), json.dumps(entry, sort_keys=True),
-                json.dumps(carried, sort_keys=True))
+                json.dumps(carried, sort_keys=True), bool(stays_open))
 
     def get(self, key, level_now):
         """(the manager's state after the window, its plan entry, the stand-ins
@@ -989,7 +1027,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
           statuses: dict, rules: dict, standin_gp: float, order: list = None,
           assume_healthy: bool = False, no_standins=frozenset(), drops: DropContext = None,
           known: dict = None, open_day: date = None, start_adds_used: dict = None,
-          memo: WindowMemo = None) -> dict:
+          memo: WindowMemo = None, real: dict = None, open_through: dict = None) -> dict:
     """{week: {manager: {"active", "il", "added", "dropped", "waiting", "standins",
     "decisions"}}}
     from start_week (the IL file's week, locked) through the last window.
@@ -1080,6 +1118,12 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 occupant with no injury entry tagged O/OFS today stays in IL
                 there (44c), where a later window would bring him back. None: the start
                 week is locked as the IL file says (every run after the close).
+    real:       AP1 (real_plans(); the module's REAL PLANS): not None plays its two
+                window rules. None (apply "off", and every caller that doesn't
+                say): the plan as ever.
+    open_through: AP1: {manager: week} -- no stand-in for him at any window through
+                that week; "open" in his entry there is his empty active spots.
+                Needs `real`.
     memo:       a WindowMemo (H53 F1): windows an earlier build of this run already
                 played on the same inputs are reused. The plan is the same with it
                 or without it; None plays every window.
@@ -1091,6 +1135,9 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
     replacement_rank, two stand-ins with one name."""
     from .data_loader import PlayerIndex
     managers = _canonical(list(order or rosters))
+    open_through = {str(m): int(w) for m, w in (open_through or {}).items()}
+    if open_through and real is None:
+        raise ValueError("open_through needs real plans (config real_plans.apply \"on\")")
     extra = {}                                  # every stand-in made so far
 
     def P(name):
@@ -1099,7 +1146,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
     table = None if memo is None else memo.table(
         players=players, statuses=statuses, rules=rules, windows=windows, drops=drops, start_week=start_week,
         open_day=open_day, standin_gp=standin_gp, assume_healthy=assume_healthy, no_standins=no_standins,
-        start_adds_used=start_adds_used, managers=managers)
+        start_adds_used=start_adds_used, managers=managers, real=real)
 
     def index_tags():
         return PlayerIndex({str(n): str(t).upper() for n, t in (statuses or {}).items()})
@@ -1165,9 +1212,11 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
         out_week = {}
         for m in managers:
             s = state[m]
+            stays_open = m in open_through and week <= open_through[m]        # AP1: no stand-in here
+            unfilled = m in no_standins or stays_open
             # H53 F1: a window an earlier build played on these very inputs (WindowMemo)
             key = None if table is None else table.key(week, m, s, known.get(week, {}).get(m),
-                                                       carried_note.get((week, m)), extra)
+                                                       carried_note.get((week, m)), extra, stays_open)
             hit = None if table is None else table.get(key, level_now)
             if hit is not None:
                 state[m], out_week[m] = _copy_state(hit[0]), _copy_entry(hit[1])
@@ -1230,6 +1279,8 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                     out_week[m]["carried"] = note
                 if carried_in is not None:
                     out_week[m]["carried_in"] = carried_in
+                if stays_open:
+                    out_week[m]["open"] = max(0, rules["active_spots"] - len(s["active"]))
                 continue
             # H55, the fourth option: "il_stay" keeps these IL-eligible occupants in IL at the
             # OPEN window; the window is not blocked, so everything else below runs
@@ -1265,6 +1316,9 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 s["il"].remove(n)
                 s["active"].append(n)
             act_drops, act_detail, rule = [], [], None
+            if real is not None and len(s["active"]) > rules["active_spots"]:
+                # AP1: a player out all week takes a freed slot before anyone is dropped
+                _place_first(s, P, tag_idx, week, tag_now, rules, back)
             over = len(s["active"]) - rules["active_spots"]
             if over > 0:
                 act_drops, act_detail, rule = _activation(m, week, s, back, over, P, drops, managers)
@@ -1287,13 +1341,20 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             for n in sorted((x for x in s["il"] if x not in just_placed and x not in keep and x not in stay
                              and _back_midweek(P(x), week, day, week_end(week))),
                             key=lambda x: (_return_date(P(x)), x)):
+                into = None
+                if real is not None and len(s["active"]) >= rules["active_spots"]:
+                    # AP1: his freed slot takes a player out all week before anyone is dropped for him
+                    into = next(iter(_out_for_il(s, P, tag_idx, week, tag_now, rules, back)), None)
                 go, why, d_drops, d_detail, stats = _midweek(m, week, s, n, P, drops, managers, day_of,
-                                                             rules, force=n in early_force)
+                                                             rules, force=n in early_force, into=into)
                 early.append({"player": n, "activate": go, "why": why, **stats})
                 if go:
                     s["il"].remove(n)
                     s["active"].append(n)
                     back.append(n)
+                    if into is not None:
+                        s["active"].remove(into)
+                        s["il"].append(into)
                     act_drops += d_drops
                     act_detail += d_detail
                     for x in d_drops:
@@ -1304,9 +1365,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             if "O" not in rules["il_eligible_tags"]:
                 placed = []
             else:
-                out = sorted(sorted(n for n in s["active"] if out_all_week(P(n), week)
-                                    and (not tag_now or _tag_ok(tag_idx.get(n), rules))),
-                             key=lambda n: _return_order(P(n)), reverse=True)  # stable: ties by name
+                out = _out_for_il(s, P, tag_idx, week, tag_now, rules)
                 contested = list(s["il"]) + out
                 note = None
                 if len(contested) > rules["il_slots"]:
@@ -1323,7 +1382,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 else:
                     placed, displaced, decisions, to_drop = _decide_window(
                         m, week, s, out, P, drops, day_of, level_asked, standin_gp, rules,
-                        m in no_standins, budget)
+                        unfilled, budget, later_first=real is not None)
             for n in placed:
                 s["active"].remove(n)
                 s["il"].append(n)
@@ -1340,7 +1399,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             # the budget cannot reach wait for the next window -- the
             # league's rule, not an error. (A drop is made only when an add
             # is left for his stand-in: _decide_window.)
-            need = 0 if m in no_standins else rules["active_spots"] - len(s["active"])
+            need = 0 if unfilled else rules["active_spots"] - len(s["active"])
             # With no add left this week nothing can be added: his open spots
             # wait (the league's rule) and the pool is not read.
             unreached = need if budget <= 0 else 0
@@ -1375,6 +1434,8 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                            "dropped": dropped, "waiting": len(names) - len(take) + unreached, "standins": made,
                            "decisions": decisions, "activated": sorted(back),
                            "activation_drops": act_drops, "activation_detail": act_detail}
+            if stays_open:
+                out_week[m]["open"] = max(0, rules["active_spots"] - len(s["active"]))
             if early:
                 out_week[m]["midweek"] = early
             if rule is not None:
@@ -1389,6 +1450,26 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                 table.put(key, asked[0] if asked else None, s, out_week[m])
         plan[week] = out_week
     return plan
+
+
+def _out_for_il(s, P, tag_idx, week, tag_now: bool, rules, but=()) -> list:
+    """The active players step 2 places on IL at `week`'s window: out for the
+    whole week by their entry, and at the open window tagged IL-eligible today
+    (rule 2). The later return first, ties by name. but: names never placed."""
+    return sorted(sorted(n for n in s["active"] if n not in set(but) and out_all_week(P(n), week)
+                         and (not tag_now or _tag_ok(tag_idx.get(n), rules))),
+                  key=lambda n: _return_order(P(n)), reverse=True)
+
+
+def _place_first(s, P, tag_idx, week, tag_now: bool, rules, back) -> None:
+    """AP1 (GD1 s.5.3): the players out all week go into the IL slots open after
+    the activations, the later returner first -- what step 2 would do, before
+    step 1 drops anyone. No more than the slots hold (step 2 decides the rest)."""
+    if "O" not in rules["il_eligible_tags"]:
+        return
+    for n in _out_for_il(s, P, tag_idx, week, tag_now, rules, back)[:max(0, rules["il_slots"] - len(s["il"]))]:
+        s["active"].remove(n)
+        s["il"].append(n)
 
 
 def _activation(m, week, s, back, over, P, drops, managers) -> tuple:
@@ -1513,7 +1594,7 @@ def _back_midweek(p, week, day, end) -> bool:
     return rd is not None and day < rd <= end
 
 
-def _midweek(m, week, s, n, P, drops, managers, day_of, rules, force: bool = False) -> tuple:
+def _midweek(m, week, s, n, P, drops, managers, day_of, rules, force: bool = False, into=None) -> tuple:
     """(activate?, why, drops, detail) for IL occupant `n`, back mid-week
     (44b s.4). A: activate him at this window (he misses the games before his
     return; the one rule drops for him), valued over the long-run weeks from
@@ -1537,10 +1618,16 @@ def _midweek(m, week, s, n, P, drops, managers, day_of, rules, force: bool = Fal
         raise ActivationError(f"week {week}: {m}'s {n} is back mid-week and the plan has no "
                               "DropContext to value activating him now against waiting")
     act_a = list(s["active"]) + [n]
-    over = max(0, len(act_a) - int(rules["active_spots"]))
+    over = over_b = max(0, len(act_a) - int(rules["active_spots"]))
     probe = {"active": act_a, "il": [x for x in s["il"] if x != n], "standins": s["standins"],
              "joined": s["joined"]}
-    d_a, det_a, rule = _activation(m, week, probe, [n], over, P, drops, managers) if over else ([], [], None)
+    probe_a = probe
+    if into is not None:
+        # AP1: `into` (out all week) takes the slot n frees, so A drops one fewer. He stays on the
+        # roster A is valued on: he plays nothing while out and comes back at a later window
+        over = max(0, over - 1)
+        probe_a = {**probe, "active": [x for x in act_a if x != into], "il": probe["il"] + [into]}
+    d_a, det_a, rule = _activation(m, week, probe_a, [n], over, P, drops, managers) if over else ([], [], None)
     if force:
         # H55: advice's early-activation step (il_early): the decision is given, not measured;
         # the one rule still decides the drop
@@ -1556,7 +1643,7 @@ def _midweek(m, week, s, n, P, drops, managers, day_of, rules, force: bool = Fal
     later = [w for w in weeks if w > int(week)]          # the same horizon as A's
     roster_b_later = None
     if later and nxt in day_of:
-        d_b, _det, _r = _activation(m, nxt, probe, [n], over, P, drops, managers) if over else ([], [], None)
+        d_b, _det, _r = _activation(m, nxt, probe, [n], over_b, P, drops, managers) if over_b else ([], [], None)
         roster_b_later = [x for x in act_a if x not in d_b]
 
     def now_minus_wait(valuer):
@@ -1795,7 +1882,12 @@ def for_run(data, team_projections: dict, statuses: dict = None, today: date = N
         # shadow mode: nothing is priced from a pending move (Nick, 11-04)
         known = (move_ledger.known_moves(getattr(data, "base_path", "."))
                  if move_ledger.mode() == "on" else {})
+    # AP1: real plans (config; a test world sets data.real_plans), and the pricing that leaves open
+    # spots open (gm_trade sets data.open_through; {} for every line and every title pass)
+    real = data.__dict__["real_plans"] if "real_plans" in data.__dict__ else real_plans()
+    through = dict(getattr(data, "open_through", None) or {})
     fp = key_string(id(team_projections), id(getattr(data, "drop_context", None)),
+                    "real", json.dumps(real, sort_keys=True), json.dumps(through, sort_keys=True),
                     "known", json.dumps(known, sort_keys=True),
                     *sorted(f"{k}={v}" for k, v in (statuses or {}).items()),
                     "free_agents", *sorted(f"{k}={v}" for k, v in (fa or {}).items()),
@@ -1848,12 +1940,15 @@ def for_run(data, team_projections: dict, statuses: dict = None, today: date = N
         # keying at escalated sims; lazy, so a run with no near-tie never builds it
         esc = LongRun(**span, sims=escalation_rules()["sims"], seed=lr.seed)
         drops = replace(drops, longrun=lr.draws, longrun_escalated=esc.draws)
+    rl = rules() if real is None else {**rules(), "replacement_rank": int(real["replacement_rank"])}
     args = dict(start_week=start, il_slots=il.get("slots") or {}, rosters=rosters,
                 windows=wins, players=players,
                 statuses=tags, assume_healthy=assume,
-                rules=rules(), standin_gp=gp, order=[m for m in pick_order() if m in rosters],
+                rules=rl, standin_gp=gp, order=[m for m in pick_order() if m in rosters],
                 no_standins=frozenset(no_standins), drops=drops, known=known, open_day=open_day,
                 start_adds_used=used, memo=WindowMemo())
+    if real is not None:
+        args.update(real=real, open_through=through)
     plan = build(**args)
     made = {n: p for w in plan.values() for v in w.values() for n, p in v["standins"].items()}
     notes = list(dict.fromkeys(d["bootstrap"] for w in plan.values() for v in w.values()

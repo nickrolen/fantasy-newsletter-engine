@@ -567,20 +567,38 @@ def run_passes(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchor
     tps = team_projections if team_projections is not None else load_all_team_projections(data)
     had = "known_moves" in data.__dict__
     prev = data.__dict__.get("known_moves")
+    # AP1 (config real_plans "on"): both passes leave every open spot open through the weeks the card reports
+    # (roster_plan.for_run reads data.open_through); after them the same generic fill on both sides
+    from . import roster_plan
+    real = data.__dict__["real_plans"] if "real_plans" in data.__dict__ else roster_plan.real_plans()
+    through = {} if real is None else {m: int(trade.window_week) + REPORT_WEEKS - 1 for m in tps}
     out = []
     knowns = (av.merge_known(known_base), av.merge_known(known_base, trade.known()))
     if base_pass is not None:
         if int(base_pass.num_simulations) != int(sims) or base_pass.through != "cup":
             raise _refuse(f"the baseline pass given ({base_pass.num_simulations} sims through "
                           f"{base_pass.through}) is not this pricing's ({int(sims)} through the Cup)")
+        if (getattr(base_pass, "open_through", None) or {}) != through:
+            raise _refuse("the baseline pass given fills open spots by another rule than this pricing's")
         out.append(base_pass)
         knowns = knowns[1:]
+    had_open, prev_open = "open_through" in data.__dict__, data.__dict__.get("open_through")
     try:
+        if through:
+            data.open_through = through
         for known in knowns:
             data.known_moves = {int(w): v for w, v in known.items()}
-            out.append(run_season(data, num_simulations=int(sims), seed=int(seed), injury_statuses=statuses,
-                                  team_projections=tps, through="cup", tag_anchors=tag_anchors))
+            sp = run_season(data, num_simulations=int(sims), seed=int(seed), injury_statuses=statuses,
+                            team_projections=tps, through="cup", tag_anchors=tag_anchors)
+            if through:
+                sp.open_through = dict(through)
+            out.append(sp)
     finally:
+        if through:
+            if had_open:
+                data.open_through = prev_open
+            else:
+                data.__dict__.pop("open_through", None)
         if had:
             data.known_moves = prev
         else:
@@ -902,6 +920,10 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     t_g = time.perf_counter()
     if with_grid:
         res["grid"] = trade_grids(ctx, trade, res["weeks"])
+    from . import advice_v2 as av
+    if av.real_on(ctx.inputs):                     # AP1 rule 3: the active spots the trade leaves open, said plainly
+        P1 = av._plan(ctx.inputs, trade.known(), prior=False)
+        res["open"] = {m: int(P1[int(trade.window_week)][m].get("open") or 0) for m in (trade.a, trade.b)}
     res["seconds"]["grid"] = round(time.perf_counter() - t_g, 2) if with_grid else None
     res["seconds"]["context"] = t_ctx
     res["seconds"]["checks"] = round(t_c - t0 - t_ctx, 2)
@@ -1051,6 +1073,9 @@ def move_lines(res: dict, first: str = None) -> list:
             when = f"for {_md(wt['until'])}" if wt.get("until") else "(no window left this season)"
             out.append(f"{m}'s open spot{'s' if n > 1 else ''} wait{'' if n > 1 else 's'} {when} "
                        f"(no week-{wt['week']} add left)")
+        elif (res.get("open") or {}).get(m):
+            from .gm_price import open_text
+            out.append(f"{m}: {open_text(res['open'][m])}")
     return out
 
 
