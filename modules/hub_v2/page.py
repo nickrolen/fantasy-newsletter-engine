@@ -1646,8 +1646,9 @@ def render(vm: dict, *, cards: dict = None) -> str:
              f'<button type="button" class="lh-iconbtn" data-go="search" aria-label="Search players">{pp.SEARCH}</button>'
              '</span></div>'
              f'<div class="lh-fresh"><span class="lh-fresh__dot" id="fresh-dot"{" hidden" if vm["stale"] else ""}></span>'
-             f'<span>Updated <span class="v2-age">{clean(vm["age"])}</span> ({clean(vm["generated_text"])})</span>'
-             '<span id="v2-checked" hidden></span></div>'
+             # one line (Nick, 12-22): "Updated 9:59 AM · Checked 11:30 AM Pacific"; fresh() shortens it to the time
+             f'<span><span id="fresh-t">Updated {clean(vm["generated_text"].removesuffix(" Pacific"))}</span>'
+             '<span id="v2-checked" hidden></span> Pacific</span></div>'
              f'<span class="v2-lock">{clean(vm["line_text"])}</span>'
              f'<span class="v2-lock">{clean(vm["lock"])}</span>'
              + (f'<span class="v2-lock">{clean(vm["nba"]["text"])}</span>' if (vm.get("nba") or {}).get("text") else "")
@@ -2103,16 +2104,25 @@ function age(){
   document.getElementById('stale').hidden=!(ms>=lim);
   var dot=document.getElementById('fresh-dot');if(dot){dot.hidden=(ms>=lim);}
 }
-age();setInterval(age,60000);
-// WR1: when the hub was last checked, if that is later than when it was built
+// the header's times, Pacific: the time alone today, with its weekday or date on another day
+function when(ms){
+  var z={timeZone:'America/Los_Angeles'},d=new Date(ms),n=new Date();
+  var t=d.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:z.timeZone});
+  if(d.toLocaleDateString('en-US',z)===n.toLocaleDateString('en-US',z)){return t;}
+  return d.toLocaleDateString('en-US',n-d<6*86400000?{weekday:'short',timeZone:z.timeZone}:
+    {month:'short',day:'numeric',timeZone:z.timeZone})+' '+t;
+}
+function fresh(){var f=document.getElementById('fresh-t');
+  if(f){f.textContent='Updated '+when(Number(hub.getAttribute('data-epoch')));}}
+age();fresh();setInterval(function(){age();fresh();},60000);
+// WR1: when the hub was last checked, if that is later than when it was built (so nothing had changed)
 function checked(){
   var el=document.getElementById('v2-checked');if(!el||!window.fetch){return;}
   fetch('https://api.github.com/repos/nickrolen/newsletter-hub/releases/tags/live-check',{cache:'no-store'})
   .then(function(r){return r.ok?r.json():null;}).then(function(j){
     var ms=j?Date.parse(String(j.body||'').trim()):NaN,on=ms>Number(hub.getAttribute('data-epoch'))&&ms<=Date.now()+60000;
     el.hidden=!on;
-    if(on){el.textContent='Checked '+new Date(ms).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',
-      timeZone:'America/Los_Angeles'})+' Pacific \u00b7 nothing changed';}
+    if(on){el.textContent=' \u00b7 Checked '+when(ms);}
   }).catch(function(){el.hidden=true;});
 }
 checked();setInterval(checked,300000);

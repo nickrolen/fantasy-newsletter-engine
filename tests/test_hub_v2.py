@@ -1315,3 +1315,13 @@ def add_synth_teams(p: dict) -> dict:
     v2["last"] = lw
     v2["line_text"] = p["header"]["line_text"]
     return p
+
+
+def test_the_header_says_updated_and_checked_on_one_line():
+    """Nick, 12-22: two wrapped columns looked bad. The times share one line; "Pacific" is said once."""
+    h = render(synth_payload())
+    i = h.index('class="lh-fresh"')
+    line = h[i:h.index("</div>", i)]
+    assert '<span id="fresh-t">Updated Wed Dec 2, 12:05 AM</span><span id="v2-checked" hidden></span> Pacific</span>' in line
+    assert "ago" not in line and line.count("Pacific") == 1
+    assert "nothing changed" not in h
