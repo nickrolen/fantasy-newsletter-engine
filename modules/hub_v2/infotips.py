@@ -251,11 +251,19 @@ TIPS = {
                  "at today's league scoring, so they compare with this season."),
     "card_cal": ("Career calendar",
                  "One row a season, one square a team game, darker for more fantasy points: under 20, 20\u201335, "
-                 "35+. Red: missed. An empty square: a game to come this season. Past seasons at today's league "
+                 "35+. Red: missed. An empty square: a game to come this season. Over each season: his FPPG, the "
+                 "games he played, the share of his team's games he missed, and his FPPG rank among NBA players with "
+                 "20 or more games (none yet this season). Slide sideways across the squares to pick any stretch, "
+                 "over several seasons too; tap a season for all of it, or a square for its game. A long absence "
+                 "shows the 15 games he played before it beside the 15 after. Past seasons at today's league "
                  "scoring."),                                        # R4a: the calendar's legend (glog.BANDS)
-    "card_seasons": ("By season",
-                     "MIN and FPPG are per game played. NBA rank: his FPPG among every NBA player with 20 or more "
-                     "games that season (none yet for this season). In this league: who rostered him, and how."),
+    "keep_why": ("What goes into it",
+                 "A model fitted on every keeper decision since 2021-22: 24 rosters and who each manager kept. Each "
+                 "number on the right is what that one thing does to his chance: his chance now, minus what it would "
+                 "be if that one thing were typical and the rest stayed as it is. They don't add up to the total. His "
+                 "teammates matter too: a roster keeps only so many, so a crowded one lowers everyone. The scoring "
+                 "level is the same estimate his OVR comes from; a short NBA career counts for less until he has "
+                 "more games."),
     "keep_race": ("The keeper race",
                   "Every player on the roster, ranked by keep chance: the chance he's one of the team's keepers "
                   "next season. The dashed line is the team's keeper count."),

@@ -622,6 +622,38 @@ def test_the_calendar_agrees_with_the_chart(syn, fx):
     assert ">Career calendar<" in h and "FPPG by season" not in h and "v2-cline" not in h   # the line chart is gone
 
 
+def test_a_season_row_carries_the_old_by_season_table(syn, fx):
+    """CC1: the table under the calendar is gone; its facts are on the season's row, to the digit."""
+    v, hs = _views(syn), _html(syn)
+    for k in (fx["one"]["key"], fx["two"]["key"]):
+        assert "By season" not in hs[k]
+        car = v[k]["career"]
+        for r, t in zip(car["cal"]["rows"], car["table"]):
+            assert r["s"] == t["s"] and r["t"] is t and r["fppg"] == t["fppg"]
+            if t["s"] != "2026-27":                           # this season's GP is the Players row's own (a made-up one here)
+                assert str(sum(1 for x in r["v"].split(",") if x)) == t["gp"]
+            assert len(r["v"].split(",")) == len(r["d"].split(",")) == len(r["o"])
+
+
+def test_the_career_calendars_stretches():
+    """CC1: the shortcuts, the long absences, the owners by day, and the career's tiles."""
+    own = G.owner_days([{"date": "2025-11-01", "manager": "Ana"}, {"date": "2025-11-02", "manager": ""}],
+                       [{"date": "2026-11-01T00:00", "manager": "Ben"}])
+    assert own == {"2025-11-01": "Ana", "2026-11-01": "Ben"}
+    days = [f"2025-11-{d:02d}" for d in range(1, 31)]
+    g = [[d, "@ BOS", None if 5 <= i < 15 else 30.0 + i, ""] for i, d in enumerate(days)]
+    c = G.calendar_view([{"s": "2025-26", "g": g, "future": []}], {d: "Ana" for d in days[:20]})
+    assert [q[1:] for q in c["quick"]] == [(0, 29), (15, 29)]          # never "last 82" of 30 games
+    assert [x[1:] for x in c["outs"]] == [(5, 14)] and c["outs"][0][0].endswith("10 games")
+    t = {k: v for k, v, _ in c["sum"]["tiles"]}
+    fps = [x[2] for x in g if x[2] is not None]
+    assert t["FPPG"] == f"{sum(fps) / 20:.1f}" and t["Played"] == "20" and t["Missed"] == "33.3%"
+    assert t["Longest out"] == "10" and t["Best game"] == "59.0"
+    assert c["sum"]["owners"][0][0] == "Ana" and c["sum"]["owners"][0][1].startswith("10 games")
+    g[5][2] = 30.0                                                    # nine in a row is no shortcut
+    assert G.calendar_view([{"s": "2025-26", "g": g, "future": []}])["outs"] == []
+
+
 def test_the_table_phrases_are_computed_never_guessed():
     card = {"ownership_timeline": [
         {"season": "2023-24", "events": [{"manager": "Nick", "acquired_via": "draft"}]},
@@ -741,7 +773,7 @@ def test_the_new_parts_obey_the_page_rules(syn):
         assert not re.search(rf"\b{banned}\(", src), banned
     for k, h in _html(syn).items():
         assert not H.tap_violations(f"<body>{h}</body>"), k
-    for k in ("card_log", "card_pts", "card_cal", "card_seasons", "card_sched"):
+    for k in ("card_log", "card_pts", "card_cal", "card_sched"):
         assert infotips.tip(k)[1]
     assert "earlier games (lighter) against that week's projection" in infotips.tip("card_log")[1]
     assert "today's league scoring" in infotips.tip("card_pts")[1]

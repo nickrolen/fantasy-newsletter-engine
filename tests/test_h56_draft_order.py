@@ -301,12 +301,14 @@ def test_rank_unknown_and_undrafted_come_from_who_drafted_whom():
 
 def test_the_shipped_parameters_are_r0_chosen_after_the_preregistered_check():
     p = json.loads((ROOT / "config" / "keepability_v3_params.json").read_text(encoding="utf-8"))
-    # Nick, 11-21: R0 (no draft rank), chosen over R1 after the pre-registered check
-    assert p["features"] == ["kept", "undrafted", "level", "availability", "age"]
-    assert p["specification"] == "age linear, no draft rank (H56)" and "chose this (R0)" in p["why"]
+    # Nick, 11-21: R0 (no draft rank), chosen over R1 after the pre-registered check; KC1 (12-22) keeps R0
+    # and changes only what the level is: OVR's own estimate
+    assert p["features"] == ["kept", "undrafted", "skill", "availability", "age"]
+    assert p["specification"] == "age linear, OVR's scoring level (KC1)" and "chose this (R0)" in p["why"]
     sys.path.insert(0, str(ROOT / "scripts"))
     import fit_keepability_v3 as F
-    assert F.SPECS["age linear, no draft rank (H56)"] == p["features"]
+    assert F.SPECS["age linear, no draft rank (H56)"] == ["kept", "undrafted", "level", "availability", "age"]
+    assert F.SPECS["age linear, OVR's scoring level (KC1)"] == p["features"]
     assert F.SPECS["age linear, rank unknown (H56)"][3] == "rank_unknown"          # R1 kept, not shipped
 
 
@@ -385,14 +387,17 @@ def test_the_refit_reproduces_from_its_inputs(monkeypatch, tmp_path):
     from modules import keeper_history as KH
     p = json.loads((ROOT / "config" / "keepability_v3_params.json").read_text(encoding="utf-8"))
     feats = p["features"] + [p["level_prior"]["spec"]]
-    got = {"this Python's sum()": F.dataset_hash(F.dataset(ROOT, use_cache=False), feats)}
+    if not (ROOT / "data" / ".cache").is_dir():
+        pytest.skip("data/.cache (basketball-reference's pages) is not here: KC1's levels need its ages")
+    build = lambda: F.attach_skill(F.dataset(ROOT, use_cache=False), ROOT)          # KC1
+    got = {"this Python's sum()": F.dataset_hash(build(), feats)}
     if got["this Python's sum()"] == p["dataset_sha256"]:
         return
     assert "sum" not in vars(KH), "keeper_history defines its own sum: this test's swap would hide it"
     monkeypatch.setattr(F, "CACHE", tmp_path / "dataset.pkl")       # never the real cache: not this Python's values
     for name, fn in (("3.11-and-earlier's sum()", _sum_left_to_right), ("3.12-and-later's sum()", _sum_compensated)):
         monkeypatch.setattr(KH, "sum", fn, raising=False)
-        got[name] = F.dataset_hash(F.dataset(ROOT, use_cache=False), feats)
+        got[name] = F.dataset_hash(build(), feats)
         if got[name] == p["dataset_sha256"]:
             return
     raise AssertionError(f"the dataset no longer hashes to the stored fit's {p['dataset_sha256'][:16]} under any "

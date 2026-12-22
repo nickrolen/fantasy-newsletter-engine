@@ -262,6 +262,55 @@ def _own(m: str) -> str:
     return f"{m}'" if m.endswith("s") else f"{m}'s"
 
 
+HOW = {"kept": ("Kept this season", "Players kept before tend to be kept again."),
+       "drafted": ("Drafted this season", "The usual case, so it doesn't move him."),
+       "added": ("Added during the season", "Neither kept nor drafted: those are kept less often.")}
+
+
+def why_view(ki: dict, keep: str, rc: Optional[dict], key: str, name: str, m: str) -> Optional[dict]:
+    """KC1: what goes into his keep chance, in words (keepability_v3.why_table's effects). None for a
+    payload from before KC1."""
+    from .text import num1, share1, signed1
+    from .players import ordinal
+    why, sk = ki.get("why"), ki.get("skill")
+    if not why or not sk:
+        return None
+    rows = []
+    for w in why:
+        k, v, t = w["key"], w["value"], w["typical"]
+        if k == "skill":
+            lab, sub = "Scoring level", f"{num1(v)} FPPG. Typical rostered player: {num1(t)}."
+        elif k == "age":
+            lab, sub = "Age", f"{v}. Typical: {t:g}. Managers here keep youth."
+        elif k == "status":
+            lab, sub = HOW[v]
+        else:
+            lab, sub = "Games played", f"{share1(100 * v)} of his team's games while rostered. Typical: {share1(100 * t)}."
+        e = signed1(100 * w["effect"])
+        rows.append({"label": lab, "sub": sub, "effect": e, "dir": "up" if e[0] == "+" else "down" if e != "0.0" else "flat"})
+    now = f"{num1(sk['fppg'])} in {sk['games']} game{'' if sk['games'] == 1 else 's'} this season" if sk["games"] else ""
+    if sk["seasons"]:
+        past = ", ".join(f"{num1(f)} FPPG in {g} games ({s})" for s, g, f in sk["seasons"])
+        lev = f"Every NBA game counts: {past}" + (f", then {now}." if now else ". No games yet this season.")
+    else:
+        a = (f"what a No. {sk['pick']} pick usually gives" if sk["pick"] else "what an undrafted rookie usually gives")
+        lev = (f"A rookie starts from {a} ({num1(sk['before'])})" if sk["rookie"] else
+               f"No NBA season in the last three, so he starts from a typical player of his experience ({num1(sk['before'])})")
+        lev += f", then {now}." if now else ". No games yet this season."
+    if now:
+        lev += f" This season carries {share1(100 * sk['share'])} of it."
+    race = ""
+    if rc:
+        line, order = int(rc["line"]), rc["order"]
+        me = next((r for r in order if r["card"] == key or r["name"] == name), None)
+        i = None if me is None else line - 1 if me["rank"] > line else line
+        if i is not None and i < len(order):
+            o = order[i]
+            race = (f"{_own(m)} {ordinal(line)} and last spot is {o['name']}'s now, at {o['keep']}." if me["rank"] > line
+                    else f"The first player outside {_own(m)} {line} is {o['name']}, at {o['keep']}.")
+    return {"title": f"Why {keep}", "rows": rows, "level": lev, "race": race}
+
+
 def race_view(rc: dict, key: str, name: str, m: str) -> dict:
     """The team's keeper race (pcard.race): the first RACE_SHOW rows, his own
     row added after them when he is further down, the dashed line after the
@@ -404,11 +453,17 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     elif not seasons:
         career = {"cal": None, "table": [], "note": "No NBA seasons on file for him yet."}
     else:
-        career = {"cal": G.calendar_view(seasons),
+        career = {"cal": G.calendar_view(seasons, cl.get("owners"),
+                                         {ctx["season"]: row["fppg"]} if cs is not None else None),
                   "table": G.table_view(cl, card, ctx["season"], row["gp"] if cs is not None else None,
                                         row["fppg"] if cs is not None else None,
                                         row["min"] if row["min"] != DASH else None),
                   "note": ""}
+        by = {t["s"]: t for t in career["table"]}
+        for r in career["cal"]["rows"]:                   # CC1: the By season table's facts ride on the season's row
+            r["t"] = by[r["s"]]
+            tm = r["t"]["team"]                           # "TOT (MIN, PHX)": the row says the teams
+            r["tm"] = tm[5:-1] if tm.startswith("TOT (") else tm
 
     # ---------------------------------------------------------------- keeper
     from .pcard import likes as _likes
@@ -420,6 +475,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
                   "pot": row["pot"], "pot_d": hero["pot_d"], "pot_dir": hero["pot_dir"]}
         rc = (ctx.get("race") or {}).get(row["m"])
         keeper["race"] = race_view(rc, row["key"], name, row["m"]) if rc else None
+        keeper["why"] = why_view(card.get("keep_inputs") or {}, kp, rc, row["key"], name, row["m"])
     else:
         keeper = {"keep": DASH, "keep_ctx": "Free agents have no keep chance.", "rank": DASH,
                   "pot": DASH, "pot_d": "", "pot_dir": "", "race": None}

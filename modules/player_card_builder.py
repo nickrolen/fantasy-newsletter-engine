@@ -465,6 +465,7 @@ def _keep_fields(kw: dict) -> dict:
         "keep_k5_pct": pct(kw["keep_k5"]), "keep_k6_pct": pct(kw.get("keep_k6")),
         "keep_rank": rank, "keep_text": text,
         "keep_inputs": {
+            "skill": kw.get("skill"), "why": kw.get("why"),
             "level": kw.get("level"), "level_prior": kw.get("level_prior"),
             "level_prior_kind": kw.get("level_prior_kind"),
             "prior_seasons": kw.get("prior_seasons") or [],

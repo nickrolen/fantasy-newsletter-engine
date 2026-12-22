@@ -1,21 +1,21 @@
 {
   "age_center": 27.0,
-  "dataset_sha256": "fd34badd1a1c07c1d649ce176c9c6ee6c9db58a1812dae7fa8e06734d8d371f3",
+  "dataset_sha256": "bfaa3e4d63b62f69f1849f12ba332421ad8702831d7772fe6ae43d4ef89f2f06",
   "feature_text": {
     "age": "age that season - 27",
     "availability": "games / his team's games while rostered so far; missing -> that snapshot's mean",
     "kept": "kept this season (carried on a trade); 0 for everyone in 2021-22",
-    "level": "FPPG so far shrunk toward the prior, w = k/(k+k0); k0 13 (last season) or 4.7 (league mean)",
+    "skill": "his scoring level: OVR's own estimate, FPPG (modules/keeper_skill.py; KC1)",
     "undrafted": "neither kept nor drafted this season"
   },
   "features": [
     "kept",
     "undrafted",
-    "level",
+    "skill",
     "availability",
     "age"
   ],
-  "fit_date": "2026-11-21",
+  "fit_date": "2026-12-22",
   "fitted_on": [
     "2021-22",
     "2022-23",
@@ -28,22 +28,22 @@
     "k0_league_mean": 4.7,
     "k0_league_mean_source": "measured 10-23 against the league mean (variance components, 589 player-seasons)",
     "k0_prior": 10.0,
-    "k0_prior_source": "measured 2026-10-29 on this run's playerlog, the method of REVIEW_PROJECTION_VS_ACTUALS_RESULT_2026-10-23 s4: 485 player-seasons at k=10, 3845 (k, player-season) pairs",
+    "k0_prior_source": "measured 2026-12-22 on this run's playerlog, the method of REVIEW_PROJECTION_VS_ACTUALS_RESULT_2026-10-23 s4: 485 player-seasons at k=10, 3845 (k, player-season) pairs",
     "spec": "P3",
     "text": "the last three seasons, games-weighted"
   },
   "points": {
     "end": {
       "coef": {
-        "age": -0.441915,
-        "availability": -0.135454,
-        "kept": 1.105082,
-        "level": 0.511106,
-        "undrafted": -1.37188
+        "age": -0.389121,
+        "availability": -0.911135,
+        "kept": 0.806717,
+        "skill": 0.556131,
+        "undrafted": -0.113937
       },
       "loglik_per_roster": {
-        "held_out": -3.1817,
-        "in_sample": -2.9621,
+        "held_out": -2.948,
+        "in_sample": -2.7697,
         "uniform": -8.9252
       },
       "missing_keepers": {
@@ -52,24 +52,24 @@
       "n_players": 382,
       "n_rosters": 24,
       "se": {
-        "age": 0.062756,
-        "availability": 0.938572,
-        "kept": 0.418401,
-        "level": 0.066105,
-        "undrafted": 0.493445
+        "age": 0.058035,
+        "availability": 0.963043,
+        "kept": 0.425564,
+        "skill": 0.070992,
+        "undrafted": 0.519542
       }
     },
     "mid": {
       "coef": {
-        "age": -0.412833,
-        "availability": 1.336904,
-        "kept": 0.853026,
-        "level": 0.455743,
-        "undrafted": -1.102382
+        "age": -0.294756,
+        "availability": 1.169905,
+        "kept": 0.644486,
+        "skill": 0.452641,
+        "undrafted": -0.488298
       },
       "loglik_per_roster": {
-        "held_out": -3.4357,
-        "in_sample": -3.1747,
+        "held_out": -3.5403,
+        "in_sample": -3.2997,
         "uniform": -8.4175
       },
       "missing_keepers": {
@@ -80,24 +80,24 @@
       "n_players": 370,
       "n_rosters": 24,
       "se": {
-        "age": 0.060164,
-        "availability": 0.891176,
-        "kept": 0.407162,
-        "level": 0.059521,
-        "undrafted": 0.53152
+        "age": 0.052792,
+        "availability": 0.866687,
+        "kept": 0.409403,
+        "skill": 0.059365,
+        "undrafted": 0.526969
       }
     },
     "week2": {
       "coef": {
-        "age": -0.363985,
-        "availability": 1.708853,
-        "kept": 1.018266,
-        "level": 0.327008,
-        "undrafted": -1.74641
+        "age": -0.14633,
+        "availability": 1.741745,
+        "kept": 0.665982,
+        "skill": 0.34057,
+        "undrafted": -1.324381
       },
       "loglik_per_roster": {
-        "held_out": -3.945,
-        "in_sample": -3.6438,
+        "held_out": -3.9473,
+        "in_sample": -3.6433,
         "uniform": -7.8416
       },
       "missing_keepers": {
@@ -109,11 +109,11 @@
       "n_players": 367,
       "n_rosters": 24,
       "se": {
-        "age": 0.055951,
-        "availability": 0.691358,
-        "kept": 0.376772,
-        "level": 0.047524,
-        "undrafted": 0.75794
+        "age": 0.043373,
+        "availability": 0.732579,
+        "kept": 0.396477,
+        "skill": 0.051998,
+        "undrafted": 0.734703
       }
     }
   },
@@ -122,8 +122,8 @@
     "sd": 2.5
   },
   "rank_center": 36.0,
-  "specification": "age linear, no draft rank (H56)",
+  "specification": "age linear, OVR's scoring level (KC1)",
   "version": 3,
-  "why": "features: step B's comparison (age linear); H56: no draft rank (the pick order before 2024-25 is punted). Nick chose this (R0) over R1, rank where trusted plus a rank-unknown indicator, after the pre-registered check (_to_delete/56/PREREG.md): R1 +2.8 [-6.0, +12.5], R0 +1.1 [-5.2, +8.0] held-out log-likelihood against the old model; R1's rank effect came from two drafts (11-21). Level prior: highest summed held-out log-likelihood among P1, P2, P3, P3r without losing hits to P1 (step B2)",
+  "why": "features: step B's comparison (age linear); H56: no draft rank (the pick order before 2024-25 is punted). Nick chose this (R0) over R1, rank where trusted plus a rank-unknown indicator, after the pre-registered check (_to_delete/56/PREREG.md): R1 +2.8 [-6.0, +12.5], R0 +1.1 [-5.2, +8.0] held-out log-likelihood against the old model; R1's rank effect came from two drafts (11-21); KC1 (Nick, 12-22): the level is OVR's own estimate, every NBA game counted, in place of games on this league's rosters shrunk toward the rostered average (claude/KEEP_CHANCE_LEVEL_2026-12-22.md). Level prior: highest summed held-out log-likelihood among P1, P2, P3, P3r without losing hits to P1 (step B2)",
   "young_age": 23
 }

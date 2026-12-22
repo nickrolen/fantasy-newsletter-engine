@@ -359,6 +359,8 @@ class Candidate:
                                                     # seasons before this one, newest first; only
                                                     # seasons with appearances (rostered in this league)
     league_mean: Optional[float] = None             # rostered players' FPPG this season, so far
+    skill_level: Optional[float] = None             # KC1: keeper_skill.attach -- his OVR's estimate (FPPG)
+    skill: Optional[dict] = None                    # ... and what it is made of
     team_flips: int = 0              # times his rows' nba_team changes; > 2 means the log
                                      # alternates teams after an NBA trade, and had_game /
                                      # is_injured (so team_games, availability) are unreliable

@@ -136,7 +136,8 @@ def test_the_shrinkage_uses_the_measured_constants_and_returns_the_prior_at_zero
 def test_refitting_gives_the_same_parameters_file(tmp_path):
     a, b = tmp_path / "a.json", tmp_path / "b.json"
     for out in (a, b):
-        F.main(["--priors", "P1", "P3", "--no-live", "--params", str(out), "--fit-date", "2026-10-29",
+        F.main(["--features", "age linear, no draft rank (H56)", "--priors", "P1", "P3", "--no-live", "--params",
+                str(out), "--fit-date", "2026-10-29",
                 "--baseline", str(tmp_path / "none.json")])
     assert a.read_bytes() == b.read_bytes()
     params = M.load_params(a)
@@ -150,8 +151,10 @@ def test_refitting_gives_the_same_parameters_file(tmp_path):
 @pytest.mark.slow
 def test_the_committed_parameters_file_loads_and_predicts():
     params = M.load_params()
-    assert params["specification"] == "age linear, no draft rank (H56)" and params["level_prior"]["spec"] == "P3"
-    snaps = F.dataset()
+    assert params["specification"] == "age linear, OVR's scoring level (KC1)" and params["level_prior"]["spec"] == "P3"
+    if not (ROOT / "data" / ".cache").is_dir():
+        pytest.skip("data/.cache (basketball-reference's pages) is not here: KC1's levels need its ages")
+    snaps = F.attach_skill(F.dataset())
     by = snaps[("2026-27", "end")].by_manager()
     out = M.predict(by, "end", 6, params)
     for m, ps in out.items():

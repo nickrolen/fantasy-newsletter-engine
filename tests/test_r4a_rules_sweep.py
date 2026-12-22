@@ -206,7 +206,7 @@ def test_why_a_cell_is_a_dash_is_in_its_columns_popover():
 def test_the_captions_that_moved_are_still_on_their_screen():
     h = A.synth()["html"]
     for s in ("Best available by projected points, weeks 9, 10 and 11.", "Long absences only.",
-              "Ranked on this week and next, and League Championship odds.", "Tap a game for its points.",
+              "Ranked on this week and next, and League Championship odds.", "Slide across the games for any stretch, or tap one for its points.",
               "Bold: the better value in each row."):
         assert s in h or any(s in c for c in A.synth()["cards"].values()), s
     for k, c in A.synth()["cards"].items():

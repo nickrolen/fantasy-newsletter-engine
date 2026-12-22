@@ -151,9 +151,132 @@ document.addEventListener('click',function(e){if(!e.target.closest){return;}var 
   if(w){var on=w.getAttribute('aria-expanded')!=='true',bs=w.closest('.pc-wks').querySelectorAll('[data-wkg]');
     for(var i=0;i<bs.length;i++){var me=bs[i]===w&&on;bs[i].setAttribute('aria-expanded',String(me));
       document.getElementById(bs[i].getAttribute('data-wkg')).hidden=!me;}return;}
-  var c=e.target.closest('.pc-cal i[data-l]');
-  if(c){var a=c.closest('.pc-cal'),o=a.querySelector('.pc-on');if(o){o.classList.remove('pc-on');}c.classList.add('pc-on');
-    document.querySelector('[data-readout="'+a.getAttribute('data-cal')+'"]').textContent=c.getAttribute('data-l');}});
+  var c=e.target.closest('[data-cq],[data-co],[data-cpin],.pc-cs');if(!c){return;}
+  var a=c.classList.contains('pc-cs')?c.closest('.pc-cal'):document.querySelector('[data-cal="'+c.getAttribute('data-cid')+'"]');
+  if(!a){return;}var C=calOf(a),r;
+  if(c.hasAttribute('data-cpin')){C.pin=C.pin?null:C.sel;C.n=null;calDraw(a);return;}
+  if(c.hasAttribute('data-cq')){r=c.getAttribute('data-cq').split('-');C.on=c;calPick(a,+r[0],+r[1]);return;}
+  if(c.hasAttribute('data-co')){r=c.getAttribute('data-co').split('-');calOut(a,c,+r[0],+r[1]);return;}
+  r=[].indexOf.call(a.querySelectorAll('.pc-cs'),c);if(C.rows[r].n){C.on=null;calPick(a,C.rows[r].a,C.rows[r].a+C.rows[r].n-1);}});
+// CC1: the career calendar. Every number is the row's own (data-v); glog.cal_summary makes the career's the same way
+function calOf(a){
+  if(a._c){return a._c;}
+  var C=a._c={g:[],rows:[],sel:null,pin:null,on:null,n:null,hi:a.getAttribute('data-hi')},rs=a.querySelectorAll('.pc-cr');
+  for(var i=0;i<rs.length;i++){
+    var r=rs[i],v=r.getAttribute('data-v'),n=r.getAttribute('data-d')?r.getAttribute('data-d').split(','):[],m=r.getAttribute('data-m').split(','),
+      o=r.getAttribute('data-o'),z=Date.parse(r.getAttribute('data-d0')+'T12:00:00Z'),cs=r.querySelectorAll('.pc-cc>i');
+    v=v.split(',');
+    C.rows.push({row:r,a:C.g.length,n:n.length,all:cs.length,el:r.querySelector('.pc-cc'),cells:cs,s:r.getAttribute('data-s'),f:r.getAttribute('data-f')});
+    for(var j=0;j<n.length;j++){C.g.push({f:v[j]===''?null:+v[j],t:z+n[j]*86400000,o:o.charAt(j)==='-'?null:m[+o.charAt(j)],r:i,el:cs[j]});}
+  }
+  C.sel=[0,C.g.length-1];C.avg=calSum(C,0,C.g.length-1).avg;return C;
+}
+function calDay(t,y){return new Date(t).toLocaleDateString('en-US',y===0?{month:'short',day:'numeric',timeZone:'UTC'}:
+  {month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});}
+function calRow(C,a,b){for(var i=0;i<C.rows.length;i++){if(C.rows[i].n&&C.rows[i].a===a&&C.rows[i].a+C.rows[i].n-1===b){return C.rows[i];}}return null;}
+function calSum(C,a,b){
+  var s={n:b-a+1,p:0,sum:0,hi:0,best:null,out:0,own:{},avg:null},run=0;
+  for(var i=a;i<=b;i++){var g=C.g[i];if(g.f===null){run++;s.out=Math.max(s.out,run);continue;}
+    run=0;s.p++;s.sum+=g.f;if(+calF(g.f)>=+C.hi){s.hi++;}if(!s.best||g.f>s.best.f){s.best=g;}
+    if(g.o){var w=s.own[g.o]=s.own[g.o]||[0,0];w[0]++;w[1]+=g.f;}}
+  if(s.p){s.avg=s.sum/s.p;}
+  var y=calRow(C,a,b);s.at=y&&y.f!=='\u2014'?y.f:s.avg===null?'\u2014':calF(s.avg);return s;
+}
+function calName(C,a,b){
+  var p=C.g[a],q=C.g[b],x=C.rows[p.r],y=C.rows[q.r];
+  if(a===0&&b===C.g.length-1){return 'Career';}
+  if(a===x.a&&b===y.a+y.n-1){return x===y?x.s:x.s+' to '+y.s;}
+  return calDay(p.t,new Date(p.t).getUTCFullYear()===new Date(q.t).getUTCFullYear()?0:1)+' to '+calDay(q.t);
+}
+function calEl(t,c,x){var e=document.createElement(t);if(c){e.className=c;}if(x!==undefined){e.textContent=x;}return e;}
+// one decimal as the engine prints it (Python's): an exact half (43.25) goes to the even digit
+function calF(x){return (x*4%2===1?2*Math.round(x*5)/10:x).toFixed(1);}
+function calRows(C,s,whole){
+  var d=s.avg===null?0:s.avg-C.avg;
+  return [['FPPG',s.at,whole||s.avg===null?'':(d>=0?'+':'\u2212')+calF(Math.abs(d))+' vs career'],
+    ['Played',String(s.p),'of '+s.n+' games'],['Missed',calF(100*(s.n-s.p)/s.n)+'%','of games'],
+    ['Best game',s.best?calF(s.best.f):'\u2014',s.best?calDay(s.best.t):''],
+    [C.hi+'+ games',s.p?calF(100*s.hi/s.p)+'%':'\u2014','of games played'],
+    ['Longest out',String(s.out),s.out===1?'game in a row':'games in a row']];
+}
+function calOwn(s){
+  var k=Object.keys(s.own);if(!k.length){return null;}
+  k.sort(function(x,y){return s.own[y][0]-s.own[x][0]||(x<y?-1:1);});
+  var w=calEl('div','pc-cow');w.appendChild(calEl('span','lh-label','While on a roster here'));
+  k.forEach(function(m){var v=s.own[m],r=calEl('div');r.appendChild(calEl('b','',m));
+    r.appendChild(calEl('span','',v[0]+(v[0]===1?' game':' games')+' \u00b7 '+calF(v[1]/v[0])+' FPPG'));w.appendChild(r);});
+  return w;
+}
+function calDraw(a){
+  var C=calOf(a),id=a.getAttribute('data-cal'),p=document.querySelector('[data-calp="'+id+'"]'),b=p.querySelector('[data-cb]'),
+    A=C.sel[0],B=C.sel[1],whole=A===0&&B===C.g.length-1,P=C.pin,i,g;
+  for(i=0;i<C.g.length;i++){g=C.g[i].el;g.classList.toggle('pc-in',i>=A&&i<=B);g.classList.toggle('pc-pn',!!P&&i>=P[0]&&i<=P[1]);}
+  a.classList.toggle('pc-rng',!whole);
+  var on=a.querySelector('.pc-on');if(on){on.classList.remove('pc-on');}
+  var qs=document.querySelectorAll('[data-cid="'+id+'"]:not([data-cpin])');
+  for(i=0;i<qs.length;i++){qs[i].setAttribute('aria-pressed',String(qs[i]===C.on));}
+  b.textContent='';var pin=p.querySelector('[data-cpin]'),t=p.querySelector('.pc-ct');
+  pin.hidden=A===B&&!P;pin.textContent=P?'Clear the comparison':'Pin to compare';pin.setAttribute('aria-pressed',String(!!P));
+  var s=calSum(C,A,B);
+  if(P){
+    var q=calSum(C,P[0],P[1]),x=calRows(C,q,true),y=calRows(C,s,true),T=calEl('table','lh-table pc-cc2'),h=calEl('tr');
+    t.textContent=C.n?C.n[2]:'Two stretches';
+    [' ',C.n?C.n[0]:calName(C,P[0],P[1]),C.n?C.n[1]:A===B?C.g[A].el.getAttribute('data-l'):calName(C,A,B)].forEach(function(v){h.appendChild(calEl('th','',v));});
+    T.appendChild(calEl('thead')).appendChild(h);var tb=T.appendChild(calEl('tbody'));
+    x.forEach(function(v,k){var r=tb.appendChild(calEl('tr'));r.appendChild(calEl('td','',v[0]));
+      r.appendChild(calEl('td','',k===1?v[1]+' '+v[2].replace(' games',''):v[1]));r.appendChild(calEl('td','',k===1?y[k][1]+' '+y[k][2].replace(' games',''):y[k][1]));});
+    b.appendChild(T);return;
+  }
+  if(A===B){
+    g=C.g[A];t.textContent=g.el.getAttribute('data-l');g.el.classList.add('pc-on');
+    b.appendChild(calEl('span','lh-sub',C.rows[g.r].s+(g.o?' \u00b7 on '+g.o+'\u2019s roster':'')));return;
+  }
+  t.textContent=calName(C,A,B);var w=b.appendChild(calEl('div','pc-cts'));
+  calRows(C,s,whole).forEach(function(v){var k=w.appendChild(calEl('div','lh-kpi lh-kpi--nested'));
+    k.appendChild(calEl('span','lh-label',v[0]));k.appendChild(calEl('span','lh-kpi__value',v[1]));k.appendChild(calEl('span','lh-sub',v[2]));});
+  var o=calOwn(s),z=calRow(C,A,B);
+  if(z){                                   // one whole season: the old By season table's other facts
+    var u=b.appendChild(calEl('div','pc-cow'));
+    [['Minutes a game','data-mn'],['NBA rank by FPPG','data-rk'],['In this league','data-lg']].forEach(function(v){
+      var x=z.row.getAttribute(v[1]);if(x==='\u2014'){return;}
+      var r=u.appendChild(calEl('div'));r.appendChild(calEl('span','',v[0]));r.appendChild(calEl('b','',x));});
+  }
+  if(o){b.appendChild(o);}
+}
+function calPick(a,x,y){var C=calOf(a);if(C.n){C.pin=null;C.n=null;}C.sel=[Math.min(x,y),Math.max(x,y)];calDraw(a);}
+// the games he played either side of a long absence: the last 15 before it, pinned, and the first 15 after
+function calOut(a,b,x,y){
+  var C=calOf(a),k=+a.getAttribute('data-side'),i,n=0,m=0,p=x,q=y;
+  for(i=x-1;i>=0&&n<k;i--){if(C.g[i].f!==null){n++;p=i;}}
+  for(i=y+1;i<C.g.length&&m<k;i++){if(C.g[i].f!==null){m++;q=i;}}
+  C.on=b;C.n=null;C.pin=null;
+  if(n&&m){C.pin=[p,x-1];C.sel=[y+1,q];
+    C.n=[n+(n===1?' game':' games')+' before',m+(m===1?' game':' games')+' after',b.textContent+' missed'];}
+  else{C.sel=n?[p,x-1]:m?[y+1,q]:[x,y];}
+  calDraw(a);
+}
+// where a finger is: the nearest season's row, then the square across it
+function calAt(C,x,y){
+  var best=null,bd=1/0;C.rows.forEach(function(r){var z=r.el.getBoundingClientRect(),d=Math.abs(y-(z.top+z.bottom)/2);if(d<bd){bd=d;best=[r,z];}});
+  var r=best[0],k=Math.max(0,Math.min(r.all-1,Math.floor((x-best[1].left)/best[1].width*r.all)));
+  return {i:r.a+Math.max(0,Math.min(r.n-1,k)),cell:r.cells[k],to:k>=r.n};
+}
+var calD=null;
+document.addEventListener('pointerdown',function(e){var c=e.target.closest&&e.target.closest('.pc-cc');
+  if(!c||e.button){return;}var a=c.closest('.pc-cal'),C=calOf(a);if(!C.g.length){return;}
+  calD={a:a,h:calAt(C,e.clientX,e.clientY),x:e.clientX,m:false};});
+document.addEventListener('pointermove',function(e){
+  if(!calD||!calD.m&&Math.abs(e.clientX-calD.x)<4){return;}
+  calD.m=true;var C=calOf(calD.a);C.on=null;calPick(calD.a,calD.h.i,calAt(C,e.clientX,e.clientY).i);});
+document.addEventListener('pointerup',function(){
+  if(!calD){return;}var d=calD,C=calOf(d.a);calD=null;if(d.m){return;}
+  C.on=null;if(C.n){C.pin=null;C.n=null;}
+  calPick(d.a,d.h.i,d.h.i);
+  if(d.h.to){d.a.querySelector('.pc-on').classList.remove('pc-on');d.h.cell.classList.add('pc-on');        // a game to come
+    document.querySelector('[data-readout="'+d.a.getAttribute('data-cal')+'"]').textContent=d.h.cell.getAttribute('data-l');
+    document.querySelector('[data-calp="'+d.a.getAttribute('data-cal')+'"] [data-cb]').textContent='';}
+});
+document.addEventListener('pointercancel',function(){calD=null;});
 document.addEventListener('click',function(e){
   var t=e.target.closest?e.target.closest('[data-pgrp]'):null;
   if(t){plGroup(t.getAttribute('data-pgrp'));return;}
@@ -756,6 +879,18 @@ def _sched_html(sc: dict, ids) -> str:
     return "".join(o)
 
 
+def _cal_tiles(s: dict) -> str:
+    """CC1: a stretch's six tiles and whose roster he was on (page_players.JS, calTiles, draws the same)."""
+    o = ['<div class="pc-cts">' + "".join(
+        f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">{clean(k)}</span>'
+        f'<span class="lh-kpi__value">{clean(v)}</span><span class="lh-sub">{clean(t)}</span></div>'
+        for k, v, t in s["tiles"]) + "</div>"]
+    if s["owners"]:
+        o.append('<div class="pc-cow"><span class="lh-label">While on a roster here</span>'
+                 + "".join(f"<div><b>{clean(m)}</b><span>{clean(t)}</span></div>" for m, t in s["owners"]) + "</div>")
+    return "".join(o)
+
+
 def _career_html(c: dict, ids) -> str:
     """PC2 s.5: the career calendar (one row a season, one cell a team game:
     its fantasy points' band, missed in red, this season's games to come in
@@ -766,24 +901,36 @@ def _career_html(c: dict, ids) -> str:
         o.append(f'<p class="v2-p">{clean(c["note"])}</p></section></div>')
         return "".join(o)
     cid = ids.next("cal")
-    o.append(f'<div class="pc-cal" data-cal="{cid}">')
-    for r in c["cal"]["rows"]:
-        o.append(f'<div class="pc-cr"><span class="pc-cs">{clean(r["s"])}</span><span class="pc-cc" role="img" '
+    cal = c["cal"]
+    o.append(f'<div class="pc-cal" data-cal="{cid}" data-side="{clean(cal["side"])}" data-hi="{clean(cal["hi"])}">'
+             )
+    for r in cal["rows"]:
+        o.append(f'<div class="pc-cr" data-s="{clean(r["s"])}" data-f="{clean(r["fppg"])}" data-d0="{clean(r["d0"])}" '
+                 f'data-d="{clean(r["d"])}" data-v="{clean(r["v"])}" data-m="{clean(r["m"])}" data-o="{clean(r["o"])}" '
+                 f'data-mn="{clean(r["t"]["min"])}" data-rk="{clean(r["t"]["rank"])}" data-lg="{clean(r["t"]["league"])}">'
+                 f'<span class="pc-cs"><b>{clean(r["s"])}</b> {clean(r["tm"])}</span>'
+                 f'<span class="pc-cn"><b>{clean(r["fppg"])}</b> FPPG &middot; {clean(r["t"]["gp"])} GP &middot; {clean(r["miss"])} missed'
+                 + (f' &middot; {clean(r["t"]["rank"])}' if r["t"]["rank"] != "\u2014" else "")
+                 + f'</span><span class="pc-cc" role="img" '
                  f'aria-label="{clean(r["aria"])}">'
                  + "".join(f'<i class="{x["c"]}" data-l="{clean(x["label"])}"></i>' for x in r["cells"])
                  + "</span></div>")
     o.append("</div>")
-    o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a game for its points.</div>'
-             "</section>")
-    o.append('<section class="lh-card lh-card--flush"><div class="lh-sechead v2-pad"><h2 class="lh-eyebrow">By season'
-             '</h2>' + _info(ids, "card_seasons") + '</div><div class="v2-scroll"><table class="lh-table pc-seas">'
-             "<thead><tr><th>Season</th><th>Team</th><th>GP</th><th>MIN</th><th>FPPG</th><th>NBA rank</th>"
-             "<th>In this league</th></tr></thead><tbody>")
-    for r in c["table"]:
-        o.append(f'<tr><td>{clean(r["s"])}</td><td>{clean(r["team"])}</td><td>{clean(r["gp"])}</td>'
-                 f'<td>{clean(r["min"])}</td><td>{clean(r["fppg"])}</td><td>{clean(r["rank"])}</td>'
-                 f'<td class="pc-lg">{clean(r["league"])}</td></tr>')
-    o.append("</tbody></table></div></section></div>")
+    o.append('<span class="lh-sub">Slide across the games for any stretch, or tap one for its points.</span>')
+    # CC1: the shortcuts, then the stretch he picked (the whole career until he does)
+    q = [f'<button type="button" class="v2-fchip" data-cq="{a}-{b}" data-cid="{cid}" '
+         f'aria-pressed="{"true" if i == 0 else "false"}">{clean(t)}</button>' for i, (t, a, b) in enumerate(cal["quick"])]
+    o.append('<div class="v2-fchips" role="group" aria-label="Stretch">' + "".join(q) + "</div>")
+    if cal["outs"]:
+        o.append('<span class="lh-label">Before and after a long absence</span>'
+                 '<div class="v2-fchips" role="group" aria-label="Before and after a long absence">'
+                 + "".join(f'<button type="button" class="v2-fchip" data-co="{a}-{b}" data-cid="{cid}" '
+                           f'aria-pressed="false">{clean(t)}</button>' for t, a, b in cal["outs"]) + "</div>")
+    o.append(f'<div class="pc-cp" data-calp="{cid}"><b class="pc-ct" aria-live="polite" data-readout="{cid}">Career</b>'
+             '<div data-cb>' + _cal_tiles(cal["sum"]) + "</div>"
+             f'<button type="button" class="v2-fchip" data-cpin data-cid="{cid}" aria-pressed="false">Pin to compare</button>'
+             "</div></section>")
+    o.append("</div>")
     return "".join(o)
 
 
@@ -801,6 +948,15 @@ def _keeper_html(k: dict, ids) -> str:
                  + (f' <span class="lh-delta lh-delta--{clean(k["pot_dir"])}">{clean(k["pot_d"])}</span>'
                     if k["pot_d"] else "") + "</span>")
     o.append("</div></div></section>")
+    y = k.get("why")
+    if y:
+        o.append('<section class="lh-card v2-gap8">' + head_html(y["title"], _info(ids, "keep_why"), "Points of chance")
+                 + '<div class="pc-why">')
+        for x in y["rows"]:
+            o.append(f'<div class="pc-wy"><span><b>{clean(x["label"])}</b><span class="lh-sub">{clean(x["sub"])}</span></span>'
+                     f'<span class="lh-delta lh-delta--{clean(x["dir"])}">{clean(x["effect"])}</span></div>')
+        o.append(f'</div><p class="v2-p">{clean(y["level"])}</p>'
+                 + (f'<p class="v2-p">{clean(y["race"])}</p>' if y["race"] else "") + "</section>")
     r = k.get("race")
     if r:
         o.append('<section class="lh-card v2-gap8">' + head_html(r["title"], _info(ids, "keep_race"), r["spots"])
@@ -977,9 +1133,27 @@ button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-o
 .pc-opps{overflow-wrap:anywhere;color:var(--ink-2)}
 .pc-wkg{padding:var(--space-6) 0 var(--space-10)}
 .pc-cal{display:flex;flex-direction:column;gap:var(--space-4);cursor:pointer}
-.pc-cr{display:grid;grid-template-columns:4.6em minmax(0,1fr);gap:var(--space-6);align-items:center}
-.pc-cs{font-size:var(--type-small-size);font-weight:800;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.pc-cc{display:flex;gap:var(--hairline);height:var(--space-14)}
+.pc-cal{gap:var(--space-8)}
+.pc-wy{display:flex;justify-content:space-between;align-items:center;gap:var(--space-12);padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
+.pc-wy>span:first-child{display:flex;flex-direction:column;min-width:0}
+.pc-wy>.lh-delta{flex:none;font-variant-numeric:tabular-nums}
+.pc-cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2) var(--space-8);align-items:baseline}
+.pc-cs,.pc-cn{font-size:var(--type-small-size);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pc-cs{overflow:hidden;text-overflow:ellipsis}
+.pc-cs>b,.pc-cn>b{font-weight:800;color:var(--ink)}
+.pc-cr>.pc-cc{grid-column:1/-1}
+.pc-cc{display:flex;gap:var(--hairline);height:var(--space-16);touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.pc-rng .pc-cc>i{opacity:.22}
+.pc-rng .pc-cc>i.pc-in,.pc-rng .pc-cc>i.pc-pn,.pc-rng .pc-cc>i.pc-on{opacity:1}
+.pc-cp{display:flex;flex-direction:column;gap:var(--space-8);align-items:flex-start;border-top:var(--hairline) solid var(--line);padding-top:var(--space-10)}
+.pc-cp>[data-cb]{width:100%;display:flex;flex-direction:column;gap:var(--space-10)}
+.pc-cts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6)}
+.pc-cow{display:flex;flex-direction:column;gap:var(--space-4)}
+.pc-cow>div{display:flex;justify-content:space-between;gap:var(--space-8);font-size:var(--type-small-size)}
+.pc-cow>div>b:last-child{text-align:right}
+.pc-cow>div>span{color:var(--ink-2);font-variant-numeric:tabular-nums}
+.lh-table.pc-cc2 td{height:auto;padding-top:var(--space-6);padding-bottom:var(--space-6)}
+.pc-cc2 th{white-space:normal;text-transform:none;letter-spacing:0}
 .pc-cc>i{flex:1 1 0;min-width:0;border-radius:var(--hairline);background:var(--line-soft)}
 .pc-cc>i.l{background:var(--seq-2)}
 .pc-cc>i.m{background:var(--seq-3)}
@@ -987,9 +1161,6 @@ button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-o
 .pc-cc>i.x{background:var(--status-out)}
 .pc-cc>i.f{background:var(--surface);box-shadow:inset 0 0 0 var(--hairline) var(--line)}
 .pc-cc>i.pc-on{outline:var(--space-2) solid var(--ink-strong)}
-.pc-seas th,.pc-seas td{white-space:nowrap}
-.pc-seas th:nth-child(-n+2),.pc-seas td:nth-child(-n+2),.pc-seas td.pc-lg,.pc-seas th:last-child{text-align:left}
-.pc-seas td.pc-lg{white-space:normal;min-width:12em}
 @media (min-width:{{bp-wide}}){
  .pc-tabs{top:calc(var(--tap-min) + var(--space-8) + var(--hairline))}
 }

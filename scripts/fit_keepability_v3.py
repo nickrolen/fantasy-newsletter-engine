@@ -51,7 +51,11 @@ BASE = ["kept", "log_draft_rank", "undrafted", "level", "availability", "age"]
 # learned from two drafts (Boozer 58% -> 30%). R0 is the shipped specification.
 H56 = ["kept", "log_draft_rank", "undrafted", "rank_unknown", "level", "availability", "age"]
 H56_R0 = ["kept", "undrafted", "level", "availability", "age"]
+# KC1 (Nick, 12-22): the level is his OVR's own estimate (modules/keeper_skill.py), every NBA game counted.
+KC1 = ["kept", "undrafted", "skill", "availability", "age"]
+KC1_NAME = "age linear, OVR's scoring level (KC1)"
 SPECS = {
+    KC1_NAME: KC1,
     "age linear, no draft rank (H56)": H56_R0,
     "age linear, rank unknown (H56)": H56,
     "age linear":               BASE,
@@ -69,6 +73,49 @@ INPUT_FILES = [kh.PLAYERLOG, kh.DRAFTS, kh.DRAFTS_CURRENT, kh.TRADES, kh.AGES_FI
 # ---------------------------------------------------------------------------
 # the dataset
 # ---------------------------------------------------------------------------
+
+def attach_skill(snaps, root=ROOT) -> dict:
+    """KC1: every past candidate's scoring level as of his own day: NBA seasons, drafts and the aging curve
+    from before that season only; this season from his NBA game log through the day (data/historical/
+    NBA_GAMELOGS.json), or his rostered games where that file has no log for him."""
+    import contextlib
+    import io
+    from modules import keeper_skill as KS, nba_gamelogs, nba_prior as NP, ratings, skill as SK
+    from modules.hub_v2 import glog as G
+    from scripts import backtest_pot as BP
+    with contextlib.redirect_stdout(io.StringIO()):
+        ctx = BP.load(Path(root))
+    logs = json.loads((Path(root) / nba_gamelogs.RELPATH).read_text(encoding="utf-8"))
+    cfg = ratings.config()
+    per: dict = {}
+    lines: dict = {}
+
+    def season_ctx(S):
+        if S not in per:
+            cut = BP.cut_blob(ctx.blob, BP.prev(S))
+            h = NP.History(cut, ctx.values, NP.ids_from_rows(ctx.inputs.log[S]))
+            h.drafts = BP.cut_drafts(ctx.drafts, S)
+            cv = BP.nba_curve(cut, ctx.values, ctx.age_of, BP.prev(S))
+            curve = {"center": cv["center"], "coef": cv["coef"]}
+            sc = dict(ratings.skill_config(cfg, "pot"), age_curve=curve)
+            per[S] = (h, {"sco": dict(ratings.skill_config(cfg, "ovr"), age_curve=curve),
+                          "base": SK.baseline_table(cut["players"], ctx.values, S, sc),
+                          "rc": SK.fit_rookie_curve(SK.rookie_rows(cut["players"], h.drafts, ctx.values), S, sc)})
+        return per[S]
+
+    def games(c):
+        if c.player not in lines:
+            lines[c.player] = {s["s"]: s["g"] for s in G.past_seasons(logs, c.player, ctx.values)}
+        x = [g[2] for g in lines[c.player].get(c.season, []) if g[0] <= c.as_of and g[2] is not None]
+        k = int(c.games or 0)
+        return (len(x), sum(x) / len(x)) if (x and len(x) >= k) else (k, c.fppg if k else None)
+
+    for snap in snaps.values():
+        if snap.candidates:
+            S = snap.candidates[0].season
+            KS.attach(snap, S, *season_ctx(S), games)
+    return snaps
+
 
 def _inputs_key(root=ROOT) -> str:
     from modules import draft_history
@@ -133,6 +180,7 @@ def dataset_hash(snaps, features) -> str:
     for (d, p) in sorted(snaps):
         for c in sorted(snaps[(d, p)].candidates, key=lambda c: (c.manager, c.player)):
             h.update(json.dumps([d, p, c.manager, c.player, c.kept_next,
+                                 *([round(c.skill_level, 6)] if "skill" in features else []),
                                  [getattr(c, a) for a in ("kept", "draft_rank", "acquired", "games", "fppg",
                                                           "prev_lines", "league_mean", "availability",
                                                           "age", "fppg_rank", "undrafted")]],
@@ -321,6 +369,9 @@ def params_for(snaps, feats, ev, spec_name, fit_date) -> dict:
                       "check (_to_delete/56/PREREG.md): R1 +2.8 [-6.0, +12.5], R0 +1.1 [-5.2, +8.0] held-out "
                       "log-likelihood against the old model; R1's rank effect came from two drafts (11-21)"
                       if "log_draft_rank" not in feats and "undrafted" in feats else "")
+                   + ("; KC1 (Nick, 12-22): the level is OVR's own estimate, every NBA game counted, in place of "
+                      "games on this league's rosters shrunk toward the rostered average (claude/"
+                      "KEEP_CHANCE_LEVEL_2026-12-22.md)" if "skill" in feats else "")
                    + ". Level prior: highest summed held-out log-likelihood among P1, P2, P3, P3r without "
                      "losing hits to P1 (step B2)"),
            "fitted_on": list(kh.DECISIONS), "fit_date": fit_date,
@@ -354,13 +405,16 @@ def main(argv=None):
     ap.add_argument("--fit-date", default=date.today().isoformat())
     ap.add_argument("--out")
     ap.add_argument("--no-live", action="store_true")
-    ap.add_argument("--features", default="age linear, no draft rank (H56)", choices=sorted(SPECS))
+    ap.add_argument("--features", default=KC1_NAME, choices=sorted(SPECS))
     ap.add_argument("--priors", nargs="*", default=list(M.PRIOR_SPECS))
     a = ap.parse_args(argv)
 
     snaps = dataset()
     inputs = kh.Inputs.load()
     feats = SPECS[a.features]
+    if "skill" in feats:
+        attach_skill(snaps)
+        a.priors = ["P3"]             # not in this fit; the ratings' league level still reads it from the file
     L = []
     say = L.append
 
@@ -457,8 +511,9 @@ def main(argv=None):
         f"{params['points'][p]['loglik_per_roster']['uniform']:.3f}" for p in M.POINTS))
     for p in M.POINTS:
         c = params["points"][p]["coef"]
-        say(f"- {p}: a year of age is worth {c['age'] / c['level']:+.2f} FPPG of level; "
-            f"being a keeper already {c['kept'] / c['level']:+.1f} FPPG")
+        lv = c["skill"] if "skill" in c else c["level"]
+        say(f"- {p}: a year of age is worth {c['age'] / lv:+.2f} FPPG of level; "
+            f"being a keeper already {c['kept'] / lv:+.1f} FPPG")
 
     if write:
         Path(a.params).write_text(json.dumps(params, indent=2, sort_keys=True) + "\n", encoding="utf-8")

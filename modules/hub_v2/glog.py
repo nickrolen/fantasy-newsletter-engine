@@ -352,6 +352,12 @@ def stints(hist_rows: List[dict], cur_rows: List[dict], season_now: str, rostere
     return out
 
 
+def owner_days(hist_rows: List[dict], cur_rows: List[dict]) -> Dict[str, str]:
+    """{day: manager} -- whose roster he was on, each logged day (CC1: the career calendar's
+    owners). A day with no row is nobody's: never filled in from the days around it."""
+    return {str(g["date"])[:10]: str(g["manager"]) for g in list(hist_rows) + list(cur_rows) if g.get("manager")}
+
+
 # =============================================================================
 # the schedule: every remaining week
 # =============================================================================
@@ -459,7 +465,8 @@ def build(entries: List[dict], *, actuals: dict, through: date, season: str, tea
         st = stints(hist_by.get(name) or [], cur_by.get(name) or [], season,
                     e.get("m") if e.get("kind") == "rostered" else None, season_last)
         cards[key] = {"log": None if log is None else list(reversed(log)), "lag": lag, "seasons": seasons,
-                      "ranks": tr, "stints": st, "team": team_now or ""}
+                      "ranks": tr, "stints": st, "team": team_now or "",
+                      "owners": owner_days(hist_by.get(name) or [], cur_by.get(name) or [])}
     return {"cards": cards, "through": through.isoformat(), "season": season, "bands": list(BANDS),
             "rank_min_gp": RANK_MIN_GP, "order": list(actuals["cats"]["order"]), "error": None}
 
@@ -642,12 +649,58 @@ def season_chart(sea: dict, avg_text: Optional[str] = None) -> dict:
                      f"{n} played" + (f", averaging {avg_t}" if avg_t else "") + ".")}
 
 
-def calendar_view(seasons: List[dict]) -> dict:
+CAL_OUT_MIN = 10                            # CC1: a shortcut for an absence of this many team games or more
+CAL_OUT_SHOW = 4
+CAL_HI = str(int(BANDS[1]))                 # the top shade's floor, as the "35+ games" tile says it
+CAL_SIDE = 15                               # ... and the games he played before and after it
+
+
+def cal_summary(games: List[list], career: Optional[float] = None) -> dict:
+    """CC1: one stretch of the calendar in words -- games: [[iso, fp or None, owner or None]] in order.
+    The page's script (page_players.JS, calSum) makes the same six tiles for any stretch a person
+    picks; this one is the whole career, printed before he touches anything."""
+    fps = [g[1] for g in games if g[1] is not None]
+    run = longest = 0
+    for g in games:
+        run = run + 1 if g[1] is None else 0
+        longest = max(longest, run)
+    avg = sum(fps) / len(fps) if fps else None
+    best = None
+    for g in games:
+        if g[1] is not None and (best is None or g[1] > best[1]):
+            best = g
+    hi = sum(1 for f in fps if _band(f) == "h")
+    sub = ""
+    if avg is not None and career is not None:
+        sub = f"{'+' if avg >= career else MINUS}{abs(avg - career):.1f} vs career"
+    own: Dict[str, list] = {}
+    for g in games:
+        if g[1] is not None and g[2]:
+            own.setdefault(g[2], []).append(g[1])
+    return {"tiles": [["FPPG", DASH if avg is None else f"{avg:.1f}", sub],
+                      ["Played", str(len(fps)), f"of {len(games)} games"],
+                      ["Missed", f"{100 * (len(games) - len(fps)) / len(games):.1f}%" if games else DASH, "of games"],
+                      ["Best game", DASH if best is None else f"{best[1]:.1f}",
+                       "" if best is None else _day_year(best[0])],
+                      [CAL_HI + "+ games", f"{100 * hi / len(fps):.1f}%" if fps else DASH, "of games played"],
+                      ["Longest out", str(longest), "game in a row" if longest == 1 else "games in a row"]],
+            "owners": [[m, f"{len(v)} game{'' if len(v) == 1 else 's'} {DOT} {sum(v) / len(v):.1f} FPPG"]
+                       for m, v in sorted(own.items(), key=lambda kv: (-len(kv[1]), kv[0]))]}
+
+
+def _day_year(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%b} {d.day}, {d.year}"
+
+
+def calendar_view(seasons: List[dict], owners: Optional[Dict[str, str]] = None,
+                  fppg: Optional[Dict[str, str]] = None) -> dict:
     """One row a season, oldest at top; one cell a team game: its band
     (l / m / h), "x" missed or "f" this season's games to come; each row's
     aria text says the season in words (the cells are a picture: the season
     chart's bars carry every game for the keyboard)."""
-    rows = []
+    rows, flat, outs = [], [], []
+    owners = owners or {}
     for sea in seasons:
         cells = []
         n = sum(1 for g in sea["g"] if g[2] is not None)
@@ -659,11 +712,42 @@ def calendar_view(seasons: List[dict]) -> dict:
         fut = sea.get("future") or []
         for iso, opp in fut:
             cells.append({"c": "f", "label": f"{_when(iso, opp)}: to come"})
+        d0 = date.fromisoformat(sea["g"][0][0]) if sea["g"] else None
+        ms = sorted({owners[g[0]] for g in sea["g"] if g[0] in owners})
+        nxt = [[g[0], g[2], owners.get(g[0])] for g in sea["g"]]
+        i = 0
+        while i < len(nxt):                       # CC1: the long absences, inside one season
+            j = i
+            while j < len(nxt) and nxt[j][1] is None:
+                j += 1
+            if j - i >= CAL_OUT_MIN:
+                outs.append((j - i, len(flat) + i, len(flat) + j - 1, nxt[i][0]))
+            i = max(j, i + 1)
+        flat += nxt
+        played = [g[2] for g in sea["g"] if g[2] is not None]
+        own_avg = (fppg or {}).get(sea["s"])
         rows.append({"s": sea["s"], "cells": cells,
+                     # CC1: the season's own two numbers, and what the page's script reads a stretch from
+                     "fppg": (own_avg if own_avg not in (None, DASH) else
+                              f"{sum(played) / len(played):.1f}" if played else DASH),
+                     "miss": f"{100 * (len(sea['g']) - n) / len(sea['g']):.1f}%" if sea["g"] else DASH,
+                     "d0": sea["g"][0][0] if sea["g"] else "",
+                     "d": ",".join(str((date.fromisoformat(g[0]) - d0).days) for g in sea["g"]),
+                     "v": ",".join("" if g[2] is None else f"{g[2]:.2f}" for g in sea["g"]),
+                     "m": ",".join(ms),
+                     "o": "".join(str(ms.index(owners[g[0]])) if g[0] in owners else "-" for g in sea["g"]),
                      "aria": f"{sea['s']}: played {n} of {len(sea['g'])} team games"
                              + (f", {len(fut)} to come" if fut else "")})
     lo, hi = (num1(b) for b in BANDS)                             # DEC1: one decimal
-    return {"rows": rows, "key": [("l", f"Under {lo}"), ("m", f"{lo}{NDASH}{hi}"), ("h", f"{hi}+"),
+    N = len(flat)
+    quick = [("Career", 0, N - 1)] if N else []
+    if len(seasons) > 3:
+        quick.append(("Last 3 seasons", N - sum(len(s["g"]) for s in seasons[-3:]), N - 1))
+    quick += [(f"Last {k} games", N - k, N - 1) for k in (82, CAL_SIDE) if N > k]
+    longest = sorted(sorted(outs, reverse=True)[:CAL_OUT_SHOW], key=lambda x: -x[1])
+    return {"rows": rows, "quick": quick, "side": str(CAL_SIDE), "hi": CAL_HI, "sum": cal_summary(flat),
+            "outs": [(f"{date.fromisoformat(iso):%b %Y} {DOT} {k} games", a, b) for k, a, b, iso in longest],
+            "key": [("l", f"Under {lo}"), ("m", f"{lo}{NDASH}{hi}"), ("h", f"{hi}+"),
                                   ("x", "Missed"), ("f", "To come")]}
 
 

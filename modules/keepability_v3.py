@@ -137,6 +137,12 @@ def _rank_unknown(c) -> bool:
     return (not c.kept) and (not c.undrafted) and c.draft_rank is None
 
 
+def _skill_level(c) -> float:
+    if c.skill_level is None:
+        raise ValueError(f"{c.player}: no scoring level (keeper_skill.attach has not run)")
+    return float(c.skill_level)
+
+
 FEATURES = {
     "kept":            lambda c, m: float(c.kept),
     "log_draft_rank":  lambda c, m: (math.log(c.draft_rank / RANK_CENTER)
@@ -150,6 +156,7 @@ FEATURES = {
     "young":           lambda c, m: float(c.age <= YOUNG_AGE),
     "age_sq":          lambda c, m: (float(c.age) - AGE_CENTER) ** 2 / 10.0,
     "fppg_rank":       lambda c, m: float(c.fppg_rank),
+    "skill":           lambda c, m: _skill_level(c),
 }
 FEATURE_TEXT = {
     "kept": "kept this season (carried on a trade); 0 for everyone in 2021-22",
@@ -158,6 +165,7 @@ FEATURE_TEXT = {
     "undrafted": "neither kept nor drafted this season",
     "undrafted_trade": "undrafted and arrived by trade",
     "level": "FPPG so far shrunk toward the prior, w = k/(k+k0); k0 13 (last season) or 4.7 (league mean)",
+    "skill": "his scoring level: OVR's own estimate, FPPG (modules/keeper_skill.py; KC1)",
     "availability": "games / his team's games while rostered so far; missing -> that snapshot's mean",
     "age": f"age that season - {AGE_CENTER:g}",
     "young": f"age {YOUNG_AGE} or under",
@@ -489,6 +497,47 @@ SNAPSHOT_DIR = Path("data") / "keepability"
 MOVE_MIN = 0.01             # a riser or faller must move at least 1 point
 
 
+def why_table(rosters: dict, params: dict, scored: dict, missing: dict, K: int = LINE_UNDECIDED) -> dict:
+    """KC1: {(manager, player): [{"key", "value", "typical", "effect"}]} -- what each input does to his
+    chance at K: his chance now minus what it would be with that one input typical and everything else, his
+    teammates included, as it is. Typical: the median rostered player's level, age and games played; for how
+    his manager came by him, a player drafted this season. The effects need not add up to anything."""
+    from statistics import median
+    beta = params["points"]
+    allc = [c for v in rosters.values() for c in v]
+    fill = fill_values(allc, level_config(params))
+    coef = None
+    for blob in beta.values():                      # the point these scores were made at
+        b = np.array([blob["coef"][f] for f in params["features"]])
+        m0 = next(iter(scored))
+        if np.allclose(design([c for c, _ in scored[m0]], params["features"], fill) @ b, [s for _, s in scored[m0]]):
+            coef = blob["coef"]
+            break
+    if coef is None:
+        raise ValueError("why_table: the scores are from no fitted point")
+    av = lambda c: float(c.availability) if c.availability is not None else fill["availability"]
+    typ = {"skill": median(_skill_level(c) for c in allc), "age": median(float(c.age) for c in allc),
+           "availability": median(av(c) for c in allc)}
+    out = {}
+    for m, rows in scored.items():
+        base = [(c.player, s) for c, s in rows]
+        now = probabilities_from_scores({m: base}, K, missing)[m]
+        for i, (c, s) in enumerate(rows):
+            def eff(ds):
+                alt = base[:i] + [(c.player, s + ds)] + base[i + 1:]
+                return now[c.player] - probabilities_from_scores({m: alt}, K, missing)[m][c.player]
+            status = coef["kept"] * float(c.kept) + coef["undrafted"] * FEATURES["undrafted"](c, {})
+            out[(m, c.player)] = [
+                {"key": "skill", "value": _skill_level(c), "typical": typ["skill"],
+                 "effect": eff(coef["skill"] * (typ["skill"] - _skill_level(c)))},
+                {"key": "age", "value": c.age, "typical": typ["age"], "effect": eff(coef["age"] * (typ["age"] - c.age))},
+                {"key": "status", "value": "kept" if c.kept else "added" if c.undrafted else "drafted",
+                 "typical": "drafted", "effect": eff(-status)},
+                {"key": "availability", "value": av(c), "typical": typ["availability"],
+                 "effect": eff(coef["availability"] * (typ["availability"] - av(c)))}]
+    return out
+
+
 class KeepabilityInputError(RuntimeError):
     """A live input the model needs is missing; the build stops and names it."""
 
@@ -601,6 +650,12 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
     ages = ages if ages is not None else kh.load_ages(kh.age_seasons(), root)
     snap = kh.live_snapshot(li, season, rosters, ages)       # AgeNotFound names the player
     point = as_of_point_for(week, season)
+    if "skill" in params["features"]:                        # KC1: his OVR's estimate, every NBA game counted
+        from . import keeper_skill
+        try:
+            keeper_skill.attach_live(snap, li, season, root)
+        except Exception as e:                               # noqa: BLE001 -- named, never a fallback formula
+            raise KeepabilityInputError(f"the scoring levels behind the keep chances: {e}") from e
 
     # every rostered player, under his ROSTER spelling, exactly once
     by = snap.by_manager()
@@ -627,6 +682,8 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
     probs = {K: probabilities_from_scores(
         {m: [(c.player, s) for c, s in v] for m, v in sc.items()}, K, missing) for K in KS}
 
+    why = why_table(by, params, sc, missing) if "skill" in params["features"] else {}
+
     info, ofs, injured = _display_inputs(data, week)
     players = []
     for m, names in rosters.items():
@@ -634,7 +691,11 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
         for n in names:
             c = cand_of[(m, n)]
             try:
-                level, prior, k0, kind, used = level_of(c, lp)
+                if c.skill is not None:
+                    k0 = None
+                    level, prior, kind, used = (c.skill["level"], c.skill["before"], c.skill["kind"], c.skill["seasons"])
+                else:
+                    level, prior, k0, kind, used = level_of(c, lp)
             except ValueError as e:
                 raise KeepabilityInputError(f"{n} ({m}): {e}") from e
             positions, proj = info.get(n) or ("", 0.0)
@@ -648,6 +709,7 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
                 "level": round(level, 2), "level_prior": round(prior, 2),
                 "level_prior_kind": kind, "k0": k0,
                 "prior_seasons": [[s, g, round(f, 2)] for s, g, f in used],
+                "skill": c.skill, "why": why.get((m, c.player)),
                 "age": c.age, "age_source": c.age_source,
                 "kept_this_season": bool(c.kept), "draft_round": c.draft_round,
                 "undrafted": bool(c.undrafted), "acquired": c.acquired,
@@ -678,7 +740,12 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
         "missing_keepers": missing,
         "players": players,
     }
-    kw["summary"] = summary_facts(kw, latest_snapshot(root, season, week))
+    prev = latest_snapshot(root, season, week)
+    if prev is not None and (prev.get("params") or {}).get("dataset_sha256") != kw["params"]["dataset_sha256"]:
+        # KC1: last week's chances came from another fit: a difference is the model's, not the player's
+        kw["summary"] = dict(summary_facts(kw, None), first_time=False)
+    else:
+        kw["summary"] = summary_facts(kw, prev)
     return kw
 
 
