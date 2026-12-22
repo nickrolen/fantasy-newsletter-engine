@@ -689,7 +689,7 @@ class RosterMismatch(RuntimeError):
     """ROSTERS.json after the transactions is not Yahoo's live roster."""
 
 
-def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None,
+def _sync_once(base_path, *, run_id: str = None, now=None, raw=None, live=None,
                  echo=print) -> dict:
     """The nightly run's sync (design s.4 step 3; HANDOFF_STEP1C1 s.2):
 
@@ -774,9 +774,11 @@ def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None
         if extra or missing:
             diffs.append(f"{m}: ROSTERS.json also has {extra}, Yahoo also has {missing}")
     if diffs:
-        raise RosterMismatch("after the transactions, ROSTERS.json is not Yahoo's live roster -- "
+        err = RosterMismatch("after the transactions, ROSTERS.json is not Yahoo's live roster -- "
                              + "; ".join(diffs) + ". Nothing was written but the transaction log; "
                              "run python scripts\\sync_transactions.py --week N --apply and check.")
+        err.logged = logged
+        raise err
 
     # every check passed: write
     write_waivers_file(counted, week, base_path, partial=True, applied=applied)
@@ -789,6 +791,32 @@ def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None
     return {"week": week, "log": logged, "adds_file": path.as_posix(), "roster_changes": changes,
             "il": {m: v for m, v in il.items() if v}, "counts": counts,
             "slots": {m: dict(v.get("slots") or {}) for m, v in live.items()}}                # IW2
+
+
+MOVED_WAIT_S = 20                      # a manager's move between the two Yahoo reads: how long before both are read again
+
+
+def nightly_sync(base_path, *, run_id: str = None, now=None, raw=None, live=None,
+                 echo=print) -> dict:
+    """_sync_once, read again once when Yahoo changed under it: a manager who moves between this run's
+    transactions read and its rosters read leaves the two a move apart (12-21, #352's kind). Both are read
+    fresh after MOVED_WAIT_S; a mismatch that stays is raised as before. Never retried on given data."""
+    kw = dict(run_id=run_id, now=now, echo=echo)
+    try:
+        return _sync_once(base_path, raw=raw, live=live, **kw)
+    except RosterMismatch as e:
+        if raw is not None or live is not None:
+            raise
+        print(f"  {e}\n  A move may have landed between the two reads: reading Yahoo again in {MOVED_WAIT_S} s")
+        import time
+        time.sleep(MOVED_WAIT_S)
+        out = _sync_once(base_path, raw=None, live=None, **kw)
+        first = getattr(e, "logged", None)              # what the first read logged is this run's news too
+        if first:
+            log = out["log"]
+            out["log"] = {**log, "appended": log["appended"] + first["appended"],
+                          **{k: list(first[k]) + list(log[k]) for k in log if isinstance(log[k], list)}}
+        return out
 
 
 def write_il_file(base_path: Path) -> int:

@@ -339,7 +339,7 @@ def test_the_sync_keeps_todays_slots_with_no_new_call():
     assert '"slots": {strip_accents(p["name"]): str(p.get("selected_position", "")).upper() for p in roster}' in src
     assert src.count(".roster()") == 1                                            # the same fetch
     st = (ROOT / "scripts" / "sync_transactions.py").read_text(encoding="utf-8")     # read: it imports yahoo_oauth
-    body = st[st.index("def nightly_sync("):st.index("def write_il_file(")]
+    body = st[st.index("def _sync_once("):st.index("def write_il_file(")]
     assert '"slots": {m: dict(v.get("slots") or {}) for m, v in live.items()}' in body
     from modules import nightly
     assert '(self.ctx.get("sync") or {}).get("slots")' in inspect.getsource(nightly.Run._il_watch)
