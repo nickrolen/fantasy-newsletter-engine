@@ -506,7 +506,7 @@ def next_move(inp: dict, m: str) -> dict:
     mv = (tv.get("moves") or {}).get(r["id"])
     if not mv or not mv.get("head"):
         raise FrontOfficeError(f"Market > Advice: {m}'s Balanced move {r['id']} has no move card")
-    return dict(out, move=mv["head"], value=r["value"], label=r["label"])
+    return dict(out, move=mv["head"] if _row_moves(r) else _no_add(r), value=r["value"], label=r["label"])
 
 
 def moves(inp: dict, m: str) -> dict:
@@ -559,8 +559,20 @@ def next_weeks(inp: dict, m: str) -> list:
     return out
 
 
+def _row_moves(row: dict) -> list:
+    """An Advice row's moves: a plan's own ("moves"; AP1, [] for a held start with no add), or the
+    row itself, one move."""
+    return list(row["moves"]) if "moves" in row else [row]
+
+
 def _sig(row: dict) -> tuple:
-    return (row["add"]["name"], tuple((x.get("sign"), x.get("name")) for x in row.get("lines") or []))
+    return tuple((x["add"]["name"], tuple((y.get("sign"), y.get("name")) for y in x.get("lines") or []))
+                 for x in _row_moves(row))
+
+
+def _no_add(row: dict) -> str:
+    """A plan of no add, in its own first line ("Kay Knox stays in IL this week")."""
+    return (row.get("il") or ["No add"])[0]
 
 
 def advice(inp: dict, m: str) -> dict:
@@ -588,7 +600,15 @@ def advice(inp: dict, m: str) -> dict:
         r = p["rows"][0]
         if key != "balanced" and _sig(r) == bsig:
             continue
-        rows.append({"goal": chips.get(key, key), "add": r["add"], "lines": list(r.get("lines") or []),
+        mvs = _row_moves(r)
+        if not mvs:                                    # AP1: a held start alone
+            rows.append({"goal": chips.get(key, key), "add": None, "lines": [], "value": r["value"],
+                         "label": r["label"], "stop": _no_add(r), "href": f"{href}/{quote(key, safe='')}"})
+            continue
+        lines = list(mvs[0].get("lines") or [])
+        for x in mvs[1:]:
+            lines += [{"kind": "add", "sign": "+", "name": x["add"]["name"]}] + list(x.get("lines") or [])
+        rows.append({"goal": chips.get(key, key), "add": mvs[0]["add"], "lines": lines,
                      "value": r["value"], "label": r["label"], "stop": "", "href": f"{href}/{quote(key, safe='')}"})
     return {"rows": rows, "note": "" if rows else "No move to suggest this run.", "href": href}
 

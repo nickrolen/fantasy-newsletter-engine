@@ -709,16 +709,26 @@ def market(payload: dict, teams: dict) -> dict:
         # team (class, colour, route), the other teams for its switch, and every name to his card
         a2 = mk["advice"]
         tvs = {}
+
+        def joined(r):
+            """A list's row, every name to his card. AP1: under "adds to use" as a cap the "1"
+            list holds whole plans too, so either list's row is one move or a plan's "moves"."""
+            if "moves" in r:
+                return dict(r, moves=[dict(x, add=who(x["add"]), lines=[who(y) for y in x["lines"]])
+                                      for x in r["moves"]])
+            return dict(r, add=who(r["add"]), lines=[who(x) for x in r["lines"]])
+
+        def named(r):
+            return ([y for x in r["moves"] for y in [x["add"]] + list(x["lines"])] if "moves" in r
+                    else [r["add"]] + list(r["lines"]))
+
         for m, tv in (a2.get("teams") or {}).items():
             panes = {}
             for k, p in tv["panes"].items():
-                rows = [dict(r, add=who(r["add"]), lines=[who(x) for x in r["lines"]]) for r in p["rows"]]
+                rows = [joined(r) for r in p["rows"]]
                 packs = p.get("packs")
                 if packs:                                   # AR4: each package's moves, every name to his card
-                    packs = dict(packs, lists={kk: [dict(r, moves=[dict(x, add=who(x["add"]),
-                                                                        lines=[who(y) for y in x["lines"]])
-                                                                   for x in r["moves"]]) for r in rs]
-                                               for kk, rs in packs["lists"].items()})
+                    packs = dict(packs, lists={kk: [joined(r) for r in rs] for kk, rs in packs["lists"].items()})
                 panes[k] = dict(p, rows=rows, packs=packs)
             moves = {}
             for mid, mv_ in tv["moves"].items():
@@ -726,10 +736,10 @@ def market(payload: dict, teams: dict) -> dict:
             # each move's players (the cards line): the rows that open it
             for p in panes.values():
                 for r in p["rows"]:
-                    moves[r["id"]]["players"] = [r["add"]] + [x for x in r["lines"]]
+                    moves[r["id"]]["players"] = named(r)
                 for rs in ((p.get("packs") or {}).get("lists") or {}).values():
                     for r in rs:
-                        moves[r["id"]]["players"] = [y for x in r["moves"] for y in [x["add"]] + list(x["lines"])]
+                        moves[r["id"]]["players"] = named(r)
             tvs[m] = dict(tv, panes=panes, moves=moves, teamd=teams[m],
                           others=[{"m": o, "team": teams[o]["team"]} for o in a2["order"] if o != m])
         adv = dict(a2, teams=tvs)

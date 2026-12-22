@@ -521,3 +521,52 @@ def test_the_new_lines_use_characters_the_hub_fonts_draw():
     said = ap.CAP_NONE + ap.CAP_NONE_ACT + "".join(ap.plan_lines(
         {"start": "hold", "held": ["A"], "open": 2, "next": {"week": 2, "day": "2026-12-28", "back": ["A"], "drops": ["B"]}}, 1, 3))
     assert said.isascii()
+
+
+def test_the_built_page_takes_whole_plans_in_the_first_list():
+    """12-22: the first nightly with real_plans on refused the hub (KeyError 'add'): the "1" list holds plans
+    ("moves"), and view.market read every row there as one move. The whole view, built and rendered."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    import hub_ar1_fixture as F
+    import test_hub_v2 as T
+    from modules.hub_v2 import page_advice, view
+    adv = F.advice(F.world(F.TODAY))
+    b = adv["goals"]["balanced"]["Marcus"]
+    first, second = b["options"][0], b["options"][1]
+    now = {"start": "now", "held": [], "open": 0, "next": None}
+    mv = lambda d: {k: d.get(k) for k in ("kind", "add", "drop", "to_il", "followup_drop", "describe")}   # noqa: E731
+    row = lambda i, ms: {"k": len(ms), "rank": i, "moves": [mv(x) for x in ms], "target": None, "target_pts": 9.0,   # noqa: E731
+                         "noise": False, "near_top": False, "dwp_grid": first["dwp_grid"], "title_odds": 0.01,
+                         "weak": None, **now}
+    b["packages"] = {"k_max": 2, "cap": True, "by_k": {"1": [row(1, [first]), row(2, [second]), row(3, [])],
+                                                       "2": [row(1, [first, second]), row(2, [first])]}}
+    p = T.synth_payload()
+    F.build_view(p, today=F.TODAY, adv=adv)
+    vm = view.build(p, mode="preview", now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")))
+    tv = vm["market"]["advice"]["teams"]["Marcus"]
+    rows = tv["panes"]["balanced"]["rows"]
+    assert len(rows) == 3 and all("moves" in r and "add" not in r for r in rows)
+    held = tv["moves"][rows[2]["id"]]                      # a held start alone: a plan of no add
+    assert held["head"] == "No add" and held["players"] == [] and rows[2]["why"].startswith("no add")
+    assert all("href" in x["add"] for r in rows for x in r["moves"])          # every name to his card
+    assert [x["name"] for x in tv["moves"][rows[0]["id"]]["players"]][0] == first["add"]
+    h = page_advice.team_html(tv, lambda t: "")
+    assert h.count(f"+ {first['add']}") >= 3
+
+
+def test_the_front_office_reads_a_plan_row():
+    """12-22: FRONT OFFICE FAILED: KeyError 'add' on the same rows (it fails softly, so no run says so loudly)."""
+    from modules.hub_v2 import front_office as fo
+    one = {"add": {"name": "A"}, "lines": [{"kind": "drop", "sign": "-", "name": "B"}]}
+    plan = {"id": "mv1", "moves": [one], "il": [], "value": "+1%", "label": "x"}
+    held = {"id": "mv2", "moves": [], "il": ["Kay Knox stays in IL this week"], "value": "+2%", "label": "y"}
+    assert fo._sig(plan) == fo._sig(one) and fo._sig(held) == ()
+    tv = {"head": {"adds": "", "window": ""}, "chips": [{"key": k, "chip": k} for k in ("balanced", "next", "next2")],
+          "panes": {"balanced": {"rows": [held]}, "next": {"rows": [plan]}, "next2": {"rows": [dict(held, id="mv3")]}},
+          "moves": {"mv2": {"head": "No add"}}}
+    inp = {"advice": {"teams": {"M": tv}}}
+    rows = fo.advice(inp, "M")["rows"]
+    assert [(r["goal"], (r["add"] or {}).get("name"), r["stop"]) for r in rows] == \
+        [("balanced", None, "Kay Knox stays in IL this week"), ("next", "A", "")]
+    assert rows[1]["lines"] == one["lines"]

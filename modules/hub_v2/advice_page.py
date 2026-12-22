@@ -555,9 +555,10 @@ class Builder:
         AR4: d may be a package (its "moves"): one entry, every move of it
         applied together from `joins`."""
         from .. import advice_live as al
-        parts = list(d["moves"]) if d.get("moves") else [d]
+        pack = d.get("moves") is not None          # AP1: a held start alone is a plan of no move ([])
+        parts = list(d["moves"]) if pack else [d]
         mvs = [_mv(x) for x in parts]
-        mvarg = mvs if d.get("moves") else mvs[0]
+        mvarg = mvs if pack else mvs[0]
         use_plan = bool(plan) and isinstance(d.get("plan_grid"), dict)
         sig = (m, roster, _sig(earlier, mvarg)) + (("plan", json.dumps(d["plan_grid"], sort_keys=True))
                                                     if use_plan else ())
@@ -574,7 +575,7 @@ class Builder:
         mv_head = DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
                            + (f" (IL: {x['to_il']})" if x.get("to_il") else "")
                            + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts)
-        out["head"] = mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")
+        out["head"] = (mv_head + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today else "")) if parts else "No add"
         # MN1: the only step a move is priced after is the plan's activation (no claim on Balanced's plan)
         elabel = self.plan_label(m) if use_plan else ("the activation" if earlier else None)
         win = [(f"Wk {w['w']}", g.get(str(w["w"]))) for w in self.weeks]
@@ -603,11 +604,12 @@ class Builder:
             wanted = [(x["add"], list(x.get("also_wanted_by") or [])) for x in parts]
             also = sorted({o for _a, os_ in wanted for o in os_})
             hit_ = [f"{a}: {', '.join(os_)}" for a, os_ in wanted if os_]
-            cost.append("Also wanted by " + "; ".join(hit_) if hit_ else "Nobody else’s advice adds them")
+            if parts:
+                cost.append("Also wanted by " + "; ".join(hit_) if hit_ else "Nobody else’s advice adds them")
         out["cost"] = cost
         pts = _pts3(d, self.weeks, xs_all) if by is not None else None
         out["cmp"] = {
-            "name": " + ".join(x["add"] for x in parts),
+            "name": " + ".join(x["add"] for x in parts) or "No add",
             "rows": [
                 {"k": "starts", "label": "Starts " + " / ".join(f"Wk {w['w']}" for w in self.weeks),
                  "text": " / ".join(gd._signed(int(delta.get(int(w["w"]), 0))) for w in self.weeks) if by else DASH,
