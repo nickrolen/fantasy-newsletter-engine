@@ -53,7 +53,8 @@ def sample_payload(**over) -> dict:
         "generated_text": "Mon Nov 2, 12:05 AM Pacific", "league_day": "2026-11-02", "week": 3,
         "engine": {"commit": "abc1234", "dirty": False, "key": "abc1234"},
         "header": {"title": "League Hub", "week_label": "Week 3 \u00b7 Mon Nov 2",
-                   "lock": {"locked": False, "text": "Lines are live until today's first tip, 4:00 PM Pacific."},
+                   "lock": {"locked": False, "text": "Lines lock at today's first tip, 4:00 PM Pacific.",
+                            "short": "Lines lock 4:00 PM", "tip": True},
                    "line_text": "Line priced Mon Nov 2, 12:03 AM Pacific", "engine_mismatch": None},
         "matchups": {"clock": "0 of 7 game days played", "cards": [
             {"a": side("Team Uno", "Mgr One", "0", "1,702", "70.0%"),

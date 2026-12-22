@@ -442,7 +442,7 @@ def test_the_matchup_cards_bet_links(tmp_path, monkeypatch):
                      "proj": "1,700", "wlab": "Marcus 58.4%"},
                     {"team": TEAMS["Tyler"], "name": "Team Tyler", "manager": "Tyler", "record": "4-4", "now": "771",
                      "proj": "1,650", "wlab": "Tyler 41.6%"}],
-          "bar_a": "58.4%", "bar_aria": "x", "day": "Day 3 of 7", "spread": "Marcus \u221238.5", "total": "3,410",
+          "bar_a": "58.4%", "bar_aria": "x", "day": "3 of 7 days played", "spread": "Marcus \u221238.5", "total": "3,410",
           "moneyline": "\u2212140 / +140", "note": "n", "note_src": "s", "bet": dict(st["by"]["w9-0"], strip=st["text"])}
     monkeypatch.setattr(page, "_mono", lambda t, *a: "")
     html = page._matchup_card(mu)

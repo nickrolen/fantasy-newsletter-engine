@@ -465,7 +465,7 @@ def test_the_header_uses_the_one_string_on_both_pages():
     assert '"line_text": line_text,' in src and "line_text = header_line_text(base, week, line_at)" in src
     p = synth_payload()
     h = render(p)
-    assert p["header"]["line_text"] == p["v2"]["line_text"] and p["header"]["line_text"] in h
+    assert p["header"]["line_text"] == p["v2"]["line_text"] and p["header"]["line_text"].replace(" Pacific", "") in h   # the times tip
 
 
 def test_the_current_hub_page_changes_only_by_the_line_text():

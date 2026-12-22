@@ -142,6 +142,9 @@ LAYOUT_CSS = """
 .v2-hm-foot{display:flex;justify-content:flex-end;gap:var(--space-16);border-top:var(--hairline) solid var(--line-soft)}
 .v2-hm-err{color:var(--down);font-weight:700}
 .v2-hm-block a,.v2-hm-mv a{white-space:nowrap}
+.v2-hdr .lh-info{display:inline-flex}
+.v2-hdr .lh-info>button{color:var(--ink-on-dark-2)}
+.v2-hd-times>span{display:block;margin-top:var(--space-4)}
 .v2-lock{font-size:var(--type-small-size);line-height:var(--type-small-lh);color:var(--ink-on-dark-3)}
 .lh-tabbar{position:fixed;left:0;right:0;bottom:0;z-index:4}
 .lh-seg button{min-height:var(--tap-min)}
@@ -981,9 +984,28 @@ def _nights(mu: dict, ids: _Ids) -> str:
     return "".join(o)
 
 
+def _hd_times(vm: dict, ids: _Ids) -> str:
+    """The header's one line (Nick, 12-22: four status lines pushed his matchup down the screen):
+    "Updated 1:01 PM · Lines lock 4:00 PM Pacific", and an info tip with every time. When a later
+    check found nothing new, checked() makes the line's first part "Checked 2:15 PM"."""
+    gen, lock = vm["generated_text"].removesuffix(" Pacific"), vm["lock"]
+    short = lambda t: t.replace(" Pacific", "")                  # the tip's title says it once
+    pid = ids.next("tip")
+    rows = [f'<span><span id="fresh-p">Updated {clean(gen)}</span>: when this page was last rebuilt.</span>',
+            '<span id="v2-checked" hidden></span>', f'<span>{clean(short(vm["line_text"]))}.</span>',
+            f'<span>{clean(short(lock["text"]))}</span>']
+    if (vm.get("nba") or {}).get("text"):
+        rows.append(f'<span>{clean(short(vm["nba"]["text"]))}</span>')
+    return (f'<span><span id="fresh-t">Updated {clean(gen)}</span>{"" if lock["tip"] else " Pacific"} &middot; '
+            f'{clean(lock["short"])}{" Pacific" if lock["tip"] else ""}</span>'
+            f'<span class="lh-info"><button type="button" aria-expanded="false" aria-controls="{pid}" '
+            f'aria-label="When the hub was updated">{INFO}</button><span class="lh-info__pop v2-hd-times" id="{pid}" '
+            'role="note" hidden><b>Times (Pacific)</b>' + "".join(rows) + '</span></span>')
+
+
 def _mc_head(vm: dict, ids: _Ids) -> str:
     """This week's matchups' section header (Home and Matchups). MC1: each card
-    says "Day N of M" under its win bar, so the header no longer repeats it;
+    says "N of M days played" under its win bar, so the header no longer repeats it;
     vs proj's InfoTip sits here when a card shows the pill."""
     tip = _info(ids, "mc_vs_proj") if any(s.get("vsp") for mu in vm["matchups"] for s in mu["sides"]) else ""
     return ('<div class="lh-sechead"><h2 class="lh-eyebrow">This week\'s matchups</h2>' + tip + '</div>')
@@ -1646,12 +1668,10 @@ def render(vm: dict, *, cards: dict = None) -> str:
              f'<button type="button" class="lh-iconbtn" data-go="search" aria-label="Search players">{pp.SEARCH}</button>'
              '</span></div>'
              f'<div class="lh-fresh"><span class="lh-fresh__dot" id="fresh-dot"{" hidden" if vm["stale"] else ""}></span>'
-             # one line (Nick, 12-22): "Updated 9:59 AM · Checked 11:30 AM Pacific"; fresh() shortens it to the time
-             f'<span><span id="fresh-t">Updated {clean(vm["generated_text"].removesuffix(" Pacific"))}</span>'
-             '<span id="v2-checked" hidden></span> Pacific</span></div>'
-             f'<span class="v2-lock">{clean(vm["line_text"])}</span>'
-             f'<span class="v2-lock">{clean(vm["lock"])}</span>'
-             + (f'<span class="v2-lock">{clean(vm["nba"]["text"])}</span>' if (vm.get("nba") or {}).get("text") else "")
+             + _hd_times(vm, ids) + '</div>'
+             # a report that is missing or too old still shows on the header itself
+             + (f'<span class="v2-lock">{clean(vm["nba"]["text"])}</span>'
+                if (vm.get("nba") or {}).get("text") and not vm["nba"].get("ok") else "")
              + '</header>')
     o.append(_me_sheet(vm, ids))                       # 5e: the "I'm..." picker
     o.append('<div class="v2-stale-wrap">')
@@ -2112,8 +2132,10 @@ function when(ms){
   return d.toLocaleDateString('en-US',n-d<6*86400000?{weekday:'short',timeZone:z.timeZone}:
     {month:'short',day:'numeric',timeZone:z.timeZone})+' '+t;
 }
-function fresh(){var f=document.getElementById('fresh-t');
-  if(f){f.textContent='Updated '+when(Number(hub.getAttribute('data-epoch')));}}
+var checkedAt=0;
+function fresh(){var f=document.getElementById('fresh-t'),p=document.getElementById('fresh-p'),
+  u='Updated '+when(Number(hub.getAttribute('data-epoch')));
+  if(f){f.textContent=checkedAt?'Checked '+when(checkedAt):u;}if(p){p.textContent=u;}}
 // a past season's 82 thin bars: a finger (or the mouse, pressed) sliding across picks each game
 document.addEventListener('pointermove',function(e){
   if(e.pointerType==='mouse'&&!e.buttons){return;}
@@ -2129,8 +2151,9 @@ function checked(){
   .then(function(r){return r.ok?r.json():null;}).then(function(j){
     var ms=j?Date.parse(String(j.body||'').trim()):NaN,on=ms>Number(hub.getAttribute('data-epoch'))&&ms<=Date.now()+60000;
     el.hidden=!on;
-    if(on){el.textContent=' \u00b7 Checked '+when(ms);}
-  }).catch(function(){el.hidden=true;});
+    checkedAt=on?ms:0;fresh();
+    if(on){el.textContent='Checked '+when(ms)+': nothing new since the update.';}
+  }).catch(function(){el.hidden=true;checkedAt=0;fresh();});
 }
 checked();setInterval(checked,300000);
 // R4 (rule A.12): the chosen pill of a scrolling row is never under its right-edge fade

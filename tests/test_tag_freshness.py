@@ -810,11 +810,13 @@ def test_the_nba_note_is_payload_strings(tmp_path):
                                          "maybe": "Zion Williamson"}]})
     assert n == {"text": "NBA injury report filed Tue 2:00 PM Pacific.",
                  "flags": ["NBA report: Z out tonight (Yahoo: Q)",
-                           "NBA report lists Zion Willamson (New Orleans Pelicans), not matched: is it Zion Williamson?"]}
+                           "NBA report lists Zion Willamson (New Orleans Pelicans), not matched: is it Zion Williamson?"], "ok": True}
     u = hs.nba_note(tmp_path, {"outcome": "unavailable",
                                "summary": "NBA report unavailable (HTTP 403); Yahoo's tags stand"})
     assert u["text"] == "NBA report unavailable (HTTP 403); Yahoo's tags stand"
-    assert hs.nba_note(tmp_path, None) == {"text": "", "flags": []}
+    assert u["ok"] is False                                  # the hub's header itself says so (Nick, 12-22)
+    assert hs.nba_note(tmp_path, {"outcome": "ok", "filed_at": "2026-11-17T17:00-05:00", "stale": True})["ok"] is False
+    assert hs.nba_note(tmp_path, None) == {"text": "", "flags": [], "ok": True}
 
 
 # =============================================================================

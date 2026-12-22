@@ -219,7 +219,7 @@ def _synth_payload_4b() -> dict:
     for i, c in enumerate(cards):
         a, b = c["a"]["manager"], c["b"]["manager"]
         mus.append({"id": f"w9-{i}", "a": a, "b": b, "fav": "a" if i == 0 else "b",
-                    "note": f"{a} leads by 60.0, 760.0 to 700.0.", "note_src": "night", "views": c["views"],
+                    "note": f"Starts left: {a} 17, {b} 11", "note_src": "starts", "views": c["views"],
                     "win": _win(), "flow": _flow(a, b),
                     "starts": {"days": [{"dow": "Thu", "day": "3"}, {"dow": "Fri", "day": "4"}],
                                "rows": [{"m": a, "total": "17", "cells": [{"n": "8", "b": 4}, {"n": "9", "b": 4}]},
@@ -236,7 +236,7 @@ def _synth_payload_4b() -> dict:
                               "note": "The close is the official line."},
                     # MC1: the card's day line and win labels (data.day_line, data.win_labels's
                     # shape); "vsp" is the box score fixture's (data.vsp_soft, the real path)
-                    "day": "Day 3 of 7",
+                    "day": "3 of 7 days played",
                     "wlab": v2data.win_labels(c, {"win_prob_a": float(c["a"]["win"][:-1]),
                                                   "win_prob_b": float(c["b"]["win"][:-1])}, False),
                     "vsp": None,
@@ -258,7 +258,8 @@ def _synth_payload_4b() -> dict:
         "generated_text": "Wed Dec 2, 12:05 AM Pacific", "league_day": "2026-12-02", "week": 9,
         "engine": {"commit": "abc1234", "dirty": False, "key": "abc1234"},
         "header": {"title": "League Hub", "week_label": "Week 9 \u00b7 Wed Dec 2",
-                   "lock": {"locked": False, "text": "Lines are live until today's first tip, 4:00 PM Pacific."},
+                   "lock": {"locked": False, "text": "Lines lock at today's first tip, 4:00 PM Pacific.",
+                            "short": "Lines lock 4:00 PM", "tip": True},
                    "line_text": "Line priced Wed Dec 2, 12:03 AM Pacific", "engine_mismatch": None, "engine_note": None},
         "matchups": {"clock": "3 of 7 game days played", "cards": cards,
                      "buttons": {"sum": "Summary", "win": "Win %", "flow": "Game flow"}, "last": None},
@@ -1317,11 +1318,28 @@ def add_synth_teams(p: dict) -> dict:
     return p
 
 
-def test_the_header_says_updated_and_checked_on_one_line():
-    """Nick, 12-22: two wrapped columns looked bad. The times share one line; "Pacific" is said once."""
-    h = render(synth_payload())
-    i = h.index('class="lh-fresh"')
-    line = h[i:h.index("</div>", i)]
-    assert '<span id="fresh-t">Updated Wed Dec 2, 12:05 AM</span><span id="v2-checked" hidden></span> Pacific</span>' in line
-    assert "ago" not in line and line.count("Pacific") == 1
-    assert "nothing changed" not in h
+def test_the_header_is_one_line_with_its_times_in_the_tip():
+    """Nick, 12-22: four status lines made the header too tall on the hub's first page."""
+    p = synth_payload()
+    h = render(p)
+    hd = h[h.index('id="app-header"'):h.index("</header>")]
+    line = hd[hd.index('class="lh-fresh"'):hd.index('<span class="lh-info">')]
+    assert '<span id="fresh-t">Updated Wed Dec 2, 12:05 AM</span> &middot; Lines lock 4:00 PM Pacific</span>' in line
+    assert line.count("Pacific") == 1 and "v2-lock" not in hd
+    tip = hd[hd.index('role="note"'):]                                    # every time is still a tap away
+    assert "Line priced Wed Dec 2, 12:03 AM." in tip and tip.count("Pacific") == 1 and "Lines lock at today's first tip" in _html.unescape(tip)
+    assert 'id="v2-checked" hidden' in tip
+
+
+def test_a_bad_nba_report_still_shows_on_the_header_itself():
+    p = synth_payload()
+    p["header"]["nba"] = {"text": "NBA injury report filed Tue 1:00 PM Pacific.", "flags": [], "ok": True}
+    h = render(p)
+    hd = h[h.index('id="app-header"'):h.index("</header>")]
+    assert "v2-lock" not in hd and hd.count("NBA injury report filed") == 1
+    p["header"]["nba"] = {"text": "NBA report unavailable (x)", "flags": [], "ok": False}
+    p["header"]["lock"] = {"locked": True, "text": "Lines locked while games are on.", "short": "Lines locked", "tip": False}
+    h = render(p)
+    hd = h[h.index('id="app-header"'):h.index("</header>")]
+    assert '<span class="v2-lock">NBA report unavailable (x)</span></header>' in h
+    assert "12:05 AM</span> Pacific &middot; Lines locked</span>" in hd

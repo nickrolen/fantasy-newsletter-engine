@@ -1409,7 +1409,7 @@ def build(base, ctx: dict) -> dict:
     views = {v["id"]: v for v in ctx["matchup_views"]}
     this_tab = grid_rows["this"]
     days_hdr = [{"dow": f"{d:%a}", "day": str(d.day)} for d in this_days]
-    day_line_, final = day_line(line)                     # MC1: the card's "Day N of M" under the win bar
+    day_line_, final = day_line(line)                     # MC1: the card's "N of M days played" under the win bar
     # R1: the stored nights (output/night_paragraph.json's history): the Summary's timeline
     from .. import hub_matchups as _hm
     try:
@@ -1425,17 +1425,18 @@ def build(base, ctx: dict) -> dict:
             raise V2Error(f"matchup {i}: the card is {a} vs {b}, the line {ln['manager_a']} vs {ln['manager_b']}")
         pa, pb = float(ln["win_prob_a"]), float(ln["win_prob_b"])
         fav = "a" if pa > pb else "b" if pb > pa else ""
-        # the card's one-line note: tonight's paragraph's first sentence, else starts left
+        # the card's one-line note: the starts left (Nick, 12-22: the night's sentence repeated the
+        # score above it); once the week is over, the last night's sentence
         sv = views.get(c["views"]["sum"])
         if sv is None:
             raise V2Error(f"matchup {a} vs {b}: no Summary view {c['views']['sum']}")
         night = [p for p in sv["paras"] if str(p.get("head") or "").startswith(("Tonight's update", "Final"))]
-        if night:
+        if this_days:
+            note, src = f"Starts left: {a} {this_tab[a]['starts']}, {b} {this_tab[b]['starts']}", "starts"
+        elif night:
             note, src = first_sentence(night[0]["text"]), "night"
         else:
-            note = (f"Starts left: {a} {this_tab[a]['starts']}, {b} {this_tab[b]['starts']}"
-                    if this_days else "Every day of the week is banked.")
-            src = "starts"
+            note, src = "Every day of the week is banked.", "starts"
         # series: the same inputs the current charts draw
         has_daily = "daily_banked_a" in ln and "daily_expected_a" in ln
         if has_daily:
@@ -1591,14 +1592,14 @@ def build(base, ctx: dict) -> dict:
 def day_line(line: dict) -> tuple:
     """(the matchup card's day line, final) from the live line's banked and
     remaining league days (hub_state.build_matchups' clock, the same count):
-    "Day N of M"; "Final" once every day is banked; "No game days this week"."""
+    "N of M days played" (Nick, 12-22); "Final" once every day is banked; "No game days this week"."""
     done = len(line.get("completed_dates") or [])
     left = len(line.get("remaining_dates") or [])
     if done + left == 0:
         return "No game days this week", False
     if left == 0:
         return "Final", True
-    return f"Day {done} of {done + left}", False
+    return f"{done} of {done + left} days played", False
 
 
 def win_labels(c: dict, ln: dict, final: bool) -> dict:

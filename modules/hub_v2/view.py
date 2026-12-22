@@ -400,7 +400,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             # BT1: the tiles' Bet links and the open-hours strip (v2 bets: None while bets are off)
             "bet": (dict(bv2["by"][mv["id"]], strip=bv2["text"]) if bv2.get("on") and mv["id"] in (bv2.get("by") or {}) else None),
             "note": mv["note"], "note_src": mv["note_src"], "clock": payload["matchups"]["clock"],
-            "day": mv["day"],                                 # MC1: "Day N of M" under the win bar
+            "day": mv["day"],                                 # MC1: "N of M days played" under the win bar
             "title": f"{c['a']['team']} vs {c['b']['team']}", "sub": sv["sub"],
             "paras": sv["paras"],
             "starts": {"days": mv["starts"]["days"], "note": mv["starts"]["note"],
@@ -568,8 +568,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         "stale_text": STALE_TEXT % payload["generated_text"], "generated_text": payload["generated_text"],
         "mismatch": h.get("engine_mismatch"), "engine_note": h.get("engine_note"),
         "closing_note": h.get("closing_note"),
-        "nba": h.get("nba") or {"text": "", "flags": []},        # 5a: the current header's NBA-report note
-        "week_label": h["week_label"], "lock": h["lock"]["text"], "issue": issue,
+        "nba": h.get("nba") or {"text": "", "flags": [], "ok": True},        # 5a: the current header's NBA-report note
+        "week_label": h["week_label"], "lock": h["lock"], "issue": issue,
         "line_text": v2["line_text"], "last": last,
         "tabs": [{"key": k, "label": lab, "href": f"#/{k}"} for k, lab in TABS],
         "matchups": mus, "clock": payload["matchups"]["clock"], "ranking": ranking,

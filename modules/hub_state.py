@@ -171,15 +171,18 @@ def load_line(base: Path, week: int) -> dict:
 
 def lock_note(status: dict, base: Path, week: int) -> dict:
     """price_lock.status -> the header's note. When locked, the waiting count
-    is the refresh service's own (its runs record), else no count is claimed."""
+    is the refresh service's own (its runs record), else no count is claimed.
+    "short": the same for the header's one line ("tip" True when it ends in a
+    time, so "Pacific" follows it; Nick, 12-22: the header was too tall)."""
     from . import price_lock
     if not status["first_tip"]:
-        return {"locked": False, "text": "No games today: lines are live."}
+        return {"locked": False, "text": "No games today: lines are live.", "short": "No games today", "tip": False}
     tip = datetime.fromisoformat(status["first_tip"])
     tip_text = f"{tip.strftime('%I').lstrip('0')}:{tip.strftime('%M')} {tip.strftime('%p')} Pacific"
     if not status["locked"]:
         return {"locked": False,
-                "text": f"Lines lock at today's first tip, {tip_text}."}          # HC1 X3
+                "text": f"Lines lock at today's first tip, {tip_text}.",          # HC1 X3
+                "short": f"Lines lock {tip_text.removesuffix(' Pacific')}", "tip": True}
     # Step 3a: each refresh that found the lock on (an entry made while games
     # are on) is one change waiting for the 12:01 AM run (nightly_runs.jsonl)
     from .jsonl_log import read_rows
@@ -189,14 +192,15 @@ def lock_note(status: dict, base: Path, week: int) -> dict:
                 and datetime.fromisoformat(str(r.get("started_at"))) >= tip:
             waiting += 1
     if waiting:
-        return {"locked": True, "text": price_lock.lock_message(waiting)}
+        return {"locked": True, "text": price_lock.lock_message(waiting), "short": "Lines locked", "tip": False}
     return {"locked": True, "text": f"Lines locked while games are on (first tip {tip_text}); "
-                                    "priced after tonight's games."}
+                                    "priced after tonight's games.", "short": "Lines locked", "tip": False}
 
 
 def nba_note(base: Path, block: dict = None) -> dict:
     """The header's small NBA-report note (step 3b s.4): {"text", "flags":
-    [lines]}, both "" / [] when no run has read a report. block: this run's
+    [lines], "ok"}, both "" / [] when no run has read a report. ok False: the
+    report is missing or too old, so the header says so. block: this run's
     "nba_report" block; else the latest run row's (nightly_runs.jsonl)."""
     if block is None:
         from .jsonl_log import read_rows
@@ -205,12 +209,12 @@ def nba_note(base: Path, block: dict = None) -> dict:
                 block = r["nba_report"]
                 break
     if not block:
-        return {"text": "", "flags": []}
+        return {"text": "", "flags": [], "ok": True}
     if block.get("outcome") != "ok" or not block.get("filed_at"):
         why = str(block.get("summary") or "unavailable")
         why = why[:160] + ("\u2026" if len(why) > 160 else "")
         return {"text": why if why.startswith("NBA report") else f"NBA report unavailable ({why})",
-                "flags": []}
+                "flags": [], "ok": False}
     from .league_clock import league_tz
     at = datetime.fromisoformat(block["filed_at"]).astimezone(league_tz())
     text = (f"NBA injury report filed {at.strftime('%a')} {at.strftime('%I').lstrip('0')}:"
@@ -221,7 +225,7 @@ def nba_note(base: Path, block: dict = None) -> dict:
     flags += [f"NBA report lists {x['name']} ({x['team']}), not matched: is it {x['maybe']}?"
               for x in block.get("loud") or []]
     flags += [c["text"] for c in block.get("conflicts") or []]       # IA1: the entry wins; ask Nick
-    return {"text": text, "flags": flags}
+    return {"text": text, "flags": flags, "ok": not block.get("stale")}
 
 
 def build_matchups(line: dict, mviews: dict = None) -> dict:

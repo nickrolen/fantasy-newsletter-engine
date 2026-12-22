@@ -200,8 +200,8 @@ def test_no_first_tip_playerlist_leaves_every_pill_out_softly(week9, monkeypatch
 
 def test_the_day_line():
     assert v2data.day_line({"completed_dates": ["a", "b"], "remaining_dates": list("cdefghijklmn")}) == \
-        ("Day 2 of 14", False)
-    assert v2data.day_line({"completed_dates": [], "remaining_dates": list("abcdefg")}) == ("Day 0 of 7", False)
+        ("2 of 14 days played", False)
+    assert v2data.day_line({"completed_dates": [], "remaining_dates": list("abcdefg")}) == ("0 of 7 days played", False)
     assert v2data.day_line({"completed_dates": list("abcdefg"), "remaining_dates": []}) == ("Final", True)
     assert v2data.day_line({"completed_dates": [], "remaining_dates": []}) == ("No game days this week", False)
 
@@ -261,7 +261,7 @@ def test_the_scoreboard(syn):
         i = [c.index(k) for k in ("lh-winbar", "v2-mc-wlab", "v2-mc-day", "lh-tiles3", "v2-mfoot")]
         assert i == sorted(i)
         assert f'>{mu["wlab"]["a"]}</span>' in c and f'>{mu["wlab"]["b"]}</span>' in c
-        assert '<span class="v2-mc-day">Day 3 of 7</span>' in c
+        assert '<span class="v2-mc-day">3 of 7 days played</span>' in c
         assert [x for x in re.findall(r'<span class="lh-label">([^<]+)</span>', c)] == ["Spread", "Total", "Moneyline"]
         assert '<a class="v2-mc-link" href="#/matchups/' in c and "Details &rsaquo;" in c
     css = page.LAYOUT_CSS
@@ -282,10 +282,10 @@ def test_before_the_week_no_pill_day_0_scores_0(syn):
     for c in p["matchups"]["cards"]:
         c["a"]["now"] = c["b"]["now"] = "0"
     for mu in p["v2"]["matchups"]:
-        mu.update(day="Day 0 of 7", vsp=None)
+        mu.update(day="0 of 7 days played", vsp=None)
     h = H.render(p)
     for c in _cards(h):
-        assert "v2-mc-pill" not in c and '<span class="v2-mc-day">Day 0 of 7</span>' in c
+        assert "v2-mc-pill" not in c and '<span class="v2-mc-day">0 of 7 days played</span>' in c
         assert c.count('<span class="lh-dsp v2-mc-score">0</span>') == 2
     assert "What vs proj means" not in h                               # no pill, no InfoTip for it
 
