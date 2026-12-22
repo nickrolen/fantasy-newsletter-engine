@@ -1353,7 +1353,8 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     il_slots = {m: list(v) for m, v in (il_state.get("slots") or {}).items()}
 
     # --- the builders
-    health = build_current_team_health(data, report_week, injury_statuses=tags, il_state=il_state)
+    health = build_current_team_health(data, report_week, injury_statuses=tags, il_state=il_state,
+                                       decided=(tag_row.get("tags") or {}).get("decided"))
     # 4c1: the live log (keeper_history.live_inputs, ~7 s) is built once and
     # shared by the keep chances and the ratings. If it cannot be built here,
     # keeper_watch builds it itself and raises with its own words, as before.

@@ -87,6 +87,37 @@ def test_an_o_tagged_player_with_no_override_costs_the_models_expected_games():
     assert h["teams"]["Garrett"]["injured_fppg"] == round(28.7 * want / 3, 1)
 
 
+def test_a_plays_entry_ends_the_tag_at_its_date():
+    """12-22, the hub: Wembanyama (O, "plays from 12-23", one game before it)
+    read "expected to miss ~1.6 of 4". Only his games before the date count."""
+    # Chet: games 11-02, 11-04, 11-06, 11-08; O misses the first for certain
+    t = Tags({"Chet Holmgren": "O"})
+    t.decided = {"plays": {"Chet Holmgren": "2026-11-04"}}
+    h = health(world(slots={}), t)
+    c = by_player(h, "Hayden")["Chet Holmgren"]
+    assert (c["expected_missed"], c["week_games"], c["availability_pct"]) == (1.0, 4, 75)
+    assert c["why"] == "O tag, plays from 11-04: expected to miss ~1 of 4 games"
+    assert h["teams"]["Hayden"]["injured_fppg"] == round(40.2 / 4, 1)
+    # the hub's shape: plain tags, the record's decided beside them
+    hub = rb.build_current_team_health(world(slots={}), 2, injury_statuses={"Chet Holmgren": "O"}, decided=t.decided)
+    assert by_player(hub, "Hayden")["Chet Holmgren"] == c
+    # from his first game on: nothing missed, not listed, full health
+    t.decided = {"plays": {"Chet Holmgren": "2026-11-02"}}
+    h = health(world(slots={}), t)
+    assert "Chet Holmgren" not in by_player(h, "Hayden") and h["teams"]["Hayden"]["health_pct"] == 100.0
+    # somebody else's entry changes nothing for him
+    t.decided = {"plays": {"Alex Sarr": "2026-11-04"}}
+    assert "plays from" not in by_player(health(world(slots={}), t), "Hayden")["Chet Holmgren"]["why"]
+
+
+def test_the_hub_passes_the_tag_records_plays_entries():
+    import inspect
+    from modules import hub_state
+    src = inspect.getsource(hub_state)
+    call = src[src.index("health = build_current_team_health("):][:260]
+    assert 'decided=(tag_row.get("tags") or {}).get("decided")' in call
+
+
 def test_a_q_tag_on_a_two_game_team_never_charges_more_than_his_games():
     h = health(world(slots={}), Tags({"Jaylen Brown": "D"}))
     b = by_player(h, "Garrett")["Jaylen Brown"]

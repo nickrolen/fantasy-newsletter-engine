@@ -591,8 +591,9 @@ def test_real_injury_status_equals_team_health(real):
     from modules import tag_records
     rosters_ = data.get_current_rosters()
     tags = tag_records.hub_tags(tag_records.latest(ROOT), [n for v in rosters_.values() for n in v])
+    decided = (tag_records.latest(ROOT).get("tags") or {}).get("decided")
     health = build_current_team_health(data, p["week"] - 1, injury_statuses=tags,
-                                       il_state=load_il_slots(ROOT, data))
+                                       il_state=load_il_slots(ROOT, data), decided=decided)
     rosters = data.get_current_rosters()
     for m, rb in p["rosters"].items():
         th = {x["player"]: x for x in health["teams"][m]["injured_players"]}

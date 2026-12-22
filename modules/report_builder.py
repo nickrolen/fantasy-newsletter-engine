@@ -1255,6 +1255,7 @@ def build_current_team_health(
     injury_overrides: dict = None,
     injury_statuses=None,
     il_state: dict = None,
+    decided: dict = None,
 ) -> dict:
     """
     Each team's health entering week N+1: the share of its projected FPPG
@@ -1275,6 +1276,10 @@ def build_current_team_health(
          the chain the simulators draw from, anchored on the week's first
          day as theirs is. A tag alone costs at most MAX_TAG_GAMES games.
          Why: "O tag, expected to miss ~1.6 of 4 games".
+         A live plays entry (injury_statuses.decided["plays"], as every
+         simulator reads it) ends the tag at its date: only his games before
+         it can be missed, and none of them this week is not counted at all.
+         Why: "O tag, plays from 12-23: expected to miss ~1 of 4 games".
 
     The weighting is PLAYERLIST's projected FPPG, as before.
 
@@ -1292,6 +1297,8 @@ def build_current_team_health(
         injury_statuses: the run's Yahoo tags (rostered player -> tag)
         il_state: {"fantasy_week", "slots"}; default data.il_slots, else the
             checked file (roster_plan.load_il_slots)
+        decided: Tags.decided (the plays entries); default injury_statuses'
+            own. The hub passes the tag record's: its tags are a plain dict.
     """
     from . import absence
     from .roster_plan import load_il_slots, check_against_rosters
@@ -1307,6 +1314,9 @@ def build_current_team_health(
     no_tags = bool(getattr(injury_statuses, "free_agents_assumed_healthy", False)) and \
         not len(injury_statuses)
     tags = PlayerIndex(dict(injury_statuses))
+    if decided is None:
+        decided = getattr(injury_statuses, "decided", None)
+    decided_ix = absence.decided_index(decided)
 
     target_week = week + 1
     week_dates = sorted(schedule_week_dates(data).get(target_week) or [])
@@ -1469,8 +1479,12 @@ def build_current_team_health(
                                            "team in PLAYERLIST: his games can't be counted")
             games = [d for d in season_dates.get(team, []) if week_dates[0] <= d <= week_dates[-1]]
             n = len(games)
+            plays_from = absence.decided_for(decided, player, decided_ix)[1]
+            open_games = n if plays_from is None else sum(1 for d in games if d < plays_from)
+            if plays_from is not None and not open_games:
+                continue                        # he plays every game of the week
             dist = absence.missed_distribution(ctag)
-            expected = sum(p * min(r, n) for r, p in enumerate(dist))
+            expected = sum(p * min(r, open_games) for r, p in enumerate(dist))
             share = expected / n if n else 0.0
             injured_fppg += proj * share
             injured_players.append({
@@ -1479,7 +1493,8 @@ def build_current_team_health(
                 "status": "tagged", "availability_pct": round(100 * (1 - share), 0),
                 "tag": ctag, "expected_missed": round(expected, 2), "week_games": n,
                 "source": "tag",
-                "why": f"{ctag} tag, expected to miss ~{_tilde(expected)} of {n} games",
+                "why": (f"{ctag} tag, " + (f"plays from {plays_from:%m-%d}: " if plays_from else "")
+                        + f"expected to miss ~{_tilde(expected)} of {n} games"),
             })
 
         healthy_fppg = total_fppg - injured_fppg
