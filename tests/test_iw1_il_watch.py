@@ -299,8 +299,11 @@ def test_real_backtest_finds_the_two_ruled_swaps():
     while d <= last + timedelta(days=1):
         st = [s for s in steps if s["day"] <= d]
         lu = [r for r in lineups if str(r["date"])[:10] < d.isoformat()]
+        # a change made the day it is checked may still prove an early window move (rule 5: that night, after the
+        # last game), which only the next day's log tells: the replay counts it from the next day on
         for i in il_watch.check(st, lu, schedule, d):
-            seen[i["title"]] = i
+            if i["day"] < d.isoformat():
+                seen[i["title"]] = i
         d += timedelta(days=1)
     hits = list(seen.values())
     assert all(i["day"] not in starts for i in hits)

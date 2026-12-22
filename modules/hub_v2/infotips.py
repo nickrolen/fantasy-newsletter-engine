@@ -218,13 +218,14 @@ TIPS = {
                      "within the noise."),                                      # HC1 s.7 (Nick 12-01)
     # AR4 (12-08): the "adds to use" selector on Balanced and the near weeks
     "advice_packages": ("Adds to use",
-                        "How many of your adds to spend. With 1, each option is one move. With 2 or 3, each option "
-                        "is a package: its moves priced together, so two pickups who fill the same open day count "
-                        "once, and its grid shows them all from the day they join. The buttons stop at your adds "
-                        "left this week. An IL line says which IL "
-                        "change the package needs. A last add worth less than 1% (the bar a last add must clear) "
-                        "is flagged. Packages are built from the best single moves for each player you could drop; "
-                        "your GM prices any other set."),
+                        "The most adds a plan may spend. Each option is a whole plan of real players, its moves "
+                        "priced together, so two pickups who fill the same open day count once, and its grid shows "
+                        "them all from the day they join. A plan can use fewer adds when a smaller one is worth "
+                        "more, and it says so when it leaves a spot open. Bringing a player back from IL, or keeping "
+                        "him there another week, costs no add; both are compared when you can still choose. The "
+                        "buttons stop at your adds left this week. An IL line says which IL change the plan needs. "
+                        "A last add worth less than 1% (the bar a last add must clear) is flagged. Plans are built "
+                        "from the best single moves for each player you could drop; your GM prices any other set."),
     # 5e: the "I'm..." team picker (5D2 decision 1)
     "me": ("I'm\u2026",
            "Pick your team and the hub shows what's yours: Value to you on Players and Market, and Market's "

@@ -521,7 +521,9 @@ def test_the_chat_move_and_the_plan_share_the_entry_rule():
     assert inp.il_eligible == {n for st in inp.managers.values() for n in st.active
                                if rp.out_all_week(inp.projections[n], 2)}
     assert "av.chat_il_eligible(actives, proj, hz.weeks[0])" in inspect.getsource(al.build)
-    assert "out_all_week(P(n), week)" in inspect.getsource(rp.build)
+    # (AP1: step 2's list is rp._out_for_il, which build calls)
+    assert "out_all_week(P(n), week)" in inspect.getsource(rp._out_for_il)
+    assert "out = _out_for_il(s, P, tag_idx, week, tag_now, rules)" in inspect.getsource(rp.build)
 
 
 # =============================================================================

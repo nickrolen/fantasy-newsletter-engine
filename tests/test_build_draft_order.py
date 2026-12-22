@@ -127,18 +127,18 @@ def test_real_trades_reconcile_to_even_totals(mod):
 def test_every_ownership_entry_matches_a_recorded_trade(mod):
     """draft_pick_ownership must not drift from the trade log."""
     trades = json.loads((PROJECT_ROOT / "config" / "TRADES.json").read_text(encoding="utf-8"))
-    # The season reset clears the trade LOG but preserves pick OWNERSHIP, so
-    # after a reset the two live in different places. Read the log back out of
-    # the archive when the live one is empty.
-    if not trades.get("trades"):
-        arc = PROJECT_ROOT / "archive"
-        for d in sorted((x for x in arc.iterdir() if x.is_dir()), reverse=True) if arc.is_dir() else []:
-            f = d / "config" / "TRADES.json"
-            if f.is_file():
-                archived = json.loads(f.read_text(encoding="utf-8"))
-                if archived.get("trades"):
-                    trades = {**trades, "trades": archived["trades"]}
-                    break
+    # The season reset clears the trade LOG but preserves pick OWNERSHIP, so a pick's trade can be in the
+    # live log or in an archived season's: read both (12-21: the live log had its first trade of 2026-27,
+    # and the picks traded last season are still owned)
+    log = list(trades.get("trades") or [])
+    arc = PROJECT_ROOT / "archive"
+    archived = [f for d in (sorted(arc.iterdir()) if arc.is_dir() else []) if d.is_dir()
+                for f in [d / "config" / "TRADES.json"] if f.is_file()]
+    if not archived:
+        pytest.skip("no archived trade log: last season's picks can't be checked")
+    for f in archived:
+        log += json.loads(f.read_text(encoding="utf-8")).get("trades") or []
+    trades = {**trades, "trades": log}
     if not trades.get("trades"):
         pytest.skip("no trade log available (live or archived) to check against")
     sent = set()

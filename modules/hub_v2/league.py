@@ -1707,7 +1707,7 @@ RECORD_INFOS = {
     "Player weeks": "Starts only. Per game needs three starts.",
     "Player seasons": "Starts only. Per game, consistency and garbage time need 30 starts and a finished season. "
                       "Consistency is his typical swing from game to game. Garbage time is the share of his starts "
-                      f"under {RB.GARBAGE_UNDER} points.",
+                      f"under {float(RB.GARBAGE_UNDER):.1f} points.",
     "Player careers": "Points in starts since 2017-18, any manager unless it says one.",
     "Rookies": "Starts in his first NBA season. Per game needs three starts in a week, 30 in a season, and the "
                "season finished.",

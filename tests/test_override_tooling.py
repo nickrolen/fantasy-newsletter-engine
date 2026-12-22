@@ -229,6 +229,10 @@ def test_nicks_entries_recompute_exactly():
     mismatches = []
     for e in blob["players"]:
         assert e.get("nba_team"), f"{e['player_name']}: no nba_team (backfilled 10-28)"
+        if "return_date" not in e:         # out for the season (Ajay Mitchell, 12-19): out through the last week
+            assert e["out_weeks"] == list(range(e["out_weeks"][0], SCHEDULE["total_weeks"] + 1)) \
+                and "return_week" not in e, e["player_name"]
+            continue
         # S8: an empty out_weeks is a legitimate entry -- out and back in the same fantasy week
         # (Powell, entered 12-02, back 12-03, both week 7): compute's range(out week, return week)
         ow = e["out_weeks"]
