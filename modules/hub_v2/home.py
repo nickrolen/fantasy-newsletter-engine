@@ -41,7 +41,7 @@ LAST NIGHT . TONIGHT ("nightly")
   night's last tip the card keeps tonight until the next run (Nick, 11-22).
 
 MOVES WINDOW ("window")
-- The window Monday before its close: "Window open: closes today at 7:25 PM"
+- The window Monday before its close: "Window open: closes today at 7:25 PM Pacific"
   (price_lock.window_close, the stored tip times). Otherwise the next window,
   the first day of the next fantasy week ("Next window: Mon Nov 30 . in 6
   days"): windows follow fantasy weeks, so a 14-day week has one.
@@ -390,7 +390,7 @@ def window(ctx: dict) -> dict:
         except (price_lock.NoGames, price_lock.TipTimeMissing):
             close = None
     if close is not None and now < close:
-        out.update(open=True, head=f"Window open: closes today at {clock(close)}",
+        out.update(open=True, head=f"Window open: closes today at {clock(close)} Pacific",
                    sub=length_note(week, here=True))
     elif (week + 1) not in wk:
         out.update(head="No window is left this season.")

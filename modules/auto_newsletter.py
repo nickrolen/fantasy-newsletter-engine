@@ -223,6 +223,25 @@ def dek_shape(text: str) -> str:
     return f"{len(hits)} line(s) mention a dek" + (f", starting {hits!r}" if hits else "")
 
 
+def one_dek(draft: str) -> str:
+    """The draft with its first dek line alone (issues 7 and 8 printed two: a part, or a revision, wrote
+    its own beside the one assemble() places). A draft with one dek, or none, is returned as it is."""
+    from .newsletter_page import DEK_RE
+    if len(DEK_LABEL.findall(draft)) < 2:
+        return draft
+    t = normalize_dek(draft)
+    lines, seen, out = t.split("\n"), False, []
+    for ln in lines:
+        if DEK_RE.match(ln):
+            if seen:
+                if out and not out[-1].strip():       # the blank line above it goes with it
+                    out.pop()
+                continue
+            seen = True
+        out.append(ln)
+    return "\n".join(out)
+
+
 def extract_part(text: str, part: int) -> str:
     """The part's newsletter text from the model's reply: from its first line
     (the title for Part 1, its first section's heading otherwise) on; for Part
@@ -281,7 +300,7 @@ def assemble(p1: str, p2: str, p3: str) -> str:
         i += 1
     if i >= len(lines) or not lines[i].lstrip().startswith("**Season"):
         raise Refused("the draft's second title line (**Season ... | Week N ...**) is missing")
-    return "\n".join(lines[:i + 1] + ["", dek_line] + lines[i + 1:])
+    return one_dek("\n".join(lines[:i + 1] + ["", dek_line] + lines[i + 1:]))
 
 
 # =============================================================================
@@ -1108,10 +1127,19 @@ class Pipeline:
         recap = "Nick's (newsletter.recap is \"nick\")"
         c = None
         if self.nc["recap"] == "api":
-            c = self.conversation(uploads)
-            body = strip_fence(c.ask(RECAP_INSTRUCTION.format(week=self.week) + text, "recap", "recap"))
-            (self.base / "config/LAST_WEEK_RECAP.md").write_bytes((body.strip("\n") + "\n").encode("utf-8"))
-            recap = f"written by the model (${c.usd:.2f})"
+            # the issue is archived by now: a recap that fails is reported, and never undoes the publish
+            # (12-17 and 12-21: "Not published", with the issue already in the archive)
+            try:
+                c = self.conversation(uploads)
+                body = strip_fence(c.ask(RECAP_INSTRUCTION.format(week=self.week) + text, "recap", "recap"))
+                (self.base / "config/LAST_WEEK_RECAP.md").write_bytes((body.strip("\n") + "\n").encode("utf-8"))
+                recap = f"written by the model (${c.usd:.2f})"
+            except (Refused, api.ApiError, api.CapRefused) as e:
+                why = api.redact(str(e), self.key)
+                self.echo(f"  the recap: NOT written: {why}")
+                recap = (f"**NOT written** ({why}). The issue is published; config/LAST_WEEK_RECAP.md is still the "
+                         f"week before's, so write week {self.week}'s before the next draft")
+                c = None                      # the season log's entry gets a call of its own
         season_log = self.season_log_entry(text, c)
         rec.update(state="published", published=self.now().isoformat(timespec="seconds"),
                    history=rec.get("history", []) + [{"at": self.now().isoformat(timespec="seconds"),
@@ -1211,6 +1239,7 @@ class Pipeline:
                                           "revise")).strip("\n") + "\n"
                 if sections_in(draft) != list(range(1, 11)):
                     raise Refused(f"the revised draft has sections {sections_in(draft)}, not 1-10")
+                draft = one_dek(draft)
                 draft, res["editor"] = self.edit(conv, draft, pull_allowed)
                 draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
                 work.write_bytes(draft.encode("utf-8"))

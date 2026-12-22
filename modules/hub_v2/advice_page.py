@@ -742,7 +742,7 @@ class Builder:
             try:
                 t = datetime.fromisoformat(str(self.hz["closes"]))
                 h = t.strftime("%I").lstrip("0") or "12"
-                return f"Window open{DOT}closes {h}:{t.strftime('%M')} {t.strftime('%p')}"
+                return f"Window open{DOT}closes {h}:{t.strftime('%M')} {t.strftime('%p')} Pacific"
             except (KeyError, ValueError):
                 return "Window open today"
         nxt = wk.get(self.week + 1)

@@ -839,3 +839,81 @@ def test_a_comma_after_a_number_is_punctuation_not_part_of_it():
     after = "He went 18 games, then 4, scoring 1,500.25 points.\n"
     assert an._numbers(before) == an._numbers(after)
     assert an._numbers("12,345 and 3.5") == an._numbers("3.5 and 12,345")
+
+
+# =============================================================================
+# 12-22: what issues 7 and 8 got wrong
+# =============================================================================
+
+def test_a_recap_that_fails_does_not_unpublish_the_issue(tmp_path, monkeypatch):
+    """The archive runs before the recap: "Not published" was false, twice."""
+    p, _ = pipeline(tmp_path, config=cfg(recap="api"))
+    p.run_draft()
+    ask = an.api.Conversation.ask
+
+    def ask_(self, text, label, *a, **k):
+        if label == "recap":
+            raise an.api.ApiError("recap: the answer ran out of room (max_tokens 32,000)")
+        return ask(self, text, label, *a, **k)
+    monkeypatch.setattr(an.api.Conversation, "ask", ask_)
+    res = p.command("approve")
+    assert res["done"] is True and "NOT written" in res["published"]["recap"]
+    assert an.read_record(tmp_path / "base", 9)["state"] == "published"
+    said = json.dumps(json.loads((tmp_path / "out/plan.json").read_text())) + "".join(
+        f.read_text(encoding="utf-8") for f in (tmp_path / "out").iterdir() if f.suffix == ".md")
+    assert "Not published" not in said and "Published" in said and "ran out of room" in said
+
+
+def test_a_draft_keeps_one_dek():
+    from modules.newsletter_page import DEK_RE, dek_of
+    one = full_draft()
+    assert an.one_dek(one) == one
+    d = dek_of(one)
+    for label in ("**Dek:** ", "**Dek**: ", "Dek: "):
+        two = one.replace(f"**Dek:** {d}", f"**Dek:** {d}\n\n{label}Another sentence.", 1)
+        assert two != one
+        got = an.one_dek(two)
+        assert len(DEK_RE.findall(got)) == 1 and dek_of(got) == d and "Another sentence." not in got
+
+
+def test_the_generator_refuses_two_deks():
+    import importlib.util
+    from pathlib import Path
+    f = Path(__file__).resolve().parent.parent / "scripts" / "newsletter_html_generator.py"
+    spec = importlib.util.spec_from_file_location("nhg_two_deks", f)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.check_dek("**Dek:** One sentence.\n\n### **1. X**\n", 9)
+    with pytest.raises(SystemExit, match="2 \\*\\*Dek"):
+        m.check_dek("**Dek:** One sentence.\n\n**Dek:** Another one.\n\n### **1. X**\n", 9)
+
+
+def test_the_templates_magic_number_is_against_every_rival():
+    from pathlib import Path
+    t = (Path(__file__).resolve().parent.parent / "templates" / "newsletter_template.md").read_text(encoding="utf-8")
+    assert "2nd place team specifically" not in t and "every rival still in reach" in t
+    assert "A LEAGUE RULING IS NOT AN INJURY" in t
+
+
+def test_a_player_dropped_mid_run_keeps_the_run_alive(tmp_path, monkeypatch):
+    """12-21, 4:45 PM: Benton dropped Murphy between the run's roster sync and its actuals read."""
+    from datetime import date
+    from modules import player_actuals as pa, season_performers as sp
+
+    class Source:
+        calls = 0
+    rosters = {"Benton": ["Trey Murphy III", "Jayson Tatum"]}
+    monkeypatch.setattr(sp, "load_rosters", lambda base: rosters)
+    monkeypatch.setattr(sp, "get_yahoo_league", lambda base: object())
+    monkeypatch.setattr(sp, "roster_player_ids", lambda lg, r: (
+        {"Jayson Tatum": 1}, ["Trey Murphy III (Benton): not on any Yahoo roster in the league"]))
+    monkeypatch.setattr(pa, "plan", lambda *a, **k: {})
+    seen = {}
+    monkeypatch.setattr(pa, "extra_ids", lambda base, names: (seen.setdefault("n", list(names)) and {"Trey Murphy III": 2}, []))
+    kw = dict(today=date(2026, 12, 21), season="2026-27", first_day=date(2026, 10, 20), source=Source())
+    r = pa.update(tmp_path, **kw)
+    assert seen["n"] == ["Trey Murphy III"] and r["ids"] == {"Jayson Tatum": 1, "Trey Murphy III": 2}
+    # an id nobody knows still refuses, naming him
+    monkeypatch.setattr(pa, "extra_ids", lambda base, names: ({}, list(names)))
+    with pytest.raises(pa.ActualsError, match="Trey Murphy III"):
+        pa.update(tmp_path, **kw)

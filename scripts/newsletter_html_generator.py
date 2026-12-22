@@ -343,6 +343,9 @@ def check_dek(markdown_text: str, week: Optional[int]) -> None:
     more than one sentence, or carrying a lore tag. Read before the lore tags
     are stripped, so a tag in the dek is seen."""
     bad = _page.dek_problems(_page.dek_of(markdown_text), week, required_from=DEK_FROM_ISSUE)
+    n = len(_page.DEK_RE.findall(markdown_text))
+    if n > 1:                                     # issues 7 and 8 printed two
+        bad = list(bad) + [f"the draft has {n} **Dek:** lines, not 1: keep the one under the title lines"]
     if bad:
         raise SystemExit("the dek can't run -- refusing to build.\n" + "".join(f"  {b}\n" for b in bad)
                          + "  The dek is the issue's one-sentence summary, under the title lines, "

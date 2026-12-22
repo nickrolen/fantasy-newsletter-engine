@@ -2357,6 +2357,8 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
         _mgr_pr = lookups["power_rankings"].get(_mgr_name, {})
         if _show_magic and _mgr_pr.get("magic_number"):
             lines.append(f"**Magic Number:** {_mgr_name}'s magic number is {_mgr_pr['magic_number']}")
+            lines.append("_It has to be met against every rival still in reach: his wins plus that rival's "
+                         "losses, for each of them._")
             break
         lines.append("")
     

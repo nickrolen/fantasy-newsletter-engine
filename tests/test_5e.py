@@ -361,7 +361,7 @@ def test_moves_window_on_its_monday_before_and_after_the_close():
     _w, ctx = _window_ctx(mon, datetime(2026, 11, 23, 9, 0, tzinfo=tz), close)
     ctx["week"] = 6
     w = H.window(ctx)
-    assert w["open"] and w["head"] == "Window open: closes today at 7:25 PM"
+    assert w["open"] and w["head"] == "Window open: closes today at 7:25 PM Pacific"
     ctx["now"] = datetime(2026, 11, 23, 19, 30, tzinfo=tz)
     w = H.window(ctx)
     assert not w["open"] and w["head"] == "Next window: Mon Nov 30 · in 7 days"

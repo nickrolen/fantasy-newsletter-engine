@@ -895,7 +895,14 @@ def update(base_path=".", *, source=None, ids: Dict[str, int] = None, yahoo_name
         if ids is None:
             ids, failures = sp.roster_player_ids(lg, sp.load_rosters(base))
             if failures:
-                raise ActualsError("rostered players with no Yahoo id: " + "; ".join(failures))
+                # 12-21 4:45 PM: Benton dropped a player between this run's roster sync and this read. His id
+                # is still known by the engine's one id rule; the next run's sync takes the move.
+                gone = [n for names in sp.load_rosters(base).values() for n in names if n not in ids]
+                found, none = extra_ids(base, gone)
+                if none:
+                    raise ActualsError("rostered players with no Yahoo id: "
+                                       + "; ".join(f for f in failures if any(f.startswith(f"{n} (") for n in none)))
+                ids.update(found)
     names = {pid: n for n, pid in ids.items()}
     if hasattr(source, "day_full"):
         header = header or scoring_header(base)
