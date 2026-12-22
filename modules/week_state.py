@@ -344,6 +344,16 @@ def _sha(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def _iso_keys(obj):
+    """The same value with every date used as a dict KEY written YYYY-MM-DD:
+    json's default= reaches values only, never keys."""
+    if isinstance(obj, dict):
+        return {(k.isoformat() if isinstance(k, date) else k): _iso_keys(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_iso_keys(v) for v in obj]
+    return obj
+
+
 def projections_fingerprint(team_projections: dict) -> str:
     """Every field of every PlayerProjection the line was simulated from --
     roster membership, NBA team, positions, projected and actual FPPG/GP and
@@ -355,7 +365,7 @@ def projections_fingerprint(team_projections: dict) -> str:
     out = {}
     for m, tp in sorted(team_projections.items()):
         out[m] = {"weekly_std_dev": repr(float(tp.weekly_std_dev)),
-                  "players": {n: asdict(p) for n, p in sorted(tp.players.items())}}
+                  "players": {n: _iso_keys(asdict(p)) for n, p in sorted(tp.players.items())}}
     return _sha(out)
 
 

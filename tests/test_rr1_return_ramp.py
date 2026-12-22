@@ -231,3 +231,28 @@ def test_the_gm_pricing_says_it_once():
     assert gp.ramp_notes(inputs, "Marcus", req) == [f"{P}: back from 4 weeks out: projected limited for his first 2 games."]
     inputs.anchor = D("2026-12-10")
     assert gp.ramp_notes(inputs, "Marcus", req) == []                        # its games are behind us
+
+
+def test_a_ramp_reaches_the_lines_fingerprint():
+    """12-22: the first cloud run with a live ramp refused every line -- the ramp's {date: ...} keys reached
+    json.dumps in week_state.projections_fingerprint. Dates as keys are written out, and a changed ramp
+    changes the fingerprint."""
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+    from typing import Optional
+    from modules import week_state as ws
+
+    @dataclass
+    class P:
+        ramp: Optional[object] = None
+        minutes_factors: Optional[dict] = None
+
+    def fp(ramp, factors=None):
+        return ws.projections_fingerprint(
+            {"Nick": SimpleNamespace(weekly_std_dev=1.0, players={"A": P(ramp, factors)})})
+    r = _ramp()
+    assert r.factors and all(isinstance(d, date) for d in r.factors)
+    a = fp(r, dict(r.factors))
+    assert a == fp(_ramp(), dict(_ramp().factors)) and a != fp(None)
+    d0 = min(r.factors)
+    assert a != fp(r, {**r.factors, d0: r.factors[d0] - 0.1})
