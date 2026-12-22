@@ -2114,6 +2114,13 @@ function when(ms){
 }
 function fresh(){var f=document.getElementById('fresh-t');
   if(f){f.textContent='Updated '+when(Number(hub.getAttribute('data-epoch')));}}
+// a past season's 82 thin bars: a finger (or the mouse, pressed) sliding across picks each game
+document.addEventListener('pointermove',function(e){
+  if(e.pointerType==='mouse'&&!e.buttons){return;}
+  var row=e.target.closest&&e.target.closest('.v2-dense');if(!row){return;}
+  var at=document.elementFromPoint(e.clientX,e.clientY),b=at&&at.closest('.v2-bar');
+  if(b&&b.parentNode===row&&b.getAttribute('aria-pressed')!=='true'){b.click();}
+});
 age();fresh();setInterval(function(){age();fresh();},60000);
 // WR1: when the hub was last checked, if that is later than when it was built (so nothing had changed)
 function checked(){

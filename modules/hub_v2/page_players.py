@@ -72,6 +72,8 @@ button.lh-back{background:none;border:0;padding:0;cursor:pointer;font-family:inh
 .v2-bar>span{display:block;width:100%;background:var(--team,var(--ink-2));border-radius:var(--radius-3) var(--radius-3) 0 0}
 .v2-bar[aria-pressed="true"]>span{background:var(--ink-strong)}
 .v2-bar>span.v2-inj{background:var(--axis);height:var(--space-4)}
+.v2-bars.v2-dense{gap:calc(var(--space-2) / 2);touch-action:pan-y}
+.v2-dense .v2-bar>span{border-radius:calc(var(--space-2) / 2) calc(var(--space-2) / 2) 0 0}
 .v2-bars .lh-bars__avg{bottom:var(--y)}
 .v2-bars .lh-bars__avglabel{bottom:var(--y)}
 .v2-axis{display:flex;justify-content:space-between;gap:var(--space-8);font-size:var(--type-small-size);color:var(--ink-3)}
@@ -618,6 +620,9 @@ def _season_html(s: dict, ids, tcls: str) -> str:
     return "".join(o)
 
 
+DENSE_BARS = 40          # past this many bars the 4 px gaps leave the bars no width on a phone (Nick, 12-22: 82 games)
+
+
 def _bars_html(b: dict, ids, tcls: str) -> str:
     """One BarChart (the engine's scaled bars); a missed game is a short mark."""
     if b.get("line"):                              # 4c2: the old card's line (the fallback's, past 40 games)
@@ -626,7 +631,8 @@ def _bars_html(b: dict, ids, tcls: str) -> str:
     if not b["bars"]:
         return f'<p class="v2-p">{clean(b["aria"])}</p>'
     cid = ids.next("bars")
-    o = [f'<div class="lh-bars v2-bars{" " + tcls if tcls else ""}" role="group" aria-label="{clean(b["aria"])}" '
+    dense = len(b["bars"]) > DENSE_BARS
+    o = [f'<div class="lh-bars v2-bars{" v2-dense" if dense else ""}{" " + tcls if tcls else ""}" role="group" aria-label="{clean(b["aria"])}" '
          f'data-bars="{cid}">']
     for x in b["bars"]:
         miss = x.get("miss") or x.get("inj")
@@ -635,12 +641,14 @@ def _bars_html(b: dict, ids, tcls: str) -> str:
                  f'data-label="{clean(x["label"])}">{inner}</button>')
     if b["avg"]:
         o.append(f'<span class="lh-bars__avg" style="--y:{clean(b["avg"]["y"])}"></span>'
-                 f'<span class="lh-bars__avglabel" style="--y:{clean(b["avg"]["y"])}">{clean(b["avg"]["t"])}</span>')
+                 # its box hides a dense chart's last bars: left out where the caption says the average
+                 + ("" if dense and b["avg"]["t"] in (b.get("caption") or "") else
+                    f'<span class="lh-bars__avglabel" style="--y:{clean(b["avg"]["y"])}">{clean(b["avg"]["t"])}</span>'))
     o.append("</div>")
     o.append('<div class="v2-axis">' + "".join(f"<span>{clean(t)}</span>" for t in b["axis"]) + "</div>")
     if b.get("caption"):
         o.append(f'<p class="lh-sub pc-cap">{clean(b["caption"])}</p>')
-    o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">Tap a bar for the game.</div>')
+    o.append(f'<div class="lh-readout" aria-live="polite" data-readout="{cid}">{"Tap or slide across the bars for a game." if dense else "Tap a bar for the game."}</div>')
     return "".join(o)
 
 

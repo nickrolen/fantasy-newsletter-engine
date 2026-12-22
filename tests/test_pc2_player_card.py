@@ -783,3 +783,20 @@ def test_real_projection_backfill_coverage_and_fetch_plan():
     assert rows and all(s for w, s in done if w <= 7)
     pl = NG.plan(ROOT, current=CURRENT_SEASON)
     assert pl["matched"] > 200 and len(pl["pages"]) + pl["cached"] > 1000
+
+
+def test_a_full_past_season_gets_thin_gaps_so_its_bars_have_width():
+    """Nick, 12-22: 82 games with 4 px gaps left the bars about 0.1 px each on a phone; most vanished."""
+    from modules.hub_v2 import page_players as pp
+
+    class Ids:
+        def next(self, k):
+            return k + "1"
+
+    def chart(n):
+        return pp._bars_html({"bars": [{"h": "50%", "label": f"g{i}"} for i in range(n)], "avg": None,
+                              "axis": ["a", "b"], "aria": "x"}, Ids(), "t")
+    few, many = chart(29), chart(82)
+    assert "v2-dense" not in few and "Tap a bar for the game." in few
+    assert 'class="lh-bars v2-bars v2-dense t"' in many and "slide across" in many and many.count("v2-bar\"") == 82
+    assert ".v2-bars.v2-dense{gap:calc(var(--space-2) / 2)" in pp.CSS
