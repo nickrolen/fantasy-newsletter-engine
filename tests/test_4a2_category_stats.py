@@ -579,7 +579,7 @@ def test_the_schedule_grade_counts_the_horizons_games(history):
 
 REAL = [ROOT / "config" / "ROSTERS.json", ROOT / "data" / "LINEUPS.xlsx", ROOT / "data" / "player_actuals.json"]
 KNOWN = ("stats still loading", "no daily lines cached for him", "his daily lines are not fetched for ",
-         " games: shows after ")
+         " games: shows after ", " game: shows after ")
 
 
 @pytest.mark.slow

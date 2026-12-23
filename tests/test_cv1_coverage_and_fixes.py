@@ -391,3 +391,14 @@ def test_the_page_says_no_game_since_and_doesnt_compare_a_stretch_with_itself():
     assert "before it, none since" in js and "after it, none before" in js
     assert "pick=P&&P[0]===A&&P[1]===B" in js and "if(P&&!pick){" in js
     assert "(v==='0.0'?'':" in js
+
+
+def test_a_season_averaging_under_zero_draws_no_average_line_under_the_axis():
+    """12-23, Kon Knueppel's card: one game at -2.2 put the dashed line and "avg -2.2" through the caption."""
+    from modules.hub_v2 import glog
+    sea = {"s": "2026-27", "g": [["2026-11-02", "@BOS", None, "out"], ["2026-11-04", "CHI", -2.2, ""]]}
+    c = glog.season_chart(sea, "-2.2")
+    assert c["avg"] is None and c["caption"].endswith("avg \u22122.2") and "Best \u22122.2" in c["axis"][1]
+    assert [b["h"] for b in c["bars"]] == ["0%", "1.5%"]                      # his game still shows, and can be tapped
+    c = glog.season_chart({"s": "2026-27", "g": [["2026-11-04", "CHI", 40.0, ""]]}, "40.0")
+    assert c["avg"] == {"y": "100.0%", "t": "avg 40.0"} and c["bars"][0]["h"] == "100.0%"

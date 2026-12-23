@@ -111,7 +111,7 @@ def bars(games: list, fppg: Optional[float], cur_last10: list) -> dict:
     if best is not None:
         axis.append(f"Best {best['fp']:.1f} ({_day(best['date'])})")
     axis.append(_day(games[-1]["date"]))
-    avg = None if fppg is None else {"y": f"{100.0 * fppg / top:.1f}%", "t": f"avg {fppg:.1f}"}
+    avg = None if fppg is None or fppg <= 0 else {"y": f"{100.0 * fppg / top:.1f}%", "t": f"avg {fppg:.1f}"}
     aria = (f"Fantasy points in each of his {len(played)} games this season"
             + (f", averaging {fppg:.1f}" if fppg is not None else "")
             + (f"; best {best['fp']:.1f}." if best else "."))

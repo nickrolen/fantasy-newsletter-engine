@@ -214,11 +214,33 @@ def gather(root=ROOT, *, live=None, actuals: Optional[dict] = None, cfg: Optiona
         # a voided drop (5f) is no move: never paired with an add here
         "transactions": _without_voided_drops(root, tl.transactions(root)),
         "ledger": json.loads(ledger_p.read_text(encoding="utf-8")).get("rows") or [],
-        "rookies": json.loads((root / "config" / "ROOKIE_SEASONS.json").read_text(encoding="utf-8")),
+        "rookies": rookie_list(root, sorted({r["player_name"] for r in rows})),
         "preseason": _preseason(root / snap_rel), "preseason_rel": snap_rel,
         "actuals_first": actuals.get("first_day"), "act_by_id": by_id, "act_by_name": by_name,
         "tie_value": None,
     }
+
+
+def rookie_list(root, names: list) -> dict:
+    """config/ROOKIE_SEASONS.json, and for a player in this season's log it doesn't have, his first NBA season
+    played in NBA_SEASONS (awards_past.rookie_season; 12-23: the hand list stopped the race whenever somebody
+    new was started). One neither has stays out: the award says so, never guessed."""
+    from .data_loader import PlayerIndex
+    hand = json.loads((Path(root) / "config" / "ROOKIE_SEASONS.json").read_text(encoding="utf-8"))
+    idx = PlayerIndex(hand)
+    new = [n for n in names if idx.canonical(n) is None]
+    if not new:
+        return hand
+    from . import awards_past as AP
+    nba, out = AP.nba_context(root), dict(hand)
+    for n in new:
+        try:
+            s = AP.rookie_season(nba, n)
+        except AP.AwardsPastError:
+            continue
+        if s is not None:
+            out[n] = s
+    return out
 
 
 def _without_voided_drops(root, transactions):

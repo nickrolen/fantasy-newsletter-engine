@@ -616,9 +616,13 @@ def _band(fp: float) -> str:
     return "l" if v < BANDS[0] else ("m" if v < BANDS[1] else "h")
 
 
+BAR_MIN = 1.5            # a played game at or under zero still shows (12-23: Knueppel's one game, -2.2)
+
+
 def season_chart(sea: dict, avg_text: Optional[str] = None) -> dict:
     """One season's points-by-game: bars (played: height a share of the top),
-    a short mark for each missed game, the average line, the caption.
+    a short mark for each missed game, the average line (none when his average
+    isn't over zero: there is no height to draw it at; the caption has it), the caption.
     avg_text: this season's FPPG as the card prints it (one FPPG everywhere)."""
     import math
     played = [g for g in sea["g"] if g[2] is not None]
@@ -627,23 +631,23 @@ def season_chart(sea: dict, avg_text: Optional[str] = None) -> dict:
     n = len(played)
     avg = (sum(g[2] for g in played) / n) if n else None
     if avg is not None and avg_text not in (None, DASH):
-        avg = float(avg_text)
+        avg = float(avg_text.replace(MINUS, "-"))
     bars = []
     for iso, opp, fp, why in sea["g"]:
         if fp is None:
             bars.append({"h": "0%", "miss": True, "label": f"{_when(iso, opp)}: missed ({why})" if why
                          else f"{_when(iso, opp)}: missed"})
         else:
-            bars.append({"h": f"{100.0 * max(fp, 0.0) / top:.1f}%", "miss": False,
-                         "label": f"{_when(iso, opp)}: {fp:.1f}"})
+            bars.append({"h": f"{max(100.0 * fp / top, BAR_MIN):.1f}%", "miss": False,
+                         "label": f"{_when(iso, opp)}: {num1(fp)}"})
     best = max(played, key=lambda g: (g[2], g[0])) if played else None
     axis = []
     if sea["g"]:
-        axis = [_day(sea["g"][0][0])] + ([f"Best {best[2]:.1f} ({_day(best[0])})"] if best else []) \
+        axis = [_day(sea["g"][0][0])] + ([f"Best {num1(best[2])} ({_day(best[0])})"] if best else []) \
             + [_day(sea["g"][-1][0])]
-    avg_t = None if avg is None else (avg_text if avg_text not in (None, DASH) else f"{avg:.1f}")
+    avg_t = None if avg is None else num1(avg)
     return {"s": sea["s"], "bars": bars, "axis": axis,
-            "avg": None if avg is None else {"y": f"{100.0 * avg / top:.1f}%", "t": f"avg {avg_t}"},
+            "avg": None if avg is None or avg <= 0 else {"y": f"{100.0 * avg / top:.1f}%", "t": f"avg {avg_t}"},
             "caption": f"{n} of {len(sea['g'])} games" + (f" {DOT} avg {avg_t}" if avg_t else ""),
             "aria": (f"Fantasy points in each of his {len(sea['g'])} team games of {sea['s']}: "
                      f"{n} played" + (f", averaging {avg_t}" if avg_t else "") + ".")}

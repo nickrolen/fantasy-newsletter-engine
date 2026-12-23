@@ -723,3 +723,11 @@ def test_real_awards_backfill_preview_and_publish(tmp_path):
     assert rep["served_bytes"] <= budget_bytes() and rep["league_parts"]["largest"] <= 60_000
     assert "awards" in rep["league_parts"]["bytes"]
     assert hub_publish.scan_dir(out, terms)["hits"] == {}
+
+
+def test_a_newly_started_players_rookie_season_comes_from_nba_seasons():
+    """12-23: three veterans' first starts here stopped Rookie of the Year: the hand list didn't have them."""
+    got = A.rookie_list(ROOT, ["Jared McCain", "Dylan Harper", "Nobody Atall"])
+    hand = json.loads((ROOT / "config" / "ROOKIE_SEASONS.json").read_text(encoding="utf-8"))
+    assert "Jared McCain" not in hand and got["Jared McCain"] == "2024-25"
+    assert got["Dylan Harper"] == hand["Dylan Harper"] and "Nobody Atall" not in got

@@ -458,11 +458,6 @@ def _margin(x, y) -> str:
     return _printed_gap(x, y)
 
 
-def _games(x) -> str:
-    v = round(float(x))
-    return f"{v}"
-
-
 def pick_framing(f: dict, cfg: dict) -> str:
     """The first framing that applies (the brief's table, in order)."""
     if f["final"]:
@@ -595,8 +590,7 @@ def night_paragraph(f: dict, cfg: dict, *, season: str, week: int, day: str) -> 
             moved = [moved[0].split(" since ")[0] + " since the last update and the closing line"]
         s2 = f"The line gives {fav} {chance(f['win_' + sf])}"
         s2 += (" (" + ", ".join(moved) + ")") if moved else ""
-        s2 += (f", with {num(_games(f['games_left_a']))} games left for {a} and "
-               f"{num(_games(f['games_left_b']))} for {b}.") if f.get("games_left_a") is not None else "."
+        s2 += "."            # Nick, 12-23: no games left here (a simulated average beside the table's live Starts left)
         if f["last_day"]:
             s2 = s2[:-1] + f"; {f['today_name']} is the last day."
         S.append(s2)
@@ -798,7 +792,6 @@ def night_facts(a: str, b: str, ln: dict, prev: Optional[dict], close: Optional[
     lead = a if ln["banked_a"] > ln["banked_b"] else b if ln["banked_b"] > ln["banked_a"] else None
     f = {"a": a, "b": b, "final": final, "banked_a": float(ln["banked_a"]), "banked_b": float(ln["banked_b"]),
          "win_a": float(ln["win_prob_a"]), "win_b": float(ln["win_prob_b"]), "leader": lead,
-         "games_left_a": ln.get("games_left_a"), "games_left_b": ln.get("games_left_b"),
          "swing": swing, "out_a": out_a, "out_b": out_b, "last_day": last_day, "today_name": today_name,
          "_extra_numbers": [x for x in (out_a, out_b) if x]}
     if prev is not None:

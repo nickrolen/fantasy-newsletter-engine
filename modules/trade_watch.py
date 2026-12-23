@@ -26,8 +26,9 @@ NOT VERIFIED AGAINST A REAL PENDING TRADE (this read has never run on one). So:
   - a trade Yahoo calls "proposed" is an offer nobody has accepted: it is counted in the record and never
     named in the issue (it can be private between two managers). An entry is not "missing" for it: it says
     the trade isn't accepted yet;
-  - the API may show only the trades of the signed-in manager's team (the commissioner's), so a "no such
-    trade" about two other teams says so.
+  - Yahoo shows this read only the signed-in manager's own trades (12-23: "You are not a manager of this
+    team", the commissioner included). A trade between two other teams is never seen pending; its entry, near
+    its window, asks Nick to check it on the site.
 
 WHEN A REVIEW ENDS: from the time Yahoo gives for the acceptance, else from the last read before the one that
 first saw the trade (the earliest it can have been accepted), kept in the run record's "trade_watch" block.
@@ -91,15 +92,16 @@ class _Keep:
 
 
 def read(lg, team_keys: dict) -> dict:
-    """{"ids": [pending trade id], "raw": {id: Yahoo's row}}, READ ONLY."""
+    """{"ids": [pending trade id], "raw": {id: Yahoo's row}, "unseen": [the managers whose trades Yahoo
+    doesn't show this sign-in]}, READ ONLY."""
     from . import yahoo_bot as yb
-    keep = _Keep(lg)
-    ids = yb.make_pending_trade_ids(keep, team_keys)()
+    keep, no = _Keep(lg), []
+    ids = yb.make_pending_trade_ids(keep, team_keys, refused=no)()
     raw = {}
     for t in keep.rows:
         m = yb.PENDING_TRADE_KEY_RE.match(str((t or {}).get("transaction_key") or ""))
         raw.setdefault(m.group("id"), t)
-    return {"ids": ids, "raw": raw}
+    return {"ids": ids, "raw": raw, "unseen": sorted(m for m, k in team_keys.items() if k in no)}
 
 
 @dataclass(frozen=True)
@@ -276,8 +278,9 @@ def watch(world, rows: list, states: list, got: dict, cfg: dict, *, team_keys: d
                     f"{' and '.join(ms)} need to send and accept it in Yahoo before then.")
             if blind:
                 text += f" Trade {', '.join(p_.id for p_ in blind)} is pending and couldn't be read: it may be this one."
-            elif commissioner is not None and commissioner not in ms:
-                text += " Yahoo may not show this read a trade between two other teams: check it on the site first."
+            elif set(ms) <= set(got.get("unseen") or []):
+                text = (f"**Check entry {e['id']} in Yahoo** (`{e['text']}`, for the {_day(wday)} window): has it been "
+                        f"sent and accepted there? Yahoo doesn't show this read a trade between {' and '.join(ms)}.")
         items.append({"key": f"no-trade {e['id']}", "text": text})
     nw = next_window(world)
     for p in real:
@@ -294,7 +297,8 @@ def watch(world, rows: list, states: list, got: dict, cfg: dict, *, team_keys: d
             f"{_day(nw[1])}. What Yahoo does with it then isn't known: decide before {_day(ends)}.{where(p)}")})
     return {"read_at": now.isoformat(timespec="seconds"), "ids": list(got["ids"]), "seen": seen, "items": items,
             "proposed": len(ps) - len(real), "statuses": {p.id: p.status for p in ps},
-            "fields": {p.id: list(p.fields) for p in ps if p.sides is None}, "error": None}
+            "fields": {p.id: list(p.fields) for p in ps if p.sides is None},
+            "unseen": list(got.get("unseen") or []), "error": None}
 
 
 def last_block(base) -> Optional[dict]:
@@ -323,6 +327,10 @@ def run(base, now: datetime, lg, *, data=None, cfg: dict = None) -> dict:
                  page=lambda i: yb._fill(yb.TRADE_PAGES["pending_page"], {**f, "trade_id": i}))
 
 
+def _rest(b: dict) -> str:
+    return "the signed-in manager (not seen: " + ", ".join(b["unseen"]) + ")"
+
+
 def detail(b: dict) -> str:
     """The step's line in the run record."""
     if b.get("error"):
@@ -330,4 +338,5 @@ def detail(b: dict) -> str:
     n, k = len(b["ids"]), len(b["items"])
     return (f"{n} pending in Yahoo" + (f" ({b['proposed']} only proposed)" if b["proposed"] else "")
             + (f"; {k} to look at: " + ", ".join(x["key"] for x in b["items"]) if k else "; nothing to say")
-            + (f"; couldn't read trade {', '.join(b['fields'])}" if b["fields"] else ""))
+            + (f"; couldn't read trade {', '.join(b['fields'])}" if b["fields"] else "")
+            + (f"; Yahoo doesn't show trades without {_rest(b)}" if b.get("unseen") else ""))

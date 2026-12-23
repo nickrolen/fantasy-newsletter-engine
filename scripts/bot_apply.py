@@ -428,7 +428,7 @@ def pending_ids(base, oauth, *, lg=None, out=print) -> int:
     lg = _league(oauth) if lg is None else lg
     ids = yb.make_pending_trade_ids(lg, keys)()
     if not ids:
-        out("No pending trades in Yahoo (the read-only API lists none).")
+        out("No pending trades of yours in Yahoo (the read-only API never shows one between two other teams).")
         return 0
     f = yb.team_fields(keys[cfg["commissioner"]])
     for tid in ids:

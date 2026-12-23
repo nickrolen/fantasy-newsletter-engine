@@ -119,9 +119,33 @@ def test_an_entry_with_no_pending_trade_is_said_two_days_before_never_earlier():
     b = see([], rows, now=at("2026-11-07", 0, 5))
     assert keys(b) == ["no-trade 1"] and "for the Mon 11-09 window" in b["items"][0]["text"]
     assert "two other teams" not in b["items"][0]["text"]
-    rows2 = []
-    enter(make_world(), rows2, "Trade: Hayden gets Pat Benton01; Benton gets Pat Hayden02")
-    assert "between two other teams" in see([], rows2, now=at("2026-11-07", 0, 5))["items"][0]["text"]
+
+
+class OnlyNicks(Lg):
+    """Yahoo's real answer, 12-23: the other teams' pending trades are refused, to the commissioner too."""
+    def to_team(self, key):
+        if key != KEYS["Nick"]:
+            def no():
+                raise RuntimeError(b'{"error": {"description": "You are not a manager of this team."}}')
+            return NS(proposed_trades=no)
+        return super().to_team(key)
+
+
+def test_yahoo_shows_only_the_signed_in_managers_trades():
+    got = tw.read(OnlyNicks([row(3)]), KEYS)
+    assert got["ids"] == ["3"] and got["unseen"] == ["Benton", "Garrett", "Hayden"]
+    rows = []
+    enter(make_world(), rows, "Trade: Hayden gets Pat Garrett01; Garrett gets Pat Hayden01")
+    w = make_world(now=at("2026-11-07", 0, 5))
+    b = tw.watch(w, rows, [], tw.read(OnlyNicks([]), KEYS), CFG, team_keys=KEYS, commissioner="Nick",
+                 next_draft=2027, page=PAGE)
+    t = b["items"][0]["text"]
+    assert t.startswith("**Check entry 1 in Yahoo**") and "has no pending trade" not in t
+    assert "not seen: Benton, Garrett, Hayden" in tw.detail(b)
+    with pytest.raises(RuntimeError, match="timeout"):                            # any other error still raises
+        tw.read(Lg([], boom=RuntimeError("timeout")), KEYS)
+    with pytest.raises(ValueError, match="no team's"):
+        tw.read(OnlyNicks([]), {m: k for m, k in KEYS.items() if m != "Nick"})
 
 
 def test_an_offer_nobody_accepted_is_counted_and_never_named():

@@ -1692,21 +1692,38 @@ TRADE_PAGES["reader"] = read_view_trade
 PENDING_TRADE_KEY_RE = re.compile(r"^\d+\.l\.\d+\.pt\.(?P<id>\d+)$")
 
 
-def make_pending_trade_ids(lg, team_keys: dict) -> Callable:
+NOT_HIS_TEAM = "You are not a manager of this team"      # Yahoo's words (the 12-23 nightly)
+
+
+def make_pending_trade_ids(lg, team_keys: dict, refused: list = None) -> Callable:
     """TR2: () -> [Yahoo's pending trade ids], through the READ-ONLY API: each team's pending
     trades (yahoo-fantasy-api 2.12.3's Team.proposed_trades(), the read the cloud installs), each
     key "<game>.l.<league>.pt.<N>" giving N, the View Trade page's trid (see TRADE_PAGES: not
     verified against the live API; a key in any other shape RAISES, and the trade stops its two
-    teams). Every team in team_keys is asked; the ids come back once each, in order."""
+    teams). Every team in team_keys is asked; the ids come back once each, in order.
+    YAHOO ANSWERS ONLY FOR THE SIGNED-IN MANAGER'S OWN TEAM, the commissioner included (12-23): a
+    team refused with NOT_HIS_TEAM is skipped and its key put in `refused` (when given), so a trade
+    between two such teams is never seen here. Every team refused, or any other error, RAISES."""
     def ids() -> list:
-        out = set()
+        out, no = set(), []
         for key in sorted(set(team_keys.values())):
-            for t in lg.to_team(key).proposed_trades() or []:
+            try:
+                got = lg.to_team(key).proposed_trades() or []
+            except Exception as e:                       # noqa: BLE001 -- only Yahoo's one refusal is taken
+                if NOT_HIS_TEAM not in str(e):
+                    raise
+                no.append(key)
+                continue
+            for t in got:
                 k = str((t or {}).get("transaction_key") or "")
                 mm = PENDING_TRADE_KEY_RE.match(k)
                 if not mm:
                     raise ValueError(f"a pending trade whose key isn't <game>.l.<league>.pt.<N>: {k!r}")
                 out.add(mm.group("id"))
+        if no and len(no) == len(set(team_keys.values())):
+            raise ValueError("Yahoo shows this sign-in no team's pending trades")
+        if refused is not None:
+            refused[:] = no
         return sorted(out, key=int)
     return ids
 

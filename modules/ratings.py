@@ -654,7 +654,7 @@ def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] =
         for attr in CATEGORY_GRADES:
             need = g["min_games"][attr]
             if reason is None and cs["games"] < need:
-                raw[attr][name], why[attr][name] = None, f"{cs['games']} games: shows after {need}"
+                raw[attr][name], why[attr][name] = None, f"{cs['games']} game{'' if cs['games'] == 1 else 's'}: shows after {need}"
             elif reason is None:
                 raw[attr][name] = category_value(cs["totals"], cs["games"], g["categories"][attr], values)
             else:
@@ -664,13 +664,13 @@ def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] =
             raw["durability"][name] = b["A"]
         else:
             raw["durability"][name] = None
-            why["durability"][name] = f"{b['team_games']} team games: shows after {need}"
+            why["durability"][name] = f"{b['team_games']} team game{'' if b['team_games'] == 1 else 's'}: shows after {need}"
         need = g["min_games"].get("consistency", 0)
         if b["n"] >= max(need, 2) and b["fppg"] and b["fppg"] > 0 and b["sd"] is not None:
             raw["consistency"][name] = -b["sd"] / b["fppg"]
         else:
             raw["consistency"][name] = None
-            why["consistency"][name] = f"{b['n']} games: shows after {max(need, 2)}"
+            why["consistency"][name] = f"{b['n']} game{'' if b['n'] == 1 else 's'}: shows after {max(need, 2)}"
         # schedule (4a decision 5): games in the next schedule_weeks fantasy weeks
         if weeks is None:
             raw["schedule"][name], why["schedule"][name] = None, "no fantasy weeks given"
@@ -857,7 +857,7 @@ def rate_free_agents(result: dict, specs: list) -> dict:
         for attr in CATEGORY_GRADES:
             need = g["min_games"][attr]
             if creason is None and cs["games"] < need:
-                why[attr] = f"{cs['games']} games: shows after {need}"
+                why[attr] = f"{cs['games']} game{'' if cs['games'] == 1 else 's'}: shows after {need}"
             elif creason is None:
                 vals[attr] = category_value(cs["totals"], cs["games"], g["categories"][attr], bs["values"])
             else:
@@ -866,12 +866,12 @@ def rate_free_agents(result: dict, specs: list) -> dict:
         if tg >= need:
             vals["durability"] = A
         else:
-            why["durability"] = f"{tg} team games: shows after {need}"
+            why["durability"] = f"{tg} team game{'' if tg == 1 else 's'}: shows after {need}"
         need = max(g["min_games"].get("consistency", 0), 2)
         if len(scores) >= need and fppg and fppg > 0 and sd is not None:
             vals["consistency"] = -sd / fppg
         else:
-            why["consistency"] = f"{len(scores)} games: shows after {need}"
+            why["consistency"] = f"{len(scores)} game{'' if len(scores) == 1 else 's'}: shows after {need}"
         if horizon is None:
             why["schedule"] = "no fantasy weeks remain"
         else:
