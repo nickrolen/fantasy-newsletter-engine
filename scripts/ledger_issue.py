@@ -63,7 +63,7 @@ def body(rows: list, run_url: str = "") -> str:
                "is wrong. YAHOO ADDS: raise that manager's allowance in Yahoo before the window. "
                "RECHECK (TR2): a pending entry stopped holding since it was posted (a tag or a roster "
                "changed): as it stands its team stops at the window, so the manager posts a new plan before "
-               "then; RECHECK OK: it holds again. WINDOW ADD (TR2): an add made in the window that matches no "
+               "then, and you void the old entry: a new one beside it doesn't clear it; RECHECK OK: it holds again. WINDOW ADD (TR2): an add made in the window that matches no "
                "ledger claim counts in the window's own week; if it was a group-chat claim, paste the ruling "
                "the flag gives into config/TRANSACTION_RULINGS.json before the sync. "
                "Close this issue when settled.")

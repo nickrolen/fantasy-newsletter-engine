@@ -26,13 +26,15 @@ THE CONTRACTS the old page kept, kept (s.5):
   - Every table the table check reconciled is a real <table> with the same
     header cells and the same heading before it (published_tables._heading_
     before): Power Rankings (the rank rows ARE that table), Top/Worst
-    Performances and Waiver Pickups (an <h4> caption each), the games grid.
+    Performances and Waiver Pickups (an <h4> caption each), and the games
+    grid in an issue that picked it (next_week_games).
   - Every section heading and every drafted paragraph is text on the page
     (gm_pack.issue_lines); an SVG adds only its caption.
 
 THE FIGURES are the report's picks (report["figures"]["picks"], Step 6): a
 matchup's after its first paragraph, a section's after its first paragraph
-(Power Rankings: after the paragraphs, before the games grid). A legacy
+(Power Rankings: after the paragraphs; Stats Corner: after its tables). The
+games grid is one of them since NL1B (next_week_games), not a fixture. A legacy
 re-render (NL1c) of a report with no figures block runs the picker on what
 that week has.
 """
@@ -528,7 +530,7 @@ def sec_potw(content: str, name: str, cx: Ctx, potw_uri: Optional[str]) -> str:
                            for lab, v in (("Fantasy pts", nf.pts(w["total_fp"])), ("Games", str(int(w["games"]))),
                                           ("FPPG", nf.pts(w["fppg"]))))
                  + '</div>')
-    return hero + tiles + generic("\n".join(keep), name)
+    return hero + tiles + generic("\n".join(keep), name, cx.figure(cx.pick_for(4)))
 
 
 def _md_table(lines: list):
@@ -595,7 +597,8 @@ def _rank_table(tlines: list, cx: Ctx) -> str:
     return "".join(h)
 
 
-def sec_rankings(content: str, name: str, cx: Ctx, grid_html: str) -> str:
+def sec_rankings(content: str, name: str, cx: Ctx, grid_html: str = "") -> str:
+    """grid_html: an old issue's fixed games grid (a legacy re-render only)."""
     before, tl, after = _split_table(content, lambda h: "Rank" in h)
     out = []
     if before.strip():
@@ -607,7 +610,7 @@ def sec_rankings(content: str, name: str, cx: Ctx, grid_html: str) -> str:
     p = cx.pick_for(7)
     if p:
         out.append(cx.figure(p))
-    if grid_html:
+    if grid_html and not (p and p["id"] == "next_week_games"):
         out.append(f'<div class="nl-grid">{grid_html}</div>')
     return "\n".join(out)
 
@@ -638,11 +641,15 @@ def sec_stats_corner(content: str, name: str, cx: Ctx) -> str:
         else:
             text = (f"**{head}**\n" if head else "") + body
             out.append(generic(text, name))
+    p = cx.pick_for(8)                                            # the tables come first: it follows them
+    if p:
+        out.append(cx.figure(p))
     return "\n".join(out)
 
 
 def sec_rumor_mill(content: str, name: str, cx: Ctx) -> str:
     out, cards, pointers = [], [], []
+    fig = cx.figure(cx.pick_for(10))
     if cx.report.get("advice"):
         from .advice_render import render_html as render_advice_html
         try:
@@ -667,7 +674,13 @@ def sec_rumor_mill(content: str, name: str, cx: Ctx) -> str:
         if cards:
             out.append(f'<div class="nl-two">{"".join(cards)}</div>')
             cards = []
-        out.append(generic((f"**{head}**\n" if head else "") + body, name))
+        text = (f"**{head}**\n" if head else "") + body
+        parts = _prose(md.parse_section_parts(text, name))
+        if fig and any(x.startswith("<p") for x in parts):
+            parts, fig = _after_first(parts, fig), ""
+        out.append("\n".join(parts))
+    if fig:
+        out.append(fig)
     if cards:
         out.append(f'<div class="nl-two">{"".join(cards)}</div>')
     for ptr in pointers:
@@ -747,8 +760,10 @@ def glance_html(g: Optional[dict], week) -> str:
 
 def render_page(title: str, secs: list, *, report: Optional[dict], week, dek: Optional[str] = None,
                 helmet_uri: Optional[str] = None, potw_uri: Optional[str] = None, pub: Optional[date] = None,
-                glance: Optional[dict] = None) -> str:
-    """The issue's HTML. secs: [(number, heading, content)]."""
+                glance: Optional[dict] = None, fixed_grid: bool = False) -> str:
+    """The issue's HTML. secs: [(number, heading, content)]. fixed_grid: the
+    games grid under the rankings every week, as issues 1-8 had it (legacy
+    re-renders); since NL1B it is a figure the picker chooses."""
     from .hub_v2 import tokens
     cx = Ctx(report, week)
     body = []
@@ -764,12 +779,9 @@ def render_page(title: str, secs: list, *, report: Optional[dict], week, dek: Op
             inner = sec_potw(content, heading, cx, potw_uri)
         elif "power rankings" in h or "playoff championship odds" in h:
             grid = ""
-            if report:
+            if fixed_grid and report:
                 from .games_grid import render_html as grid_html
-                try:
-                    grid = grid_html(report)
-                except Exception as e:                                # noqa: BLE001 -- as before NL1
-                    print(f"  WARNING: games grid skipped: {e}")
+                grid = grid_html(report)
             inner = sec_rankings(content, heading, cx, grid)
         elif "stats corner" in h:
             inner = sec_stats_corner(content, heading, cx)
@@ -853,7 +865,7 @@ def render_issue(draft_text: str, report: Optional[dict], *, week: Optional[int]
                  "picks": [{"id": p["id"], "matchup": p.get("matchup"), "strength": p.get("strength")}
                            for p in picks]})
     return render_page(title, secs, report=report or None, week=week, dek=d, helmet_uri=helmet_uri,
-                       potw_uri=potw_uri, pub=pub, glance=g)
+                       potw_uri=potw_uri, pub=pub, glance=g, fixed_grid=legacy)
 
 
 def _title() -> str:
@@ -927,6 +939,19 @@ body{margin:0;background:var(--surface);overflow-x:clip}
 .nl-svg .nl-note{fill:var(--ink-3);font-size:10px}
 .nl-svg .nl-leg{fill:var(--team);font-weight:800}
 .nl-svg .lh-c-ref{stroke:var(--axis-strong)}
+.nl-svg .nl-sm{font-size:9.5px}
+.nl-svg .nl-mute{fill:var(--seq-2)}
+.nl-svg .nl-dark{fill:var(--ink-strong)}
+.nl-svg .nl-halo{paint-order:stroke;stroke:var(--surface-subtle);stroke-width:3px;stroke-linejoin:round}
+.nl-svg .nl-opp{stroke:var(--team);stroke-width:1.5;stroke-dasharray:4 4}
+.nl-svg .nl-ring{fill:var(--surface-subtle);stroke:var(--team);stroke-width:2.5}
+.nl-svg .nl-step{stroke:var(--team);stroke-width:2.5}
+.nl-svg .nl-cell{fill:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.nl-svg .nl-key{fill:var(--ink-2)}
+.nl-svg .nl-s2{opacity:.45}
+.nl-svg .nl-s3{opacity:.2}
+.nl-svg .nl-in{font-size:10px;font-weight:800;fill:var(--ink-strong)}
+.nl-svg .nl-s1t{fill:var(--surface)}
 @media (max-width:519px){.nl-ax-w{display:none}}
 @media (min-width:520px){.nl-ax-n{display:none}}
 .nl-rec{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:6px 0}
@@ -1001,6 +1026,14 @@ body{margin:0;background:var(--surface);overflow-x:clip}
 .nl-grid .gg-open,.nl-grid .gg-idle{display:block;font-size:10px;white-space:nowrap}
 .nl-grid .gg-open{color:var(--down)}
 .nl-grid .gg-day.gg-full .gg-idle{color:var(--surface)}
+/* NL1B: a 7-day grid fits a phone's figure; a 14-day one keeps its own scroller */
+.nl-grid--fit .gg-table{min-width:0;table-layout:fixed;border-spacing:2px}
+.nl-grid--fit th,.nl-grid--fit td{padding:4px 1px}
+.nl-grid--fit thead th,.nl-grid--fit .gg-open,.nl-grid--fit .gg-idle{white-space:normal;line-height:1.15;letter-spacing:0;font-size:9.5px}
+.nl-grid--fit .gg-mgr-h,.nl-grid--fit .gg-mgr{width:15%;font-size:11px}
+.nl-grid--fit thead .gg-mgr-h,.nl-grid--fit thead .gg-key{font-size:8px}
+.nl-grid--fit .gg-key{width:10%}
+.nl-grid--fit td.gg-key{font-size:16px}
 .adv-status{font-size:13px;color:var(--ink-2)}
 .nl-foot{max-width:var(--reading-max);margin:0 auto;padding:22px 20px 40px;border-top:1px solid var(--line);font-size:12px;color:var(--ink-3)}
 """

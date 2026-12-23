@@ -211,7 +211,7 @@ def entry_question(entry: dict, days: Optional[Dict[str, list]], team_dates: Ite
     """IS1: what the box scores ask about a live rest entry: ("rest-end", the second night) when it is temporary and
     he has played both nights of a back-to-back since it began; ("rest-keep", the last one) when it is permanent and he
     has played both nights of the last `played_row` in a row; else None. Only a b2b entry: a "1 in N" says nothing about
-    back-to-backs."""
+    back-to-backs, and (IJ2) a "b2b 1 in N" expects him to play some of them: neither is ended by one he played."""
     if entry.get("kind") != "b2b" or not entry.get("term"):
         return None
     start = rest_since(entry)

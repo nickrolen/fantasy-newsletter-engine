@@ -1465,9 +1465,12 @@ def build_current_team_health(
                     })
                     continue
 
-            # 4. a Q/D/O tag no override governs this week: the absence model
+            # 4. a Q/D/O tag no override governs this week: the absence model; and (IJ2)
+            # a rest night, tagged or not: Out for "Rest" on the NBA report, that game only
             ctag = absence.chain_tag(tag) if tag is not None else None
-            if ctag is None or not week_dates or no_tags:
+            plays_from = absence.decided_for(decided, player, decided_ix)[1]
+            night = plays_from.night if isinstance(plays_from, absence.AfterRest) else None
+            if (ctag is None and night is None) or not week_dates or no_tags:
                 continue
             if info is not None and absence.tag_suppressed(
                     target_week, week_dates, info["out_weeks"], info["return_week"],
@@ -1479,21 +1482,23 @@ def build_current_team_health(
                                            "team in PLAYERLIST: his games can't be counted")
             games = [d for d in season_dates.get(team, []) if week_dates[0] <= d <= week_dates[-1]]
             n = len(games)
-            plays_from = absence.decided_for(decided, player, decided_ix)[1]
+            if night is not None and night not in games:
+                continue                        # IJ2: his rest night was another week's game
             open_games = n if plays_from is None else sum(1 for d in games if d < plays_from)
             if plays_from is not None and not open_games:
                 continue                        # he plays every game of the week
-            dist = absence.missed_distribution(ctag)
-            expected = sum(p * min(r, open_games) for r, p in enumerate(dist))
+            expected = 1.0 if night is not None else sum(
+                p * min(r, open_games) for r, p in enumerate(absence.missed_distribution(ctag)))
             share = expected / n if n else 0.0
             injured_fppg += proj * share
             injured_players.append({
                 "player": player, "proj_fppg": round(proj, 1),
                 "notes": "", "remaining_weeks": 0, "is_season_long": False,
                 "status": "tagged", "availability_pct": round(100 * (1 - share), 0),
-                "tag": ctag, "expected_missed": round(expected, 2), "week_games": n,
+                "tag": ctag or "O", "expected_missed": round(expected, 2), "week_games": n,
                 "source": "tag",
-                "why": (f"{ctag} tag, " + (f"plays from {plays_from:%m-%d}: " if plays_from else "")
+                "why": (f"{absence.rest_night_text(night)}, 1 of {n} games" if night is not None else
+                        f"{ctag} tag, " + (f"plays from {plays_from:%m-%d}: " if plays_from else "")
                         + f"expected to miss ~{_tilde(expected)} of {n} games"),
             })
 
@@ -3820,6 +3825,9 @@ def build_stats_report(
                     "total_potential_gain": a.total_potential_gain,
                     "would_flip_matchup": a.would_flip_matchup,
                     "top_swaps": [s.to_dict() for s in a.swaps[:3]],
+                    # NL1B: the week's single best one (top_swaps is the first
+                    # three in day order); None when no swap gained
+                    "best_swap": max(a.swaps, key=lambda s: s.gain).to_dict() if a.swaps else None,
                     "blunders": a.total_blunders,
                     "blunder_points": round(a.total_blunder_points, 1),
                     "blunder_details": [b.to_dict() for b in a.blunders],
@@ -3949,6 +3957,9 @@ def build_stats_report(
     # exactly these picks. A malformed newsletter.figures config raises.
     from . import nl_figures as _nl_figures
     stats_report.update(_nl_figures.build(stats_report, base=data.base_path, data=data))
+    for _p in stats_report["figures"]["problems"]:             # said in the run's output, not only in the block
+        print(f"  FIGURE DATA PROBLEM: {_p['id']}{' ' + '-'.join(_p['matchup']) if _p['matchup'] else ''}: "
+              f"{_p['problem']}")
 
     return stats_report
 

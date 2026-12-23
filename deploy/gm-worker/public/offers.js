@@ -10,7 +10,7 @@
 
 export const OPOLL_MS = 10000;          // while an Accept is being checked or a re-price runs
 export const OPOLL_IDLE_MS = 60000;     // while an offer is open
-export const ACCEPTED_NOTE = "Do it on Yahoo; it takes effect the Monday after (rule 13).";
+export const ACCEPTED_NOTE = "Do it on Yahoo and post it in the group chat; it takes effect the Monday after (rule 13).";
 const OPEN = ["open", "accepting"];
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -61,6 +61,14 @@ export function offersSummary(list) {
   if (sent) bits.push(`${sent} sent`);
   if (!bits.length) bits.push(`${list.length} recent`);
   return `Trade offers · ${bits.join(" · ")}`;
+}
+
+// GM6: the chip beside the day's messages: his received offers still waiting for him ("1 offer waiting"), or null. Never
+// while offers are off for him, and never for one he sent or one already being accepted.
+export function offersChip(list, live) {
+  if (live !== true || !Array.isArray(list)) return null;
+  const n = list.filter((v) => !v.mine && v.state === "open").length;
+  return n ? `${n} offer${n === 1 ? "" : "s"} waiting` : null;
 }
 
 // When it was priced, as his card says it.

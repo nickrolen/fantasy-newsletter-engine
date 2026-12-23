@@ -164,6 +164,8 @@ def swing_chips(av, managers, days: List[date], unconfirmed=()) -> list:
             if st:
                 c = {"tag": st, "kind": "out" if st == "O" else "q", "text": _plural(len(left), "game"),
                      "_pts": fp * len(left)}
+                if st == "O" and av.rest_night(n) == left[0]:                    # IJ2: that game only
+                    c.update(text=f"out for rest{DOT}1 of {len(left)}", _pts=fp)
             else:
                 found = []
                 e = limits.get(n)
@@ -180,6 +182,11 @@ def swing_chips(av, managers, days: List[date], unconfirmed=()) -> list:
                     if k:
                         found.append({"tag": "", "kind": "", "text": f"sits back-to-backs{DOT}{len(k)} of {len(left)}",
                                       "_pts": fp * len(k)})
+                elif spec and spec.get("kind") == "b2b_one_in":                  # IJ2: a chance, second nights only
+                    k = [d for d in left if d in av.absence.b2b_second_nights(av.team_dates.get(av.info[n]["nba_team"], ()))]
+                    if k:
+                        found.append({"tag": "", "kind": "", "text": f"sits 1 in {spec['n']} second nights{DOT}{len(k)} of {len(left)}",
+                                      "_pts": fp * len(k) / float(spec["n"])})
                 elif spec:
                     found.append({"tag": "", "kind": "", "text": f"sits 1 in {spec['n']}{DOT}{_plural(len(left), 'game')}",
                                   "_pts": fp * len(left) / float(spec["n"])})

@@ -65,6 +65,7 @@ from __future__ import annotations
 import math
 import unicodedata
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from .text import day_text, hub_words, num1, share1
@@ -290,14 +291,19 @@ def reference_teams(base) -> dict:
     season's list is never used (an off-season move makes it wrong). No
     cache file: {} -- the fallback reaches nobody and those free agents stay
     "no NBA team on record", as before; nothing is made up."""
-    from ..data_loader import PlayerIndex
+    from ..data_loader import PlayerIndex, load_injury_overrides
     from .. import nba_reference
     try:
         cache = nba_reference.load_cache(base)
     except nba_reference.ReferenceMissing:
         return PlayerIndex({})
     players = ((cache.get("seasons") or {}).get("this_season") or {}).get("players") or {}
-    return PlayerIndex({n: str(t).upper() for n, t in players.items() if t})
+    out = PlayerIndex({n: str(t).upper() for n, t in players.items() if t})
+    # CV1: a player out since before opening day is in no this-season list; his injury entry names his team
+    for e in load_injury_overrides(Path(base) / "config" / "INJURY_OVERRIDES.json").get("players") or []:
+        if e.get("nba_team") and out.get(str(e["player_name"])) is None:
+            out[str(e["player_name"])] = str(e["nba_team"]).upper()
+    return out
 
 
 def _nba_games(base) -> list:
@@ -709,7 +715,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
     block = {"rows": rows, "orders": orders, "default": "ovr", "filters": filters, "risers": risers,
              "count": f"{len(rows)} players",
              "who": (f"Every player the hub has a card for: {n_r} rostered and {len(rows) - n_r} free agents "
-                     "it names (the free-agent and stash lists, the moves feed, the trade block)."),
+                     "it names (the free-agent and stash lists, the moves feed, the trade block, an injury entry, "
+                     "the newsletter)."),
              "cmp_rows": [{"key": k, "label": lab} for k, lab in CMP_ROWS]
              + [{"key": g, "label": labels[g]} for g in order],
              "grade_labels": [labels[g] for g in order]}

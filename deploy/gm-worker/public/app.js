@@ -49,7 +49,8 @@ import { askFromHash } from "./ask.js";                                         
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
 import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly, ilLine } from "./drafts.js";
-import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offerCardView, sendView, offerCard, offersBusy, offersOpen }
+import { planCardView } from "./plans.js";                                       // GM6: a plan that stopped working
+import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offersChip, offerCardView, sendView, offerCard, offersBusy, offersOpen }
   from "./offers.js";                                                          // T2
 import { initBets } from "./bets_ui.js";                                       // BT1: bets on the lines
 
@@ -77,6 +78,7 @@ const mstoring = new Set();   // GM4: outcomes being stored
 let mpollT = null;
 let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first; ID2: his flag cards too
 let draftsDrawn = false;      // ID2: the hub's "In your GM" link (#cards) opens the cards on the first draw
+let plans = [];               // GM6: his ledger entries that no longer hold (the engine's re-check; his own only)
 let offers = [];              // T2: his trade offers, sent and received (the Worker's views), newest first
 let offersLive = false;       // T2: TRADES_LIVE is on for him (/offer_status)
 // BT1: his bets (bets_ui.js), while BETS_LIVE is on for him (/bet_status): the slip, the cards, the hub's #bet= link
@@ -416,7 +418,7 @@ async function signOut(message = "") {
   await dropSession();
   me = null; turns = []; chat = { id: null, title: "", stored: false };
   clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
-  clearTimeout(mpollT); mpollT = null; mviews.clear();
+  clearTimeout(mpollT); mpollT = null; mviews.clear(); plans = []; drawPlans();         // GM6
   clearTimeout(opollT); opollT = null; offers = []; offersLive = false; drawOffers();   // T2
   bets.clear();                                                                       // BT1
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
@@ -1270,6 +1272,8 @@ async function mpoll(once = false) {
   const list = Array.isArray(r.moves) ? r.moves.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
   for (const v of list) mviews.set(v.id, v);
   redrawMoves();
+  plans = Array.isArray(r.plans) ? r.plans.filter((p) => p && typeof p.head === "string" && typeof p.why === "string") : [];
+  drawPlans();                                                                                     // GM6
   drafts = Array.isArray(r.drafts) ? r.drafts.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
   drawDrafts();                                                                                    // ID1
   for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
@@ -1323,10 +1327,72 @@ async function sendOffer(c, foot) {
   }
 }
 
+// GM6: his plans that stopped working, a card each at the very top. Empty: nothing.
+function drawPlans(err = "") {
+  const box = $("plans");
+  if (!box) return;
+  box.textContent = "";
+  box.hidden = !plans.length;
+  for (const p of plans) {
+    const v = planCardView(p);
+    const card = el("div", "pcard mcard plcard"), t = el("div");
+    t.append(el("p", "perr", v.text), el("p", "mv", v.plan), el("p", "psm", v.note));
+    if (v.stale) t.append(el("p", "psm", v.stale));
+    const col = el("div", "dchs");
+    for (const a of v.prices) {
+      const b = el("button", "btn sec dch", a.label);
+      b.type = "button";
+      b.addEventListener("click", () => offerPrice(a));
+      col.append(b);
+    }
+    const q = el("button", "btn dch", "Ask me about it");
+    q.type = "button";
+    q.addEventListener("click", () => { $("ta").value = v.ask; setSend(); $("ta").focus({ preventScroll: true }); });
+    col.append(q);
+    t.append(col);
+    if (err) t.append(el("p", "perr", err));
+    card.append(t);
+    box.append(card);
+  }
+}
+
+// GM6: a plan card's Price: the same confirm card his GM proposes, stored in his open chat; only Price it uses a pricing.
+async function offerPrice(a) {
+  if (!me || busy || !chat.id) return;
+  const who = me, target = chat;
+  const card = { kind: "propose", pid: newChatId(), moves: String(a.moves).slice(0, 400), when: String(a.when || "").slice(0, 120) };
+  const same = [...proposeEls].find(([pid, [c]]) => c.moves === card.moves && !outcomeOf(pid));
+  if (same) { scrollEnd(true); return; }                    // already waiting for his tap
+  $("msgs").querySelector(".hello")?.remove();
+  $("msgs").append(cardEl(card));
+  scrollEnd(true);
+  turns.push({ role: "assistant", text: cardTurn(card) });
+  try {
+    const body = { manager: who.manager, token: who.token, chat_id: target.id, turns: await sealTurns(who, [["assistant", cardTurn(card)]]) };
+    const title = target.stored ? "" : titleOf("A new plan");
+    if (title) body.title = await sealTitle(who.key, who.manager, target.id, title);
+    await api("/store", body);
+    if (!target.stored) { target.stored = true; target.title = title; if (chat === target) setTitle(); }
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    note("Not saved to your history.");
+  }
+}
+
+// GM6: "1 offer waiting" beside the day's messages; a tap opens his offers.
+function drawChip() {
+  const b = $("ochip");
+  if (!b) return;
+  const t = offersChip(offers, offersLive);
+  b.hidden = !t;
+  b.textContent = t || "";
+}
+
 // The line at the top of his chat, opening into his offers' cards (received first).
 function drawOffers(err = {}) {
   const box = $("offers");
   if (!box) return;
+  drawChip();                                               // GM6
   const head = offersLive ? offersSummary(offers) : null;
   if (!head) { box.hidden = true; box.textContent = ""; return; }
   const wasOpen = box.querySelector("details")?.open ?? false;
@@ -1620,6 +1686,10 @@ function wire() {
     if (!$("sheet").hidden) closeSheet(); else closeList();
   });
 
+  $("ochip").addEventListener("click", () => {                // GM6
+    const d = $("offers").querySelector("details");
+    if (d) { d.open = true; d.scrollIntoView?.({ block: "nearest" }); }
+  });
   $("mNew").addEventListener("click", () => {
     closeMenu();
     if (busy || !me) return;

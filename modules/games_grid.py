@@ -170,7 +170,7 @@ def render_markdown(stats_report: dict) -> str:
     head = ["Manager", "Starts", "Idle"] + [d["label"] for d in grid["days"]]
     lines = [
         f"**Week {grid['week']} Games Grid** (rows sorted by Starts. Rendered "
-        "automatically in the HTML -- do NOT reproduce it. You may cite a "
+        "in the HTML only in a week the FIGURES block picks it -- do NOT reproduce it. You may cite a "
         "manager's Starts or Idle in a preview. Do NOT name players to add: "
         "naming adds is gated advice.)",
         "",

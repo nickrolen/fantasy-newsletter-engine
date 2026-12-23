@@ -73,6 +73,7 @@ export function moveParts(moves) {
   body.split(";").map((s) => s.trim()).filter(Boolean).forEach((seg, i) => {
     if (i) out.push({ k: "sep", t: ";" });
     if (/^hold\b/i.test(seg)) { out.push({ k: "word", t: seg }); return; }   // S8: "hold X week 9" is one part
+    if (/^without entry \d+$/i.test(seg)) { out.push({ k: "word", t: "in place of your old plan" }); return; }   // GM6
     const toks = seg.split(/(?=(?:^|\s)(?:IL[+-]|[+-]))/);
     for (let tok of toks) {
       tok = tok.trim();
@@ -133,11 +134,13 @@ export function whenOfResult(j) {
   const lastOf = (f) => [...steps].reverse().find(f);
   const claim = lastOf((s) => s.kind === "claim");
   const add = (s) => (Number.isInteger(s?.budget_week) ? ` · week ${s.budget_week} add` : "");
-  if (claim || hz.kind === "chat") {
+  if (claim || (hz.kind === "chat" && !lastOf((x) => x.kind === "activate"))) {
     const s = claim || lastOf((x) => x.kind === "chat");
     const joins = s?.joins ? md(s.joins) : s?.joins_week ? `week ${s.joins_week}` : "";
     return `Chat claim${joins ? ` · joins ${joins}` : ""}${add(s)}`;
   }
+  const act = lastOf((x) => x.kind === "activate");                       // GM6
+  if (act) return act.joins ? `${md(act.joins)} window` : "The next window";
   const s = lastOf((x) => x.kind === "monday");
   if (s?.joins) return `${md(s.joins)} window${add(s)}`;
   return `Monday window${hz.first_week ? ` · week ${hz.first_week}` : ""}`;
@@ -187,6 +190,14 @@ export function resultCard(res, moves, pid = null, job = null) {
   for (const s of steps) {
     if (s.kind !== "hold" || !Array.isArray(s.hold) || !s.weeks) continue;
     rows.push([`${s.hold.join(", ")} held in IL`, s.joins ? md(s.joins) : "this window", "", ""]);
+  }
+  // GM6: an activation with the drop he named: no add used
+  for (const s of steps) {
+    if (s.kind !== "activate") continue;
+    rows.push([`${s.activate} back from IL, ${s.drop} dropped`, s.joins ? md(s.joins) : "this window", "", ""]);
+    if (typeof s.drop_keep === "number") {
+      rows.push([`${s.drop}'s keep chance`, "", s.drop_keep > 0 && s.drop_keep < 0.0005 ? "under 0.1%" : pctOf(s.drop_keep), ""]);
+    }
   }
   const moving = steps.filter((s) => s.kind !== "hold" && typeof s.adds_left_before === "number");
   if (moving.length) {

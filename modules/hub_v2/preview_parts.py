@@ -191,7 +191,7 @@ def rest_risk(I: Inputs, av, n: str, d: date) -> Optional[dict]:
             return {"kind": "entry", "out": True, "text": "rests tonight: the commissioner’s call "
                                                           "(back-to-backs)."}
         return {"kind": "entry", "out": False,
-                "text": f"the commissioner’s call: sits about 1 in {spec.get('n')}."}
+                "text": f"the commissioner’s call: {absence.rest_text(spec)}."}
     c = I.rest_counts.get(n)
     if not c or not I.rest_cfg:
         return None

@@ -1208,6 +1208,34 @@ jobs:
               --body-file "$RUNNER_TEMP/ledger.md"
           fi
 
+      # -- GM6: the trade watch (nightly): Yahoo's pending trades against the ledger's
+      #    entries. One issue; each thing said once; it closes when nothing is left. A
+      #    night whose read failed sets no flag: nothing is said or closed. Soft: issues
+      #    only, and the next night's plan catches up
+      - name: Open, update or close the trade watch issue
+        if: always() && steps.run.outcome == 'success' && steps.run.outputs.trade_watch == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROWS: ${{ steps.before.outputs.rows }}
+        run: |
+          d="$RUNNER_TEMP/trade_watch"
+          mkdir -p "$d"
+          gh label create trade-watch --repo "$GITHUB_REPOSITORY" --color 5319E7 \
+            --description "A pending Yahoo trade and the move ledger don't agree, or its review runs out" --force
+          gh issue list --repo "$GITHUB_REPOSITORY" --label trade-watch --state all --limit 1 \
+            --json number,state,body,comments > "$d/issue.json"
+          python3 engine/scripts/trade_watch_issue.py --runs-file engine/output/nightly_runs.jsonl \
+            --skip "${ROWS:-0}" --issue "$d/issue.json" --out-dir "$d" --run-url "$RUN_URL"
+          while IFS=$'\t' read -r act n title f; do
+            case "$act" in
+              create)  gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label trade-watch --body-file "$d/$f" ;;
+              comment) gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f" ;;
+              close)   gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"
+                       gh issue close "$n" --repo "$GITHUB_REPOSITORY" ;;
+            esac
+          done < "$d/plan.tsv"
+
       # -- the NBA schedule's flag (task 46): stand-ins still there at their week's
       #    window. Its own issue: the run did not fail, and a good run closes the
       #    failure issue, so that one could not carry it

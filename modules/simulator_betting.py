@@ -608,7 +608,8 @@ class TagBlock(NamedTuple):
     plays: frozenset = frozenset()    # IA1: dates the NBA report has him playing -- played
     extra: tuple = ()                 # IA1: ((games, k), ...) chains the NBA report starts
     rest: frozenset = frozenset()     # IA2: a b2b rest entry's nights (GamePlan.rest) -- certain misses
-    rest_draw: tuple = ()             # IA2: (draws, player, P) for a "1 in N" entry: keyed ("rest", player, date)
+    rest_draw: tuple = ()             # IA2: (draws, player, P) for a "1 in N" entry: keyed ("rest", player, date);
+                                      # IJ2: P is {night: 1/N} for a "b2b 1 in N" entry (second nights only)
     ramp_draw: tuple = ()             # RR1: (draws, player, {date: q}) -- his return ramp's b2b nights, keyed ("ramp", player, date)
 
     def rest_missed(self, d: date):
@@ -623,7 +624,9 @@ class TagBlock(NamedTuple):
             r = np.ones(len(self.k), dtype=bool)
         elif self.rest_draw:
             draws, player, p = self.rest_draw
-            r = draws.uniforms("rest", player, d) < p
+            p = p.get(d) if isinstance(p, dict) else p
+            if p:
+                r = draws.uniforms("rest", player, d) < p
         if self.ramp_draw:
             draws, player, nights = self.ramp_draw
             q = nights.get(d)
@@ -825,9 +828,10 @@ def _decided_block(draws, name: str, tag, games, anchor, obs: tuple, basis: str,
             u = draws.uniforms("absence_report", name, run.games[0])
             extra.append((list(run.games), np.asarray(absence.missed_from_steps(u, run.probs))))
     note = "; ".join(plan.notes)
+    chance = plan.rest_p or dict(plan.rest_nights)       # IJ2: every game's, or each second night's
     return TagBlock(main_games, main_k, start, f"{basis}; {note}" if note else basis,
                     frozenset(plan.out), frozenset(plan.plays), tuple(extra), frozenset(plan.rest),
-                    (draws, name, plan.rest_p) if plan.rest_p else ())
+                    (draws, name, chance) if chance else ())
 
 
 @dataclass(frozen=True)

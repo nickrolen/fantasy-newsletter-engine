@@ -127,6 +127,7 @@ def league():
 def test_build_drops_a_lopsided_idea_with_its_reason_and_keeps_a_fair_one(league, monkeypatch):
     import test_v3_trade_ideas as V
     monkeypatch.setattr(ti, "lopsided", lambda v, **k: True)
+    monkeypatch.setattr(ti, "screen_fair", lambda c: True)          # CV1: past the screen's check, to the priced one
     blob, seen, _tw = V._build(league, monkeypatch, V._helps_all)
     assert seen and blob["trades"] == {}
     for r in blob["shortlist"]:
@@ -160,7 +161,8 @@ def test_the_card_carries_each_sides_value_line_and_an_old_idea_none():
 def test_one_definition_and_pricing_untouched():
     src = Path(ti.__file__).read_text(encoding="utf-8")
     build = src.split("def build(")[1].split("\ndef price_one(")[0]
-    for s in ("side_value(m, list(st[m].roster()), gv, gt_,", "lopsided(value[m])", "value_reason(m, value[m])",
+    for s in ("return side_value(m, list(st[m].roster()), list(c.gives(m)) + list(drops), list(c.gets(m)) + list(adds),",
+              "value[m] = value_of(c, m, gv[len(c.gives(m)):], gt_[len(c.gets(m)):])", "lopsided(value[m])", "value_reason(m, value[m])",
               "scr.points([n])", "season_games(ctx.data, regular_through(CURRENT_SEASON))", "ns.pick_value(p)",
               "tw.live_rounds(p.year)", "price_fn(trade, base_pass)"):
         assert s in build, s

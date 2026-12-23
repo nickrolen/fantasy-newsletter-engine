@@ -150,7 +150,7 @@ def title_odds_path(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> s
     d = pick["data"]
     weeks = d["weeks"]
     H = 176
-    x0, x1, y0, y1 = 30.0, 262.0, 10.0, 150.0
+    x0, x1, y0, y1 = 42.0, 262.0, 10.0, 150.0                    # NL1B: "100.0%" fits left of the axis
     vals = [v for s in d["series"].values() for v in s if v is not None]
     top = 100.0 if max(vals) > 50 else 50.0
 
@@ -228,20 +228,21 @@ def _hbars(rows: list, aria: str, *, ref: float = None, ref_label: str = "") -> 
 
     def X(v):
         return x0 + (x1 - x0) * max(v, 0.0) / top
-    body = []
+    body, notes = [], []                                         # the notes last, over the dashed line
     for i, (lab, v, sl, vt, note) in enumerate(rows):
         y = 10 + i * rh
+        if note:
+            notes.append(f'<text class="nl-note nl-halo" x="{n(x0)}" y="{n(y + 25)}">{_e(note)}</text>')
         body.append(f'<g class="lh-t-{sl}"><text class="nl-rowlab" x="{n(lx)}" y="{n(y + 12)}">{_e(lab)}</text>'
                     f'<rect class="nl-track" x="{n(x0)}" y="{n(y + 4)}" width="{n(x1 - x0)}" height="10" rx="5"/>'
                     f'<rect class="nl-bar" x="{n(x0)}" y="{n(y + 4)}" width="{n(max(X(v) - x0, 1.0))}" '
                     f'height="10" rx="5"/><text class="nl-val" x="{n(x1 + 6)}" y="{n(y + 13)}">{_e(vt)}</text>'
-                    + (f'<text class="nl-note" x="{n(x0)}" y="{n(y + 25)}">{_e(note)}</text>' if note else "")
-                    + '</g>')
+                    '</g>')
     if ref is not None:
         xr = X(ref)
         body.append(f'<line class="lh-c-ref" x1="{n(xr)}" y1="6" x2="{n(xr)}" y2="{n(H - 16)}"/>'
                     f'<text x="{n(xr)}" y="{n(H - 4)}" text-anchor="middle">{_e(ref_label)}</text>')
-    return _svg(H, aria, "".join(body))
+    return _svg(H, aria, "".join(body + notes))
 
 
 def starts_vs_rate(pick: dict, slot: Dict[str, str], mono: Dict[str, str], team: Dict[str, str]) -> str:
@@ -287,9 +288,241 @@ def bench_points(pick: dict, slot: Dict[str, str], mono: Dict[str, str], team: D
     return _hbars(rows, pick["aria"])
 
 
+# =============================================================================
+# NL1B: the other eight
+# =============================================================================
+
+def _bars(items: list, aria: str, ref: float, ref_label: str, *, foot: int = 0) -> str:
+    """Upright bars from zero with a dashed reference line. items: [(label,
+    value, bar class, wrapper class, second label or "")]."""
+    H = 176 + foot
+    x0, x1, y0, y1 = 6.0, 288.0, 22.0, 156.0
+    top = max([v for _l, v, _c, _w, _s in items] + [ref, 1.0]) * 1.02
+    bw = (x1 - x0) / len(items)
+
+    def Y(v):
+        return y1 - (y1 - y0) * max(v, 0.0) / top
+    body = []
+    for i, (lab, v, cls, wrap, sub) in enumerate(items):
+        x = x0 + i * bw
+        cx = x + bw / 2
+        body.append(f'<g class="{wrap}"><rect class="{cls}" x="{n(x + bw * 0.14)}" y="{n(Y(v))}" '
+                    f'width="{n(bw * 0.72)}" height="{n(max(y1 - Y(v), 0.8))}" rx="2"/></g>'
+                    f'<text x="{n(cx)}" y="{n(y1 + 13)}" class="nl-sm" text-anchor="middle">{_e(lab)}</text>'
+                    + (f'<text x="{n(cx)}" y="{n(y1 + 25)}" class="nl-sm" text-anchor="middle">{_e(sub)}</text>'
+                       if sub else ""))
+    body.append(f'<line class="lh-c-base" x1="{n(x0)}" y1="{n(y1)}" x2="{n(x1)}" y2="{n(y1)}"/>'
+                f'<line class="lh-c-ref" x1="{n(x0)}" y1="{n(Y(ref))}" x2="{n(x1)}" y2="{n(Y(ref))}"/>'
+                f'<text class="nl-val" x="{n(x1 + 4)}" y="{n(Y(ref) + 1)}">{_e(num1(ref))}</text>'
+                f'<text class="nl-sm" x="{n(x1 + 4)}" y="{n(Y(ref) + 12)}">{_e(ref_label)}</text>')
+    for i, (_lab, v, _c, _w, _s) in enumerate(items):             # the values last, over the dashed line
+        body.append(f'<text class="nl-val nl-sm nl-halo" x="{n(x0 + (i + 0.5) * bw)}" y="{n(Y(v) - 4)}" '
+                    f'text-anchor="middle">{_e(num1(v))}</text>')
+    return _svg(H, aria, "".join(body))
+
+
+def potw_nights(pick: dict, slot: Dict[str, str]) -> str:
+    d = pick["data"]
+    items = []
+    for g in d["games"]:
+        iso = g["day"]
+        lit = g["week"] and g["started"]
+        items.append((f"{int(iso[5:7])}/{int(iso[8:10])}", g["points"], "nl-bar" if lit else "nl-mute",
+                      f"lh-t-{slot[d['manager']]}", ""))
+    return _bars(items, pick["aria"], d["average"], "average")
+
+
+def standout_day(pick: dict) -> str:
+    d = pick["data"]
+    items = [(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")[x["weekday"]], x["per_start"],
+              "nl-dark" if x["weekday"] == d["top"] else "nl-mute", "nl-g", str(x["starts"])) for x in d["days"]]
+    return _bars(items, pick["aria"], d["others"], "the rest", foot=10)
+
+
+def one_swap(pick: dict, slot: Dict[str, str], team: Dict[str, str]) -> str:
+    """Two dots on one zoomed scale (a one-swap gain is a percent or two of a
+    week's score: bars from zero would look level), the opponent dashed."""
+    d = pick["data"]
+    lo, hi, opp = d["before"], d["after"], d["opponent_score"]
+    x0, x1 = 140.0, 268.0
+
+    def X(v):
+        return x0 + (x1 - x0) * (v - lo) / (hi - lo)
+    sw = d["swap"]
+    xo = X(opp)
+    anchor = "end" if xo > 230 else "middle"
+    body = [f'<g class="lh-t-{slot[d["opponent"]]}"><line class="nl-opp" x1="{n(xo)}" y1="20" x2="{n(xo)}" y2="86"/>'
+            f'<text class="lh-c-label" x="{n(min(xo + (40 if anchor == "end" else 0), 334))}" y="13" '
+            f'text-anchor="{anchor}">{_e(team[d["opponent"]])} {_e(pts(opp))}</text></g>',
+            f'<g class="lh-t-{slot[d["manager"]]}">'
+            f'<text class="nl-rowlab" x="6" y="44">As started</text>'
+            f'<circle class="nl-ring" cx="{n(X(lo))}" cy="40" r="5"/>'
+            f'<text class="nl-val" x="{n(X(lo) - 10)}" y="44" text-anchor="end">{_e(pts(lo))}</text>'
+            f'<text class="nl-rowlab" x="6" y="74">With the swap</text>'
+            f'<line class="nl-step" x1="{n(X(lo))}" y1="70" x2="{n(X(hi))}" y2="70"/>'
+            f'<circle class="nl-dot" cx="{n(X(hi))}" cy="70" r="5.5"/>'
+            f'<text class="nl-val" x="{n(X(hi) + 10)}" y="74">{_e(pts(hi))}</text></g>',
+            f'<text class="nl-rowlab" x="6" y="108">In: {_e(sw["bench_player"])}, {_e(pts(sw["bench_player_fp"]))}</text>'
+            f'<text class="nl-rowlab" x="6" y="124">Out: {_e(sw["starter_replaced"])}, {_e(pts(sw["starter_fp"]))}</text>']
+    return _svg(132, pick["aria"], "".join(body))
+
+
+def luck(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> str:
+    rows = pick["data"]["rows"]
+    vals = [r[k] for r in rows for k in ("for", "against")]
+    pad = max((max(vals) - min(vals)) * 0.12, 1.0)
+    lo, hi = min(vals) - pad, max(vals) + pad                    # one scale both ways: the diagonal is level
+    x0, x1, y0, y1 = 30.0, 316.0, 8.0, 168.0
+
+    def X(v):
+        return x0 + (x1 - x0) * (v - lo) / (hi - lo)
+
+    def Y(v):
+        return y1 - (y1 - y0) * (v - lo) / (hi - lo)
+    body = [f'<line class="lh-c-base" x1="{n(x0)}" y1="{n(y1)}" x2="{n(x1)}" y2="{n(y1)}"/>'
+            f'<line class="lh-c-base" x1="{n(x0)}" y1="{n(y0)}" x2="{n(x0)}" y2="{n(y1)}"/>'
+            f'<line class="lh-c-ref" x1="{n(x0)}" y1="{n(y1)}" x2="{n(x1)}" y2="{n(y0)}"/>'
+            f'<text class="nl-sm" x="{n(x1)}" y="{n(y1 + 13)}" text-anchor="end">more points for</text>'
+            f'<text class="nl-sm" x="0" y="0" transform="translate({n(x0 - 7)} {n(y0)}) rotate(-90)" '
+            f'text-anchor="end">more points against</text>']
+    pts_ = [(X(r["for"]), Y(r["against"])) for r in rows]
+    boxes = [(x - 7, y - 7, x + 7, y + 7) for x, y in pts_]
+    placed = []
+    for r, (x, y) in zip(rows, pts_):                            # each label at the first side that is free
+        t = f'{mono[r["manager"]]} {r["record"]}'
+        w = 6.6 * len(t)
+        best = None
+        for dx, dy, anc in ((10, 4, "start"), (-10, 4, "end"), (0, -11, "middle"), (0, 19, "middle")):
+            tx, ty = x + dx, y + dy
+            l_ = tx if anc == "start" else tx - w if anc == "end" else tx - w / 2
+            box = (l_, ty - 9, l_ + w, ty + 3)
+            hit = sum(1 for b in boxes[:] + placed if box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3])
+            out = box[0] < x0 or box[2] > 338 or box[1] < 0 or box[3] > y1
+            k = (hit + 2 * out)
+            if best is None or k < best[0]:
+                best = (k, tx, ty, anc, box)
+        placed.append(best[4])
+        body.append(f'<g class="lh-t-{slot[r["manager"]]}"><circle class="nl-dot" cx="{n(x)}" cy="{n(y)}" r="6"/>'
+                    f'<text class="lh-c-label nl-halo" x="{n(best[1])}" y="{n(best[2])}" text-anchor="{best[3]}">'
+                    f'{_e(t)}</text></g>')
+    y = y1 + 34
+    cols = (150.0, 212.0, 274.0, 334.0)
+    body += [f'<text class="nl-sm" x="{n(c)}" y="{n(y)}" text-anchor="end">{h}</text>'
+             for c, h in zip(cols, ("For", "Against", "In points", "By record"))]
+    for r in rows:
+        y += 16
+        cells = (num1(r["for"]), num1(r["against"]), r["by_points"].replace("tied for", "tied"),
+                 r["by_record"].replace("tied for", "tied"))
+        body.append(f'<text class="lh-c-label lh-t-{slot[r["manager"]]}" x="6" y="{n(y)}">{_e(mono[r["manager"]])} '
+                    f'{_e(r["record"])}</text>'
+                    + "".join(f'<text class="nl-cell" x="{n(c)}" y="{n(y)}" text-anchor="end">{_e(v)}</text>'
+                              for c, v in zip(cols, cells)))
+    return _svg(int(y + 8), pick["aria"], "".join(body))
+
+
+def waiver_pickups(pick: dict, slot: Dict[str, str], mono: Dict[str, str]) -> str:
+    from .nl_figures import _md
+    rows = pick["data"]["rows"]
+    top = nice_max(max([v for r in rows for v in (r["points"], r["dropped_points"] or 0.0)] + [1.0]))
+    x0, x1, rh = 6.0, 276.0, 70
+
+    def bar(v, cls, y):
+        w = (x1 - x0) * max(v, 0.0) / top
+        return (f'<rect class="nl-track" x="{n(x0)}" y="{n(y)}" width="{n(x1 - x0)}" height="10" rx="5"/>'
+                f'<rect class="{cls}" x="{n(x0)}" y="{n(y)}" width="{n(max(w, 1.0))}" height="10" rx="5"/>'
+                f'<text class="nl-val" x="{n(x1 + 6)}" y="{n(y + 9)}">{_e(pts(v))}</text>')
+    body = []
+    for i, r in enumerate(rows):
+        y = 2 + i * rh
+        body.append(f'<g class="lh-t-{slot[r["manager"]]}">'
+                    f'<text class="lh-c-label" x="{n(x0)}" y="{n(y + 12)}">{_e(r["player"])}, '
+                    f'{_e(mono[r["manager"]])}</text>'
+                    f'<text class="nl-sm" x="{n(x1)}" y="{n(y + 12)}" text-anchor="end">since {_e(_md(r["since"]))}</text>'
+                    + bar(r["points"], "nl-bar", y + 17)
+                    + (f'<text class="nl-sm" x="{n(x0)}" y="{n(y + 40)}">Dropped: {_e(r["dropped"])}</text>'
+                       + bar(r["dropped_points"], "nl-mute", y + 45) if r["dropped"] else
+                       f'<text class="nl-sm" x="{n(x0)}" y="{n(y + 40)}">No one player was dropped for him</text>')
+                    + '</g>')
+    return _svg(2 + rh * len(rows) - 8, pick["aria"], "".join(body))
+
+
+SHADES = {"G": "nl-s1", "F": "nl-s2", "C": "nl-s3"}
+
+
+def position_mix(pick: dict, slot: Dict[str, str], team: Dict[str, str]) -> str:
+    rows = pick["data"]["rows"]
+    x0, x1, rh = 112.0, 334.0, 26
+    body = ['<g class="nl-g">']
+    for g, lab, x in (("G", "Guards", 112.0), ("F", "Forwards", 176.0), ("C", "Centers", 250.0)):
+        body.append(f'<rect class="nl-key {SHADES[g]}" x="{n(x)}" y="3" width="10" height="10" rx="2"/>'
+                    f'<text class="nl-sm" x="{n(x + 14)}" y="12">{lab}</text>')
+    body.append('</g>')
+    for i, r in enumerate(rows):
+        y = 22 + i * rh
+        body.append(f'<g class="lh-t-{slot[r["manager"]]}"><text class="nl-rowlab" x="6" y="{n(y + 13)}">'
+                    f'{_e(team[r["manager"]])}</text>')
+        x = x0
+        for g in ("G", "F", "C"):
+            w = (x1 - x0) * r["share"][g] / 100
+            body.append(f'<rect class="nl-bar {SHADES[g]}" x="{n(x)}" y="{n(y)}" width="{n(max(w - 1.5, 0.5))}" '
+                        f'height="18" rx="2"/>'
+                        + (f'<text class="nl-in {SHADES[g]}t" x="{n(x + w / 2 - 0.7)}" y="{n(y + 13)}" '
+                           f'text-anchor="middle">{_e(num1(r["share"][g]))}%</text>' if w >= 32 else ""))
+            x += w
+        body.append('</g>')
+    return _svg(22 + rh * len(rows), pick["aria"], "".join(body))
+
+
+def trade_fit(pick: dict, slot: Dict[str, str], team: Dict[str, str]) -> str:
+    from .nl_figures import signed
+    d = pick["data"]
+    a, b = d["managers"]
+    mid, half, rh = 200.0, 88.0, 36
+    top = max([abs(v) for m in (a, b) for v in d["diff"][m].values()] + [1.0])
+    H = 52 + 3 * rh
+    body = []
+    for m, x, anc in ((a, 6.0, "start"), (b, 334.0, "end")):
+        body.append(f'<text class="lh-c-label lh-t-{slot[m]}" x="{n(x)}" y="12" text-anchor="{anc}">{_e(team[m])}</text>')
+    body.append(f'<text class="nl-sm" x="{n(mid - 8)}" y="30" text-anchor="end">under the average</text>'
+                f'<text class="nl-sm" x="{n(mid + 8)}" y="30">over</text>'
+                f'<line class="lh-c-base" x1="{n(mid)}" y1="22" x2="{n(mid)}" y2="{H - 14}"/>')
+    for i, (g, lab) in enumerate((("G", "Guards"), ("F", "Forwards"), ("C", "Centers"))):
+        y = 40 + i * rh
+        body.append(f'<text class="nl-rowlab" x="6" y="{n(y + 14)}">{lab}</text>')
+        for j, m in enumerate((a, b)):
+            v = d["diff"][m][g]
+            w = half * abs(v) / top
+            yy = y + j * 12
+            body.append(f'<g class="lh-t-{slot[m]}"><rect class="nl-bar" x="{n(mid if v >= 0 else mid - w)}" '
+                        f'y="{n(yy)}" width="{n(max(w, 0.8))}" height="9" rx="2"/>'
+                        f'<text class="nl-val nl-sm" x="{n(mid + w + 4 if v >= 0 else mid - w - 4)}" y="{n(yy + 8)}" '
+                        f'text-anchor="{"start" if v >= 0 else "end"}">{_e(signed(v))}</text></g>')
+    return _svg(H, pick["aria"], "".join(body))
+
+
+def games_html(pick: dict) -> str:
+    """next_week_games: the games grid itself, games_grid's one table (so the
+    table check reads it), from the pick's own data."""
+    from .games_grid import render_html
+    d = pick["data"]["report"]
+    up = d["schedule_strength"]["upcoming_week"]
+    days = len(up["nba_games_by_day"] or {})
+    return (f'<div class="nl-grid{" nl-grid--fit" if days <= 7 else ""}" role="group" aria-label="{_e(pick["aria"])}">'
+            f'{render_html(d)}</div>')
+
+
 DRAW = {"game_flow": game_flow, "daily_margins": daily_margins, "win_pct_path": win_pct_path,
         "title_odds_path": title_odds_path}
 DRAW_T = {"starts_vs_rate": starts_vs_rate, "injury_cost": injury_cost, "bench_points": bench_points}
+
+DRAW_B = {"potw_nights": lambda p, slot, mono, team: potw_nights(p, slot),
+          "standout_day": lambda p, slot, mono, team: standout_day(p),
+          "one_swap": lambda p, slot, mono, team: one_swap(p, slot, team),
+          "next_week_games": lambda p, slot, mono, team: games_html(p),
+          "luck": lambda p, slot, mono, team: luck(p, slot, mono),
+          "waiver_pickups": lambda p, slot, mono, team: waiver_pickups(p, slot, mono),
+          "position_mix": lambda p, slot, mono, team: position_mix(p, slot, team),
+          "trade_fit": lambda p, slot, mono, team: trade_fit(p, slot, team)}
 
 
 def record_html(pick: dict) -> str:
@@ -318,6 +551,8 @@ def figure(pick: dict, slot: Dict[str, str], mono: Dict[str, str], team: Dict[st
         body = DRAW[fid](pick, slot, mono)
     elif fid in DRAW_T:
         body = DRAW_T[fid](pick, slot, mono, team)
+    elif fid in DRAW_B:
+        body = DRAW_B[fid](pick, slot, mono, team)
     else:
         raise KeyError(f"no drawing for figure {fid!r}")
     return (f'<figure class="lh-figure nl-fig" data-figure="{_e(fid)}">{body}'

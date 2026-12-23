@@ -45,6 +45,11 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .meta{background:var(--dark2);color:var(--ond2);font-size:12px;padding:6px 12px;display:flex;justify-content:space-between;gap:8px;flex:none}
 .meta span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meta span:last-child{white-space:nowrap}
+/* GM6: "1 offer waiting" beside the day's messages, and a broken plan's card */
+.meta .ochip{border:0;border-radius:999px;background:#38BDF8;color:var(--dark2);font:800 12px var(--body);padding:4px 10px;min-height:28px;white-space:nowrap;cursor:pointer;margin:-4px 0}
+.meta .ochip[hidden]{display:none}
+.plans{max-height:60vh;overflow-y:auto}
+.plcard{margin-top:6px}
 .chatwrap{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
 .msgs{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;overscroll-behavior:contain}
 .day{align-self:center;font-size:12px;font-weight:700;color:var(--ink3);background:var(--sunken);border-radius:999px;padding:3px 10px}

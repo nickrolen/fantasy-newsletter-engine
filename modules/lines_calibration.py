@@ -7,7 +7,8 @@ lines_calibration.py -- how the lines have done (BT1 s.2.5: THE GATE before Nick
                                   opening   each matchup-week's EARLIEST live line (the nearest
                                             thing to a pre-week forecast the live refreshes keep)
     summary(base) -> dict       the hub's "How the lines have done" card (closing lines): the
-                                favorites' record and the spread's, as counts
+                                favorites' record, the spread's and the overs, as counts:
+                                the season, and since the current engine's first week
     text(rep) -> str            the report as Markdown (numbers only: no names, no scores)
 
 Reads data/calibration/published_lines.json through calibration_log (the one reader; its settled
@@ -26,6 +27,12 @@ from math import sqrt
 from typing import Dict, List, Optional, Sequence
 
 BUCKETS = ((50.0, 60.0, "50\u201360%"), (60.0, 75.0, "60\u201375%"), (75.0, 100.01, "75%+"))
+
+
+# TB1 (12-19): the first week the engine now pricing the lines closed. Weeks 4-6 of 2026-27 were priced by engines task
+# 32 replaced on 11-25, and ran 7-9% low: pooled with the weeks since, their overs read as today's. A season not
+# here has no "since" row.
+ENGINE_SINCE = {"2026-27": 7}
 
 
 def _season(base) -> str:
@@ -118,14 +125,30 @@ def report(base, season: Optional[str] = None) -> dict:
     return rep
 
 
-def summary(base, season: Optional[str] = None) -> dict:
-    """The hub card's numbers (closing lines): {"n", "fav": "10 of 14", "cover": "8 of 14"} or {"n": 0}."""
-    v = report(base, season)["closing"]
-    if not v.get("n"):
+def _counts(rows: Sequence[dict]) -> dict:
+    """One row of the hub's card: {"n", "fav": "10 of 14", "cover": "8 of 14", "over": "9 of 14"}. "of" leaves out
+    ties and pushes; {"n": 0} with no line."""
+    v = view(rows)
+    if not v["n"]:
         return {"n": 0}
-    f, s = v["favorites"], v["spread"]
-    return {"n": v["n"], "fav": f"{f['won']} of {f['of']}",
-            "cover": f"{s['covered']} of {s['covered'] + s['not']}"}
+    f, s, t = v["favorites"], v["spread"], v["total"]
+    return {"n": v["n"], "fav": f"{f['won']} of {f['of']}", "cover": f"{s['covered']} of {s['covered'] + s['not']}",
+            "over": f"{t['over']} of {t['over'] + t['under']}"}
+
+
+def summary(base, season: Optional[str] = None) -> dict:
+    """The hub card's numbers (closing lines): the season's counts (_counts), and "since": the same counts from the
+    current engine's first week (ENGINE_SINCE) with its "week", or None when the season has none on file or no line
+    since has settled."""
+    season = season or _season(base)
+    rows = lines(base, season)["closing"]
+    out = _counts(rows)
+    if not out["n"]:
+        return out
+    wk = ENGINE_SINCE.get(season)
+    since = {"n": 0} if wk is None else _counts([r for r in rows if int(r["week"]) >= wk])
+    out["since"] = dict(since, week=wk) if since["n"] else None
+    return out
 
 
 def text(rep: dict) -> str:

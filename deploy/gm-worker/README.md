@@ -379,3 +379,15 @@ Record keeping only: nothing is paid through the app, no cut, no money held. Bet
 - **The page:** `public/bets.js` (the pure core, also imported by `src/bets.js`: one definition of the cents, the keys,
   the own-team rule), `public/bets_ui.js` (the slip and the cards; `#bet=<market>` from the hub opens the slip).
 - **D1:** `migrations/0007_bets.sql`, once: `npx wrangler d1 execute gm-chat --remote --file=migrations/0007_bets.sql --yes`.
+
+## GM6: a plan that stopped working, player news, the offers chip (2026-12-22)
+
+- **A plan that stopped working** (`src/recheck.js`, `public/plans.js`). The snapshot's `ledger_recheck` (the engine's nightly
+  re-check of each manager's pending ledger entries) is PRIVATE: `/snapshot` moves it to its own KV key, so it is never in the
+  prompt every GM shares, and `/move_status` ("plans") and the manager's own block give him his rows only. **Deploy this Worker
+  before the engine that sends it:** an older Worker would leave it in the shared snapshot. No D1 migration.
+- **Player news** (`src/news.js`). `player_news` makes a separate Claude call with web search (`max_uses` 1, at most 2 a
+  message) that holds a real player's name, his NBA team, the date and fixed words. The trusted outlets and "how recent" come
+  from the snapshot (`player_news`: config `injury_drafts`); no list, no search. Its tokens and searches ($10 per 1,000) are
+  added to the message's cost, so they count against `MONTHLY_USD_PER_MANAGER`.
+- **The offers chip**: "1 offer waiting" beside the day's messages, while `TRADES_LIVE` is on for him.

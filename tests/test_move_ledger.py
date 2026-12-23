@@ -177,8 +177,11 @@ def test_a_team_at_3_adds_in_a_claim_week_is_refused_a_4th_yahoos_6_notwithstand
     why = refused(w, rows, "Benton move: +Leaky Black -Pat Benton01", "has used 3 of 3 adds in week 3",
                   "Yahoo's 6 notwithstanding")
     assert "Desmond Bane" in why
-    # the same claim posted in week 4 (Monday 00:30, the league clock) uses week 4's budget
-    w4 = make_world(now=at("2026-11-09", 0, 30), yahoo={3: {"Benton": ["Davion Mitchell", "Some One"]}})
+    # the same claim while Monday's window is open: none is taken (Nick, 12-21); once it closes, week 4's budget
+    y = {3: {"Benton": ["Davion Mitchell", "Some One"]}}
+    refused(make_world(now=at("2026-11-09", 0, 30), yahoo=y), list(rows), "Benton move: +Leaky Black -Pat Benton01",
+            "no group-chat claims until it closes")
+    w4 = make_world(now=at("2026-11-09", 18, 55), yahoo=y)
     row = enter(w4, list(rows), "Benton move: +Leaky Black -Pat Benton01")
     assert row["claim_week"] == 4 and row["window"] == "2026-11-16"
 
@@ -187,6 +190,14 @@ def test_a_sunday_2330_claim_counts_in_that_sundays_week():
     w = make_world(now=at("2026-11-09", 0, 40))
     row = enter(w, [], "Nick move: +Bane IL+Edwards", claimed_at=at("2026-11-08", 23, 30))
     assert row["claim_week"] == 3 and row["window"] == "2026-11-09" and row["window_week"] == 4
+
+
+def test_an_il_move_with_no_add_is_no_claim_so_the_open_window_takes_it():
+    w = make_world(now=at("2026-11-09", 0, 40))
+    try:
+        enter(w, [], "Nick move: IL+Edwards")
+    except ml.EntryRefused as e:
+        assert "group-chat claims" not in str(e)
 
 
 def test_a_claim_whose_window_has_closed_refuses():

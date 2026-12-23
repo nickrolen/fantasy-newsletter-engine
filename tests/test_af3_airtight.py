@@ -54,6 +54,13 @@ def play(base, *days, name=P):
 
 
 @pytest.fixture(autouse=True)
+def _b2b_minimum(monkeypatch):
+    """IJ2: the rest flag's card reads absence_rest_entry.b2b_one_in_min_nights (required)."""
+    from modules.data_loader import _LEAGUE_CONFIG
+    monkeypatch.setitem(_LEAGUE_CONFIG["absence_rest_entry"], "b2b_one_in_min_nights", 6)
+
+
+@pytest.fixture(autouse=True)
 def _actuals(monkeypatch):
     from modules import player_actuals as pa
 

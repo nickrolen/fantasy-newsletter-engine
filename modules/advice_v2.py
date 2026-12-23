@@ -1243,8 +1243,10 @@ def screen_decided(inputs: MondayInputs) -> dict:
     out = {}
     if rep:
         out["nba_report"] = rep
-    if (inputs.decided or {}).get("plays"):
-        out["plays"] = dict(inputs.decided["plays"])
+    # IJ2: the plays entries and the next game after each rest night (absence.plays_dates), rostered over free agents
+    plays = {n: str(d) for blob in (inputs.fa_decided, inputs.decided) for n, d in absence.plays_dates(blob).items()}
+    if plays:
+        out["plays"] = plays
     return out
 
 
@@ -1539,6 +1541,10 @@ def _scores(inputs: MondayInputs, manager: str, players: frozenset, il: frozense
     extra = {"nba_outs": dict(inputs.nba_outs)} if inputs.nba_outs else {}
     if inputs.decided:                                 # IA1, as nba_outs
         extra["decided"] = dict(inputs.decided)
+    nights = (inputs.fa_decided or {}).get("rest_out")  # IJ2: an added free agent's rest night costs one game too
+    if nights:
+        extra["decided"] = {**extra.get("decided", {}),
+                            "rest_out": {**nights, **((inputs.decided or {}).get("rest_out") or {})}}
     # TA1: the line's chain when there is one (the season pass's own call), else the fetch date
     tags = {"tag_chain": inputs.tag_chain} if inputs.tag_chain is not None else {"tag_anchor": inputs.anchor}
     res = sb.simulate_week_matrix(inputs.world, tp, inputs.world.week(week), inputs.statuses, draws,

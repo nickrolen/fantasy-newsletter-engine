@@ -373,6 +373,8 @@ output/injury_drafts.json
 # IS1 (12-17): the injury ledger (modules/injury_ledger): league state, cross-season
 output/bets_ledger.json
 output/injury_ledger.jsonl
+# IJ2 (12-22): the injury file's monthly score (modules/injury_score): league state
+output/injury_score.json
 # V3 (12-11): the night's trade ideas (modules/trade_ideas): league state
 output/trade_ideas.json
 

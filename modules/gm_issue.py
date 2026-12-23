@@ -126,7 +126,7 @@ def comment_text(summary: str, obj: dict) -> str:
 def answer(base_path, title: str, now: datetime = None) -> dict:
     """The answer to one question title: {"verdict", "comment"}. Never raises
     for a refusal or an engine error (the verdict says which)."""
-    from . import gm_context, gm_price, gm_scout
+    from . import gm_context, gm_price, gm_scout, move_ledger
     from .data_loader import MANAGERS
     try:
         q = parse_ask(title, list(MANAGERS))
@@ -134,10 +134,12 @@ def answer(base_path, title: str, now: datetime = None) -> dict:
         return {"verdict": "refused", "comment": f"**Not answered** (nothing was priced): {e}\n\nEdit the title "
                                                  "to ask again, or close this issue."}
     try:
-        ctx = gm_context.load(base_path, now)
         if q["kind"] == "price":
-            res = gm_price.price_live(base_path, gm_price.format_request(q["request"]), ctx=ctx)
+            with move_ledger.without_entry(q["request"].without):   # GM6: "; without entry N" (None: nothing)
+                ctx = gm_context.load(base_path, now)
+                res = gm_price.price_live(base_path, gm_price.format_request(q["request"]), ctx=ctx)
             return {"verdict": "answered", "comment": comment_text(gm_price.summary_text(res), gm_price.public(res))}
+        ctx = gm_context.load(base_path, now)
         res = gm_scout.scout_live(base_path, q["manager"], ctx=ctx)
         return {"verdict": "answered", "comment": comment_text(gm_scout.summary_text(res), res)}
     except gm_price.PriceRefused as e:
@@ -200,17 +202,18 @@ def price_job(base_path, manager: str, moves: str, now: datetime = None, ctx=Non
     """One job's pricing: {"verdict", "summary", "result", "run"}. The same pricing as a Price: issue
     (gm_price.price_live on the restored state), the manager the job's. Never raises: a refusal is
     "refused" with the engine's words; anything else is "error"."""
-    from . import gm_context, gm_price
+    from . import gm_context, gm_price, move_ledger
     from .data_loader import MANAGERS
     try:
         text = job_text(manager, moves, list(MANAGERS))
-        gm_price.parse(text, list(MANAGERS))
+        req = gm_price.parse(text, list(MANAGERS))
     except (AskRefused, gm_price.PriceRefused) as e:
         return {"verdict": "refused", "summary": str(e), "result": None, "run": None}
     try:
-        if ctx is None:
-            ctx = gm_context.load(base_path, now)
-        res = gm_price.price_live(base_path, text, ctx=ctx, with_grid=with_grid)
+        with move_ledger.without_entry(req.without):       # GM6: "; without entry N" (None: nothing)
+            if ctx is None:
+                ctx = gm_context.load(base_path, now)
+            res = gm_price.price_live(base_path, text, ctx=ctx, with_grid=with_grid)
         pub = gm_price.public(res)
         if len(json.dumps(pub, default=str)) > RESULT_CHARS:
             pub = slim(pub)

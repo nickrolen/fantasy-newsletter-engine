@@ -607,7 +607,7 @@ def main():
             print(f"  {len(ovr)} override row{'s' if len(ovr) != 1 else ''} added outside "
                   f"Yahoo's {extras['pool_limit']}: "
                   + "; ".join(f"{x['player_name']} ("
-                              + ("Yahoo's row, by search" if x["how"] == "search"
+                              + ("Yahoo's row, from its free-agent list" if x["how"] in ("page", "search")
                                  else f"BUILT from {x.get('from')}") + ")" for x in ovr))
         if ent:
             print(f"  {len(ent)} injury/rest entry row{'s' if len(ent) != 1 else ''} added outside "

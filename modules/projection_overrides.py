@@ -48,7 +48,8 @@ REQUIRED = ("yahoo_id", "player_name", "set", "replaces", "reason", "source", "r
 STAMP_KEY = "overrides"
 # Rows fetch_playerlist added for an override's player outside Yahoo's pool
 # (5f): {"pool_limit": N, "rows": [{yahoo_id, player_name, how, from?}]}.
-# how "search": Yahoo's own row, found by a name search and kept by id;
+# how "page": Yahoo's own row, found by id in its free-agent list (CV1; "search"
+# in a stamp from before 12-22, when a name search was tried and never worked);
 # how "built": built from his last known row in a snapshot ("from").
 EXTRA_KEY = "override_rows"
 
@@ -215,7 +216,7 @@ def review(entries: list, recorded: Optional[dict], today: date) -> tuple:
                              f"(review by {e['review_by']}; {e['reason']})")
                 warnings.append(
                     f"projection override for {name} applies to a row BUILT from his last "
-                    "known PLAYERLIST row (Yahoo's search did not return him), so Yahoo's "
+                    "known PLAYERLIST row (he isn't in Yahoo's free-agent list as far as it was read), so Yahoo's "
                     f"current values are unknown and 'replaces' ({e['replaces']}) was not "
                     "checked")
                 continue

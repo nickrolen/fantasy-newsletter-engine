@@ -73,14 +73,19 @@ def test_on_a_monday_a_drop_effective_next_monday_is_not_in_this_weeks_pool():
     """Monday 11-09 before the close: the Monday move's pool. A chat drop
     posted this morning takes effect Mon 11-16; this week he is still Benton's
     (rule 11), so he is not in the pool now -- and he is gone from Benton's
-    second-week roster. A claim posted this morning is reserved at once."""
+    second-week roster. No claim is taken while the window is open (Nick, 12-21);
+    one posted after the close is reserved at once."""
     w, rows = TL.make_world(now=TL.at("2026-11-09", 10)), []
     TL.enter(w, rows, "Benton move: -Alexander-Walker", claimed_at=TL.at("2026-11-09", 9))
-    TL.enter(w, rows, "Hayden move: +Booker -Pat Hayden01", claimed_at=TL.at("2026-11-09", 9, 30))
+    with pytest.raises(TL.ml.EntryRefused, match="no group-chat claims until it closes"):
+        TL.enter(w, rows, "Hayden move: +Booker -Pat Hayden01", claimed_at=TL.at("2026-11-09", 9, 30))
     lv = al.ledger_view(w, rows, [], (4, 5), _pl(w))
     assert "Nickeil Alexander-Walker" not in lv["pool"]
     assert "Nickeil Alexander-Walker" in lv["rosters"][0]["Benton"][0]
     assert "Nickeil Alexander-Walker" not in lv["rosters"][1]["Benton"][0]
+    w = TL.make_world(now=TL.at("2026-11-09", 19, 30))
+    TL.enter(w, rows, "Hayden move: +Booker -Pat Hayden01")
+    lv = al.ledger_view(w, rows, [], (4, 5), _pl(w))
     assert "Devin Booker" in lv["reserved"] and "Devin Booker" not in lv["pool"]
     assert "Devin Booker" in lv["rosters"][1]["Hayden"][0] and "Devin Booker" not in lv["rosters"][0]["Hayden"][0]
 

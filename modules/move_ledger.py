@@ -159,6 +159,8 @@ import difflib
 import json
 import re
 import unicodedata
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -657,8 +659,35 @@ def _validate_queue_row(rows: list, i: int, r: dict, where: str) -> None:
         raise LedgerError(f"{where} row {i}: issue {r['issue']!r} is not an issue number")
 
 
+# GM6: the entry a pricing leaves out ("; without entry 3", gm_price): never anything else's
+_WITHOUT: ContextVar = ContextVar("move_ledger_without", default=None)
+
+
+@contextmanager
+def without_entry(entry_id: Optional[int]):
+    """GM6, READ ONLY: inside it, read_rows answers as if entry `entry_id` had been voided, so
+    every reader (the plan's known moves, the pool, the reservations, the adds) prices the league
+    without it. For one question: what would another plan do in place of an entry that no longer
+    holds. write_entries refuses while it is on. None: nothing changes."""
+    tok = _WITHOUT.set(None if entry_id is None else int(entry_id))
+    try:
+        yield
+    finally:
+        _WITHOUT.reset(tok)
+
+
+def _what_if(rows: list) -> list:
+    n = _WITHOUT.get()
+    if n is None or not any(r["row"] == "entry" and r["id"] == n for r in rows) \
+            or any(r["row"] == "void" and r["entry"] == n for r in rows):
+        return rows
+    return list(rows) + [{"row": "void", "entry": n, "by": "a what-if pricing", "on": "",
+                          "reason": "left out of this pricing only (never written)"}]
+
+
 def read_rows(base_path=".") -> list:
-    """Every row of config/MOVE_LEDGER.json, validated. No file is no rows."""
+    """Every row of config/MOVE_LEDGER.json, validated. No file is no rows. (GM6: inside
+    without_entry, as if that entry were voided.)"""
     p = Path(base_path) / LEDGER_FILE
     if not p.is_file():
         return []
@@ -666,7 +695,7 @@ def read_rows(base_path=".") -> list:
     if not isinstance(blob, dict) or blob.get("schema") != SCHEMA or not isinstance(blob.get("rows"), list):
         raise LedgerError(f"{LEDGER_FILE.as_posix()} is not a schema-{SCHEMA} ledger")
     _validate_entry_rows(blob["rows"], LEDGER_FILE.as_posix())
-    return blob["rows"]
+    return _what_if(blob["rows"])
 
 
 def write_entries(base_path, old_rows: list, new_rows: list) -> Path:
@@ -676,6 +705,8 @@ def write_entries(base_path, old_rows: list, new_rows: list) -> Path:
     read and this write); the result is old + new, validated, written
     atomically. Nothing already there is ever changed."""
     from .data_loader import atomic_write_json
+    if _WITHOUT.get() is not None:                      # GM6: a what-if never writes
+        raise LedgerError("a pricing that leaves an entry out never writes the ledger")
     base = Path(base_path)
     now_rows = read_rows(base)
     if now_rows != old_rows:
@@ -1163,9 +1194,11 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
 
     Returns {"teams": {m: _Team}, "lines": {week: [line]}, "problems":
     [(entry id, manager, reason)], "notes": [...], "warnings": [(entry id,
-    manager, warning)]}."""
+    manager, warning)], "broken": [each problem's {"entry", "manager", "phase",
+    "player", "other", "code"}, in problems' order] (GM6: plain_why's words)}."""
     teams = _start(world)
     lines, problems, notes, warnings = {}, [], [], []
+    broken = []                                    # GM6: each problem's part and a code, in problems' order
     windows = sorted({int(e["window_week"]) for e in ents if int(e["window_week"]) <= upto_week})
     for w in windows:
         day = world.window_day(w)
@@ -1185,8 +1218,10 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
         out_lines = []
         stopped = {}
 
-        def problem(x, why):
+        def problem(x, why, code, player=None):
             problems.append((x["entry"], x["manager"], why))
+            broken.append({"entry": x["entry"], "manager": x["manager"], "phase": x["phase"],
+                           "player": player or x["player"], "other": x.get("other"), "code": code})
             stopped.setdefault(x["manager"], why)
 
         swaps = {}
@@ -1210,7 +1245,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                     if not t.has(n):
                         if x["strict"]:
                             problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window (his drop "
-                                       "rides with the trade)")
+                                       "rides with the trade)", "not_on_roster")
                         else:
                             notes.append(f"entry {x['entry']}: {m}'s drop of {n} with the trade skipped, "
                                          "not on his roster")
@@ -1221,11 +1256,11 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                 if ph == "il_place":
                     if t.in_il(n) is not None:
                         if x["strict"]:
-                            problem(x, f"{n} is already in an IL slot ({m}'s IL: {', '.join(t.il)})")
+                            problem(x, f"{n} is already in an IL slot ({m}'s IL: {', '.join(t.il)})", "in_il")
                         continue
                     if t.in_active(n) is None:
                         if x["strict"]:
-                            problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window")
+                            problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window", "not_on_roster")
                         else:
                             notes.append(f"entry {x['entry']}: IL+{n} skipped, not on {m}'s roster")
                         continue
@@ -1237,19 +1272,20 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         else:
                             ok, why = world.il_eligible(n, check_day or day)
                         if not ok:
-                            problem(x, why)
+                            problem(x, why, "not_eligible")
                             continue
                     sw = swaps.get(id(x))
                     if sw is None and len(t.il) >= world.il_slots:
                         if x["strict"]:
                             problem(x, f"{m}'s IL slots are full ({', '.join(t.il)}): IL+{n} needs an "
-                                       "open slot, or an activation in the same window (a swap)")
+                                       "open slot, or an activation in the same window (a swap)", "il_full")
                         continue
                     if sw is not None:
                         back = t.in_il(sw["player"])
                         if back is None:
                             if x["strict"]:
-                                problem(x, f"{sw['player']} is not in {m}'s IL slot ({', '.join(t.il)})")
+                                problem(x, f"{sw['player']} is not in {m}'s IL slot ({', '.join(t.il)})", "not_in_il",
+                                        sw["player"])
                             continue
                         t.il.remove(back)
                         t.active.append(back)
@@ -1258,7 +1294,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                 elif ph in ("drop", "drop_after_join"):
                     if not t.has(n):
                         if x["strict"]:
-                            problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window")
+                            problem(x, f"{n} is not on {m}'s roster as of the {day:%m-%d} window", "not_on_roster")
                         else:
                             notes.append(f"entry {x['entry']}: -{n} skipped, not on {m}'s roster")
                         continue
@@ -1270,10 +1306,10 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         continue
                     if giver.in_il(n) is not None:
                         problem(x, f"{n} is in {x['other']}'s IL slot: trading an IL player is not "
-                                   "modelled -- ask before entering it")
+                                   "modelled -- ask before entering it", "traded_from_il")
                         continue
                     if giver.in_active(n) is None:
-                        problem(x, f"{n} is not on {x['other']}'s roster as of the {day:%m-%d} window")
+                        problem(x, f"{n} is not on {x['other']}'s roster as of the {day:%m-%d} window", "not_givers")
                         continue
                     t.active.append(giver.take(n))
                     label["other"] = x["other"]
@@ -1286,20 +1322,20 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                 elif ph == "add":
                     if t.has(n):
                         if x["strict"]:
-                            problem(x, f"{n} is already on {m}'s roster")
+                            problem(x, f"{n} is already on {m}'s roster", "on_roster")
                         continue
                     t.active.append(n)
                     if len(t.active) > world.active_spots and x["strict"]:
                         t.active.pop()                      # the add just appended (S3: no name look-up)
                         problem(x, f"{m}'s roster is full ({world.active_spots} active at the "
                                    f"{day:%m-%d} window); add a drop (-Player) or an IL placement "
-                                   "(IL+Player)")
+                                   "(IL+Player)", "roster_full")
                         continue
                 elif ph == "il_activate":
                     back = t.in_il(n)
                     if back is None:
                         if x["strict"]:
-                            problem(x, f"{n} is not in {m}'s IL slot ({', '.join(t.il) or 'empty'})")
+                            problem(x, f"{n} is not in {m}'s IL slot ({', '.join(t.il) or 'empty'})", "not_in_il")
                         continue
                     t.il.remove(back)
                     t.active.append(back)
@@ -1307,14 +1343,14 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         t.active.remove(back)
                         t.il.append(back)
                         problem(x, f"{m}'s active roster is full at the {day:%m-%d} window: IL-{n} "
-                                   "needs a drop (-Player)")
+                                   "needs a drop (-Player)", "roster_full")
                         continue
                 elif ph == "add_il":
                     # S5: a stash -- straight into an IL slot open AFTER this window's activations
                     # (the IL- parts recorded for it; Nick 12-01: recorded slots only), no drop
                     if t.has(n):
                         if x["strict"]:
-                            problem(x, f"{n} is already on {m}'s roster")
+                            problem(x, f"{n} is already on {m}'s roster", "on_roster")
                         continue
                     if x["strict"]:
                         if at_entry:
@@ -1322,11 +1358,11 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         else:
                             ok, why = world.il_eligible(n, check_day or day)
                         if not ok:
-                            problem(x, why)
+                            problem(x, why, "not_eligible")
                             continue
                     if len(t.il) >= world.il_slots:
                         if x["strict"]:
-                            problem(x, world.stash_full_text(m, n, t, w, day))
+                            problem(x, world.stash_full_text(m, n, t, w, day), "il_full")
                         else:
                             notes.append(f"entry {x['entry']}: +{n} to IL skipped, {m}'s IL slots are full "
                                          f"({', '.join(t.il)})")
@@ -1337,7 +1373,8 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
             if len(t.active) > world.active_spots:
                 notes.append(f"{m} has {len(t.active)} active after the {day:%m-%d} window")
         lines[w] = {"lines": out_lines, "stopped": stopped}
-    return {"teams": teams, "lines": lines, "problems": problems, "notes": notes, "warnings": warnings}
+    return {"teams": teams, "lines": lines, "problems": problems, "notes": notes, "warnings": warnings,
+            "broken": broken}
 
 
 # =============================================================================
@@ -1671,6 +1708,11 @@ def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at:
     checks = []
     # adds: in the coming week's pool (rules 10-11), and the claim week's budget (rule 7)
     adds = entry_adds(full) if full["kind"] == "move" else []
+    if adds and world.window_open(cw) <= at < world.window_close(world.window_day(cw)):
+        # Nick, 12-21 and 12-22: no group-chat claims while the window is open (rules 7 and 10)
+        shut = world.window_close(world.window_day(cw))
+        raise EntryRefused(f"the {world.window_day(cw):%a %m-%d} window is open until {shut:%I:%M %p} Pacific: no "
+                           "group-chat claims until it closes. Add him in Yahoo now, or post the claim after it closes")
     if adds:
         checks += pool_checks(world, lv, adds)
         # G3c: the commissioner's queued adds for this week's window count in it too (rule 6)
@@ -2611,6 +2653,120 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
     return new, report
 
 
+def rechecked(world: World, rows: list, states: list) -> list:
+    """TR2 s.4, GM6: [(live entry, why it no longer holds or "", the part that broke or None)], as at
+    each entry's window: the one re-check, behind the RECHECK flag (recheck_changes) and the
+    manager's own card (recheck_cards)."""
+    lv = live(world, entries(rows, states), states)
+    out = []
+    for e in lv:
+        ww = int(e["window_week"])
+        sim = simulate(world, lv, ww, strict={e["id"]}, check_day=world.window_day(ww))
+        hit = next(((p[2], b) for p, b in zip(sim["problems"], sim["broken"]) if p[0] == e["id"]), ("", None))
+        out.append((e, hit[0], hit[1]))
+    return out
+
+
+# GM6 (claude/HANDOFF_GM6_GM_AND_TRADE_WATCH_2026-12-22.md s.1): the manager's own card for a RECHECK
+
+def plain_why(world: World, part: dict, why: str, wday: date, me: str) -> tuple:
+    """(a plain sentence for manager `me`, waiting): why a live entry no longer holds, from the part
+    that broke (simulate's "broken"). waiting: it was accepted on an injury entry and only waits for
+    Yahoo's tag (il_entry_check's warning), so it never held yet. An unknown code is the ledger's own
+    words."""
+    n, m = part["player"], part["manager"]
+    whose = "your" if m == me else f"{m}'s"
+    code = part["code"]
+    if code == "not_eligible":
+        if part["phase"] == "il_place" and world.il_entry_check(n, wday)[0]:
+            return (f"{n} has no injury tag in Yahoo yet, so he can't go into an IL slot. He needs one "
+                    f"({', '.join(world.eligible_tags)}) by {_mon(wday)}.", True)
+        is_ = ("is only listed as probable" if str(world.tag(n) or "").strip().upper() == "P"   # Yahoo's own tag
+               else "is healthy")
+        return f"{n} {is_}, so he can't go into an IL slot.", False
+    if code in ("not_on_roster", "not_givers"):
+        o = part.get("other") if code == "not_givers" else m
+        return f"{n} isn't on {'your' if o == me else str(o) + chr(39) + 's'} roster any more.", False
+    if code == "in_il":
+        return f"{n} is already in an IL slot.", False
+    if code == "not_in_il":
+        return f"{n} isn't in {whose} IL slot any more.", False
+    if code == "il_full":
+        return f"{whose} IL slots are full, so {n} has nowhere to go.", False
+    if code == "on_roster":
+        return f"{n} is already on {whose} roster.", False
+    if code == "roster_full":
+        return f"{whose} roster has no open spot for {n}: it needs a drop.", False
+    if code == "traded_from_il":
+        o = part.get("other")
+        return f"{n} is in {'your' if o == me else str(o) + chr(39) + 's'} IL slot, and a player there can't be traded as entered.", False
+    return why, False
+
+
+def alternatives(world: World, rows: list, states: list, e: dict, part: dict) -> list:
+    """[{"label", "entry", "price", "when"}]: the plans the ledger can name in place of an entry whose
+    IL placement no longer holds. It only uses the players the entry itself names (nobody picks a
+    drop for him, rule 16), and keeps a plan only when make_entry, the one check, would accept it
+    with the entry gone:
+      a claim with an IL placement   the claim, dropping the player who can't go to IL; or the claim
+                                     straight into an open IL slot (a stash);
+      a swap                         the activation, dropping the player who can't go to IL.
+    "entry" is the ledger's text; "price" the pricing's (gm_price: "; without entry N" prices it as if
+    the entry weren't there). Only for the next window: once it's open, moves are made in Yahoo."""
+    ww = int(e["window_week"])
+    if e["kind"] != "move" or part["code"] != "not_eligible" or part["phase"] != "il_place" \
+            or ww != world.current_week() + 1:
+        return []
+    p, x, m = e["parsed"], part["player"], e["parsed"]["manager"]
+    wday = world.window_day(ww)
+    tail = f"; without entry {e['id']}"
+    claim = f"Chat claim \u00b7 joins {_mon(wday)} \u00b7 week {int(e['claim_week'])} add"
+    out = []
+    for a in p["add"]:
+        if not p["drop"] and not p["il_activate"]:
+            out.append({"label": f"Add {a}, drop {x}", "entry": f"{m} move: +{a} -{x}",
+                        "price": f"{m}: +{a} -{x} claim{tail}", "when": claim})
+            out.append({"label": f"Add {a} straight to IL", "entry": f"{m} move: +{a} to IL",
+                        "price": f"{m}: +{a} to IL claim{tail}", "when": claim})
+    if not p["add"] and not p["drop"] and len(p["il_activate"]) == 1:
+        y = p["il_activate"][0]
+        out.append({"label": f"Activate {y}, drop {x}", "entry": f"{m} move: IL-{y} -{x}",
+                    "price": f"{m}: IL-{y} -{x}{tail}", "when": f"{_mon(wday)} window"})
+    gone = list(rows) + [{"row": "void", "entry": e["id"], "by": "a check", "on": "", "reason": "a check"}]
+    keep = []
+    for c in out:
+        try:
+            make_entry(world, c["entry"], gone, states)
+        except EntryRefused:
+            continue
+        keep.append(c)
+    return keep
+
+
+def recheck_cards(world: World, rows: list, states: list) -> dict:
+    """GM6: {manager: [card]}: each manager's live entries that no longer hold now (rechecked), in
+    words for him, for his GM page and his GM only. A trade's are on both sides' cards. An entry that
+    holds again, is voided or is applied has no card. A new entry beside it doesn't clear it: the
+    team's lines still stop at the window until the broken one is voided (checklist), so the card
+    stays and says so. A card: {"entry", "text", "window", "day", "head", "why", "reason" (the
+    ledger's words), "alternatives"}."""
+    out = {m: [] for m in world.managers}
+    for e, why, part in rechecked(world, rows, states):
+        if not why:
+            continue
+        wday = world.window_day(int(e["window_week"]))
+        sides = [e["parsed"]["manager"]] if e["kind"] == "move" else [s["manager"] for s in e["parsed"]["sides"]]
+        for m in sides:
+            plain, waiting = plain_why(world, part, why, wday, m)
+            what = "trade" if e["kind"] == "trade" else "plan"
+            out[m].append({"entry": e["id"], "text": e["text"], "window": wday.isoformat(), "day": _mon(wday),
+                           "head": f"Your {what} for {_mon(wday)} " + ("doesn't work yet" if waiting else
+                                                                         "no longer works"),
+                           "why": plain[:1].upper() + plain[1:], "reason": why,
+                           "alternatives": [] if waiting else alternatives(world, rows, states, e, part)})
+    return out
+
+
 def recheck_changes(world: World, rows: list, states: list, *, stamp: str, run_id: str) -> tuple:
     """TR2 s.4 (12-21; BUG_HUNT item 13, Nick's hypothetical 3). Every live entry checked again
     against the latest tags and rosters, as at its window (simulate, the entry strict, IL
@@ -2619,19 +2775,13 @@ def recheck_changes(world: World, rows: list, states: list, *, stamp: str, run_i
     is a new row and ONE flag ("RECHECK ...": it stopped holding, and why; "RECHECK OK": it holds
     again). Nothing else: the entry stays as it is (a claim stands, rule 12), and the checklist at
     the window decides as before. ([rows], [flags])."""
-    ents = entries(rows, states)
-    lv = live(world, ents, states)
     last = {}
     for r in states:
         if r.get("row") == "recheck":
             last[r["entry"]] = r
     out, flags = [], []
-    for e in lv:
-        ww = int(e["window_week"])
-        wday = world.window_day(ww)
-        sim = simulate(world, lv, ww, strict={e["id"]}, check_day=wday)
-        mine = [p for p in sim["problems"] if p[0] == e["id"]]
-        why = mine[0][2] if mine else ""
+    for e, why, _part in rechecked(world, rows, states):
+        wday = world.window_day(int(e["window_week"]))
         prev = last.get(e["id"])
         was = "" if prev is None or prev["ok"] else prev["why"]
         if why == was:

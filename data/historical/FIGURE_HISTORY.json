@@ -1,0 +1,86 @@
+{
+ "version": 1,
+ "_comment": "NL1B: the value the top 5% of every past team-week or matchup-week starts at, per measure (modules/nl_history; written by scripts/build_figure_history.py). A figure that ran in the last issue runs again only at or above it. Aggregates only.",
+ "seasons": [
+  "2017-18",
+  "2025-26"
+ ],
+ "left_out": 31,
+ "measures": {
+  "game_flow": {
+   "lead_changes": {
+    "n": 363,
+    "top5": 5.0,
+    "share": 0.0193
+   },
+   "winner_max_deficit": {
+    "n": 363,
+    "top5": 177.95,
+    "share": 0.0496
+   }
+  },
+  "daily_margins": {
+   "loser_day_share": {
+    "n": 363,
+    "top5": 0.6,
+    "share": 0.0331
+   }
+  },
+  "starts_vs_rate": {
+   "starts_gap": {
+    "n": 394,
+    "top5": 12.0,
+    "share": 0.0381
+   }
+  },
+  "injury_cost": {
+   "points_lost_to_margin": {
+    "n": 394,
+    "top5": 10.3007,
+    "share": 0.0482
+   }
+  },
+  "bench_points": {
+   "gain_to_margin": {
+    "n": 394,
+    "top5": 2.1946,
+    "share": 0.0482
+   }
+  },
+  "one_swap": {
+   "gain_to_margin": {
+    "n": 394,
+    "top5": 0.8052,
+    "share": 0.0482
+   }
+  },
+  "potw_nights": {
+   "best_night": {
+    "n": 788,
+    "top5": 89.75,
+    "share": 0.0495
+   }
+  },
+  "standout_day": {
+   "above_pct": {
+    "n": 197,
+    "top5": 24.0709,
+    "share": 0.0457
+   }
+  },
+  "luck": {
+   "rank_gap": {
+    "n": 181,
+    "top5": 3.0,
+    "share": 0.0055
+   }
+  },
+  "position_mix": {
+   "share_pct": {
+    "n": 788,
+    "top5": 56.3697,
+    "share": 0.0495
+   }
+  }
+ }
+}

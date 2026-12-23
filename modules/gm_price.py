@@ -36,10 +36,14 @@ THE GRAMMAR (one line; steps separated by ";", priced in order):
                                                          request's later claim week), the claim priced
                                                          on that; only with a claim joining that week
     Nick: +Quickley -Siakam; weeks 7-9                   the weeks to report (default: the next 3)
+    Nick: IL-Jalen Johnson -Franz Wagner                 GM6: an activation with the drop he names, against
+                                                         the plan's own; on its own (one step, no claim)
+    Nick: +Bane -Edwards claim; without entry 3          GM6: priced as if his ledger entry 3 (a plan that
+                                                         no longer holds) weren't there; nothing is written
 
 A step's parts are the move ledger's (+add, -drop, IL+player), parsed by
-move_ledger.parse itself; IL- is not a step (the activation is the plan's own:
-"hold" keeps a returner in IL instead). Names resolve through the ledger's
+move_ledger.parse itself; an IL- without a named drop is not a step (the
+activation is the plan's own: "hold" keeps a returner in IL instead). Names resolve through the ledger's
 resolver (move_ledger.resolve_name: PlayerIndex, then a unique last name),
 never plain string equality.
 
@@ -139,10 +143,13 @@ FORMS = (
     "Nick: hold <player>   (keep a returner in IL at this window; first)",
     "Nick: hold <player> week 9; +<add> -<drop> claim week 9   (keep a returner in IL at the later claim's "
     "window, the claim priced on that; first, and only with a claim joining that week)",
+    "Nick: IL-<player> -<drop>   (an activation with the drop you name, on its own)",
+    "Nick: <steps>; without entry 3   (as if your ledger entry 3 weren't there)",
     "Nick: <steps>; weeks 7-9   (the weeks to report; default the next 3)",
 )
 HEAD_RE = re.compile(r"^\s*(?P<mgr>[A-Za-z][A-Za-z .'-]*?)\s*:\s*(?P<rest>.*)$")
 WEEKS_RE = re.compile(r"^weeks?\s+(?P<a>\d{1,2})(?:\s*[-\u2013]\s*(?P<b>\d{1,2}))?$", re.I)
+WITHOUT_RE = re.compile(r"^without\s+entry\s+(?P<n>[1-9]\d{0,3})$", re.I)            # GM6
 HOLD_RE = re.compile(r"^hold\s+(?P<names>\S.*?)(?:\s+(?:week|wk)\s*(?P<wk>\d{1,2}))?$", re.I)   # S8: hold X week N
 CLAIM_RE = re.compile(r"^(?P<body>.*?\S)\s+claim(?:\s+(?:week|wk)\s*(?P<wk>\d{1,2}))?$", re.I)   # LC1: claim week N
 from .move_ledger import TO_IL_RE                     # AR3: "+X to IL" (S5: the ledger's one pattern)
@@ -169,7 +176,7 @@ def _refuse(why: str, forms: bool = False) -> PriceRefused:
 
 @dataclass(frozen=True)
 class StepSpec:
-    kind: str                     # "move" | "hold"
+    kind: str                     # "move" | "hold" | "activate" (GM6: hold = (the player,), drop = the drop)
     add: Optional[str] = None     # names AS TYPED
     drop: Optional[str] = None
     to_il: Optional[str] = None
@@ -187,6 +194,7 @@ class Request:
     steps: tuple                  # StepSpec, in order
     weeks: Optional[tuple]        # (first, last) as typed, or None (the default)
     text: str
+    without: Optional[int] = None  # GM6: "without entry N"
 
 
 def _manager(typed: str, managers) -> str:
@@ -207,7 +215,7 @@ def parse(text: str, managers) -> Request:
     if not m:
         raise _refuse(f"{text.strip()!r}: start with the manager and a colon.", forms=True)
     mgr = _manager(m["mgr"], managers)
-    steps, weeks = [], None
+    steps, weeks, without = [], None, None
     for seg in [s.strip() for s in m["rest"].split(";")]:
         if not seg:
             raise _refuse(f"{text.strip()!r}: an empty step between semicolons.", forms=True)
@@ -220,6 +228,12 @@ def parse(text: str, managers) -> Request:
             if b < a:
                 raise _refuse(f"weeks {a}-{b}: the last week is before the first.", forms=True)
             weeks = (a, b)
+            continue
+        wo = WITHOUT_RE.match(seg)                      # GM6
+        if wo:
+            if without is not None:
+                raise _refuse("One entry can be left out, once.", forms=True)
+            without = int(wo["n"])
             continue
         h = HOLD_RE.match(seg)
         if h:
@@ -244,6 +258,9 @@ def parse(text: str, managers) -> Request:
                 raise _refuse(f"{seg!r}: {e}. To put an added free agent straight into an open IL slot (no "
                               f"drop), write `+{s2['a'].strip()} to IL`.", forms=True) from None
             raise _refuse(f"{seg!r}: {e}", forms=True) from None
+        if p["il_activate"] and p["drop"] and not p["add"] and not p["il_place"] and not claim:   # GM6
+            steps.append(StepSpec("activate", hold=(p["il_activate"][0],), drop=p["drop"][0], text=seg))
+            continue
         if p["il_activate"]:
             raise _refuse(f"{seg!r}: IL- is not a step here. The plan activates a returner itself; to keep "
                           "him in IL this week write `hold <player>`.", forms=True)
@@ -254,6 +271,8 @@ def parse(text: str, managers) -> Request:
                               to_il=(p["il_place"] or [None])[0], claim=claim, text=seg, claim_week=cw))
     if not steps:
         raise _refuse(f"{text.strip()!r}: nothing to price (no move and no hold).", forms=True)
+    if len(steps) > 1 and any(s.kind == "activate" for s in steps):       # GM6
+        raise _refuse("An activation with a named drop is priced on its own.", forms=True)
     holds = [k for k, s in enumerate(steps) if s.kind == "hold"]
     if len(holds) > 1:
         raise _refuse("One hold per request (name every returner in it: `hold A, B`).", forms=True)
@@ -288,7 +307,7 @@ def parse(text: str, managers) -> Request:
     if len(named) > 1:
         raise _refuse(f"Every claim in one request joins the same Monday (weeks {', '.join(map(str, sorted(named)))} "
                       "named): price them separately.", forms=True)
-    return Request(mgr, tuple(steps), weeks, text.strip())
+    return Request(mgr, tuple(steps), weeks, text.strip(), without)
 
 
 def format_request(req: Request) -> str:
@@ -298,12 +317,17 @@ def format_request(req: Request) -> str:
         if s.kind == "hold":
             parts.append("hold " + ", ".join(s.hold) + (f" week {s.hold_week}" if s.hold_week is not None else ""))
             continue
+        if s.kind == "activate":
+            parts.append(f"IL-{s.hold[0]} -{s.drop}")
+            continue
         cl = (" claim" + (f" week {s.claim_week}" if s.claim_week is not None else "")) if s.claim else ""
         if s.stash:
             parts.append(f"+{s.add} to IL" + cl)
             continue
         x = [f"+{s.add}"] + ([f"-{s.drop}"] if s.drop else []) + ([f"IL+{s.to_il}"] if s.to_il else [])
         parts.append(" ".join(x) + cl)
+    if req.without is not None:
+        parts.append(f"without entry {req.without}")
     if req.weeks:
         a, b = req.weeks
         parts.append(f"weeks {a}" if a == b else f"weeks {a}-{b}")
@@ -756,6 +780,13 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     hold_k = next((s for s in req.steps if later_hold(s)), None)                # S8: priced with the claims
     for k, spec in enumerate([s for s in req.steps if not later(s) and not later_hold(s)], 1):
         ts = time.perf_counter()
+        if spec.kind == "activate":                                             # GM6
+            out_steps.append(_activate_step(cur, m, spec, weeks, settings, opp_m, tie_m, rules, regular_season,
+                                            checks))
+            cur = replace(cur, prior={**cur.prior, m: av.merge_known(cur.prior.get(m) or {},
+                                                                     out_steps[-1]["known"])})
+            out_steps[-1]["seconds"] = round(time.perf_counter() - ts, 2)
+            continue
         if spec.kind == "hold":
             out_steps.append(_hold_step(cur, m, spec, weeks, settings, opp_m, tie_m, rules, regular_season,
                                         has_moves=any(s.kind == "move" and not later(s) for s in req.steps),
@@ -1028,6 +1059,49 @@ def _hold_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules
     return base_step
 
 
+def _activate_step(cur, m: str, spec: StepSpec, weeks, settings, opp_m, tie_m, rules, regular_season: bool,
+                   checks: Checks) -> dict:
+    """GM6: an activation with the drop he names ("IL-Y -X"): Y out of his IL slot onto the active roster at
+    this window and X dropped there, against the plan as it stands (which activates a returner itself, with its
+    own drop). Measured like a hold. Refused when Y isn't in his IL slots, X isn't on his roster, or it
+    leaves more than the active spots."""
+    from . import advice_goals as ag, advice_v2 as av
+    st = cur.managers[m]
+    w1 = int(cur.horizon[0])
+    y = _resolve(spec.hold[0], list(st.il), f"(IL-, {m}'s IL slots)")
+    try:
+        x = _resolve(spec.drop, list(st.roster()), f"(-drop, {m}'s roster)")
+    except PriceRefused:
+        who = _who(spec.drop, cur, checks, "(-drop)")
+        raise _refuse(f"{who} is not on {m}'s roster as of the week {w1} window.") from None
+    after_n = len(st.active) + 1 - (1 if x in st.active else 0)
+    if after_n > st.active_capacity:
+        raise _refuse(f"{m} would have {after_n} active players ({st.active_capacity} allowed; rules 1 and 15): "
+                      f"bringing {y} back needs an active player's drop.")
+    known = {w1: {m: {"il_place": [], "drop": [x], "add": [], "il_activate": [y]}}}
+    P0 = av._plan(cur)
+    try:
+        P = av._plan(cur, known)
+    except ValueError as e:
+        raise _refuse(f"The plan can't make that activation: {e}.") from None
+    after = ag.plan_weeks(cur, m, P, weeks, settings, opp_m, tie_m)
+    base = ag.plan_weeks(cur, m, P0, weeks, settings, opp_m, tie_m)
+    r = av._measure(cur, m, settings, av._price_base(cur, m, settings), P)
+    notes = []
+    if x in av.protected_for(cur, m, settings):
+        notes.append(f"{x} is one of {m}'s protected keepers by keep chance: Advice never drops him.")
+    return {"step": 1, "kind": "activate", "text": spec.text, "activate": y, "drop": x, "known": known,
+            "joins_week": w1, "joins": _monday(cur.world, w1), "drop_keep": _r(st.keep.get(x), 4),
+            **_open(P, w1, m),
+            "horizon": {"weeks": list(cur.horizon), "dwp": [_r(v) for v in r["dwp"]],
+                        "dpts": [_r(v, 3) for v in r["dpts"]],
+                        "flat": bool(abs(r["dwp"][0]) + abs(r["dwp"][1]) < av.FLAT_WIN),
+                        "dpts_later": _r(r["dpts_later"], 3)},
+            "weeks": _weeks_block(cur, m, after, base, opp_m, {}),
+            "noise": _noise(rules, w1, weeks, after, base, near=True),
+            "odds": _odds(cur, r, regular_season), "notes": notes, "seconds": None}
+
+
 # =============================================================================
 # the grid: Team > Schedule's day before and after
 # =============================================================================
@@ -1233,17 +1307,36 @@ def _also_wanted_fn(latest: Optional[dict]):
     return f
 
 
+def check_without(ctx, req: Request) -> None:
+    """GM6: "without entry N" is his own live ledger entry, and ctx was built without it."""
+    from . import move_ledger as ml
+    e = next((x for x in ml.entries(ctx.rows, ctx.states) if x["id"] == req.without), None)
+    mine = e is not None and (req.manager == e["parsed"].get("manager") if e["kind"] == "move" else
+                              any(s["manager"] == req.manager for s in e["parsed"]["sides"]))
+    if not mine:
+        raise _refuse(f"There is no entry {req.without} of {req.manager}'s in the ledger.")
+    if not e["voided"]:
+        raise RuntimeError(f"entry {req.without} is still in the inputs (move_ledger.without_entry)")
+    if ml.state_of({**e, "voided": None}, ctx.states) != "pending" or not ml.is_open(ctx.world, e):
+        raise _refuse(f"Entry {req.without} isn't waiting for a window any more: price the moves without it.")
+
+
 def price_live(base_path=".", text: str = "", now: datetime = None, ctx=None, with_grid: bool = True) -> dict:
     """The request on today's files: the context (gm_context.load), the
     checks, the pricing, the grid. Returns the result with "as_of", the run
     the tags and stakes came from, and the seconds."""
     from . import advice_goals as ag, advice_live as al
     from . import gm_context
+    from . import move_ledger as ml
     t0 = time.perf_counter()
     if ctx is None:
-        ctx = gm_context.load(base_path, now)
+        from .data_loader import MANAGERS
+        with ml.without_entry(parse(text, list(MANAGERS)).without):
+            return price_live(base_path, text, now, gm_context.load(base_path, now), with_grid)
     t_ctx = round(time.perf_counter() - t0, 2)
     req = parse(text, ctx.managers)
+    if req.without is not None:                          # GM6: the caller loaded ctx inside without_entry
+        check_without(ctx, req)
     inp, hz = ctx.inputs, ctx.hz
     first = int(hz.weeks[0])
     chat = getattr(hz, "kind", None) == "chat"
@@ -1392,6 +1485,9 @@ def day_change_text(d: dict) -> str:
     return s
 
 
+WITHOUT_TAIL_RE = re.compile(r";\s*without\s+entry\s+(?P<n>\d+)\b", re.I)      # GM6
+
+
 def summary_text(res: dict, *, max_days: int = 12) -> str:
     """The short text: what each step does, the whole plan, the grid's
     changed days, the noise, the sources. Plain text (an issue comment)."""
@@ -1407,6 +1503,11 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
     head = f"{kind}; adds count in week {h['budget_week']}." if now else ""
     if K:                                                   # LC1: the claim's Monday and add, said once
         head += (" " if head else "") + f"Chat claim \u00b7 joins {_joins(h.get('claim_joins'), K)} \u00b7 uses a week-{K - 1} add."
+    if any(s["kind"] == "activate" for s in res["steps"]):       # GM6
+        head = f"At {_joins(res['steps'][0].get('joins'), res['steps'][0]['joins_week'])}'s window; no add used."
+    wo = WITHOUT_TAIL_RE.search(res["request"])
+    if wo:
+        L.append(f"Priced as if his ledger entry {wo['n']} (the plan that no longer holds) weren't there.")
     L.append(f"{head} Priced {res.get('as_of', '')[:16].replace('T', ' ')} "
              f"Pacific on the tags and stakes of run {src.get('tags_run', '?')}.")
     for n in res.get("notes") or []:
@@ -1426,6 +1527,17 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
                 for x in (_noise_line(s.get("noise")), _odds_line(s.get("odds"))):
                     if x:
                         L.append(x)
+            continue
+        if s["kind"] == "activate":                         # GM6
+            L.append(f"Step {s['step']}: {s['activate']} out of his IL slot, {s['drop']} dropped")
+            L += _week_lines(s["weeks"])
+            for x in (_noise_line(s.get("noise")), _odds_line(s.get("odds"))):
+                if x:
+                    L.append(x)
+            if s.get("drop_keep") is not None:
+                k = s["drop_keep"]
+                L.append(f"  {s['drop']}'s keep chance: " + ("under 0.1%" if 0 < k < 0.0005 else f"{100 * k:.1f}%"))
+            L += [f"  {n}" for n in s.get("notes") or []]
             continue
         mo = s["move"]
         what = f"Step {s['step']}: {mo['describe']}"

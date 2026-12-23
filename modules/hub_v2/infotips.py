@@ -537,6 +537,12 @@ def tip(key: str) -> tuple:
 # =============================================================================
 
 COLUMNS = {
+    "lines": {                                                              # CV1: "How the lines have done"
+        "when": ("Weeks", "The weeks counted, and how many matchups they had."),
+        "fav": ("Fav won", "How often the closing line's favorite won the week."),
+        "cover": ("Fav covered", "How often the favorite also beat the spread."),
+        "over": ("Overs", "How often the two teams scored more than the closing line's total."),
+    },
     "roster": {
         "name": ("Player", "The player, his NBA team and positions, and any injury tag. Tap his name for his card."),
         "fppg": ("FPPG", "Fantasy points per game in his NBA games this season, on a league roster or not."),

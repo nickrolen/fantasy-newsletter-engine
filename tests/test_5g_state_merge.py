@@ -38,7 +38,8 @@ def test_the_manifest_names_the_rules():
     cloud = sorted(p for p, r in man.merges if r == "cloud_wins")
     assert cloud == ["output/bets_ledger.json",                                       # BT1 (12-18)
                      "output/fa_value_ranges.json", "output/hub_state.json",          # VTY1 (12-09)
-                     "output/injury_drafts.json", "output/mvp_odds.json", "output/nba_top_night.json",  # ID1
+                     "output/injury_drafts.json", "output/injury_score.json",      # ID1, IJ2 (12-22)
+                     "output/mvp_odds.json", "output/nba_top_night.json",
                      "output/night_paragraph.json",
                      "output/nightly_last.json", "output/stakes.json", "output/title_odds_latest.json",
                      "output/trade_ideas.json",                                     # V3 (12-11)

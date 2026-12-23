@@ -46,6 +46,13 @@ TODAY = NOW.date()                                       # Wed 11-11; the scratc
 ROSTERS = {"Nick": ["Coby White", "Alpha Player"]}
 
 
+@pytest.fixture(autouse=True)
+def _b2b_minimum(monkeypatch):
+    """IJ2: the rest flag's card reads absence_rest_entry.b2b_one_in_min_nights (required)."""
+    from modules.data_loader import _LEAGUE_CONFIG
+    monkeypatch.setitem(_LEAGUE_CONFIG["absence_rest_entry"], "b2b_one_in_min_nights", 6)
+
+
 def cfg(**over):
     return cfg_full(**{"flag_cards": "on", **over})
 
@@ -142,9 +149,11 @@ def test_every_open_flag_kind_has_a_card_with_the_flags_own_choices(tmp_path, wo
     a = got["Alpha Player"]
     b2b, one_in, nope = [e for _lab, e in of.entries(REST_ALPHA)]
     assert [b2b, one_in, nope] == ["Rest: Alpha Player b2b", "Rest: Alpha Player 1 in 4", "Rest: Alpha Player no entry"]
-    assert lines(a) == [f"{b2b} permanent", f"{b2b} temporary", f"{one_in} permanent", nope]
-    assert [x["label"] for x in a["choices"]] == ["Every second night, for good", "Every second night, for now",
-                                                  "Now and then, for good", "Not a pattern: stop asking"]
+    # IJ2: two second nights seen is too few to call a pattern: no entry first, and the card says why
+    assert lines(a) == [nope, f"{b2b} permanent", f"{b2b} temporary", f"{one_in} permanent"]
+    assert a["note"].startswith("He sat 2 of 2 second nights") and "no entry comes first" in a["note"]
+    assert [x["label"] for x in a["choices"]] == ["Not a pattern: stop asking", "Every second night, for good",
+                                                  "Every second night, for now", "Now and then, for good"]
     assert a["why"] == "Sat 2 of his last 2 back-to-back second nights." and a["subject"] == "rest"
     # a review: keep it with a review date (the default period from today), change it, stop it
     from modules.absence import rest_config

@@ -60,6 +60,12 @@ s.2.4 and s.4 the design. The nightly run:
                    at goes in the run record's "ledger" block and, under the
                    workflow, ledger_flags=true (the ledger issue). A flag never
                    stops the run: the hub still builds.
+  5d trade_watch   (nightly only; GM6) Yahoo's pending trades through the read-only API against
+                   the ledger's trade entries (modules/trade_watch): a pending trade with no
+                   entry, an entry with no pending trade two days before its window, a review
+                   that runs out before the next window. Its own issue (trade_watch=true under
+                   the workflow, scripts/trade_watch_issue.py). Reads only. Soft: a failure is
+                   the run's "trade_watch" block and TRADE WATCH FAILED, never a stop.
    6 line          refresh_service.run (cache key, price lock, records),
                    with step 5's tags
    7 title_odds    title_odds_run.price at the week's seed: the history row,
@@ -304,7 +310,7 @@ STEP_TIMEOUT_S = 900
 # it when advice.hub is on); not refresh_facts, not closing.
 STEPS = {
     "nightly": ("engine", "logs", "sync", "trade_block", "team_pictures", "settings", "schedule", "tags",
-                "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals",
+                "nba_report", "returns", "ledger", "trade_watch", "line", "title_odds", "advice", "projlog", "actuals",
                 "trade_ideas", "hub", "nudges"),
     # Step 3a: the nightly path without the log pull; actuals stays right
     # before the hub, as in every mode that builds one (F1)
@@ -625,12 +631,16 @@ class Run:
                 + (f"; FAILED: {', '.join(sorted(blk['failures']))}" if blk["failures"] else "")
                 + ("" if blk.get("downscaled", True) else "; NOT downscaled (no Pillow)"))
 
-    def _yahoo_teams(self) -> dict:
-        """League.teams(), through the fail-fast OAuth client (yahoo_auth)."""
+    def _yahoo_league(self):
+        """The read-only API's League, through the fail-fast OAuth client (yahoo_auth)."""
         from yahoo_oauth import OAuth2
         from .yahoo_auth import build_oauth
         from .fetch_injury_statuses import get_league
-        return get_league(build_oauth(self.base / "oauth2.json", OAuth2=OAuth2)).teams()
+        return get_league(build_oauth(self.base / "oauth2.json", OAuth2=OAuth2))
+
+    def _yahoo_teams(self) -> dict:
+        """League.teams()."""
+        return self._yahoo_league().teams()
 
     # -- facts-only refresh (task 49): the hub builds only on a line of this engine
     def step_line_engine(self):
@@ -985,7 +995,7 @@ class Run:
         info = {"read": None, "outcome": None, "filed_at": None, "applied": {}, "flags": [],
                 "loud": [], "unresolved": 0, "covered": [], "summary": None, "conflicts": [],
                 "decisions": []}
-        report_verdicts = {}
+        report_verdicts, rest_out = {}, {}
         try:
             row = None
             if self.mode in REPORT_READERS:
@@ -1008,8 +1018,11 @@ class Run:
                 # H52: the free agents' Outs, recorded beside their tags for the closing line
                 tags.free_agent_nba_outs = dict(assessed.get("fa_applied") or {})
                 # S3: the free agents' verdicts, recorded for the hub's Market and the advice screen
-                tags.free_agent_decided = {"nba_report": dict(assessed.get("fa_report") or {})}
+                # IJ2: and their rest nights ("rest_out": Out for rest, that game only)
+                tags.free_agent_decided = {"nba_report": dict(assessed.get("fa_report") or {}),
+                                           "rest_out": dict(assessed.get("fa_rest_out") or {})}
                 report_verdicts = dict(assessed.get("report") or {})
+                rest_out = dict(assessed.get("rest_out") or {})
                 info.update(filed_at=report.get("filed_at"), applied=dict(assessed["applied"]),
                             flags=assessed["flags"], loud=assessed["loud"],
                             unresolved=len(assessed["unresolved"]), covered=assessed["covered"],
@@ -1026,7 +1039,7 @@ class Run:
             tags.nba_outs = {}
             tags.free_agent_nba_outs = {}
             tags.free_agent_decided = {}
-            report_verdicts = {}
+            report_verdicts, rest_out = {}, {}
             info.update(outcome="error", summary=f"NBA report unavailable ({type(e).__name__}: {e}); "
                                                  "Yahoo's tags stand")
         # IA1: Nick's plays entries, judged once for this run (live / expired / inert),
@@ -1037,7 +1050,10 @@ class Run:
         rest = self._rest_entries(tags)
         if rest["live"] or rest["due"] or rest["ofs"] or rest["inert"]:
             info["rest"] = rest          # absent when there are none, so older rows read the same
-        tags.decided = {"nba_report": report_verdicts, "plays": plays["live"], "rest": rest["live"]}
+        tags.decided = {"nba_report": report_verdicts, "plays": plays["live"], "rest": rest["live"],
+                        "rest_out": rest_out}
+        if rest_out:
+            info["rest_out"] = rest_out      # absent when there are none, as "rest"
         if plays["lines"] or rest["lines"]:
             info["summary"] = f"{info['summary']}; " + "; ".join(plays["lines"] + rest["lines"])
         self.ctx["nba_report"] = info
@@ -1163,7 +1179,7 @@ class Run:
             text = absence.rest_text(shape)
             rv = absence.rest_review_on(e)
             if absence.rest_entry_due(e, self.today):
-                form = "b2b" if shape["kind"] == "b2b" else f"1 in {shape['n']}"
+                form = absence.rest_form(shape)
                 out["due"].append({"player": name, "review_on": rv.isoformat(), "text": text, "form": form})
             key = roster.canonical(name)
             if key is None:
@@ -1308,6 +1324,17 @@ class Run:
         if flags:
             bits.append(f"{len(flags)} FLAG(S): " + " | ".join(flags))
         return "; ".join(bits)
+
+    # -- 5d (GM6): Yahoo's pending trades against the ledger's
+    def step_trade_watch(self):
+        """modules/trade_watch.run. SOFT: any failure is the block's "error" and this step's line; the run goes on."""
+        from . import trade_watch as tw
+        try:
+            b = tw.run(self.base, self.now, self._yahoo_league)
+        except Exception as e:                       # noqa: BLE001 -- recorded loudly, never stops the run
+            b = {"error": f"{type(e).__name__}: {e}".splitlines()[0][:300], "items": []}
+        self.ctx["trade_watch"] = b
+        return tw.detail(b)
 
     # -- 6
     def step_line(self):
@@ -1757,6 +1784,7 @@ class Run:
                              "stage": None if err is None else err["stage"],
                              "cards": None if cards is None else len(cards["cards"]),
                              "seconds": round(time.perf_counter() - t0, 2)}
+        self.ctx["coverage"] = payload.get("coverage")       # CV1: who is named with no card, row or stats (soft)
         if err is not None:
             self.ctx["cards_lines"] = [f"CARDS FAILED ({err['stage']}): {err['error']} -- the hub published "
                                        "with plain names and no card files"]
@@ -1984,6 +2012,8 @@ class Run:
             row["unconfirmed_o"] = self.ctx["unconfirmed_o"]
         if self.ctx.get("ledger") is not None:
             row["ledger"] = self.ctx["ledger"]
+        if self.ctx.get("trade_watch") is not None:              # GM6
+            row["trade_watch"] = self.ctx["trade_watch"]
         if self.ctx.get("schedule") is not None:
             row["schedule"] = self.ctx["schedule"]
         if self.ctx.get("nba_report") is not None:
@@ -2008,6 +2038,8 @@ class Run:
             row["actuals"] = self.ctx["actuals"]
         if self.ctx.get("projlog") is not None:                  # PC2
             row["projlog"] = self.ctx["projlog"]
+        if self.ctx.get("coverage") is not None:                 # CV1
+            row["coverage"] = self.ctx["coverage"]
         if self.ctx.get("keeper_watch") is not None:
             row["keeper_watch"] = self.ctx["keeper_watch"]
         if self.ctx.get("pretip_playerlist") is not None:
@@ -2316,6 +2348,13 @@ def main(argv=None) -> int:
         for f_ in flags:
             print(f"  {f_}")
         _ledger_flags(True)
+    tw_ = row.get("trade_watch")                                # GM6
+    if tw_ is not None and tw_.get("error"):
+        print(f"TRADE WATCH FAILED: {tw_['error']}")
+    elif tw_ is not None:
+        for x in tw_["items"]:
+            print(f"TRADE WATCH: {x['key']}")
+        _gh_flag("trade_watch")
     tb_ = row.get("trade_block") or {}
     if tb_.get("cleared"):
         print("TRADE BLOCK: the trade deadline has passed; every team's block cleared")

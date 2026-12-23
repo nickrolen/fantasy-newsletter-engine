@@ -356,7 +356,8 @@ def test_the_calibration_report(tmp_path):
     assert rep["opening"]["n"] == 1 and rep["opening"]["buckets"][1]["n"] == 1        # the EARLIEST live line (60%)
     t = lc.text(rep)
     assert "Favorites won **2 of 3**" in t and "Marcus" not in t and "Dana" not in t  # numbers only
-    assert lc.summary(tmp_path, "2026-27") == {"n": 3, "fav": "2 of 3", "cover": "2 of 3"}
+    assert lc.summary(tmp_path, "2026-27") == {"n": 3, "fav": "2 of 3", "cover": "2 of 3", "over": "1 of 3",
+                                               "since": None}             # weeks 4-6: before the current engine
     assert "from .backtest_metrics import brier_score, brier_skill_score" in inspect.getsource(lc.view)   # one definition
 
 

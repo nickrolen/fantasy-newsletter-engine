@@ -34,7 +34,13 @@ with the MM/DD filled -- or "Keep it as is". One Save each.
       "His entry affects nothing now (not on a roster)", plus a game the engine knows he played since (the NBA
       report's Available/Probable, or a box score in the actuals). Choices: Remove it (first) | Keep it.
   rest-flag: no call (the pattern is the data's own count). The flag's three: Every second night (Rest: X b2b) | Now
-      and then (Rest: X 1 in 4) | Not a pattern: stop asking (Rest: X no entry).
+      and then (Rest: X 1 in 4) | Not a pattern: stop asking (Rest: X no entry). IJ2 (Nick 12-22: an entry only when the
+      pattern is "obvious and clear"; rest_choices): the card says the season's count ("He sat 4 of 8 second nights"), and
+        fewer than absence_rest_entry.b2b_one_in_min_nights of them seen    no entry first, and it says why
+        enough, and he sat only some of them                                "Sits some second nights" first (Rest: X b2b
+                                                                            1 in N, N from the count), for good or for
+                                                                            now; "1 in 4" of every game gives way to it
+        he sat every one, at least the flag's own last_second_nights        "Every second night" first, as before
   rest-review: Keep it (Rest: X <its shape> review MM/DD: the default review period from today) | Change it | Stop it.
   rest-ofs: Remove it (Rest remove: X) | Keep it.
 An open card whose choices have moved (his next game was played) is drawn again. A check whose news is what the card
@@ -291,6 +297,34 @@ def first_choice_problem(card: dict, news_date: Optional[date], today: date) -> 
     return None if d >= news_date else f"its first choice ({day_text(d)}) is before the news's date ({day_text(news_date)})"
 
 
+def rest_count(issue: dict) -> Optional[tuple]:
+    """IJ2: (second nights he sat, second nights seen after a played first night) this season, from the flag's own
+    nights ("recent": rest_patterns.Counts), or None (a block from before HF1)."""
+    r = issue.get("recent")
+    return (sum(1 for _d, s in r if s), len(r)) if r else None
+
+
+def rest_choices(issue: dict, min_nights: int, all_nights: int) -> dict:
+    """IJ2: a rest flag's card: {"choices", "note"} (the docstring's rest-flag). min_nights: absence.b2b_one_in_min_nights;
+    all_nights: absence_rest_entry.flag.last_second_nights (sitting every one of that many is the pattern itself)."""
+    base, p = choices(issue), str(issue["player"])
+    got = rest_count(issue)
+    if got is None:
+        return {"choices": base, "note": None}
+    sat, seen = got
+    note = f"He sat {sat} of {seen} second nights this season after playing the first."
+    none = [c for c in base if c["line"].endswith(" no entry")]
+    rest = [c for c in base if c not in none]
+    if sat == seen and seen >= all_nights:
+        return {"choices": base, "note": note}
+    if seen < min_nights or not sat:
+        return {"choices": none + rest, "note": f"{note} Under {min_nights} is too few to call a pattern, so no entry comes first."}
+    spec = {"kind": "b2b_one_in", "n": max(2, round(seen / sat))}
+    some = [{"label": f"Sits about 1 in {spec['n']} second nights, for {w}", "line": _line("rest", p, spec=spec, term=t)}
+            for w, t in (("good", "permanent"), ("now", "temporary"))]
+    return {"choices": some + [c for c in rest if c["line"].endswith("b2b permanent")] + none, "note": note}
+
+
 def choices(issue: dict, *, pushes=(), keep_first: bool = False, inert: bool = False,
             review_day: Optional[date] = None, season: Optional[dict] = None) -> list:
     """The card's choices, best first: [{"label", "line"}] or [{"label", "keep": True}]. Lines from
@@ -424,7 +458,7 @@ def build(issue: dict, ctx: dict) -> dict:
             "scope": scope, "owner": owner, "title": TITLES[k], "why": issue["why"] if ask else of.why(issue),
             "news": issue.get("news"), "note": issue.get("note"), "news_key": None,
             "signature": signature_of(issue), "refused_choices": []}
-    opts = {}
+    opts, asked = {}, None
     news_date = None
     if k == "return-passed":
         inert = scope == "not rostered" and fa_list is not None
@@ -463,11 +497,15 @@ def build(issue: dict, ctx: dict) -> dict:
             if ck.get("kind") == "season":
                 from .injury_drafts import season_choice
                 opts["season"] = season_choice(ctx["base"], p)
+    elif k == "rest-flag" and rest_count(issue):         # IJ2: the count, and what it is enough for
+        from .absence import b2b_one_in_min_nights, rest_config
+        asked = rest_choices(issue, b2b_one_in_min_nights(), rest_config()["flag"]["last_second_nights"])
+        card["note"] = asked["note"]
     elif k == "rest-review":
         opts["review_day"] = today + timedelta(days=int(ctx["review_days"]))
     out = []
     tail = limit_tail(hit, d, today) if k == "return-passed" and not opts.get("inert") else None
-    for c in (issue["choices"] if ask else choices(issue, **opts)):
+    for c in (issue["choices"] if ask else asked["choices"] if asked else choices(issue, **opts)):
         if tail and c.get("line") and (c.get("push_day") == (news_date.isoformat() if news_date else None)
                                        if c.get("push_day") else opts.get("back")):
             full = f"{c['line']}, minutes {tail[0]}"     # IS1: the limit the news gives, in the same tap

@@ -11,7 +11,8 @@
 //             Counter. FREE for B. When a newer run came since the pricing, "Re-price (free)" prices it again from
 //             his side (a price job counted 0: his day's pricings never move).
 //   ACCEPT    a RECORD only (Nick): the engine re-checks the trade's rules on today's files first (ask.yml, the job's
-//             kind "trade_check": gm_trade.check_live, nothing priced), then both cards read "Accepted <date>: do it
+//             kind "trade_check": gm_trade.check_live, nothing priced; GM6: the trade then goes through Yahoo and the
+//             group chat as any trade does, LEAGUE_RULES rule 13), then both cards read "Accepted <date>: do it
 //             on Yahoo; it takes effect the Monday after (rule 13)". No issue, no post, no bot, no state written.
 //   PRIVATE   an offer's text, prices and existence reach only A's and B's routes, prompts and pages. Once accepted,
 //             the agreed trade's TEXT (never its prices) is listed to every GM (AGREED_PUBLIC; a decision for Nick).
@@ -154,7 +155,7 @@ export const TRADES_RULES = `Trade offers to another manager (through his GM; pr
 - An offer is private: only the two managers see it until it's accepted. Never mention it to anyone else, and never guess at offers between other managers (you can't see them).
 - A received offer shows at the top of his chat, priced from his side: Accept, Decline or Counter. Viewing it is free; when a newer run came since it was priced, "Re-price (free)" prices it again from his side without using any of his pricings.
 - To counter, help him word the trade he wants instead (his side first) and propose_trade it: that uses 1 of his pricings. Then he taps "Send to <Manager> as your counter", and the offer he countered closes. Counters are unlimited; each is a new priced offer.
-- Accept is a record only: the engine first re-checks the trade's rules on the latest rosters and picks (about a minute). Then both managers make the trade in Yahoo themselves; it takes effect the Monday after (rule 13). Nothing is posted and nobody approves it.
+- Accept is a record only: the engine first re-checks the trade's rules on the latest rosters and picks (about a minute). Then both managers make the trade in Yahoo themselves and post it in the group chat exactly as agreed, every player and pick. On a full roster Yahoo makes the side getting more players attach a drop: it goes at the end of the same post ("; Nick drops <player>"), never as a move of its own (dropping him first cancels the trade). It's approved in the next Monday window and takes effect then (rule 13); it can't be approved once a player in it has started that day's game.
 - An offer stays open until it's answered, withdrawn, or the end of the second Monday window day after it was sent; none after the trade deadline.
 - His offers are listed below, with their numbers (the engine's, from the run each names): quote them as given; the picks are never in the odds or the money.`;
 

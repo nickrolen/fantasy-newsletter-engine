@@ -53,6 +53,18 @@ the run's league day ("tonight"):
 Tomorrow's games on the same report are not applied tonight: tomorrow's runs
 read the report again.
 
+A REST NIGHT COSTS ONE GAME (IJ2, Nick 12-21; claude/REST_NIGHTS_2026-12-21.md):
+the one place a reason decides something. A player whose last word on the stored
+reports is Out with a reason of exactly "Rest" (absence.REST_REASON) misses that
+game and no other: assess's "rest_out" {player: {"night", "back": his team's next game}}, recorded with the
+tags (Tags.decided["rest_out"]), after which Yahoo's tag doesn't apply
+(absence.py REST NIGHTS). It has to outlast the report: the morning after, no
+report lists him and Yahoo still has him O. So rest_listings reads the stored
+reports for each player's LAST word, and it holds until his team's next game. A
+later report that lists him, or one that covers that game without him, ends it.
+Measured 12-22 on the reports since 11-11: 8 of 8 played the next game
+("Injury management": 18 of 37; the rest: 45 of 348).
+
 FLAGS (flags_and_notes): every rostered player the report has Out tonight where
 Yahoo has no O/OFS -- a hub note, a run-summary line, and one issue per player
 per game (scripts/nba_issue.py, label nba-report). Names that resolve to no
@@ -439,6 +451,31 @@ def read_and_store(base_path, now: datetime, *, run_id: str, mode: str, get=http
     return row
 
 
+def rest_listings(rows: list) -> list:
+    """IJ2: [{"player" (as the report has him), "team", "game_date", "filed_at"}]: every player whose LAST WORD on
+    the stored reports (oldest filed first) is Out with a reason of exactly absence.REST_REASON -- the listing of his
+    latest game in the newest report that lists him. A report that covers that game (it lists the day, his team
+    submitted) without him takes it back. Unavailable, unreadable and repeated (same_as) rows say nothing new."""
+    from .absence import REST_REASON
+    last = {}
+    ok = [r for r in rows if r.get("outcome") == "ok" and "entries" in r]
+    for r in sorted(ok, key=lambda r: datetime.fromisoformat(r["filed_at"])):
+        his = {}
+        for e in r["entries"]:
+            p = str(e.get("player") or "")
+            if p and (p not in his or str(e["game_date"]) >= str(his[p]["game_date"])):
+                his[p] = e
+        gone = {(x.get("team"), x.get("game_date")) for x in r.get("not_submitted") or []}
+        days = {str(e["game_date"]) for e in r["entries"]}
+        for p, x in list(last.items()):
+            if p not in his and x["game_date"] in days and (x["team"], x["game_date"]) not in gone:
+                del last[p]
+        for p, e in his.items():
+            last[p] = {"player": p, "team": e["team"], "game_date": str(e["game_date"]), "filed_at": r["filed_at"],
+                       "rest": e["status"] == "Out" and str(e.get("reason") or "").strip() == REST_REASON}
+    return [{k: v for k, v in x.items() if k != "rest"} for x in last.values() if x["rest"]]
+
+
 def latest(base_path=".") -> dict:
     """{"attempt": the latest row (or None), "report": the latest ok row with
     its entries resolved through same_as (or None)}."""
@@ -449,7 +486,7 @@ def latest(base_path=".") -> dict:
     rep = None
     for r in reversed(rows):
         if r.get("outcome") == "ok":
-            rep = dict(r)
+            rep = dict(r, rest_listings=rest_listings(rows))       # IJ2
             if "same_as" in r:
                 src = by_id.get(r["same_as"])
                 if src is None or "entries" not in src:
@@ -565,13 +602,18 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
       the free agents) leaves his game undecided, as for a rostered player. A
       free agent listed twice with two statuses: no free-agent verdicts, and
       "fa_error" says why (the rostered verdicts stand).
+    "rest_out", "fa_rest_out" (IJ2): {rostered player / free agent: {"night", "back" (his team's next game)}}
+      -- his last word is Out for "Rest" (latest()'s "rest_listings"): a night
+      this report still has him Out for, or his team's last game before today
+      while he has a Q/D/O tag. No injury entry keeps him out that night (the
+      entry wins). They miss that game only (_rest_nights).
     Without team_dates none of these is computed (the step-3b reading)."""
     from . import absence
     from .data_loader import PlayerIndex
     cfg = cfg or config()
     res = {"applied": {}, "fa_applied": {}, "flags": [], "covered": [], "unresolved": [], "loud": [],
            "stale": None, "filed_at": None, "not_submitted": [], "report": {}, "conflicts": [],
-           "decisions": [], "fa_report": {}}
+           "decisions": [], "fa_report": {}, "rest_out": {}, "fa_rest_out": {}}
     if not report:
         return res
     res["filed_at"] = report.get("filed_at")
@@ -638,7 +680,47 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
                 # a free agent's unreadable rows never cost the rostered verdicts (which price):
                 # none for the free agents, and the run says why (fa_error, in its summary)
                 res["fa_report"], res["fa_error"] = {}, str(e)
+        sides = [("rest_out", "report", tidx, rostered)]
+        if fa is not None and not res.get("fa_error"):
+            sides.append(("fa_rest_out", "fa_report", fa, fa_names))
+        for key, verdicts, tg, names in sides:
+            res[key] = _rest_nights(report.get("rest_listings") or [], res[verdicts], tg, names, known, today,
+                                    team_dates, override_out_on_date)
+        for f in res["flags"]:                           # the words say why
+            if (res["rest_out"].get(f["player"]) or {}).get("night") == day:
+                f["text"] = f"NBA report: {f['player']} out tonight: rest (Yahoo: {f['yahoo']})"
     return res
+
+
+def _rest_nights(listings: list, verdicts: dict, tidx, names, known: dict, today: date, team_dates: dict,
+                 override_out_on_date) -> dict:
+    """assess's IJ2 part: {player: {"night", "back"}} among `names`. No next game (the season's last): the day after."""
+    from . import absence
+    from .data_loader import PlayerIndex
+    ridx, kidx = PlayerIndex({n: n for n in names}), PlayerIndex(dict(known))
+    days_of = {str(t).upper(): sorted(d if isinstance(d, date) else date.fromisoformat(str(d)[:10]) for d in v)
+               for t, v in team_dates.items()}
+    out = {}
+    for e in resolve(listings, known, names):
+        name = ridx.canonical(e["resolved"]) if e["resolved"] is not None else None
+        if name is None:
+            continue
+        his = days_of.get(str(kidx.get(name) or "").upper(), [])
+        night, tag = date.fromisoformat(e["game_date"]), tidx.get(name)
+        if tag is not None and absence.season_out(tag):
+            continue                                     # OFS: every game, whatever the reason tonight
+        if override_out_on_date is not None and override_out_on_date(name, night):
+            continue                                     # Nick's injury entry wins
+        if night >= today:
+            if (verdicts.get(name) or {}).get(night.isoformat()) != "O":
+                continue                                 # tonight's report no longer has him out
+        else:
+            before = [d for d in his if d < today]
+            if not before or before[-1] != night or tag is None or absence.chain_tag(tag) is None:
+                continue                                 # his team has played since, or nothing is left to stop
+        back = next((d for d in his if d > night), night + timedelta(days=1))
+        out[name] = {"night": night.isoformat(), "back": back.isoformat()}
+    return out
 
 
 def _verdicts(res: dict, report: dict, tidx, rostered, known: dict, today: date, team_dates: dict,
@@ -733,6 +815,8 @@ def summary(row: dict, assessed: dict) -> str:
         bits.append(f"{len(assessed['unresolved'])} name(s) not matched to a known player: "
                     + ", ".join(f"{x['name']} ({TEAMS.get(x['team'], x['team'])})"
                                 for x in assessed["unresolved"]))
+    for n, d in sorted((assessed.get("rest_out") or {}).items()):
+        bits.append(f"{n} out for rest {d['night'][5:]}: that game only")
     if assessed.get("decisions"):
         bits.append("the report decides: " + ", ".join(x["text"] for x in assessed["decisions"]))
     for c in assessed.get("conflicts") or []:

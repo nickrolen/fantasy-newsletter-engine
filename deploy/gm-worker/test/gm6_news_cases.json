@@ -1,0 +1,21 @@
+{
+ "_": "GM6: the injury drafter's trust and date rules, as the GM's news search applies them. test/gm6.test.js runs the Worker's; tests/test_gm6_news_rules.py runs modules/injury_drafts' own trusted_host and source_time on the same cases, so the two can't drift.",
+ "domains": ["nba.com", "espn.com", "nytimes.com"],
+ "hosts": [
+  ["https://www.espn.com/nba/story/1", true], ["https://espn.com/x", true], ["https://sports.espn.com/x", true],
+  ["https://fakeespn.com/x", false], ["https://nba.com.evil.io/x", false], ["https://nba.com@evil.io/x", false],
+  ["https://statz.ai/x", false], ["not a url", false], ["https://espn.com\\@evil.io/", false], ["", false]
+ ],
+ "now": "2026-12-22T18:00:00-08:00",
+ "times": [
+  {"date": "2026-12-22", "published": null, "page_age": null, "want": "2026-12-22T00:00:00-08:00"},
+  {"date": "2026-12-21", "published": "2026-12-21T17:26:00-05:00", "page_age": null, "want": "2026-12-21T14:26:00-08:00"},
+  {"date": "2026-12-22", "published": null, "page_age": "December 18, 2026", "want": "2026-12-18T00:00:00-08:00"},
+  {"date": "2026-12-18", "published": null, "page_age": "December 22, 2026", "want": "2026-12-18T00:00:00-08:00"},
+  {"date": null, "published": null, "page_age": "Dec 20, 2026", "want": "2026-12-20T00:00:00-08:00"},
+  {"date": "2026-12-22", "published": null, "page_age": "3 days ago", "want": "2026-12-19T18:00:00-08:00"},
+  {"date": null, "published": null, "page_age": "5 hours ago", "want": "2026-12-22T13:00:00-08:00"},
+  {"date": "yesterday", "published": "5 PM", "page_age": null, "want": null},
+  {"date": null, "published": null, "page_age": "soon", "want": null}
+ ]
+}

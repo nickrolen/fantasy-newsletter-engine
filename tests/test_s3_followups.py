@@ -241,8 +241,10 @@ def test_the_advice_screen_merges_both_sets_and_the_prices_read_only_decided():
     assert got == {"nba_report": {"F": {"2026-11-17": "O"}, "A": {"2026-11-17": "Q"}}, "plays": {"B": "2026-11-18"}}
     # the screen's context gets both; nothing else in advice_v2 reads the free agents' verdicts
     assert "decided=screen_decided(inputs)" in inspect.getsource(av2._mv_ctx)
-    assert "fa_decided" not in inspect.getsource(av2._scores)           # the week engine's inputs: decided only
-    assert inspect.getsource(av2).count("inputs.fa_decided") == 2       # screen_decided's docstring and its read
+    # the week engine's inputs: decided, and (IJ2) of the free agents' only their rest nights, one game each
+    src = inspect.getsource(av2._scores)
+    assert src.count("fa_decided") == 1 and '(inputs.fa_decided or {}).get("rest_out")' in src
+    assert inspect.getsource(av2).count("inputs.fa_decided") == 4       # screen_decided's docstring and its read, IJ2's rest nights
 
 
 # ---- verify_project_integrity: the plays list's shape

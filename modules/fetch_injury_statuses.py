@@ -115,14 +115,15 @@ def yahoo_note(player: dict) -> dict:
 
 def free_agent_decided_checked(blob) -> dict:
     """Tags.free_agent_decided, checked (S3): the report's verdicts only
-    ({"nba_report": ...}, absence.decided_checked's shape); a plays or rest
-    part (Nick's entries are for rostered players) or anything else raises."""
+    ({"nba_report": ...}, absence.decided_checked's shape; IJ2: and his rest
+    night, "rest_out"); a plays or rest part (Nick's entries are for rostered
+    players) or anything else raises."""
     from .absence import decided_checked
     if blob in (None, {}):
         return {}
-    if isinstance(blob, dict) and set(blob) - {"nba_report"}:
+    if isinstance(blob, dict) and set(blob) - {"nba_report", "rest_out"}:
         raise ValueError(f"free_agent_decided holds the NBA report's verdicts only, not "
-                         f"{sorted(set(blob) - {'nba_report'})}")
+                         f"{sorted(set(blob) - {'nba_report', 'rest_out'})}")
     return decided_checked(blob)
 
 

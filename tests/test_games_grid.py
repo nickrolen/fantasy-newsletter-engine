@@ -249,6 +249,26 @@ def _nhg():
     return nhg
 
 
+def _picked():
+    """_report() with next_week_games picked (NL1B: the grid is a figure the
+    picker chooses, no longer under the rankings every week)."""
+    from modules import nl_figures as nf
+    rep = _report()
+    c = nf.next_week_games({"spread_min": 1}, rep, {"Nick": "A", "Hayden": "B"}, True)
+    # this fixture's Hayden totals don't match his days: the figure refuses it, and says so
+    assert c["problem"] and "Hayden" in c["problem"]
+    rep["schedule_strength"]["upcoming_week"]["managers"]["Hayden"]["startable_games"] = 10
+    c = nf.next_week_games({"spread_min": 1}, rep, {"Nick": "A", "Hayden": "B"}, True)
+    rep["figures"] = {"picks": [nf._public(dict(c, extreme=False, extreme_why=""), True)]}
+    return rep
+
+
+def test_the_grid_shows_only_when_picked():
+    nhg = _nhg()
+    power = [("Power Rankings", "**Standings**\n\nA paragraph.")]
+    assert "Games Grid" not in nhg.generate_html("t", "s", power, stats_report=_report()).split("<body")[1]
+
+
 def test_newsletter_puts_the_grid_under_power_rankings_not_betting_lines():
     """It used to render directly under the Betting Lines heading, ABOVE the
     betting lines themselves. Nick, 10-14: that is where the betting lines
@@ -258,9 +278,9 @@ def test_newsletter_puts_the_grid_under_power_rankings_not_betting_lines():
     betting = [("Betting Lines", "**Nick vs Hayden**\n\nA preview.")]
     power = [("Power Rankings", "**Standings**\n\nA paragraph.")]
     assert "Games Grid" not in nhg.generate_html(
-        "t", "s", betting, stats_report=_report()).split("<body")[1]
+        "t", "s", betting, stats_report=_picked()).split("<body")[1]
     assert "Week 2 Games Grid" in nhg.generate_html(
-        "t", "s", power, stats_report=_report())
+        "t", "s", power, stats_report=_picked())
 
 
 def test_the_grid_survives_the_postseason_rename_of_section_7():
@@ -270,7 +290,7 @@ def test_the_grid_survives_the_postseason_rename_of_section_7():
     nhg = _nhg()
     sections = [("Playoff Championship Odds", "**Odds**\n\nA paragraph.")]
     assert "Week 2 Games Grid" in nhg.generate_html(
-        "t", "s", sections, stats_report=_report())
+        "t", "s", sections, stats_report=_picked())
 
 
 def test_the_grid_needs_a_stats_report():

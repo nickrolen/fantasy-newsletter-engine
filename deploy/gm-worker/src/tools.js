@@ -78,6 +78,7 @@ export function lookupLabel(name, input = {}) {
     case "newsletter": return `Reading the week ${t(input.week)} newsletter`;
     case "search": return `Searching for “${t(input.text)}”`;
     case "free_agents": return "Looking through the free agents";
+    case "player_news": return `Checking the news on ${t(input.player) || "a player"}`;      // GM6
     default: return "Looking something up";
   }
 }
@@ -150,6 +151,21 @@ export function resolve(index, name) {
   const near = rows.map((r) => ({ n: r.n, s: qw.filter((w) => words(r.n).some((x) => x.startsWith(w.slice(0, 4)))).length }))
     .filter((r) => r.s > 0).sort((a, b) => b.s - a.s).slice(0, 4).map((r) => r.n);
   return { miss: `no player named "${String(name).slice(0, 40)}" on the hub's Players tab (rostered players and the free agents the hub names)`, near };
+}
+
+// GM6: a news search's player, by the lookups' own name rule: the hub's players, else the snapshot's rosters and free agents.
+// {hit: his full name, team, engine: the snapshot's word on him} or {ambiguous} or {miss}: free text is never passed on.
+export async function playerOf(env, name, snap) {
+  const rows = [];
+  for (const t of Object.values(snap?.teams || {})) rows.push(...(Array.isArray(t?.roster?.players) ? t.roster.players : []));
+  rows.push(...(snap?.free_agents || []), ...(snap?.free_agents_more || []));
+  const idx = (await rec(env, "index:players"))?.data || rows.filter((r) => r?.player)
+    .map((r) => ({ n: r.player, k: fold(r.player).replace(/[^a-z0-9]+/g, "-"), q: "" }));
+  const r = resolve(idx, name);
+  if (!r.hit) return r.ambiguous ? { ambiguous: r.ambiguous } : { miss: true };
+  const mine = rows.find((x) => x?.player && fold(x.player) === fold(r.hit.n));
+  return { hit: r.hit.n, team: typeof mine?.nba_team === "string" ? mine.nba_team : "",
+    engine: mine ? { tag: mine.tag || null, back: mine.return_date || null } : "not in the snapshot" };
 }
 
 // ------------------------------------------------------------------ the tools

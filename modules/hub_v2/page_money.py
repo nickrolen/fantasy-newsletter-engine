@@ -21,7 +21,7 @@ money_audit). CSS rules: tokens only (var(--...)); no hex colour, no px literal.
 
 from __future__ import annotations
 
-from .text import clean
+from .text import clean, colh_btn
 
 TAP_CLASSES = ("v2-mny-sum",)
 
@@ -34,7 +34,8 @@ MONEY_CSS = """
 .v2-bet-up{color:var(--up)}.v2-bet-down{color:var(--down)}
 .v2-bet-chip{flex:none;font-size:var(--type-small-size);font-weight:800;padding:var(--space-2) var(--space-8);border-radius:var(--radius-pill);background:var(--surface-sunken);color:var(--ink-2);white-space:nowrap}
 .v2-bet-go{flex:none;font-weight:800;color:var(--accent);text-decoration:none;white-space:nowrap}
-.v2-bet-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8)}
+.v2-bet-rec td{font-weight:800}
+.v2-bet-rec td .lh-sub{display:block;font-weight:700}
 .v2-bet-pay{display:flex;align-items:center;gap:var(--space-8);flex-wrap:wrap}
 .v2-bet-off{margin:0;font-size:var(--type-body-size);color:var(--ink-2)}
 .v2-mny{display:flex;flex-direction:column;gap:var(--space-20)}
@@ -194,6 +195,9 @@ def _head(title: str, tid: str, tip: list, meta: str = "") -> str:
             + (f'<span class="lh-meta">{clean(meta)}</span>' if meta else "") + "</div>")
 
 
+LINES_COLS = (("when", "Weeks"), ("fav", "Fav won"), ("cover", "Fav covered"), ("over", "Overs"))
+
+
 def bets_html(bv: dict, mgr) -> str:
     """D (the season's bets, open and settled, how the lines have done), E (the season markets, while bets are on),
     F (the season's money: pots + bets, who pays whom; "so far" until the pots are decided). Strings only."""
@@ -225,14 +229,15 @@ def bets_html(bv: dict, mgr) -> str:
     rec = bv.get("record")
     if rec:
         o.append('<section class="lh-card" data-section="bets-record">' + _head("How the lines have done", "bet-rec-tip", [
-            f"The closing line, this season: {rec['n']} matchups so far.",
-            "Favorites won: how often the line's favorite won the week.",
-            "Favorite covered: how often he also beat the spread.",
-            "A small sample: a few weeks can swing these a lot."])
-            + '<div class="v2-bet-tiles">'
-            f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">Favorites won</span><span class="lh-kpi__value">{clean(rec["fav"])}</span></div>'
-            f'<div class="lh-kpi lh-kpi--nested"><span class="lh-label">Favorite covered</span><span class="lh-kpi__value">{clean(rec["cover"])}</span></div>'
-            "</div></section>")
+            "Each matchup's closing line against how the week ended.",
+            "Tap a column's name for what it counts."]
+            + ([f"{rec[1]['t']}: priced the way lines are priced now. The weeks before used an older way."] if len(rec) > 1 else [])
+            + ["A small sample: a few weeks can swing these a lot."])
+            + '<table class="lh-table v2-bet-rec"><thead><tr>'
+            + "".join(f'<th>{colh_btn("lines", k, t)}</th>' for k, t in LINES_COLS) + '</tr></thead><tbody>'
+            + "".join(f'<tr><td>{clean(r["t"])}<span class="lh-sub">{clean(r["n"])}</span></td><td>{clean(r["fav"])}</td>'
+                      f'<td>{clean(r["cover"])}</td><td>{clean(r["over"])}</td></tr>' for r in rec)
+            + "</tbody></table></section>")
     for mk in bv.get("season") or []:
         o.append(f'<section class="lh-card" data-section="bets-season">' + _head(mk["label"], f"bet-s-{clean(mk['id'])}", [
             "Yes or no on a manager, at odds from the title-odds simulation's chance (no cut).",

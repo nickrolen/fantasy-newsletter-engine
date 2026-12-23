@@ -330,7 +330,7 @@ def test_only_write_change_writes_the_overrides_file():
     assert writers == {"overrides.py"}
     body = srcs["overrides.py"]
     assert body.count("atomic_write_json(base / OVERRIDES") == 1                 # write_change only
-    assert "oh.append(base, row)" in body.split("def write_change")[1].split("def ")[0]
+    assert "oh.append(base, r)" in body.split("def write_change")[1].split("def ")[0]
 
 
 # =============================================================================

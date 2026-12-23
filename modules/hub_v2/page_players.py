@@ -192,8 +192,8 @@ function calEl(t,c,x){var e=document.createElement(t);if(c){e.className=c;}if(x!
 // one decimal as the engine prints it (Python's): an exact half (43.25) goes to the even digit
 function calF(x){return (x*4%2===1?2*Math.round(x*5)/10:x).toFixed(1);}
 function calRows(C,s,whole){
-  var d=s.avg===null?0:s.avg-C.avg;
-  return [['FPPG',s.at,whole||s.avg===null?'':(d>=0?'+':'\u2212')+calF(Math.abs(d))+' vs career'],
+  var d=s.avg===null?0:s.avg-C.avg,v=calF(Math.abs(d));
+  return [['FPPG',s.at,whole||s.avg===null?'':(v==='0.0'?'':d>0?'+':'\u2212')+v+' vs career'],
     ['Played',String(s.p),'of '+s.n+' games'],['Missed',calF(100*(s.n-s.p)/s.n)+'%','of games'],
     ['Best game',s.best?calF(s.best.f):'\u2014',s.best?calDay(s.best.t):''],
     [C.hi+'+ games',s.p?calF(100*s.hi/s.p)+'%':'\u2014','of games played'],
@@ -218,7 +218,8 @@ function calDraw(a){
   b.textContent='';var pin=p.querySelector('[data-cpin]'),t=p.querySelector('.pc-ct');
   pin.hidden=A===B&&!P;pin.textContent=P?'Clear the comparison':'Pin to compare';pin.setAttribute('aria-pressed',String(!!P));
   var s=calSum(C,A,B);
-  if(P){
+  var pick=P&&P[0]===A&&P[1]===B;                 // CV1: just pinned: his numbers stay until there's a second stretch
+  if(P&&!pick){
     var q=calSum(C,P[0],P[1]),x=calRows(C,q,true),y=calRows(C,s,true),T=calEl('table','lh-table pc-cc2'),h=calEl('tr');
     t.textContent=C.n?C.n[2]:'Two stretches';
     [' ',C.n?C.n[0]:calName(C,P[0],P[1]),C.n?C.n[1]:A===B?C.g[A].el.getAttribute('data-l'):calName(C,A,B)].forEach(function(v){h.appendChild(calEl('th','',v));});
@@ -228,10 +229,11 @@ function calDraw(a){
     b.appendChild(T);return;
   }
   if(A===B){
-    g=C.g[A];t.textContent=g.el.getAttribute('data-l');g.el.classList.add('pc-on');
-    b.appendChild(calEl('span','lh-sub',C.rows[g.r].s+(g.o?' \u00b7 on '+g.o+'\u2019s roster':'')));return;
+    g=C.g[A];t.textContent=C.t||g.el.getAttribute('data-l');g.el.classList.add('pc-on');
+    b.appendChild(calEl('span','lh-sub',(C.t?g.el.getAttribute('data-l')+' \u00b7 ':'')+C.rows[g.r].s+(g.o?' \u00b7 on '+g.o+'\u2019s roster':'')));return;
   }
-  t.textContent=calName(C,A,B);var w=b.appendChild(calEl('div','pc-cts'));
+  t.textContent=C.t||calName(C,A,B);if(pick){b.appendChild(calEl('span','lh-sub','Pinned. Now pick another stretch.'));}
+  var w=b.appendChild(calEl('div','pc-cts'));
   calRows(C,s,whole).forEach(function(v){var k=w.appendChild(calEl('div','lh-kpi lh-kpi--nested'));
     k.appendChild(calEl('span','lh-label',v[0]));k.appendChild(calEl('span','lh-kpi__value',v[1]));k.appendChild(calEl('span','lh-sub',v[2]));});
   var o=calOwn(s),z=calRow(C,A,B);
@@ -243,16 +245,17 @@ function calDraw(a){
   }
   if(o){b.appendChild(o);}
 }
-function calPick(a,x,y){var C=calOf(a);if(C.n){C.pin=null;C.n=null;}C.sel=[Math.min(x,y),Math.max(x,y)];calDraw(a);}
+function calPick(a,x,y){var C=calOf(a);C.t=null;if(C.n){C.pin=null;C.n=null;}C.sel=[Math.min(x,y),Math.max(x,y)];calDraw(a);}
 // the games he played either side of a long absence: the last 15 before it, pinned, and the first 15 after
 function calOut(a,b,x,y){
   var C=calOf(a),k=+a.getAttribute('data-side'),i,n=0,m=0,p=x,q=y;
   for(i=x-1;i>=0&&n<k;i--){if(C.g[i].f!==null){n++;p=i;}}
   for(i=y+1;i<C.g.length&&m<k;i++){if(C.g[i].f!==null){m++;q=i;}}
-  C.on=b;C.n=null;C.pin=null;
+  C.on=b;C.n=null;C.pin=null;C.t=null;
   if(n&&m){C.pin=[p,x-1];C.sel=[y+1,q];
     C.n=[n+(n===1?' game':' games')+' before',m+(m===1?' game':' games')+' after',b.textContent+' missed'];}
-  else{C.sel=n?[p,x-1]:m?[y+1,q]:[x,y];}
+  else{C.sel=n?[p,x-1]:[y+1,q];                     // CV1: no game on one side: say so
+    C.t=n?'Last '+n+(n===1?' game':' games')+' before it, none since':'First '+m+(m===1?' game':' games')+' after it, none before';}
   calDraw(a);
 }
 // where a finger is: the nearest season's row, then the square across it
@@ -270,7 +273,7 @@ document.addEventListener('pointermove',function(e){
   calD.m=true;var C=calOf(calD.a);C.on=null;calPick(calD.a,calD.h.i,calAt(C,e.clientX,e.clientY).i);});
 document.addEventListener('pointerup',function(){
   if(!calD){return;}var d=calD,C=calOf(d.a);calD=null;if(d.m){return;}
-  C.on=null;if(C.n){C.pin=null;C.n=null;}
+  C.on=null;
   calPick(d.a,d.h.i,d.h.i);
   if(d.h.to){d.a.querySelector('.pc-on').classList.remove('pc-on');d.h.cell.classList.add('pc-on');        // a game to come
     document.querySelector('[data-readout="'+d.a.getAttribute('data-cal')+'"]').textContent=d.h.cell.getAttribute('data-l');

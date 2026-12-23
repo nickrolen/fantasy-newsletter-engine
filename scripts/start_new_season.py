@@ -134,6 +134,7 @@ STATE_CLASSES = {
     "output/fa_value_ranges.json": ("move", "VTY1: the nightly's Value to you record; next season's first nightly writes its own (a record from another league day is never used)"),
     "output/week_ahead_monday.json": ("move", "HD1: one week's Monday-close numbers for the week-ahead card; next season's first window writes its own"),
     "output/injury_ledger.jsonl": ("carry", "IS1: how long each injury kept a player out, by its shape: every season adds to it; each episode names its season"),
+    "output/injury_score.json": ("move", "IJ2: this season's monthly scores of our return dates"),
     "output/injury_drafts.json": ("move", "ID1: this season's drafted injury entries and their cards' states"),
     "output/bets_ledger.json": ("move", "BT1: this season's league-visible bets and their results (archived with the season; the Worker keeps every season, the engine reads only the current one)"),
     "output/trade_ideas.json": ("move", "V3: this season's last trade ideas (a new season's first nightly writes its own; an idea's window is checked before it is shown)"),

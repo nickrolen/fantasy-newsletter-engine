@@ -397,7 +397,8 @@ def test_title_odds_triggers(tmp_path):
 
 def C(fid, mi=None, s=1.0, ok=True):
     return {"id": fid, "section": nf.SECTION[fid], "matchup": ["x", f"y{mi}"] if mi is not None else None,
-            "matchup_index": mi, "eligible": ok, "available": True, "strength": s if ok else 0.0}
+            "matchup_index": mi, "eligible": ok, "available": True, "strength": s if ok else 0.0,
+            "extreme": ok and s >= 2.0}
 
 
 def ids(picks):
@@ -461,7 +462,7 @@ def test_an_empty_week_has_no_figures_and_a_disabled_figure_never_runs():
     lambda c: c["newsletter"]["figures"].__setitem__("max_per_issue", 0),
     lambda c: c["newsletter"]["figures"].__setitem__("repeat_if_strength", "2"),
     lambda c: c["newsletter"]["figures"]["library"].pop("game_flow"),
-    lambda c: c["newsletter"]["figures"]["library"].__setitem__("luck", {"enabled": True}),
+    lambda c: c["newsletter"]["figures"]["library"].__setitem__("no_such_figure", {"enabled": True}),
     lambda c: c["newsletter"]["figures"]["library"]["game_flow"].pop("comeback_min"),
     lambda c: c["newsletter"]["figures"]["library"]["game_flow"].__setitem__("comeback_min", -1),
     lambda c: c["newsletter"]["figures"]["library"]["bench_points"].__setitem__("enabled", "yes"),
@@ -476,7 +477,7 @@ def test_a_malformed_config_raises(mutate):
 def test_the_config_is_every_figure_in_library_order():
     cfg = json.loads((ROOT / "config" / "league_config.json").read_text(encoding="utf-8"))
     lib = [k for k in cfg["newsletter"]["figures"]["library"] if not k.startswith("_")]
-    assert lib == list(nf.LIBRARY) and len(nf.LIBRARY) == 8
+    assert lib == list(nf.LIBRARY) and len(nf.LIBRARY) == 16
     assert CFG["max_per_issue"] == 7 and CFG["repeat_if_strength"] == 2.0
 
 
@@ -705,8 +706,7 @@ def test_figures_sit_after_the_first_paragraph_and_carry_their_id(issue):
     assert i2 < html.index('data-figure="injury_cost"')
     for fid in ("record_falls", "bench_points", "title_odds_path"):
         assert html.count(f'data-figure="{fid}"') == 1
-    assert html.index('data-figure="title_odds_path"') < html.index('class="nl-grid"') \
-        if 'class="nl-grid"' in html else True
+    assert 'class="nl-grid' not in html                                          # NL1B: the grid is a picked figure
     assert html.count('<blockquote class="lh-pull">') == 1
     assert html.index("The second paragraph of matchup one.") < html.index('class="lh-pull"')
 
@@ -898,7 +898,8 @@ def test_week6_every_table_but_the_cut_panels_is_checked_the_same_way(week6):
         root = pt.parse(doc)
         return [(pt._heading_before(t), (pt._dispatch(t, pt._heading_before(t)) or (lambda: 0)).__name__)
                 for t in root.find_all("table")]
-    assert disp(new) == [x for x in disp(old) if x[0] not in CUT_TABLES]
+    # NL1B: the games grid is a figure the picker chooses (this week's page has no pick), checked when it shows
+    assert disp(new) == [x for x in disp(old) if x[0] not in CUT_TABLES and x[1] != "check_games_grid"]
     ctx = pt.load_context(ROOT, "2026-27")
     fn, un = pt.check_document(new, ctx)
     fo, uo = pt.check_document(old, ctx)

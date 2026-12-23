@@ -53,6 +53,38 @@ ACCURATE"). Every series comes from the report's own sources, never retyped:
     title_odds_path            output/title_odds_history.jsonl, each week's
                                weekly-build row (the published report's own
                                odds), plus this report's power rankings.
+  NL1B (claude/HANDOFF_NL1B_EIGHT_FIGURES_2026-12-22.md), the other eight:
+    potw_nights                report player_of_week.winner, and his games from
+                               data/player_actuals.json (the hub's one FPPG).
+                               His average is his season's BEFORE the week.
+                               The nights he started must add up to the
+                               report's total, or it is a problem, not drawn.
+    standout_day               team_stats' rows for the week: points PER START
+                               by weekday (a day with more NBA games is not a
+                               story), the starts printed under each day. A
+                               14-day week pools the two of each weekday.
+    one_swap                   report what_if ("best_swap": what_if_analyzer's
+                               best swap, both players played).
+    next_week_games            games_grid.build_grid on the report's
+                               schedule_strength (the starts grid).
+    luck                       report luck_index (points for and against) and
+                               current_standings (records).
+    waiver_pickups             report waiver_roi (his points since the add) and
+                               player_actuals (the dropped player's over the
+                               same days); who was dropped for whom:
+                               dropped_for (the transaction log, the ledger).
+    position_mix               report team_stats.positional_stats. A player
+                               with several positions counts whole, at the one
+                               group data_loader.classify_position_group gives
+                               him: the report's one split (a Util start has
+                               no position of its own).
+    trade_fit                  report schedule_strength's player rows: each
+                               team's projected FPPG by position group against
+                               the league average, rumor_mill_analyzer.
+                               compute_position_needs' measure (a test pins
+                               the two equal).
+  next_week_games and trade_fit read the rosters as of the build, and only
+  when the report was built after the window closed (rosters_final).
 
 THE RULES (s.4.3, as built)
     1 strength = measure / its threshold; eligible when the trigger holds.
@@ -63,12 +95,18 @@ THE RULES (s.4.3, as built)
     4 At most max_per_issue in all: the weakest non-matchup figure goes first;
       a matchup's figure goes only once no non-matchup figure is left.
     5 A figure that ran in the previous published issue (the archive's
-      plaintext, data-figure="<id>") runs again only at strength >=
-      repeat_if_strength. INTERIM "extreme" = at least double its trigger;
-      NL1b brings percentiles against league history.
+      plaintext, data-figure="<id>")
+      runs again only when EXTREME (NL1B s.2): a measure that fired is in the
+      top 5% of every past team-week or matchup-week (data/historical/
+      FIGURE_HISTORY.json, scripts/build_figure_history.py; nl_history). A measure past
+      seasons cannot give keeps "double the trigger": strength >=
+      repeat_if_strength.
     6 Ties: the library's order (LIBRARY), then the matchup's order. A rerun
       gives the same picks.
     7 No eligible figure, no figure.
+    8 One swap is part of the points on the bench, so bench_points is always
+      at least as strong: when one swap alone flips the result, that is the
+      story and bench_points steps aside (STEPS_ASIDE).
 
 CONFIG: league_config.json newsletter.figures, every key required (a missing
 or malformed one RAISES): max_per_issue, repeat_if_strength, and per figure
@@ -84,16 +122,25 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Optional
 
-# The library, in tie-break order. Ids are stable; NL1b adds the other 8.
+# The library, in tie-break order. Ids are stable (NL1's 8, then NL1B's 8).
 LIBRARY = ("game_flow", "daily_margins", "win_pct_path", "starts_vs_rate", "injury_cost",
-           "bench_points", "record_falls", "title_odds_path")
+           "bench_points", "record_falls", "title_odds_path",
+           "potw_nights", "standout_day", "one_swap", "next_week_games", "luck", "waiver_pickups",
+           "position_mix", "trade_fit")
 SECTION = {"game_flow": 1, "daily_margins": 1, "win_pct_path": 1, "starts_vs_rate": 1, "injury_cost": 1,
-           "bench_points": 6, "record_falls": 5, "title_odds_path": 7}
+           "bench_points": 6, "record_falls": 5, "title_odds_path": 7,
+           "potw_nights": 4, "standout_day": 5, "one_swap": 6, "next_week_games": 7, "luck": 7,
+           "waiver_pickups": 8, "position_mix": 8, "trade_fit": 10}
+# {the figure that steps aside: the one it steps aside for} (rule 8)
+STEPS_ASIDE = {"bench_points": "one_swap"}
 MATCHUP_FIGURES = tuple(f for f in LIBRARY if SECTION[f] == 1)
 NAMES = {"game_flow": "Game flow", "daily_margins": "Daily margins", "win_pct_path": "Win % through the week",
          "starts_vs_rate": "Starts and points per start", "injury_cost": "What the missed games cost",
          "bench_points": "Points on the bench", "record_falls": "A record falls",
-         "title_odds_path": "Title odds over the season"}
+         "title_odds_path": "Title odds over the season",
+         "potw_nights": "His nights", "standout_day": "A day that stood out", "one_swap": "The one swap",
+         "next_week_games": "Next week's games", "luck": "Luck", "waiver_pickups": "Waiver pickups",
+         "position_mix": "Position mix", "trade_fit": "Trade fit"}
 # per figure: its threshold keys (number > 0) besides "enabled"
 KEYS = {
     "game_flow": ("lead_changes_min", "comeback_min"),
@@ -104,6 +151,14 @@ KEYS = {
     "bench_points": (),
     "record_falls": ("records_min",),
     "title_odds_path": ("move_min",),
+    "potw_nights": ("night_min", "streak_min", "streak_over", "streak_prior_games_min"),
+    "standout_day": ("above_min_pct", "starts_min"),
+    "one_swap": ("gain_to_margin_min",),
+    "next_week_games": ("spread_min",),
+    "luck": ("rank_gap_min",),
+    "waiver_pickups": ("top_n",),
+    "position_mix": ("share_min_pct",),
+    "trade_fit": ("fit_min_pct",),
 }
 TOP_KEYS = ("max_per_issue", "repeat_if_strength", "library")
 
@@ -113,6 +168,12 @@ DOT = "·"
 
 class FiguresConfigError(ValueError):
     """newsletter.figures is missing or malformed. Never defaulted."""
+
+
+class SourceError(str):
+    """Why a source could not be read when it should have been: an error that
+    was caught, not a week that lacks the data. A candidate with one is a
+    PROBLEM: the FIGURES block and Step 6's output both say so."""
 
 
 # =============================================================================
@@ -245,7 +306,7 @@ def matchups(report: dict) -> list:
 
 
 def _cand(fid, mu=None, **kw) -> dict:
-    c = {"id": fid, "section": SECTION[fid], "matchup": [mu["a"], mu["b"]] if mu else None,
+    c = {"id": fid, "section": SECTION[fid], "matchup": [mu["a"], mu["b"]] if mu else None, "tests": [],
          "matchup_index": mu["i"] if mu else None, "eligible": False, "strength": 0.0,
          "measure": {}, "why": "", "available": True, "problem": None}
     c.update(kw)
@@ -253,7 +314,9 @@ def _cand(fid, mu=None, **kw) -> dict:
 
 
 def _unavailable(fid, mu, why, problem=None) -> dict:
-    return _cand(fid, mu, available=False, why=why, problem=problem)
+    if problem is None and isinstance(why, SourceError):
+        problem = str(why)
+    return _cand(fid, mu, available=False, why=str(why), problem=problem)
 
 
 # =============================================================================
@@ -304,6 +367,12 @@ def winner_deficit(cum_w: list, cum_l: list) -> float:
     return max([0.0] + [_r2(l - w) for w, l in zip(cum_w, cum_l)])
 
 
+def loser_days(day_l: list, day_w: list) -> tuple:
+    """(days the loser won, days with games)."""
+    played = [(x, y) for x, y in zip(day_l, day_w) if abs(x) > 1e-9 or abs(y) > 1e-9]
+    return sum(1 for x, y in played if x > y), len(played)
+
+
 def day_axis(days: list) -> dict:
     """The axis labels: "Day 1 / Day 8 / Day 14" for narrow screens, weekdays
     for wide (s.4.5)."""
@@ -344,6 +413,7 @@ def game_flow(mu, cfg, days, series, team) -> dict:
             + (f"; {team[w]} trailed by as much as {pts(deficit)}" if deficit > 0 and w else ""))
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
                  measure={"lead_changes": lc, "winner_max_deficit": _r2(deficit)},
+                 tests=[("lead_changes", lc, s1), ("winner_max_deficit", deficit, s2)],
                  why=(f"lead changes {lc} (trigger {p1(cfg['lead_changes_min'])}), winner's deepest deficit "
                       f"{pts(deficit)} (trigger {p1(cfg['comeback_min'])})"),
                  caption=cap, finding=finding, aria=aria,
@@ -358,21 +428,21 @@ def daily_margins(mu, cfg, days, series, team) -> dict:
     da, db, ca, cb = series
     a, b, w, lo = mu["a"], mu["b"], mu["winner"], mu["loser"]
     margins = [_r2(x - y) for x, y in zip(da, db)]
-    played = [i for i, (x, y) in enumerate(zip(da, db)) if abs(x) > 1e-9 or abs(y) > 1e-9]
+    lw, played = loser_days(da, db) if lo == a else loser_days(db, da)
     if w is None:
-        return _cand(fid, mu, why="a tie: no loser", measure={"days": len(played)})
-    lw = sum(1 for i in played if (da[i] > db[i] if lo == a else db[i] > da[i]))
-    share = lw / len(played) if played else 0.0
+        return _cand(fid, mu, why="a tie: no loser", measure={"days": played})
+    share = lw / played if played else 0.0
     strength = share / cfg["loser_day_share_min"]
-    eligible = bool(played) and share >= cfg["loser_day_share_min"] - 1e-9
+    eligible = played > 0 and share >= cfg["loser_day_share_min"] - 1e-9
     winners = [(a if m > 1e-9 else b if m < -1e-9 else None) for m in margins]
-    finding = (f"{team[lo]} won {lw} of the {len(played)} days with games and still lost by "
+    finding = (f"{team[lo]} won {lw} of the {played} days with games and still lost by "
                f"{pts(mu['margin'])}.")
-    aria = (f"Each day's margin, {team[a]} minus {team[b]}: {team[lo]} won {lw} of {len(played)} days; "
+    aria = (f"Each day's margin, {team[a]} minus {team[b]}: {team[lo]} won {lw} of {played} days; "
             f"the days add up to {signed(sum(margins))} for {team[a]}")
     return _cand(fid, mu, eligible=eligible, strength=round(strength, 4) if eligible else 0.0,
-                 measure={"loser_days_won": lw, "days_with_games": len(played), "share": round(share, 4)},
-                 why=f"the loser won {lw} of {len(played)} days (trigger: a share of "
+                 tests=[("loser_day_share", share, strength)],
+                 measure={"loser_days_won": lw, "days_with_games": played, "share": round(share, 4)},
+                 why=f"the loser won {lw} of {played} days (trigger: a share of "
                      f"{p1(cfg['loser_day_share_min'])})",
                  caption=f"Who won each day {DOT} the day's margin in fantasy points",
                  finding=finding, aria=aria,
@@ -443,6 +513,7 @@ def win_pct_path(mu, cfg, days, points, team, tz) -> dict:
     aria = (f"{poss(team[who])} chance to win through the week: {p1(vals[0])}% at the start, as low as "
             f"{p1(min(vals))}% and as high as {p1(max(vals))}%, {p1(vals[-1])}% at the last update")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
+                 tests=[("swing_against_winner", swing, s1), ("favourite_lost_pct", fav_p, s2)],
                  measure={"swing_against_winner": swing, "range": _r2(max(vals) - min(vals)),
                           "last_favourite": fav, "last_favourite_pct": _r2(fav_p), "favourite_lost": late_flip},
                  why=f"the line swung {p1(swing)} points toward the loser (trigger {p1(cfg['swing_min'])}); "
@@ -476,6 +547,7 @@ def starts_vs_rate(mu, cfg, report, team) -> dict:
     aria = (f"Starts: {team[a]} {st[a]}, {team[b]} {st[b]}. Points per start: {team[a]} {pts(pps[a])}, "
             f"{team[b]} {pts(pps[b])}")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
+                 tests=[("starts_gap", gap, strength)],
                  measure={"starts_gap": gap, "more_starts_won": more == w and w is not None,
                           "loser_better_rate": bool(w and pps[lo] > pps[w])},
                  why=f"starts gap {gap} (trigger {p1(cfg['starts_gap_min'])}), the team with more starts "
@@ -541,6 +613,7 @@ def injury_cost(mu, cfg, team, lost) -> dict:
             f"({per[a]['games']} starts), {team[b]} {pts(per[b]['total'])} ({per[b]['games']} starts); "
             f"the margin was {pts(margin)}")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
+                 tests=[("points_lost_to_margin", est / margin if margin > 0 else 0.0, strength)],
                  measure={"loser_points_lost": est, "margin": _r2(margin)},
                  why=f"the loser's points lost {pts(est)} against a {pts(margin)} margin "
                      f"(trigger: more than {p1(ratio)} times the margin)",
@@ -576,6 +649,7 @@ def bench_points(cfg, report, team) -> dict:
     aria = "Points left on the bench, best lineup minus the one started: " + ", ".join(
         f"{team[r['manager']]} {pts(r['gain'])}" for r in rows)
     return _cand(fid, None, eligible=bool(flips), strength=round(strength, 4) if flips else 0.0,
+                 tests=[("gain_to_margin", strength, strength)],
                  measure={"flippers": [r["manager"] for r in flips]},
                  why=(f"{len(flips)} team(s) would have flipped the result" if flips else
                       "no team's best lineup would have flipped its result"),
@@ -667,6 +741,7 @@ def record_falls(cfg, report, week, days) -> dict:
             f"The old record: {_num_text(f0['old']['value'])} by {f0['old']['holder']}, {f0['old']['season']}"
             if f0 else "")
     return _cand(fid, None, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
+                 tests=[("records", n, strength)],
                  measure={"records": n},
                  why=f"{n} all-time record(s) fell (trigger {p1(cfg['records_min'])})",
                  caption=f"A league record falls {DOT} {f0['record'].lower()}" if f0 else "",
@@ -704,6 +779,8 @@ def title_points(base, report: dict) -> dict:
 def title_odds_path(cfg, report, team, tp) -> dict:
     fid = "title_odds_path"
     week = int((report.get("metadata") or {})["week"])
+    if isinstance(tp, str):
+        return _unavailable(fid, None, tp)
     if tp is None or not tp["weeks"]:
         return _unavailable(fid, None, "no title odds in the report")
     if week - 1 not in tp["weeks"]:
@@ -722,6 +799,7 @@ def title_odds_path(cfg, report, team, tp) -> dict:
         f"{team[m]} {p1(tp['series'][m][i1])}% ({signed(moves[m])} since week {week - 1})"
         for m in sorted(moves, key=lambda m: -tp["series"][m][i1])))
     return _cand(fid, None, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
+                 tests=[("biggest_move", mv, strength)],
                  measure={"biggest_move": moves[top], "manager": top},
                  why=f"biggest move {signed(moves[top])} points ({top}; trigger {p1(cfg['move_min'])})",
                  caption=f"Title odds this season {DOT} the League Champion, after each week",
@@ -730,11 +808,671 @@ def title_odds_path(cfg, report, team, tp) -> dict:
 
 
 # =============================================================================
+# NL1B: the sources the other eight share
+# =============================================================================
+
+GROUPS = ("G", "F", "C")
+GROUP_NAMES = {"G": "guards", "F": "forwards", "C": "centers"}
+REPORT_GROUPS = {"G": "guard", "F": "forward", "C": "center"}
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+NIGHTS_SHOWN = 10            # potw_nights: his last games, as many as a phone's width reads
+PICKUPS_SHOWN = 3            # waiver_pickups: the best three
+
+
+def _sources(base, data, week, rows, actuals, transactions, ledger) -> tuple:
+    """What was not passed is read: this week's team_stats rows from `data`;
+    player_actuals, the transaction log and the move ledger from `base` (only
+    with `data`: a report re-rendered without the logs draws none of these).
+    An error is a SourceError, recorded, never drawn."""
+    def read(have, what, fn):
+        if have is not None or data is None:
+            return have
+        try:
+            return fn()
+        except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
+            return SourceError(f"{what}: {type(e).__name__}: {e}")
+
+    def _rows():
+        from . import team_stats as ts
+        return [r for r in ts.season_from_data(data).rows if r.week == int(week)]
+
+    def _actuals():
+        from . import player_actuals as pa
+        return pa.load(base)
+
+    def _tx():
+        from . import transaction_log as tl
+        return tl.transactions(base)
+
+    def _ledger():
+        from . import move_ledger as ml
+        return ml.entries(ml.read_rows(base), ml.read_states(base))
+    return (read(rows, "team stats' rows", _rows), read(actuals, "data/player_actuals.json", _actuals),
+            read(transactions, "the transaction log", _tx), read(ledger, "the move ledger", _ledger))
+
+
+def built_after_close(report: dict) -> bool:
+    """Whether the report was built after week N+1's window closed, so its
+    rosters are the ones that play week N+1 (metadata.lines, 5g s.7: the
+    closing line exists only after the close; "own" says which side)."""
+    ln = (report.get("metadata") or {}).get("lines")
+    if not isinstance(ln, dict):
+        return False
+    return ln.get("source") == "closing" or bool(ln.get("after_close"))
+
+
+NOT_FINAL = "the report was built before the window closed: next week's rosters can still change"
+
+
+def started_points(rows: list) -> dict:
+    """{manager: started points} of the week's team_stats rows."""
+    out = {}
+    for r in rows:
+        if r.starter and r.appeared:
+            out[r.manager] = out.get(r.manager, 0.0) + r.fp
+    return {m: _r2(v) for m, v in out.items()}
+
+
+def _rows_off_score(rows: list, report: dict) -> Optional[str]:
+    """The rows' started points against the report's scores: what doesn't
+    match, or None."""
+    got = started_points(rows)
+    bad = [f"{m}'s starts sum to {pts(got.get(m, 0.0))}, the report's score is {pts(sc)}"
+           for mu in matchups(report) for m, sc in ((mu["a"], mu["score_a"]), (mu["b"], mu["score_b"]))
+           if abs(got.get(m, 0.0) - sc) > 0.011]
+    return "; ".join(bad) or None
+
+
+def _md(iso: str) -> str:
+    d = date.fromisoformat(str(iso)[:10])
+    return f"{d.month}/{d.day}"
+
+
+def ordinal(n: int) -> str:
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def _and(names: list) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+# =============================================================================
+# Player of the Week: his nights
+# =============================================================================
+
+def hot_run(games: list, bar: float, since: str) -> int:
+    """The longest run of straight games over `bar` that ends on or after
+    `since`. games: [(iso, points)] in order."""
+    run = best = 0
+    for iso, p in games:
+        run = run + 1 if p > bar else 0
+        if iso >= since:
+            best = max(best, run)
+    return best
+
+
+def his_games(actuals: dict, name: str, first: date, last: date):
+    """[(iso, points)] of every game he played in [first, last]
+    (player_actuals' days, by any spelling, rostered now or not), or a
+    SourceError when he or a day is missing."""
+    from . import player_actuals as pa
+    his = pa.find_days(actuals, name)
+    if his is None:
+        return SourceError(f"{name} is not in data/player_actuals.json")
+    want = [d.isoformat() for d in pa.days_between(first, last)]
+    gone = [d for d in want if d not in his]
+    if gone:
+        return SourceError(f"data/player_actuals.json lacks {name} on {gone[0]}"
+                           + (f" and {len(gone) - 1} more" if len(gone) > 1 else ""))
+    return [(d, float(his[d][0])) for d in want if his[d][1]]
+
+
+def potw_nights(cfg, report, days, team, actuals, rows) -> dict:
+    fid = "potw_nights"
+    w = (report.get("player_of_week") or {}).get("winner") or {}
+    if not w.get("player_name"):
+        return _unavailable(fid, None, "the report has no Player of the Week")
+    if actuals is None or rows is None:
+        return _unavailable(fid, None, "no player_actuals or logs passed (Step 6 reads them)")
+    for src in (actuals, rows):
+        if isinstance(src, str):
+            return _unavailable(fid, None, src)
+    name, mgr = w["player_name"], w["manager"]
+    first, last = days[0].isoformat(), days[-1].isoformat()
+    games = his_games(actuals, name, date.fromisoformat(actuals["first_day"]), days[-1])
+    if isinstance(games, str):
+        return _unavailable(fid, None, games)
+    prior = [p for d, p in games if d < first]
+    week_games = [(d, p) for d, p in games if d >= first]
+    started = {r.date for r in rows if r.manager == mgr and r.player == name and r.starter and r.appeared}
+    tot = sum(p for d, p in week_games if d in started)
+    if abs(tot - float(w["total_fp"])) > 0.011 or len(started) != int(w["games"]):
+        why = (f"{poss(name)} starts add up to {pts(tot)} in {len(started)} games in the players' daily numbers, "
+               f"the report has {pts(w['total_fp'])} in {int(w['games'])}")
+        return _unavailable(fid, None, why, problem=why)
+    if not prior:
+        return _unavailable(fid, None, f"{name} has no game before this week: no average to draw")
+    avg = sum(prior) / len(prior)
+    best_d, best = max(week_games, key=lambda g: g[1])
+    run = hot_run(games, cfg["streak_over"] * avg, first) if len(prior) >= cfg["streak_prior_games_min"] else 0
+    s1, s2 = best / cfg["night_min"], run / cfg["streak_min"]
+    ok = best >= cfg["night_min"] - 1e-9 or run >= cfg["streak_min"]
+    bits = []
+    if best >= cfg["night_min"] - 1e-9:
+        bits.append(f"{name} scored {pts(best)} on {WEEKDAYS[date.fromisoformat(best_d).weekday()]}")
+    if run >= cfg["streak_min"]:
+        bits.append((f"{name} has" if not bits else "he has") + f" gone {run} straight games more than "
+                    f"{p1(100 * (cfg['streak_over'] - 1))}% over his average")
+    shown = games[-NIGHTS_SHOWN:]
+    sat = [d for d, _p in shown if d >= first and d not in started]
+    aria = (f"{poss(name)} last {len(shown)} games, the week's in his team's color: "
+            + ", ".join(f"{_md(d)} {pts(p)}" for d, p in shown)
+            + f". His average before the week was {pts(avg)}")
+    return _cand(fid, None, eligible=bool(ok), strength=round(max(s1, s2), 4) if ok else 0.0,
+                 tests=[("best_night", best, s1), ("streak", run, s2)],
+                 measure={"best_night": _r2(best), "streak": run, "average_before": _r2(avg),
+                          "games_before": len(prior)},
+                 why=(f"his best night {pts(best)} (trigger {p1(cfg['night_min'])}); {run} straight games more than "
+                      f"{p1(100 * (cfg['streak_over'] - 1))}% over his average (trigger {p1(cfg['streak_min'])}"
+                      + ("" if len(prior) >= cfg["streak_prior_games_min"] else
+                         f"; not counted: {len(prior)} games before the week") + ")"),
+                 caption=(f"{poss(name)} last {len(shown)} games {DOT} this week in color, dashed: his "
+                          "average before it" + (f" {DOT} benched {', '.join(_md(d) for d in sat)}" if sat else "")),
+                 finding=("; ".join(bits) + f". His average before the week was {pts(avg)}.") if bits else "",
+                 aria=aria,
+                 data={"player": name, "manager": mgr, "average": _r2(avg),
+                       "games": [{"day": d, "points": _r2(p), "week": d >= first, "started": d in started}
+                                 for d, p in shown]})
+
+
+# =============================================================================
+# Fun Facts: a day that stood out
+# =============================================================================
+
+def by_weekday(rows: list) -> list:
+    """[{"weekday" 0-6, "points", "starts", "per_start"}] of the league's
+    starts, Monday first; a weekday nobody started a game is left out. Two of
+    a weekday (a 14-day week) are pooled: all their points over all their
+    starts."""
+    from .team_stats import points_per_start
+    got = {}
+    for r in rows:
+        if r.starter and r.appeared:
+            x = got.setdefault(date.fromisoformat(r.date).weekday(), [0.0, 0])
+            x[0] += r.fp
+            x[1] += 1
+    return [{"weekday": k, "points": _r2(p), "starts": n, "per_start": points_per_start(p, n)}
+            for k, (p, n) in sorted(got.items())]
+
+
+def standout(per: list, starts_min: float) -> Optional[dict]:
+    """The weekday furthest above the others' points per start (all their
+    points over all their starts), among those with `starts_min` starts:
+    {"weekday", "above" (0.2 = 20%), "others"}; None with fewer than two
+    weekdays or none big enough."""
+    P, N = sum(d["points"] for d in per), sum(d["starts"] for d in per)
+    best = None
+    for d in per:
+        rest = N - d["starts"]
+        if d["starts"] < starts_min or rest <= 0 or P - d["points"] <= 0:
+            continue
+        others = (P - d["points"]) / rest
+        x = {"weekday": d["weekday"], "above": d["per_start"] / others - 1, "others": others}
+        if best is None or x["above"] > best["above"] + 1e-12:
+            best = x
+    return best
+
+
+def standout_day(cfg, report, days, rows) -> dict:
+    fid = "standout_day"
+    if rows is None:
+        return _unavailable(fid, None, "no logs passed (Step 6 passes them)")
+    if isinstance(rows, str):
+        return _unavailable(fid, None, rows)
+    off = _rows_off_score(rows, report)
+    if off:
+        return _unavailable(fid, None, off, problem=off)
+    per = by_weekday(rows)
+    top = standout(per, cfg["starts_min"])
+    if top is None:
+        return _unavailable(fid, None, f"no weekday had {p1(cfg['starts_min'])} starts")
+    above = 100 * top["above"]
+    ok = above >= cfg["above_min_pct"] - 1e-9
+    d = [x for x in per if x["weekday"] == top["weekday"]][0]
+    nm = WEEKDAYS[top["weekday"]]
+    two = len(days) > 7
+    finding = (f"{nm}{'s' if two else ''} ran {pts(d['per_start'])} points a start across the league "
+               f"({d['starts']} starts), {p1(above)}% above the other days' {pts(top['others'])}.")
+    aria = ("The league's fantasy points per start by weekday: "
+            + ", ".join(f"{WEEKDAYS[x['weekday']]} {pts(x['per_start'])} ({x['starts']} starts)" for x in per)
+            + f". {nm} was {p1(above)}% above the other days' {pts(top['others'])}")
+    return _cand(fid, None, eligible=bool(ok), strength=round(above / cfg["above_min_pct"], 4) if ok else 0.0,
+                 tests=[("above_pct", above, above / cfg["above_min_pct"])],
+                 measure={"weekday": nm, "above_pct": _r2(above), "starts": d["starts"]},
+                 why=f"{nm} was {p1(above)}% above the other days' points per start (trigger "
+                     f"{p1(cfg['above_min_pct'])}%, from {p1(cfg['starts_min'])} starts)",
+                 caption=f"The league's points per start by weekday {DOT} starts under each day, dashed: the other days",
+                 finding=finding if ok else "", aria=aria,
+                 data={"days": [dict(x, per_start=_r2(x["per_start"])) for x in per], "top": top["weekday"],
+                       "others": _r2(top["others"])})
+
+
+# =============================================================================
+# What If?: the one swap
+# =============================================================================
+
+def one_swap(cfg, report, team) -> dict:
+    fid = "one_swap"
+    wi = ((report.get("what_if") or {}).get("manager_analysis") or {})
+    if not wi:
+        return _unavailable(fid, None, "the report has no what_if")
+    if any("best_swap" not in an for an in wi.values()):
+        return _unavailable(fid, None, "what_if has no best_swap (a report from before NL1B)")
+    best = None
+    for mu in matchups(report):
+        lo = mu["loser"]
+        sw = (wi.get(lo) or {}).get("best_swap") if lo else None
+        if not sw or mu["margin"] <= 0:
+            continue
+        x = {"mu": mu, "swap": sw, "ratio": float(sw["gain"]) / mu["margin"]}
+        if best is None or x["ratio"] > best["ratio"] + 1e-12:
+            best = x
+    if best is None:
+        return _cand(fid, None, why="no losing team had a swap that gains", measure={"gain_to_margin": 0.0})
+    mu, sw, lo, w = best["mu"], best["swap"], best["mu"]["loser"], best["mu"]["winner"]
+    own = mu["score_a"] if lo == mu["a"] else mu["score_b"]
+    opp = mu["score_b"] if lo == mu["a"] else mu["score_a"]
+    after = _r2(own + float(sw["gain"]))
+    ok = best["ratio"] > cfg["gain_to_margin_min"] + 1e-9
+    day = WEEKDAYS[date.fromisoformat(str(sw["date"])[:10]).weekday()]
+    finding = (f"Starting {sw['bench_player']} ({pts(sw['bench_player_fp'])}) over {sw['starter_replaced']} "
+               f"({pts(sw['starter_fp'])}) on {day} would have won it for {team[lo]}: {pts(after)} to "
+               f"{pts(opp)} instead of a {pts(mu['margin'])} loss.")
+    aria = (f"{team[lo]} scored {pts(own)} as started and {pts(after)} with {sw['bench_player']} in for "
+            f"{sw['starter_replaced']}; {team[w]} scored {pts(opp)}")
+    return _cand(fid, None, eligible=bool(ok), strength=round(best["ratio"] / cfg["gain_to_margin_min"], 4) if ok else 0.0,
+                 tests=[("gain_to_margin", best["ratio"], best["ratio"] / cfg["gain_to_margin_min"])],
+                 measure={"gain_to_margin": round(best["ratio"], 4), "manager": lo},
+                 why=f"{poss(lo)} best swap gained {pts(sw['gain'])} against a {pts(mu['margin'])} loss (trigger: "
+                     f"more than {p1(cfg['gain_to_margin_min'])} times the margin)",
+                 caption=f"One swap {DOT} {sw['bench_player']} for {sw['starter_replaced']}, {day}",
+                 finding=finding if ok else "", aria=aria,
+                 data={"manager": lo, "opponent": w, "before": _r2(own), "after": after, "opponent_score": _r2(opp),
+                       "swap": {k: sw[k] for k in ("date", "bench_player", "bench_player_fp", "starter_replaced",
+                                                   "starter_fp", "slot", "gain")}})
+
+
+# =============================================================================
+# Power Rankings: next week's games
+# =============================================================================
+
+_GRID_KEYS = ("week", "start_date", "end_date", "nba_games_by_day", "free_agent_pool_size", "weekly_add_budget",
+              "add_data_synced")
+_GRID_DAY = ("date", "started", "benched", "open_slots", "benched_players", "fillable", "injured_with_game")
+
+
+def next_week_games(cfg, report, team, final: bool) -> dict:
+    fid = "next_week_games"
+    from .games_grid import build_grid
+    grid = build_grid(report)
+    if grid is None:
+        return _unavailable(fid, None, "the report has no games grid for next week")
+    if not final:
+        return _unavailable(fid, None, NOT_FINAL)
+    st = {r["manager"]: r["startable"] for r in grid["rows"]}
+    off = [f"{r['manager']}'s days sum to {sum(c.get('started', 0) for c in r['cells'])} starts, the grid says "
+           f"{r['startable']}" for r in grid["rows"] if sum(c.get("started", 0) for c in r["cells"]) != r["startable"]]
+    if off:
+        return _unavailable(fid, None, "; ".join(off), problem="; ".join(off))
+    hi, lo = max(st.values()), min(st.values())
+    spread = hi - lo
+    ok = spread >= cfg["spread_min"]
+    most, few = [team[m] for m in st if st[m] == hi], [team[m] for m in st if st[m] == lo]
+    finding = (f"{_and(most)} {'has' if len(most) == 1 else 'have'} the most starts in week {grid['week']}, {hi}; "
+               f"{_and(few)} {'has' if len(few) == 1 else 'have'} the fewest, {lo}.")
+    aria = (f"Week {grid['week']}'s starts, day by day: "
+            + "; ".join(f"{team[r['manager']]} {r['startable']} ("
+                        + ", ".join("none" if c["off"] else str(c["started"]) for c in r["cells"]) + ")"
+                        for r in grid["rows"]))
+    up = report["schedule_strength"]["upcoming_week"]
+    slim = {k: up.get(k) for k in _GRID_KEYS}
+    slim["managers"] = {m: {"startable_games": x["startable_games"],
+                            "unmatched_players": list(x.get("unmatched_players") or []),
+                            "daily_detail": [{k: d.get(k) for k in _GRID_DAY if k in d} for d in x["daily_detail"]]}
+                        for m, x in up["managers"].items()}
+    return _cand(fid, None, eligible=bool(ok), strength=round(spread / cfg["spread_min"], 4) if ok else 0.0,
+                 tests=[("spread", spread, spread / cfg["spread_min"])],
+                 measure={"spread": spread, "starts": st},
+                 why=f"starts spread {spread} ({hi} to {lo}; trigger {p1(cfg['spread_min'])})",
+                 caption=f"Week {grid['week']}'s games {DOT} the starts that fit each lineup, day by day",
+                 finding=finding if ok else "", aria=aria,
+                 data={"starts": st, "report": {"schedule_strength": {"upcoming_week": slim}}})
+
+
+# =============================================================================
+# Power Rankings: luck
+# =============================================================================
+
+def rank_spans(vals: dict) -> dict:
+    """{key: (first, last)}: the places, highest value first, that `key` shares
+    with everyone level with it ((2, 2) alone; (2, 3) in a two-way tie)."""
+    return {k: (1 + sum(1 for x in vals.values() if x > v + 1e-9), sum(1 for x in vals.values() if x >= v - 1e-9))
+            for k, v in vals.items()}
+
+
+def rank_gap(a: tuple, b: tuple) -> int:
+    """Places between two spans; 0 when they overlap, so a tie never makes
+    a gap."""
+    return max(0, a[0] - b[1], b[0] - a[1])
+
+
+def _place(span: tuple) -> str:
+    return ordinal(span[0]) if span[0] == span[1] else f"tied for {ordinal(span[0])}"
+
+
+def luck(cfg, report, team) -> dict:
+    fid = "luck"
+    li = (report.get("luck_index") or {}).get("managers") or {}
+    st = {r["manager"]: r["record"] for r in report.get("current_standings") or []}
+    if not li or set(li) != set(st):
+        return _unavailable(fid, None, "the report has no luck index for every team in the standings")
+    from .data_loader import parse_record_string
+    recs = {m: parse_record_string(r) for m, r in st.items()}
+    wins = {m: float(r.standing) for m, r in recs.items()}
+    games = {m: r.games for m, r in recs.items()}
+    if any(abs(wins[m] - float(li[m]["actual_wins"])) > 0.051 or games[m] != int(li[m]["games_played"]) for m in li):
+        return _unavailable(fid, None, "the standings and the luck index cover different weeks (the regular "
+                                       "season is over)")
+    if not all(games.values()):
+        return _unavailable(fid, None, "no games played")
+    by_rec = rank_spans({m: wins[m] / games[m] for m in li})
+    by_pts = rank_spans({m: float(li[m]["points_for"]) for m in li})
+    gaps = {m: rank_gap(by_rec[m], by_pts[m]) for m in li}
+    order = [r["manager"] for r in report["current_standings"]]
+    top = max(order, key=lambda m: (gaps[m], -order.index(m)))
+    g = gaps[top]
+    ok = g >= cfg["rank_gap_min"]
+    finding = (f"{team[top]} is {_place(by_pts[top])} in points and {_place(by_rec[top])} by record ({st[top]}).")
+    aria = ("Average points for and against, with the record: "
+            + "; ".join(f"{team[m]} {pts(li[m]['avg_points_for'])} for, {pts(li[m]['avg_points_against'])} against, "
+                        f"{st[m]}" for m in order))
+    return _cand(fid, None, eligible=bool(ok), strength=round(g / cfg["rank_gap_min"], 4) if ok else 0.0,
+                 tests=[("rank_gap", g, g / cfg["rank_gap_min"])],
+                 measure={"rank_gap": g, "manager": top},
+                 why=f"{top} is {_place(by_rec[top])} by record and {_place(by_pts[top])} in points: a gap of {g} "
+                     f"(trigger {p1(cfg['rank_gap_min'])}; level records share a place)",
+                 caption=f"Luck {DOT} points scored and points allowed, the average week",
+                 finding=finding if ok else "", aria=aria,
+                 data={"rows": [{"manager": m, "record": st[m], "for": float(li[m]["avg_points_for"]),
+                                 "against": float(li[m]["avg_points_against"]), "by_record": _place(by_rec[m]),
+                                 "by_points": _place(by_pts[m])} for m in order], "top": top})
+
+
+# =============================================================================
+# Stats Corner: waiver pickups
+# =============================================================================
+
+def _same_name(a: str, b: str) -> bool:
+    from .data_loader import PlayerIndex
+    return a == b or PlayerIndex({b: b}).get(a) is not None
+
+
+def dropped_for(transactions: list, ledger: list, manager: str, player: str, day: str) -> Optional[str]:
+    """Who `manager` dropped for `player` on `day` (the add's league day), or
+    None when no one player can be named:
+      1. the drop in the same Yahoo add/drop;
+      2. else the drop his chat claim named (the move ledger's one-for-one
+         entry for that window), when Yahoo has that drop that day;
+      3. else, once those pairs and the voided adds are out, the one drop
+         left that day against the one add left, or a drop on its own followed
+         at once by this add on its own."""
+    singles, pairs = [], []
+    for t in transactions:
+        if t["league_day"] != day or t["type"] == "trade":
+            continue
+        void = {r["player"] for r in t.get("rulings") or [] if r["kind"] == "void"}
+        adds = [p["name"] for p in t["players"] if p["action"] == "add" and p["to"].get("manager") == manager]
+        drops = [p["name"] for p in t["players"] if p["action"] == "drop" and p["from"].get("manager") == manager]
+        voided = [a for a in adds if a in void]
+        adds = [a for a in adds if a not in void]
+        if len(adds) == 1 and len(drops) == 1:
+            pairs.append((adds[0], drops[0]))
+        else:
+            singles += [("add", a) for a in adds] + [("drop", d) for d in drops]
+        singles += [("void", a) for a in voided]
+    for a, d in pairs:
+        if _same_name(player, a):
+            return d
+    for v in [n for k, n in singles if k == "void"]:             # a test add and its undoing: neither happened
+        singles.remove(("void", v))
+        hit = next((x for x in singles if x[0] == "drop" and _same_name(v, x[1])), None)
+        if hit:
+            singles.remove(hit)
+    for e in ledger:
+        p = e.get("parsed") or {}
+        if (e.get("voided") or e.get("kind") != "move" or p.get("manager") != manager
+                or str(e.get("window"))[:10] != day or len(p.get("add") or []) != 1 or len(p.get("drop") or []) != 1):
+            continue
+        a = next((x for x in singles if x[0] == "add" and _same_name(p["add"][0], x[1])), None)
+        d = next((x for x in singles if x[0] == "drop" and _same_name(p["drop"][0], x[1])), None)
+        if a and d:
+            if _same_name(player, a[1]):
+                return d[1]
+            singles.remove(a)
+            singles.remove(d)
+    i = next((i for i, x in enumerate(singles) if x[0] == "add" and _same_name(player, x[1])), None)
+    if i is None:
+        return None
+    kinds = [k for k, _n in singles]
+    if kinds.count("add") == 1 and kinds.count("drop") == 1:
+        return next(n for k, n in singles if k == "drop")
+    if i >= 1 and kinds[i - 1] == "drop" and (i == 1 or kinds[i - 2] != "drop") \
+            and (i + 1 == len(kinds) or kinds[i + 1] != "add"):
+        return singles[i - 1][1]
+    return None
+
+
+def week_ranks(rows: list) -> list:
+    """[(manager, player, started points)] of the week, most first."""
+    got = {}
+    for r in rows:
+        if r.starter and r.appeared:
+            got[(r.manager, r.player)] = got.get((r.manager, r.player), 0.0) + r.fp
+    return [(m, n, _r2(v)) for (m, n), v in sorted(got.items(), key=lambda kv: (-round(kv[1], 2), kv[0][1]))]
+
+
+def waiver_pickups(cfg, report, days, team, rows, actuals, transactions, ledger) -> dict:
+    fid = "waiver_pickups"
+    roi = (report.get("waiver_roi") or {}).get("managers")
+    if not roi:
+        return _unavailable(fid, None, "the report has no waiver ROI")
+    for src in (rows, actuals, transactions, ledger):
+        if src is None:
+            return _unavailable(fid, None, "no logs, player_actuals or moves passed (Step 6 reads them)")
+        if isinstance(src, str):
+            return _unavailable(fid, None, src)
+    off = _rows_off_score(rows, report)
+    if off:
+        return _unavailable(fid, None, off, problem=off)
+    n = int(cfg["top_n"])
+    adds = {}
+    for m, q in roi.items():
+        for a in q.get("adds") or []:
+            k = (m, a["player_name"])
+            if k not in adds or a["date"] > adds[k]["date"]:     # his latest add is the stint he is in
+                adds[k] = a
+    ranked = week_ranks(rows)
+    hits = [(i + 1, m, p, v) for i, (m, p, v) in enumerate(ranked[:n]) if (m, p) in adds]
+    first_up = next((i + 1 for i, (m, p, _v) in enumerate(ranked) if (m, p) in adds), None)
+    if not hits:
+        return _cand(fid, None, measure={"best_rank": first_up},
+                     why=f"no pickup in the week's top {n} (the best was {ordinal(first_up) if first_up else 'none'})")
+    out, bad = [], []
+    for rk, m, p, v in hits[:PICKUPS_SHOWN]:
+        a = adds[(m, p)]
+        d0 = date.fromisoformat(a["date"])
+        who = dropped_for(transactions, ledger, m, p, a["date"])
+        got = [his_games(actuals, x, d0, days[-1]) for x in (p, who) if x is not None]
+        for x in got:
+            if isinstance(x, str):
+                return _unavailable(fid, None, x)
+        mine = sum(v2 for _d, v2 in got[0])
+        theirs = _r2(sum(v2 for _d, v2 in got[1])) if who is not None else None
+        if abs(mine - float(a["total_fp"])) > 0.011:
+            bad.append(f"{p} has {pts(mine)} since {_md(a['date'])} in the players' daily numbers, the report's "
+                       f"waiver numbers say {pts(a['total_fp'])}")
+        out.append({"player": p, "manager": m, "rank": rk, "week_points": v, "since": a["date"],
+                    "points": _r2(float(a["total_fp"])), "dropped": who, "dropped_points": theirs})
+    if bad:
+        return _unavailable(fid, None, "; ".join(bad), problem="; ".join(bad))
+    b = out[0]
+    strength = 1 + (n - b["rank"]) / n
+    finding = (f"{b['player']}, picked up by {team[b['manager']]} on {_md(b['since'])}, was {ordinal(b['rank'])} in the "
+               f"league this week with {pts(b['week_points'])}. He has {pts(b['points'])} since the add"
+               + (f"; {b['dropped']}, dropped for him, has {pts(b['dropped_points'])}." if b["dropped"] else "."))
+    aria = ("Points since each pickup: " + "; ".join(
+        f"{x['player']} ({team[x['manager']]}, since {_md(x['since'])}) {pts(x['points'])}"
+        + (f", {x['dropped']}, dropped for him, {pts(x['dropped_points'])}" if x["dropped"] else "") for x in out))
+    return _cand(fid, None, eligible=True, strength=round(strength, 4),
+                 tests=[("best_rank", b["rank"], strength)],
+                 measure={"best_rank": b["rank"], "pickups_in_top": len(hits)},
+                 why=f"{len(hits)} pickup(s) in the week's top {n}, the best {ordinal(b['rank'])}",
+                 caption=f"Points since the add {DOT} gray: the player dropped for him, over the same days",
+                 finding=finding, aria=aria, data={"rows": out, "top_n": n, "through": days[-1].isoformat()})
+
+
+# =============================================================================
+# Stats Corner: position mix
+# =============================================================================
+
+def shares(points: dict) -> dict:
+    """{group: % of the points}."""
+    t = sum(points.values())
+    return {g: 100 * points[g] / t for g in GROUPS}
+
+
+def position_mix(cfg, report, team) -> dict:
+    fid = "position_mix"
+    ts = report.get("team_stats") or []
+    if not ts or any(not isinstance((t.get("positional_stats") or {}).get(k), dict)
+                     for t in ts for k in REPORT_GROUPS.values()):
+        return _unavailable(fid, None, "the report's team_stats has no points by position")
+    rows, bad = [], []
+    for t in ts:
+        p = {g: float(t["positional_stats"][k]["total_fp"]) for g, k in REPORT_GROUPS.items()}
+        if abs(sum(p.values()) - float(t["weekly_fp"])) > 0.03:             # three totals, each to the cent
+            bad.append(f"{t['manager']}'s positions sum to {pts(sum(p.values()))}, his week was {pts(t['weekly_fp'])}")
+        if sum(p.values()) <= 0:
+            return _unavailable(fid, None, f"{t['manager']} scored nothing")
+        rows.append({"manager": t["manager"], "points": {g: _r2(v) for g, v in p.items()},
+                     "share": {g: _r2(v) for g, v in shares(p).items()}})
+    if bad:
+        return _unavailable(fid, None, "; ".join(bad), problem="; ".join(bad))
+    top, g = max(((r, g) for r in rows for g in GROUPS), key=lambda x: x[0]["share"][x[1]])
+    sh = top["share"][g]
+    ok = sh >= cfg["share_min_pct"] - 1e-9
+    aria = ("Each team's points by position: " + "; ".join(
+        f"{team[r['manager']]} " + ", ".join(f"{GROUP_NAMES[k]} {p1(r['share'][k])}%" for k in GROUPS) for r in rows))
+    return _cand(fid, None, eligible=bool(ok), strength=round(sh / cfg["share_min_pct"], 4) if ok else 0.0,
+                 tests=[("share_pct", sh, sh / cfg["share_min_pct"])],
+                 measure={"share_pct": sh, "manager": top["manager"], "position": g},
+                 why=f"{top['manager']} got {p1(sh)}% from {GROUP_NAMES[g]} (trigger {p1(cfg['share_min_pct'])}%)",
+                 caption=f"Where the points came from {DOT} guards, forwards and centers, this week",
+                 finding=(f"{team[top['manager']]} got {p1(sh)}% of its points from {GROUP_NAMES[g]} "
+                          f"({pts(top['points'][g])}).") if ok else "",
+                 aria=aria, data={"rows": rows, "top": top["manager"], "position": g})
+
+
+# =============================================================================
+# Rumor Mill: trade fit
+# =============================================================================
+
+def position_strength(report: dict) -> Optional[dict]:
+    """{manager: {G/F/C: projected FPPG on the roster}} from the report's
+    schedule_strength rows, every rostered player, hurt or not: the total
+    rumor_mill_analyzer.compute_position_needs compares."""
+    from .data_loader import classify_position_group
+    ms = ((report.get("schedule_strength") or {}).get("upcoming_week") or {}).get("managers")
+    if not ms or any(not x.get("player_breakdown") for x in ms.values()):
+        return None
+    out = {}
+    for m, x in ms.items():
+        t = {g: 0.0 for g in GROUPS}
+        for p in x["player_breakdown"]:
+            t[classify_position_group(p["positions"])] += float(p["proj_fppg"])
+        out[m] = t
+    return out
+
+
+def best_fit(pct: dict) -> Optional[dict]:
+    """The best two-way fit: a is over the league average at `x` where b is
+    under it, and b is over at `y` where a is under. fit = the smallest of the
+    four percentages. None when no pair fits."""
+    best = None
+    ms = list(pct)
+    for i, a in enumerate(ms):
+        for b in ms[i + 1:]:
+            for x in GROUPS:
+                for y in GROUPS:
+                    v = min(pct[a][x], -pct[b][x], pct[b][y], -pct[a][y])
+                    if x != y and v > 0 and (best is None or v > best["fit"] + 1e-12):
+                        best = {"a": a, "b": b, "x": x, "y": y, "fit": v}
+    return best
+
+
+def trade_fit(cfg, report, team, final: bool, deadline: date = None) -> dict:
+    fid = "trade_fit"
+    st = position_strength(report)
+    if st is None:
+        return _unavailable(fid, None, "the report has no player rows for next week's rosters")
+    if not final:
+        return _unavailable(fid, None, NOT_FINAL)
+    if deadline is None:
+        from .data_loader import league_rule
+        deadline = date.fromisoformat(str(league_rule("yahoo_settings", "trade_deadline")))
+    nxt = date.fromisoformat(report["schedule_strength"]["upcoming_week"]["start_date"])
+    if nxt > deadline:                                           # the issue goes out the day next week opens
+        return _unavailable(fid, None, f"the trade deadline ({_md(deadline.isoformat())}) has passed")
+    rost = report.get("rosters") or {}
+    names = {m: {p["player"] for p in x["player_breakdown"]}
+             for m, x in report["schedule_strength"]["upcoming_week"]["managers"].items()}
+    off = [m for m in names if set(rost.get(m) or []) != names[m]]
+    if off:
+        why = f"next week's player rows and the report's rosters differ for {', '.join(off)}"
+        return _unavailable(fid, None, why, problem=why)
+    avg = {g: sum(t[g] for t in st.values()) / len(st) for g in GROUPS}
+    if any(v <= 0 for v in avg.values()):
+        return _unavailable(fid, None, "a position has no projections (no games left)")
+    pct = {m: {g: 100 * (t[g] / avg[g] - 1) for g in GROUPS} for m, t in st.items()}
+    f = best_fit(pct)
+    if f is None:
+        return _cand(fid, None, why="no two teams' surplus and gap match both ways", measure={"fit_pct": 0.0})
+    ok = f["fit"] >= cfg["fit_min_pct"] - 1e-9
+    a, b, x, y = f["a"], f["b"], f["x"], f["y"]
+    diff = {m: {g: _r2(st[m][g] - avg[g]) for g in GROUPS} for m in (a, b)}
+    finding = (f"{team[a]} has {pts(diff[a][x])} more projected points a game at {GROUP_NAMES[x][:-1]} than the "
+               f"league average and {team[b]} {pts(-diff[b][x])} fewer; at {GROUP_NAMES[y][:-1]} it's the reverse, "
+               f"{team[b]} {pts(diff[b][y])} over and {team[a]} {pts(-diff[a][y])} under.")
+    aria = ("Projected points per game by position against the league average: " + "; ".join(
+        f"{team[m]} " + ", ".join(f"{GROUP_NAMES[g]} {signed(diff[m][g])}" for g in GROUPS) for m in (a, b)))
+    return _cand(fid, None, eligible=bool(ok), strength=round(f["fit"] / cfg["fit_min_pct"], 4) if ok else 0.0,
+                 tests=[("fit_pct", f["fit"], f["fit"] / cfg["fit_min_pct"])],
+                 measure={"fit_pct": _r2(f["fit"]), "teams": [a, b], "positions": [x, y]},
+                 why=f"{a} over at {x} and under at {y}, {b} the reverse, each by at least {p1(f['fit'])}% (trigger "
+                     f"{p1(cfg['fit_min_pct'])}%)",
+                 caption=f"Who has what the other needs {DOT} projected points a game over or under the league average",
+                 finding=finding if ok else "", aria=aria,
+                 data={"managers": [a, b], "diff": diff, "average": {g: _r2(v) for g, v in avg.items()},
+                       "positions": [x, y]})
+
+
+# =============================================================================
 # candidates and the picker
 # =============================================================================
 
 def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = None,
-               lost=None, title: dict = None, winprob=None, tz=None, actuals=None) -> list:
+               lost=None, title: dict = None, winprob=None, tz=None, actuals=None, rows=None,
+               transactions=None, ledger=None, rosters_final: bool = None, history: dict = None) -> list:
     """Every candidate, in library order then matchup order. Data sources not
     passed are read: daily from `data` (week_state), actuals and the title
     history from `base`, win % from `base`. A source that can't be had makes
@@ -753,17 +1491,20 @@ def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = N
         try:
             daily = daily_points(data, week, days)
         except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
-            daily = f"the logs: {e}"
+            daily = SourceError(f"the logs: {type(e).__name__}: {e}")
     if lost is None and data is not None:
         try:
             lost = points_lost(data, week, days, list(team), base)
         except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
-            lost = f"team stats' points lost: {type(e).__name__}: {e}"
+            lost = SourceError(f"team stats' points lost: {type(e).__name__}: {e}")
     if title is None and base is not None:
         try:
             title = title_points(base, report)
-        except Exception:                                        # noqa: BLE001
-            title = None
+        except Exception as e:                                   # noqa: BLE001 -- recorded, never drawn
+            title = SourceError(f"the title-odds history: {type(e).__name__}: {e}")
+    rows, actuals, transactions, ledger = _sources(base, data, week, rows, actuals, transactions, ledger)
+    if rosters_final is None:
+        rosters_final = built_after_close(report)
     out = []
     for mu in mus:
         if daily is None:
@@ -778,7 +1519,7 @@ def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = N
             try:
                 wp = win_points(base, week, mu["a"], mu["b"])
             except Exception as e:                               # noqa: BLE001
-                wp = f"the win-% history: {e}"
+                wp = SourceError(f"the win-% history: {type(e).__name__}: {e}")
         else:
             wp = None
         per = {
@@ -794,11 +1535,57 @@ def candidates(report: dict, cfg: dict, *, base=None, data=None, daily: dict = N
     out.append(bench_points(lib["bench_points"], report, team))
     out.append(record_falls(lib["record_falls"], report, week, days))
     out.append(title_odds_path(lib["title_odds_path"], report, team, title))
+    eight = {
+        "potw_nights": lambda c: potw_nights(c, report, days, team, actuals, rows),
+        "standout_day": lambda c: standout_day(c, report, days, rows),
+        "one_swap": lambda c: one_swap(c, report, team),
+        "next_week_games": lambda c: next_week_games(c, report, team, rosters_final),
+        "luck": lambda c: luck(c, report, team),
+        "waiver_pickups": lambda c: waiver_pickups(c, report, days, team, rows, actuals, transactions, ledger),
+        "position_mix": lambda c: position_mix(c, report, team),
+        "trade_fit": lambda c: trade_fit(c, report, team, rosters_final),
+    }
+    for fid, fn in eight.items():
+        try:
+            out.append(fn(lib[fid]))
+        except Exception as e:                                   # noqa: BLE001 -- a chart never stops the issue: a PROBLEM
+            out.append(_unavailable(fid, None, SourceError(f"{type(e).__name__}: {e}")))
+    if history is None:
+        from . import nl_history
+        history = nl_history.load()
     rank = {f: i for i, f in enumerate(LIBRARY)}
     out.sort(key=lambda c: (rank[c["id"]], -1 if c["matchup_index"] is None else c["matchup_index"]))
     for c in out:
         c["enabled"] = bool(lib[c["id"]]["enabled"])
+        c["extreme"], c["extreme_why"] = extreme(c, history, cfg["repeat_if_strength"])
     return out
+
+
+def extreme(c: dict, history: dict, repeat_if_strength: float) -> tuple:
+    """(is it extreme, why): NL1B s.2. Each measure that fired (its strength
+    at least 1) is held to the top 5% of every past team-week or matchup-week
+    where history has it (nl_history: {figure: {measure: {"top5", ...}}}),
+    else to "double the trigger" (strength >= repeat_if_strength)."""
+    if not c["eligible"]:
+        return False, "not eligible"
+    hist = history["measures"].get(c["id"]) or {}
+    why, hit = [], False
+    for name, value, strength in c["tests"]:
+        if strength < 1 - 1e-9:
+            continue
+        h = hist.get(name)
+        if h is not None:
+            top = h["top5"]
+            ok = top is not None and value >= top - 1e-9
+            why.append(f"{name} {p1(value)}, " + (f"the top 5% of {h['n']:,} past weeks starts at {p1(top)}"
+                                                  if top is not None else
+                                                  f"no value is rare enough in {h['n']:,} past weeks"))
+        else:
+            ok = strength >= repeat_if_strength - 1e-9
+            why.append(f"{name} at {p1(strength)} times its trigger (no history: "
+                       f"{p1(repeat_if_strength)} needed)")
+        hit = hit or ok
+    return hit, "; ".join(why)
 
 
 def _key(c) -> tuple:
@@ -810,16 +1597,17 @@ def pick(cands: list, cfg: dict, previous: list = (), *, all_enabled: bool = Fal
     its candidate dict. `previous`: the figure ids the previous published
     issue carried."""
     prev = set(previous or ())
-    rep = cfg["repeat_if_strength"]
 
     def ok(c):
         if not c["eligible"] or not c.get("available", True):
             return False
         if not all_enabled and not cfg["library"][c["id"]]["enabled"]:
             return False
-        return c["id"] not in prev or c["strength"] >= rep - 1e-9
+        return c["id"] not in prev or bool(c["extreme"])
 
     pool = [c for c in cands if ok(c)]
+    there = {c["id"] for c in pool}
+    pool = [c for c in pool if STEPS_ASIDE.get(c["id"]) not in there]          # rule 8
     chosen = []
     # rule 2: per matchup, in order of each matchup's best strength
     by_mu = {}
@@ -953,7 +1741,7 @@ def glance(report: dict, prev_report: Optional[dict] = None) -> dict:
 
 def _public(c: dict, with_data: bool) -> dict:
     keep = ("id", "section", "matchup", "matchup_index", "eligible", "available", "enabled", "strength",
-            "measure", "why", "problem")
+            "extreme", "extreme_why", "measure", "why", "problem")
     out = {k: c.get(k) for k in keep}
     if with_data:
         out.update({k: c.get(k) for k in ("caption", "finding", "aria", "data")})
@@ -975,8 +1763,9 @@ def build(report: dict, *, base, data=None, prev_report: Optional[dict] = None, 
     allowed = not previous.get("pull_quote")
     block = {
         "rules": {"max_per_issue": cfg["max_per_issue"], "repeat_if_strength": cfg["repeat_if_strength"],
-                  "extreme": "interim: strength at least repeat_if_strength (double the trigger); NL1b brings "
-                             "percentiles against league history"},
+                  "extreme": "a measure in the top 5% of every past team-week or matchup-week "
+                             "(data/historical/FIGURE_HISTORY.json); with no history, strength at least "
+                             "repeat_if_strength"},
         "previous_issue": previous,
         "candidates": [_public(c, False) for c in cands],
         "picks": [_public(c, True) for c in picks],

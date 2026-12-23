@@ -24,6 +24,7 @@ ONE EPISODE, folded (made up):
                         "source": "ESPN", "url": "https://..."},
      "first_timeline_days": [29, 43],          counted from "started"; high None: "at least"
      "updates": [{"on", "from": "news" | "entry", "kind", "return_date", "said", "source", "url", "by"}],
+     "first_return": "2027-01-10",             the first return date the entry gave (IJ2)
      "entry_return": "2027-01-13", "entry_open": false, "closed": "2027-01-08",
      "returned": "2027-01-07", "days_out": 37, "ended": "returned"}
 A field the news didn't give is None, never guessed. first_timeline "kind" is the news check's ("date", "range",
@@ -42,7 +43,9 @@ THE FIELDS ARE TRACED (trace): each must be in the quote the model gives for it,
 must sit beside the body part when the quote names two ("right hamstring strain and left ankle sprain"). A grade only
 on a sprain or a strain. What fails is dropped with its reason.
 
-THE ANALYSIS is for later: time_out() is the one read, episodes by body part and type with their median days out.
+THE ANALYSIS: time_out() is the ledger's own read, episodes by body part and type with their median days out. IJ2:
+modules/injury_score scores our first return dates against the real ones; "how long do injuries like this last" is
+modules/injury_history's to answer, from the NBA reports (the ledger is too thin for it).
 """
 
 from __future__ import annotations
@@ -262,6 +265,7 @@ def episodes(rows: list) -> list:
             eps[r["ep"]] = {"id": r["ep"], "season": r["season"], "player": r["player"], "nba_team": r.get("nba_team"),
                             "opened": r["on"], "opened_from": r.get("from"), "known": r.get("known"), "started": None, "started_from": None,
                             **dict.fromkeys(FIELDS), "fields_from": None, "first_timeline": None, "updates": [],
+                            "first_return": r.get("return_date"),
                             "entry_return": r.get("return_date"), "entry_notes": r.get("notes"), "entry_open": True,
                             "closed": None, "returned": None, "ended": None}
             continue
@@ -271,6 +275,7 @@ def episodes(rows: list) -> list:
             e["started"], e["started_from"] = r["on"], r["from"]
         elif k == "entry":
             e["entry_return"] = r.get("return_date")
+            e["first_return"] = e["first_return"] or r.get("return_date")
             e["updates"].append({"on": r["on"], "from": "entry", "kind": "date" if r.get("return_date") else "season",
                                  "return_date": r.get("return_date"), "said": None, "source": None, "url": None,
                                  "by": r.get("by")})

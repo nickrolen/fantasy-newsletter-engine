@@ -87,6 +87,13 @@ HOW AN IDEA IS MADE (no model; every number from the engine's own functions):
     gives - gets at least FAIR_GAP_POINTS and at least FAIR_GAP_SHARE of what he gives = far more; the fate
     says so in plain words ("Hayden gives far more than he gets: ..."). Pricing is never changed: this only
     filters what is shown.
+ 9. THE SAME CHECK AT THE SCREEN (CV1, 12-22; SG1's D4: that day all 12 pricings went to trades 8 then dropped, and
+    the hub showed none). Every trade that passes the screen (4) is measured by side_value on the screen's own
+    stand-ins (its drop, screen_drop; its fill, best_fill), and the shortlist is made from the fair ones, so the
+    pricings go to trades that can survive. Up to UNFILTERED_SLOTS pricings stay for the best trades the check
+    failed only because of a stand-in drop (drop_decides): the engine's own drop can differ. A trade it failed any
+    other way is not given one: the priced check would find the same players and picks. With none to look at again,
+    the fair ones take those slots. The priced check (8) stays the final word.
 
 READ-ONLY but for write(): nothing else is written.
 """
@@ -120,6 +127,7 @@ MOVED_TEXT = "An idea whose players moved is gone."
 # reviewer merges them, these constants are the rule.
 FAIR_GAP_POINTS = 100.0        # a side gives at least this many points of value more than it gets ...
 FAIR_GAP_SHARE = 0.25          # ... and at least this share of what it gives: "far more"
+UNFILTERED_SLOTS = 3           # CV1: pricings kept for trades only the screen's stand-in drop failed (docstring, 9)
 
 
 class IdeasError(RuntimeError):
@@ -446,6 +454,46 @@ def screen_ok(c: "Cand", rules: Rules) -> bool:
                for m in (c.a, c.b))
 
 
+def screen_fair(c: "Cand") -> bool:
+    """The value check at the screen (module docstring, 9): neither side gives far more than it gets."""
+    return not any(lopsided(c.screen[m]["value"]) for m in (c.a, c.b))
+
+
+def drop_decides(c: "Cand") -> bool:
+    """A trade the screen's value check fails only because of its stand-in drop: with that drop costing nothing
+    ("value_no_drop"), every side that failed passes, so the engine's own drop could turn it. Any other failure is
+    the priced check's too (the same players and picks, and an added free agent is worth about nothing), so pricing
+    it could only drop it."""
+    bad = [m for m in (c.a, c.b) if lopsided(c.screen[m]["value"])]
+    return bool(bad) and all(c.screen[m]["drops"] and not lopsided(c.screen[m]["value_no_drop"]) for m in bad)
+
+
+def shortlist(cands: Sequence["Cand"], managers: Sequence[str], per_team: int, cap: int) -> list:
+    """Each team's best `per_team` by his own rank, no two sharing a player he trades, taken round-robin (a trade on
+    two teams' lists once), at most `cap` in all."""
+    lists = {}
+    for m in managers:
+        mine = sorted([c for c in cands if m in (c.a, c.b) and c.screen[m]["rank"] > 0],
+                      key=lambda c: -c.screen[m]["rank"])
+        pick, used = [], set()
+        for c in mine:
+            names = set(c.gives(m)) | set(c.gets(m))
+            if names & used:
+                continue
+            pick.append(c)
+            used |= names
+            if len(pick) >= per_team:
+                break
+        lists[m] = pick
+    order, seen = [], set()
+    for i in range(per_team):
+        for m in managers:
+            if i < len(lists[m]) and lists[m][i].key() not in seen:
+                seen.add(lists[m][i].key())
+                order.append(lists[m][i])
+    return order[:max(0, cap)]
+
+
 def rank_value(norm: Mapping[str, float], weights: Mapping[str, float]) -> float:
     """His score: each line's change over its bar, weighted by his status (config trade_ideas.weights)."""
     return float(sum(float(weights[k]) * float(norm[k]) for k in LINES))
@@ -665,11 +713,15 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
         for m in (c.a, c.b):
             gv, gt_ = c.gives(m), c.gets(m)
             act = _after(st[m].active, gv, gt_)
+            drops, adds = [], []
             if len(act) < len(st[m].active) and fill:
-                act = act + [fill]
+                adds = [fill]
+                act = act + adds
             while len(act) > len(st[m].active):
-                act.remove(screen_drop(inputs, act, prot[m]))
+                drops.append(screen_drop(inputs, act, prot[m]))
+                act.remove(drops[-1])
             ln = scr.lines(m, act)
+            ln["drops"], ln["adds"] = drops, adds                 # CV1: the stand-ins the screen's value check reads
             roster = _after(st[m].roster(), gv, gt_)
             hp = [p for p in held[m] if p not in c.picks_out(m)] + c.picks_in(m)
             ln["next"] = ns.keepers(m, roster) + ns.picks(hp) - base_next[m]
@@ -758,28 +810,26 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
         return float(ns.pick_value(p)) - float(ns.pick_value(PickRef(int(p.year), int(tw.live_rounds(p.year)),
                                                                      p.owner)))
 
-    # --- the shortlist: each team's best by his own rank, no two sharing a player he trades
-    lists = {}
-    for m in managers:
-        mine = sorted([c for c in passed if m in (c.a, c.b) and c.screen[m]["rank"] > 0],
-                      key=lambda c: -c.screen[m]["rank"])
-        pick, used = [], set()
-        for c in mine:
-            names = set(c.gives(m)) | set(c.gets(m))
-            if names & used:
-                continue
-            pick.append(c)
-            used |= names
-            if len(pick) >= rules.finalists_per_team:
-                break
-        lists[m] = pick
-    order, seen = [], set()
-    for i in range(rules.finalists_per_team):
-        for m in managers:
-            if i < len(lists[m]) and lists[m][i].key() not in seen:
-                seen.add(lists[m][i].key())
-                order.append(lists[m][i])
-    order = order[:rules.max_priced]
+    def value_of(c: Cand, m: str, drops: Sequence[str], adds: Sequence[str]) -> SideValue:
+        return side_value(m, list(st[m].roster()), list(c.gives(m)) + list(drops), list(c.gets(m)) + list(adds),
+                          c.picks_out(m), c.picks_in(m), ns=ns, now_over=now_over, pick_over=pick_over, games=games)
+
+    # --- the value check at the screen (docstring, 9; CV1), on the screen's own drop and fill
+    t5 = time.perf_counter()
+    for c in passed:
+        for m in (c.a, c.b):
+            x = c.screen[m]
+            x["value"] = value_of(c, m, x["drops"], x["adds"])
+            if x["drops"] and lopsided(x["value"]):
+                x["value_no_drop"] = value_of(c, m, [], x["adds"])
+    fair = [c for c in passed if screen_fair(c)]
+    out["screened"]["fair"] = len(fair)
+    secs["screen_value"] = round(time.perf_counter() - t5, 2)
+    log(f"{len(fair)} of {len(passed)} pass the value check at the screen in {secs['screen_value']} s")
+
+    # --- the shortlist: the fair ones, and up to UNFILTERED_SLOTS the stand-in drop may have failed wrongly
+    second = shortlist([c for c in passed if drop_decides(c)], managers, rules.finalists_per_team, UNFILTERED_SLOTS)
+    order = shortlist(fair, managers, rules.finalists_per_team, rules.max_priced - len(second)) + second
     secs["screen"] = round(time.perf_counter() - t1, 2)
 
     # --- the pricing (G2's, one shared baseline)
@@ -822,6 +872,9 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
     secs["pricing"] = round(time.perf_counter() - t4, 2)
 
     # --- the filter, the value check and the steer
+    for c, rec in zip(order, out["shortlist"]):                  # CV1: what the screen's value check said
+        rec["screen_value"] = {m: c.screen[m]["value"].public() for m in (c.a, c.b)}
+        rec["slot"] = "fair" if screen_fair(c) else "second look"
     for n, (c, trade, pub, rec) in enumerate(priced, 1):
         tid = f"t{n}"
         lines, ok, value = {}, True, {}
@@ -836,8 +889,7 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
             lines[m] = {"next": round(nxt, 4), "gains": gains, "rank": round(priced_rank(pl, nxt, status[m], rules), 4),
                         "status": status[m], "gate": c.screen[m]["gate"]}
             ok = ok and bool(gains) and lines[m]["rank"] >= rules.partner_min_score
-            value[m] = side_value(m, list(st[m].roster()), gv, gt_, c.picks_out(m), c.picks_in(m), ns=ns,
-                                  now_over=now_over, pick_over=pick_over, games=games)
+            value[m] = value_of(c, m, gv[len(c.gives(m)):], gt_[len(c.gets(m)):])
         fit = all(any(_gain(x) for x in _priced_lines(pub, m)["weeks"]) for m in (c.a, c.b))
         rec["id"] = tid
         rec["priced"] = {m: {k: lines[m][k] for k in ("next", "gains", "rank")} for m in (c.a, c.b)}

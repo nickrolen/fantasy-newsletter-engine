@@ -177,8 +177,9 @@ THE OTHER PLAYERS THE HUB NAMES (40b, 11-13: update_extras)
         stays covered with no gap; a player the hub no longer names is no
         longer fetched, and his cached days stay.
       - IDS: move_ledger.yahoo_ids, the engine's one id rule (PLAYERLIST's
-        yahoo_id, then the transaction log's Yahoo player keys); a name in
-        neither has no id and is never guessed (his card says why).
+        yahoo_id, then the transaction log's Yahoo player keys), then (CV1) the
+        engine's files that already carry Yahoo ids (filed_ids); a name in
+        none has no id and is never guessed (his card says why).
       - THE CAP: config actuals.extra_players_max. More players to fetch
         than the cap RAISES, naming the count; no name is dropped quietly.
       - A SEPARATE PASS, after the rostered one: its own batches, so the
@@ -1020,6 +1021,7 @@ def hub_names(base_path=".") -> Tuple[List[str], str]:
         reg = (payload.get("cards") or {}).get("players")
         if reg is not None:
             names += [v["name"] for v in reg.values()]
+        names += [r["name"] for r in payload.get("also_named") or []]     # CV1: in the card list, unless the cards failed
     except (CardsError, KeyError, TypeError, AttributeError) as e:
         raise ActualsError(f"the names in {HUB_STATE_RELPATH.as_posix()} cannot be read: "
                            f"{type(e).__name__}: {e}") from None
@@ -1029,7 +1031,10 @@ def hub_names(base_path=".") -> Tuple[List[str], str]:
 def extra_ids(base_path, names: Iterable[str]) -> Tuple[Dict[str, int], List[str]]:
     """({name: Yahoo id}, [names with none]) by the engine's one id rule,
     move_ledger.yahoo_ids: PLAYERLIST's yahoo_id, then the transaction log's
-    Yahoo player keys (the PlayerIndex rules). Never guessed."""
+    Yahoo player keys (the PlayerIndex rules). Never guessed.
+    CV1: a name with none there (hurt all season, he fell out of PLAYERLIST:
+    Porzingis, Ajay Mitchell) is then looked up in the files that already carry
+    Yahoo's ids (filed_ids)."""
     base = Path(base_path)
     if not (base / "data" / "PLAYERLIST.xlsx").is_file():
         raise ActualsError("data/PLAYERLIST.xlsx is missing: the free agents' Yahoo ids come from it")
@@ -1043,7 +1048,51 @@ def extra_ids(base_path, names: Iterable[str]) -> Tuple[Dict[str, int], List[str
             none.append(n)
         else:
             ids[n] = int(pid)
+    if none:
+        filed = filed_ids(base, none)
+        ids.update(filed)
+        none = [n for n in none if n not in filed]
     return ids, none
+
+
+FILED_SEASONS = 2            # CV1: an NBA season file names a player for his id only from its last this-many seasons
+
+
+def filed_ids(base_path, names: Iterable[str]) -> Dict[str, int]:
+    """CV1: {name: Yahoo id} from the engine's own files that carry one, for
+    names PLAYERLIST and the transaction log don't have: this cache (a player
+    fetched before under that id), else NBA_SEASONS.json (keyed by Yahoo id)
+    and NBA_GAMELOGS.json ("yahoo") together. By whole name only (accents
+    folded, never an initial or a dropped suffix), only a player with a season
+    in the file's last FILED_SEASONS (an old namesake is not him), and only
+    when every file that knows him gives ONE id: two ids are no id. A missing
+    file adds nothing."""
+    from .data_loader import normalize_player_name as norm
+    base = Path(base_path)
+    want = {norm(n): n for n in names}
+    out: Dict[str, int] = {}
+
+    def take(pairs):
+        got: Dict[str, set] = {}
+        for name, pid in pairs:
+            n = want.get(norm(name))
+            if n is not None and n not in out and pid:
+                got.setdefault(n, set()).add(int(pid))
+        out.update({n: next(iter(p)) for n, p in got.items() if len(p) == 1})
+    cache = load(base, required=False)
+    take((rec["name"], pid) for pid, rec in ((cache or {}).get("players") or {}).items())
+    if len(out) == len(want):
+        return out
+    pairs = []
+    for fn, pid_of in (("NBA_SEASONS.json", lambda k, r: k), ("NBA_GAMELOGS.json", lambda k, r: r.get("yahoo"))):
+        p = base / "data" / "historical" / fn
+        if not p.is_file():
+            continue
+        players = json.loads(p.read_text(encoding="utf-8"))["players"]
+        recent = set(sorted({s for r in players.values() for s in r["seasons"]})[-FILED_SEASONS:])
+        pairs += [(r["name"], pid_of(k, r)) for k, r in players.items() if recent & set(r["seasons"])]
+    take(pairs)
+    return out
 
 
 PICK_TRACK_DAYS = 7          # DS1: a pick's players stay tracked this long after its horizon's last day

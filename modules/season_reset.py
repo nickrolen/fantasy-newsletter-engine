@@ -1076,6 +1076,21 @@ def _draft_ovr(ctx: Ctx):
     return {"seasons": len(obj["seasons"]), "picks": sum(len(s["picks"]) for s in obj["seasons"].values())}
 
 
+@step("figure_history", "the newsletter figures' \"top 5% ever\" rebuilt with the finished season", "auto",
+      ("rollup_history", "next_config"),
+      reads="the league log, all_matchups, NBA_SEASONS",
+      writes="data/historical/FIGURE_HISTORY.json (engine: commit it)",
+      check="nl_history.build; the closed season is the last one counted; seconds",
+      when="after rollup_history (NL1B)")
+def _figure_history(ctx: Ctx):
+    from modules import nl_history as NH
+    blob = NH.build(ctx.root)
+    if blob["seasons"][-1] != ctx.season:
+        raise ResetError(f"FIGURE_HISTORY ends at {blob['seasons'][-1]}, not {ctx.season}")
+    (ctx.root / NH.FILE).write_text(json.dumps(blob, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"seasons": blob["seasons"], "measures": sum(len(v) for v in blob["measures"].values())}
+
+
 # ---- the summer's steps -----------------------------------------------------------------------
 
 @step("yahoo_league_key", "next season's Yahoo league key", "gate", ("next_config",),

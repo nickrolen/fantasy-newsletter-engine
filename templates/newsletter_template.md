@@ -167,7 +167,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 
 **Pull quote (optional, rare; NL1):** one line, `**Pull quote:** <sentence>`, in Section 1, directly after the paragraph it quotes. The sentence must appear **word for word** in that matchup's paragraphs: never new writing. Use it only for a line worth repeating, at most one in an issue, and **not at all** when the stats report's FIGURES block says `PULL QUOTE: not allowed` (the previous issue had one). The build refuses any other use.
 
-**Figures (NL1):** the stats report's FIGURES block lists the charts the page will draw this week, each with its section and, in Section 1, its matchup. A Section 1 figure sits right after that matchup's **first paragraph**; a figure in another section after its first paragraph. You may write toward a figure ("the chart below...") using its finding's numbers; never describe a figure the block doesn't list, and write nothing about figures in a week that has none.
+**Figures (NL1):** the stats report's FIGURES block lists the charts the page will draw this week, each with its section and, in Section 1, its matchup. A Section 1 figure sits right after that matchup's **first paragraph**; a figure in another section after its first paragraph (in Power Rankings after the paragraphs, in Stats Corner after the tables). You may write toward a figure ("the chart below...") using its finding's numbers; never describe a figure the block doesn't list, and write nothing about figures in a week that has none.
 
 **Formatting:**
 - Use `- ` (standard markdown bullet) for bullets
@@ -399,7 +399,7 @@ WHAT COULD DECIDE IT (read them all, then pick the one or two that matter most):
 - **THE LINE BLOCK:** copy its numbers exactly as the stats report prints them, with TEAM NAMES. They are the closing line on a Monday-night build; `check_draft.py` compares each matchup's four lines with the report's previews (finding `betting_line_mismatch`).
 - **THE HUB LINE:** end every matchup with this line, exactly: `**On the hub:** starts, light days and injuries for this matchup are on the Next week page.` The page renders it as a pointer under the matchup, and the hub's archive does not read it as the preview.
 - **SPORTSBOOK LANGUAGE:** in the sentences, use spreads and moneylines, never win probability percentages ("Nick is a -270 favorite", not "Nick's 72.94% win probability"). The percentages are in the line block only.
-- **GAMES GRID -- DO NOT REPRODUCE:** the week's games grid is rendered into the HTML from the stats report. You MAY cite a manager's Starts or Idle from the "Games Grid" block. Do NOT name players to add (that is gated advice), and do not claim how many starts an add could recover.
+- **GAMES GRID -- DO NOT REPRODUCE:** the page draws next week's games grid itself, and only in a week the FIGURES block lists `next_week_games`. Never write that the grid is below or above unless it is listed. You MAY cite a manager's Starts or Idle from the "Games Grid" block. Do NOT name players to add (that is gated advice), and do not claim how many starts an add could recover.
 - **INJURY TIMELINES -- PROSE, NOT PARENTHESES:** "Anthony Davis is still a few weeks away", never "(3 weeks remaining)" or "(2/3 games)".
 - **INJURY TIMELINES:** when injury notes say "out ~X weeks starting week Y", the REMAINING weeks are `X - (current_week + 1 - Y)`. Report remaining time, not the total.
 - **H2H streaks:** only when `h2h_streak_length` >= 3.

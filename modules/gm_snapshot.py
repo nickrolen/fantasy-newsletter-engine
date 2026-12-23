@@ -66,6 +66,13 @@ GT1 (claude/GM_TOOLS_DESIGN_2026-12-02.md s.2, the always-on core):
   trade_ideas    V3: every team's trade ideas (output/trade_ideas.json, the nightly's own step;
                  trade_ideas.current drops an idea whose players moved), each with G2's priced card
                  as text and its one-line why for each side (trade_ideas_part).
+  ledger_recheck GM6: each manager's pending ledger entries that no longer hold (move_ledger.
+                 recheck_cards: the RECHECK flag's own check), in words for him. PRIVATE: the Worker
+                 takes it out of the snapshot at /snapshot (its own KV key) and shows each manager
+                 his own only, so it never reaches the prompt every GM shares. DEPLOY THE WORKER
+                 FIRST: one from before GM6 would leave it in.
+  player_news    GM6: what the GM's news search trusts (config injury_drafts.trusted_domains and
+                 fresh_hours, the injury drafter's own list): the Worker keeps no copy of it.
 The size budget is BUDGET_CHARS (about 35K tokens, the design's): over it,
 the free agents past FA_CORE_N move to the pack (a lookup), and the snapshot
 says so ("free_agents_note"). MAX_CHARS stays the hard limit.
@@ -351,7 +358,7 @@ def _move_text(hz) -> str:
         return (f"The Monday window is closed. A claim posted in the group chat now joins Mon "
                 f"{hz.effective:%m-%d} and uses a week-{int(hz.budget_week)} add.")
     return (f"The Monday window is open until {hz.closes:%a %m-%d %I:%M %p} Pacific: moves are made in Yahoo now "
-            f"and use week-{int(hz.budget_week)} adds.")
+            f"and use week-{int(hz.budget_week)} adds. No group-chat claims until it closes.")
 
 
 def _team(ctx, manager: str, latest: Optional[dict]) -> dict:
@@ -407,7 +414,9 @@ def build(ctx, hub_state=None) -> dict:
              "team_status": lambda: team_status_part(base, list(ctx.managers)),        # V5: public, all four
              "trade_deadline": lambda: _trade_deadline(),                             # T2: into league
              "trade_ideas": lambda: trade_ideas_part(ctx),                            # V3: public, every team's
-             "bets": lambda: _bets_part(ctx)}                                         # BT1: the Worker's markets
+             "bets": lambda: _bets_part(ctx),                                         # BT1: the Worker's markets
+             "player_news": lambda: player_news_part(),                               # GM6
+             "ledger_recheck": lambda: recheck_part(ctx)}                             # GM6: private, per manager
     for k, fn in parts.items():
         try:
             snap[k] = fn()
@@ -440,6 +449,28 @@ def _bets_part(ctx) -> dict:
     GM's prompt is built (its own KV key), so the model never quotes a price the Worker owns."""
     from . import bets
     return bets.markets_part(ctx)
+
+
+def recheck_part(ctx) -> dict:
+    """GM6: {"as_of", "by_manager": {manager: [card]}} (move_ledger.recheck_cards on this run's world, rows and
+    states). The Worker keeps it out of every prompt but the manager's own."""
+    from . import move_ledger as ml
+    return {"as_of": ctx.now.isoformat(timespec="seconds"),
+            "by_manager": ml.recheck_cards(ctx.world, ctx.rows, ctx.states)}
+
+
+def player_news_part(cfg: dict = None) -> dict:
+    """GM6: {"trusted_domains", "fresh_hours"} from config injury_drafts (AF2's list, IF1's hours): the GM's news
+    search trusts what the injury drafter trusts. A missing key raises (named in "missing": the search is off)."""
+    if cfg is None:
+        from .data_loader import _LEAGUE_CONFIG as cfg
+    c = cfg["injury_drafts"]
+    doms, hrs = c["trusted_domains"], c["fresh_hours"]
+    if not isinstance(doms, list) or not doms or not all(isinstance(d, str) and d for d in doms):
+        raise SnapshotError("injury_drafts.trusted_domains must be a list of domains")
+    if isinstance(hrs, bool) or not isinstance(hrs, (int, float)) or hrs <= 0:
+        raise SnapshotError("injury_drafts.fresh_hours must be over 0")
+    return {"trusted_domains": list(doms), "fresh_hours": hrs}
 
 
 def trade_ideas_part(ctx) -> dict:
@@ -515,8 +546,8 @@ def budget(snap: dict, limit: int = None) -> Optional[int]:
 
 def core_chars(snap: dict) -> int:
     """The characters the GM's cached core costs: the snapshot without what
-    the Worker keeps out of the prompt (free_agents_more)."""
-    return len(dumps({k: v for k, v in snap.items() if k != "free_agents_more"}))
+    the Worker keeps out of the prompt (free_agents_more; GM6: ledger_recheck)."""
+    return len(dumps({k: v for k, v in snap.items() if k not in ("free_agents_more", "ledger_recheck")}))
 
 
 def dumps(snap: dict) -> str:

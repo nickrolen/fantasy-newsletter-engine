@@ -55,7 +55,7 @@ export function normMoves(managers, m, text) {
     if (hh && isMgr(hh[1])) throw new MovesRefused(`only ${m}'s own moves can be priced here`);
   }
   if (!BODY_RE.test(t)) throw new MovesRefused("that isn't the price grammar (+add -drop, IL+, to IL, claim, hold, weeks)");
-  if (!/\+|^\s*hold\b|;\s*hold\b/i.test(t)) throw new MovesRefused("every pricing adds a player or holds one (a trade is priced with propose_trade)");
+  if (!/\+|^\s*hold\b|;\s*hold\b|\bIL-\s*\S/i.test(t)) throw new MovesRefused("every pricing adds a player or holds one (a trade is priced with propose_trade)");
   return `${m}: ${t.replace(/\s+/g, " ")}`;
 }
 
@@ -119,6 +119,10 @@ export function whenLabel(snap, moves) {
     return `Chat claim · joins ${day ? md(day) : `week ${n}`} · week ${n - 1} add`;
   }
   const bw = mv.budget_week;
+  if (/\bIL-/i.test(String(moves || "")) && !String(moves).includes("+")) {      // GM6: an activation with a drop: no add
+    const d = md(mv.effective);
+    return d ? `${d} window` : "The next window";
+  }
   const claim = mv.kind === "chat" || /\bclaim\b/i.test(String(moves || ""));
   if (claim) {
     const joins = mv.kind === "chat" ? md(mv.effective) : md(snap?.league?.weeks?.[String(bw + 1)]?.[0]);
@@ -193,6 +197,8 @@ export const PROPOSE_DEF = {
       + "(Y into an open IL slot); \"+X -Y IL+Z\"; \"+X to IL\" (an injured free agent straight into an open IL slot); "
       + "\"hold X\" first (keep a returner in IL at this window); \"hold X week N\" first with a claim joining week N "
       + "(keep a returner still out that Monday in IL at that later window, the claim priced on that); "
+      + "\"IL-X -Y\" on its own (bring X back from IL and drop Y there, against the drop the plan would make); "
+      + "\"; without entry N\" at the end when it replaces his ledger entry N, a plan that no longer holds; "
       + "\"; weeks 8-10\" ONLY when he names the weeks he wants reported: leave it out otherwise (the engine reports "
       + "the next 3 weeks, Advice's grid, by default; never copy league.move.weeks into it)." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },

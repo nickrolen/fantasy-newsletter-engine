@@ -91,7 +91,7 @@
 // newest chat and /store adds to it, so it keeps working.
 
 import { GENERAL, managerBlock, snapshotBlock, movesRules } from "./prompt.js";
-import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold } from "./tools.js";
+import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold, playerOf } from "./tools.js";
 import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkOf, claimedText, pendingText,
   checkDispatch, moveDispatch, CHECK_TIMEOUT_S, VALID_S, PENDING_DAYS, LIST_DAYS, REDISPATCH_S, MAX_DISPATCHES,
   RECEIPT_STATES, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
@@ -109,6 +109,8 @@ import { BET_ID_RE, OPEN as BETS_OPEN, OPEN_STATES as BETS_OPEN_STATES, LIST_DAY
   OFF_TEXT as BETS_OFF_TEXT, BetRefused, betsLive, betView, visibleTo, hoursOf, checkProposal, expiryOf as betExpiry, marketOf, lineNow, moved,
   kindOf, against, otherSide, netOf, clockText, BETS_RULES, marketsText, betsText, PROPOSE_BET, PROPOSE_BET_DEF, slipFromTool }
   from "./bets.js";                                                            // BT1: bets on the lines
+import { RECHECK_KEY, takeRecheck, nextStored, rowsFor, recheckText } from "./recheck.js";      // GM6: a plan that stopped working
+import { NEWS, NEWS_DEF, MAX_NEWS, NEWS_LIMIT_TEXT, NewsFailed, newsRules, searchNews } from "./news.js";   // GM6: a player's news
 import { OFFER_ID_RE, OPEN, LIST_DAYS as OFFER_LIST_DAYS, GM_DAYS, AGREED_DAYS, PAYLOAD_TTL_S, TEXT_TTL_DAYS, AGREED_PUBLIC,
   OfferRefused, tradesLive, partiesOf, pairOf, deadlineOf, pastDeadline, expiryOf, offerView, offerStateText, TRADES_RULES,
   offersText, agreedText } from "./offers.js";
@@ -121,6 +123,12 @@ import { OFFER_ID_RE, OPEN, LIST_DAYS as OFFER_LIST_DAYS, GM_DAYS, AGREED_DAYS, 
 // with price_read: not one of the day's messages), stores both encrypted and acks (/price_ack): the plain
 // text is deleted then, or after 24 hours undelivered. DAILY_PRICINGS a manager a day (the league clock); a
 // refusal, a failure or no result in 5 minutes gives the pricing back. One running pricing a manager.
+
+// GM6 (claude/HANDOFF_GM6_GM_AND_TRADE_WATCH_2026-12-22.md): (1) A PLAN THAT STOPPED WORKING (src/recheck.js): the
+// snapshot's "ledger_recheck" goes to its own KV key at /snapshot, never into the shared prompt; a manager's own rows
+// ride /move_status ("plans", whatever MOVES_LIVE says) and his GM's block, nobody else's. (2) PLAYER NEWS (src/news.js):
+// player_news, every GM's tool, at most MAX_NEWS a message: a separate web-search call that holds a player's name and
+// fixed words only; its tokens and searches are added to the message's cost, so they count against his monthly cap.
 
 // GM5 (claude/HANDOFF_GM5_NICKS_GM_MOVES_IN_2026-12-07.md; design s.8 phase (c)): Nick's GM moves in. COMMISSIONER
 // (wrangler.toml) names him; unset, nobody gets the commissioner's lines or the journal (never a default name). His
@@ -197,7 +205,7 @@ export const LIMITS = {
   searchLines: 4000,        // search lines per put
   searchChars: 400,
   packKeys: 5000,           // the pack's records in all ("done")
-  maxRounds: MAX_LOOKUPS + 2,   // Claude calls per question: 5 lookups, the limit's answer, the answer
+  maxRounds: MAX_LOOKUPS + 2 + MAX_NEWS,   // Claude calls per question: 5 lookups, 2 news searches (GM6), the limit's answer, the answer
   resultBytes: 400_000,     // GP1: a POST /price_result body (the summary and gm_price.public's JSON)
   moveResultBytes: 60_000,  // GM4: a POST /move_checked body
   checkChars: 20_000,       // GM4: the check's stored result
@@ -213,6 +221,8 @@ export const PRICES = {
   "claude-sonnet-5-5": { input: 2.0, output: 10.0, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
+
+export const WEB_SEARCH_USD = 0.01;            // GM6: $10 per 1,000 searches (config newsletter.drafting's web_search_per_1000)
 
 const enc = new TextEncoder();
 
@@ -262,7 +272,7 @@ export function cost(model, u) {
   if (!p) return null;
   const m = (n, r) => ((n || 0) * r) / 1e6;
   return Math.round((m(u.input_tokens, p.input) + m(u.output_tokens, p.output) + m(u.cache_read, p.cacheRead)
-    + m(u.cache_write, p.cacheWrite)) * 1e6) / 1e6;
+    + m(u.cache_write, p.cacheWrite) + (u.web_searches || 0) * WEB_SEARCH_USD) * 1e6) / 1e6;
 }
 
 const API_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -392,6 +402,11 @@ async function handleSnapshot(request, env) {
     delete snap.bets;
     core = JSON.stringify(snap);
   }
+  // GM6: the re-check of each manager's plans is private: its own key, never in the prompt every GM shares
+  let prev = null;
+  try { prev = JSON.parse((await env.KV.get(RECHECK_KEY)) || "null"); } catch { prev = null; }
+  await env.KV.put(RECHECK_KEY, JSON.stringify(nextStored(takeRecheck(snap), prev)));
+  core = JSON.stringify(snap);
   // GT1: the free agents past the core's top ones (when the snapshot ran over its budget) stay out of the
   // prompt: the free_agents lookup reads them from here
   if (Array.isArray(snap.free_agents_more)) {
@@ -450,6 +465,14 @@ export async function journalFor(env, m) {
   let stored = null;
   try { stored = JSON.parse((await env.KV.get(journalKey(comm))) || "null"); } catch { stored = null; }
   return journalText(comm, stored);
+}
+
+// GM6: the stored re-check (every reader below takes one manager's rows out of it: rowsFor, recheckText).
+async function storedRecheck(env) {
+  try { return JSON.parse((await env.KV.get(RECHECK_KEY)) || "null"); } catch { return null; }
+}
+export async function recheckFor(env, m) {
+  return recheckText(await storedRecheck(env), m);
 }
 
 // ---------------------------------------------------------------- the data pack (GT1)
@@ -765,7 +788,8 @@ export function buildRequest(env, m, snapshotText, messages, today, { toolChoice
     // G2: propose_trade for every manager, whatever MOVES_LIVE says (a pricing records nothing)
     // V5: propose_status for every manager, whatever MOVES_LIVE says (his own team's status only)
     // BT1: propose_bet while bets are live for him (BETS_LIVE): it opens his slip, never sends
-    tools: [...toolDefs(managers(env)), STATUS_DEF, PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
+    // GM6: player_news for every manager (the same list for all: the cached prefix)
+    tools: [...toolDefs(managers(env)), NEWS_DEF, STATUS_DEF, PROPOSE_DEF, PROPOSE_TRADE_DEF, ...(live ? [MOVE_DEF] : []),
       ...(isComm ? [QUEUE_DEF, JOURNAL_DEF] : []), ...(betsLive(env, m) ? [PROPOSE_BET_DEF] : [])],
     ...(toolChoice ? { tool_choice: toolChoice } : {}),
     messages,
@@ -877,7 +901,7 @@ export function converse(env, ctx, first, onEnd) {
   const w = writable.getWriter();
   const send = (event, data) => w.write(enc.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
   const st = { usage: { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_write: 0 }, wrote: false,
-    thinkingShown: false, lookups: 0, capped: false, proposed: false };
+    thinkingShown: false, lookups: 0, news: 0, capped: false, proposed: false };
   let snapObj;
   const snapshot = async () => {
     if (snapObj === undefined) {
@@ -1028,6 +1052,21 @@ export function converse(env, ctx, first, onEnd) {
             results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
             continue;
           }
+          if (u.name === NEWS) {                    // GM6: a player's news: its own limit, its cost on this message
+            let content, isError = false;
+            try {
+              if (!ctx.allowPropose) throw new ToolError("Not here: this answer reads a pricing that just came back. Don't search the news.");
+              if (st.news >= MAX_NEWS) throw new ToolError(NEWS_LIMIT_TEXT);
+              content = await newsLookup(env, u.input, await snapshot(), st, send);
+            } catch (e) {
+              isError = true;
+              content = e instanceof ToolError ? e.message
+                : e instanceof NewsFailed ? `${e.message}: say you couldn't check the news just now.` : "the news search failed";
+              if (!(e instanceof ToolError)) console.error("gm-worker news:", e && e.name);
+            }
+            results.push({ type: "tool_result", tool_use_id: u.id, content, ...(isError ? { is_error: true } : {}) });
+            continue;
+          }
           if (st.lookups >= MAX_LOOKUPS) {
             st.capped = true;
             results.push({ type: "tool_result", tool_use_id: u.id, content: LIMIT_TEXT });
@@ -1073,6 +1112,26 @@ export function converse(env, ctx, first, onEnd) {
   return { readable, done: pump };
 }
 
+// GM6: one player_news call. Only a real player's name leaves this function (playerOf: the hub's list or a roster), with his
+// NBA team and "injury" or "news"; the search's tokens and count go on the message's usage whatever it found.
+async function newsLookup(env, input, snap, st, send) {
+  const about = input?.about;
+  if (about !== "injury" && about !== "news") throw new ToolError("about is injury or news");
+  const rules = newsRules(snap);
+  if (!rules) throw new ToolError("The news search isn't set up in this snapshot yet: say you can't check the news.");
+  const p = await playerOf(env, input?.player, snap);
+  if (!p.hit) {
+    throw new ToolError(p.ambiguous ? `Which one: ${p.ambiguous.join(", ")}?` : "Not searched: that isn't a player the hub knows. Give one player's full name.");
+  }
+  st.news++;
+  st.thinkingShown = false;
+  await send("status", { lookup: lookupLabel(NEWS, { player: p.hit }) });
+  const { reading, usage } = await searchNews(env, { player: p.hit, team: p.team, about }, rules);
+  for (const k of Object.keys(usage)) st.usage[k] = (st.usage[k] || 0) + usage[k];
+  return JSON.stringify({ lookup: NEWS, player: p.hit, about, ...reading, engine_has: p.engine,
+    rule: "The engine's entry still rules every number. If this news disagrees with engine_has, say so." });
+}
+
 async function handleChat(request, env, ctx, body, ip) {
   const m = await authenticate(env, body, ip);
   const read = body.price_read !== undefined && body.price_read !== null;   // GP1: the GM's read of a pricing
@@ -1111,7 +1170,8 @@ async function handleChat(request, env, ctx, body, ip) {
   const dr = await draftsFor(env, m);                          // ID1: likewise
   const journal = [notes, q, dr].filter(Boolean).join("\n\n");
   // T2: his offers (live), the league's agreed trades; BT1: his bets, the markets and the hours (while live for him)
-  const offers = [await offersFor(env, m), await betsFor(env, m)].filter(Boolean).join("\n\n");
+  // GM6: first, his own plans that stopped working (never another manager's)
+  const offers = [await recheckFor(env, m), await offersFor(env, m), await betsFor(env, m)].filter(Boolean).join("\n\n");
   const messages = [...turns, { role: "user", content: message }];
   const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal, offers }));
   if (!up.ok || !up.body) {
@@ -1534,7 +1594,8 @@ async function handleMoveStatus(env, body, ip) {
     if (c) { r.reason = conflictText(c, m); await expireMove(env, r.id, r.reason); r.state = "expired"; }
   }
   const drafts = comm && m === comm ? (await draftRows(env, m)).map((r) => draftView(r, checkOf(r))) : undefined;   // ID1
-  return { live, moves: rows.map(moveView), ...(drafts ? { drafts } : {}) };
+  const plans = rowsFor(await storedRecheck(env), m);                          // GM6: his own, whatever MOVES_LIVE says
+  return { live, moves: rows.map(moveView), ...(plans.length ? { plans } : {}), ...(drafts ? { drafts } : {}) };
 }
 
 async function handleMoveConfirm(env, body, ip) {

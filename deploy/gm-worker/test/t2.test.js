@@ -263,7 +263,7 @@ test("the page's pure parts: the line, the cards' states, Send (and as a counter
   assert.equal(offerCardView(v({ mine: true })).head, "Sent to Dana");
   const ac = offerCardView(v({ state: "accepted", accepted_at: "2026-12-12T20:00:00Z" }));
   assert.equal(ac.head, "Accepted 12-12"); assert.equal(ac.note, ACCEPTED_NOTE); assert.equal(ac.tone, "ok");
-  assert.match(ACCEPTED_NOTE, /Do it on Yahoo; it takes effect the Monday after \(rule 13\)\./);
+  assert.match(ACCEPTED_NOTE, /Do it on Yahoo and post it in the group chat; it takes effect the Monday after \(rule 13\)\./);
   for (const [st, head] of [["declined", "Declined"], ["countered", "Countered"], ["withdrawn", "Withdrawn"], ["expired", "Expired"]]) {
     const x = offerCardView(v({ state: st }));
     assert.equal(x.head, head); assert.deepEqual(x.buttons, []); assert.equal(x.table, null);

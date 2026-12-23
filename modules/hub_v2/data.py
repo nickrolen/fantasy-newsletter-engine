@@ -812,6 +812,8 @@ def soft_notes(payload: dict, side: Optional[dict] = None) -> list:
     if e:
         out.append(f"The day preview couldn't update: {e}")
     out += [f"A past week's matchup summary isn't shown: {n}" for n in v2.get("summary_notes") or []]     # MS1
+    from .. import coverage
+    out += coverage.lines(payload.get("coverage"))         # CV1: named, with no card, row or stats
     e = v2.get("vsp_error")                                 # MC1
     if e:
         out.append(f"The matchup cards' vs proj couldn't update: {e}")

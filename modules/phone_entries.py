@@ -18,6 +18,9 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
                                              second night (IA2)             a review date: given,
   Rest: <player> 1 in N [review MM/DD]       each game he sits with         or absence_rest_entry.
                                              probability 1/N (N >= 2)       review_after_days)
+  Rest: <player> b2b 1 in N [review MM/DD]   he sits SOME second nights:   (IJ2: a 1/N chance
+                                             a 1/N chance on each back-    on second nights only,
+                                             to-back's second night        N >= 2)
   Rest remove: <player>                      remove his rest entry        (remove-rest)
   Rest: <player> b2b permanent | temporary   the same, saying whether it   (rest; IS1: a temporary
         [review MM/DD]                       lasts (also after 1 in N)      one is re-checked)
@@ -105,6 +108,7 @@ FORMS = (
     "Injury remove: <player> plays",
     "Rest: <player> b2b  (optional: review MM/DD)",
     "Rest: <player> 1 in N  (N 2 or more; optional: review MM/DD)",
+    "Rest: <player> b2b 1 in N  (sits about 1 in N back-to-back second nights, no other games; N 2 or more)",
     "Rest remove: <player>",
     "Rest: <player> b2b temporary  (or permanent; also after 1 in N; a temporary one is re-checked)",
     "Rest: <player> temporary  (or permanent: for the rest entry he has)",
@@ -143,7 +147,8 @@ RE_NOTES = re.compile(r"^\s*injury\s*:\s*(?P<name>[^,]*?\S)\s+notes\s+(?P<notes>
 RE_INJURY_ANY = re.compile(r"^\s*injury\b", re.I)
 # IA2: rest entries
 RE_REST_REMOVE = re.compile(r"^\s*rest\s+remove\s*:\s*(?P<name>\S.*?)\s*$", re.I)
-RE_REST = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?:(?P<b2b>b2b)|1\s+in\s+(?P<n>\d+))"
+RE_REST = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+"
+                     r"(?:(?P<b2b>b2b)(?:\s+1\s+in\s+(?P<bn>\d+))?|1\s+in\s+(?P<n>\d+))"
                      r"(?:\s+(?P<term>permanent|temporary))?"
                      r"(?:\s+review\s+(?P<rm>\d{1,2})/(?P<rd>\d{1,2}))?\s*$", re.I)
 RE_REST_TERM = re.compile(r"^\s*rest\s*:\s*(?P<name>[^,]*?\S)\s+(?P<term>permanent|temporary)\s*$", re.I)      # IS1
@@ -240,14 +245,14 @@ def parse_title(title: str, managers=None) -> dict:
         raise _refuse(f"{t!r} starts like a minutes limit but matches none of its forms.")
     m = RE_REST.match(t)
     if m:
-        if m["b2b"]:
+        if m["b2b"] and not m["bn"]:
             spec = {"kind": "b2b"}
         else:
-            n = int(m["n"])
+            n = int(m["bn"] or m["n"])
             if n < 2:
                 raise _refuse(f"{t!r}: \"1 in {n}\" is not a rest pattern; N is 2 or more "
                               "(`Rest: <player> b2b` for every back-to-back's second night).")
-            spec = {"kind": "one_in", "n": n}
+            spec = {"kind": "b2b_one_in" if m["b2b"] else "one_in", "n": n}
         md = (int(m["rm"]), int(m["rd"])) if m["rm"] else None
         return {"kind": "injury", "form": "rest", "name": m["name"], "spec": spec, "md": md,
                 **({"term": m["term"].lower()} if m["term"] else {})}
@@ -402,8 +407,8 @@ def format_title(p: dict) -> str:
     if f == "rest-no-entry":
         return f"Rest: {p['name']} no entry"
     if f == "rest":
-        s = p["spec"]
-        what = "b2b" if s["kind"] == "b2b" else f"1 in {s['n']}"
+        from .absence import rest_form
+        what = rest_form(p["spec"])
         rv = f" review {p['md'][0]:02d}/{p['md'][1]:02d}" if p.get("md") else ""
         return f"Rest: {p['name']} {what}{' ' + p['term'] if p.get('term') else ''}{rv}"
     if f == "remove-plays":

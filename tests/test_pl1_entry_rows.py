@@ -7,7 +7,7 @@ checker's tags and his own entry ("inert"). fetch_playerlist now pages Yahoo's
 free-agent list (status=A, the same S_PSR view and parser) on from the first free
 agent the pool didn't reach, until every entry player is found or config
 playerlist.entry_depth is reached. (12-19: Yahoo's player search ignores search=,
-so 5f's search_row never worked; paging does.) No row is built for an entry, and
+so 5f's name search never worked; paging does, and CV1 moved 5f onto it.) No row is built for an entry, and
 a row outside check_playerlist's bounds (a zeroed rest of season) is left out,
 because it would stop the nightly.
 
@@ -138,10 +138,6 @@ def fetch(tmp_path, monkeypatch):
     fp._slept = []
     monkeypatch.setattr(fp, "time", type("T", (), {"sleep": staticmethod(lambda s: fp._slept.append(s))}))
     fp._read = []
-
-    def no_search(league_id, name):          # 5f's search; never the entry pass's
-        raise AssertionError(f"the entry pass searched for {name}")
-    monkeypatch.setattr(fp, "fetch_search_page", no_search)
     return fp
 
 
@@ -367,17 +363,16 @@ def test_a_team_that_differs_from_the_entry_is_taken_and_said(fetch, tmp_path, m
 
 
 def test_an_override_player_with_an_entry_is_one_row_the_overrides(fetch, tmp_path, monkeypatch):
-    """5f runs first (untouched: its search, then its built row); the entry pass finds him in the fetch."""
+    """5f runs first (the same pages since CV1); the entry pass finds him in the fetch."""
     (tmp_path / "config" / "PROJECTION_OVERRIDES.json").write_text(json.dumps({"overrides": [{
         "yahoo_id": "7003", "player_name": "Theo Marchetti",
         "set": {"projectedFPPG": 30.0, "player_proj_GP": 40},
         "replaces": {"projectedFPPG": 0.0, "player_proj_GP": 0.0}, "reason": "zeroed", "source": "test",
         "added": "2026-12-19", "review_by": "2026-12-26"}]}), encoding="utf-8")
     _file(tmp_path, players=[_injury("Theo Marchetti", "OKC")])
-    monkeypatch.setattr(fetch, "fetch_search_page", lambda league_id, name: _page([ZEROED]))
-    _serving(fetch, monkeypatch, _pages({}))
+    _serving(fetch, monkeypatch, _pages({25: [ZEROED]}))
     out, df, st = _write_out(fetch, tmp_path)
-    assert fetch._read == []
+    assert fetch._read == [0, 25]
     assert _one(df, "Theo Marchetti")["projectedFPPG"] == 30.0
     assert [x.get("for") for x in projection_overrides.extras_from_stamp(st)["rows"]] == [None]
 

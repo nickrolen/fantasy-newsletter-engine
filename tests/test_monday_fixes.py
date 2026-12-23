@@ -42,9 +42,10 @@ def test_the_step_order_of_every_mode_is_pinned():
         # 4c3: the team pictures once a night, after the sync (their Yahoo read is its own)
         # PC2 (12-09): the projection log (soft) before actuals, wherever the lines are priced
         # V3 (Nick 12-11): the trade ideas right before the hub, nightly only
+        # GM6 (12-22): the trade watch (soft, reads only) right after the ledger, nightly only
         "nightly": ("engine", "logs", "sync", "trade_block", "team_pictures", "settings", "schedule", "tags",
-                    "nba_report", "returns", "ledger", "line", "title_odds", "advice", "projlog", "actuals",
-                    "trade_ideas", "hub", "nudges"),
+                    "nba_report", "returns", "ledger", "trade_watch", "line", "title_odds", "advice", "projlog",
+                    "actuals", "trade_ideas", "hub", "nudges"),
         # step 3a: the refresh is the nightly path without the log pull
         # advice v2 (11-11): every mode that prices runs advice after title_odds
         "refresh": ("engine", "banked", "sync", "settings", "tags", "nba_report", "ledger", "line",

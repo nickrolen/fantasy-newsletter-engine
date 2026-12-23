@@ -60,7 +60,7 @@ def main(argv=None) -> int:
     sc = blob.get("screened") or {}
     print(f"trade ideas: {n_ideas} ideas ({len(blob['trades'])} trades kept of {len(blob['shortlist'])} "
           f"shortlisted; screened {sc.get('singles', 0)} 1-for-1, {sc.get('doubles', 0)} 2-for-1, "
-          f"{sc.get('swaps', 0)} pick swaps, {sc.get('passed', 0)} passed) at {blob['sims']:,} sims; "
+          f"{sc.get('swaps', 0)} pick swaps, {sc.get('passed', 0)} passed, {sc.get('fair', 0)} of them fair) at {blob['sims']:,} sims; "
           f"seconds {blob['seconds']}; wrote {p.name}")
     return 0
 

@@ -20,7 +20,9 @@ WHO (the engine's rule, every night after the tags and the NBA report; Nick, 12-
     - Yahoo's tag O or OFS (the raw tag in tonight's tag record), except an O that TO1 holds as
       unconfirmed (an overnight O after a late scratch: modules/unconfirmed_o), or
     - the NBA report has him Out, for an injury ("Injury/Illness ..."), on a game today or later.
-    These are overrides.py check's list 1 ("tagged O or OFS with no override") plus the report's injury
+    or (IJ2, Nick 12-21) Yahoo has him Q and he sat his team's last Q_SAT_GAMES games by the box scores (sat_last):
+    checked like an O player from there. Not every Q: most play. A Q with no box scores is named, never guessed.
+    The first two are overrides.py check's list 1 ("tagged O or OFS with no override") plus the report's injury
     Outs. A player Nick ruled "plays" (an IA1 plays entry) is not drafted.
   AN UPDATE: a player in the pool WITH an injury entry, when one of these holds tonight:
     - "report-plays": the NBA report has him Available or Probable before his entry's return date;
@@ -204,6 +206,7 @@ MAX_SOURCES = 5
 LINE_CHARS = 256                          # a phone entry's limit (a GitHub issue title)
 KINDS = ("back", "date", "range", "season", "reeval", "unknown")
 OUT_TAGS = ("O", "OFS")
+Q_SAT_GAMES = 2                           # IJ2 (Nick 12-21): a Q who sat this many of his team's games in a row is checked
 PLAYS_STATUSES = ("Available", "Probable")
 INJURY_REASON = re.compile(r"^\s*injury\s*/\s*illness", re.I)
 OPEN_STATES = ("checked", "confirmed")    # the Worker's: a card waiting, or being saved
@@ -546,6 +549,36 @@ def season_last(base) -> date:
     return pe.season_bounds(json.loads((Path(base) / "config" / "SCHEDULE.json").read_text(encoding="utf-8")))[1]
 
 
+def sat_last(days: Optional[dict], team_dates, today: date, n: int) -> Optional[bool]:
+    """IJ2: whether he sat every one of his team's last n games before today, by the box scores (days:
+    player_actuals.find_days'). None: not known (no box scores for him, a game missing from them, under n games)."""
+    last = sorted(d for d in team_dates or () if d < today)[-n:]
+    got = [(days or {}).get(d.isoformat()) for d in last]
+    if len(last) < n or any(v is None for v in got):
+        return None
+    return all(int(v[1] or 0) < 1 for v in got)
+
+
+def q_sat(base, pool: dict, today: date) -> dict:
+    """IJ2: pool rows tagged Q with no entry and no ruling get "q_sat" (sat_last). {"unknown": [names nothing is known
+    of], "error": why none could be read, or None}. SOFT: it never costs the night's other checks, and it says so."""
+    qs = {n: c for n, c in pool.items() if c["tag"] == "Q" and c["entry"] is None and not c["plays"]}
+    out = {"unknown": [], "error": None}
+    if not qs:
+        return out
+    try:
+        from . import flag_cards as fc, player_actuals as pa
+        dates, actuals = fc.team_dates(base), pa.load(base, required=False)
+        for n, c in qs.items():
+            c["q_sat"] = sat_last(pa.find_days(actuals, n) if actuals else None,
+                                  dates.get(str(c.get("nba_team") or "").upper()), today, Q_SAT_GAMES)
+            if c["q_sat"] is None:
+                out["unknown"].append(n)
+    except Exception as e:                               # noqa: BLE001 -- named in the run's notes
+        out["error"] = f"{type(e).__name__}: {e}"
+    return out
+
+
 def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg_full: dict = None,
           also=(), history: list = None) -> dict:
     """What the engine already knows, read from state (nothing fetched, nothing written):
@@ -625,7 +658,8 @@ def facts(base, now: datetime, *, records: list = None, report: dict = None, cfg
         v["tag_at"] = episode_start(index, n, v["tag"])                  # IF1: the freshness gate's "what changed"
         v["report_line"], v["report_changed_at"] = report_change(rl.get(_fold(n), []))
     tagged = PlayerIndex({n: True for n in raw_r})
-    return {"today": today, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
+    q = q_sat(base, pool, today)                         # IJ2
+    return {"today": today, "q": q, "week": int(row.get("week") or 0), "tag_run": row["run_id"], "pool": pool,
             "all_entries": [str(e["player_name"]) for e in blob.get("players") or []],
             "untagged": sorted(str(n) for names in rosters.values() for n in names if tagged.get(str(n)) is None),
             "rest": [dict(e) for e in blob.get("rest") or []], "tags": PlayerIndex({**raw_fa, **raw_r}), "entries": entries,
@@ -670,6 +704,9 @@ def trigger_of(c: dict, today: date, due_days: int):
         if r:
             return "new", "report-out", (f"the NBA report has him Out on {_md(date.fromisoformat(r['game_date']))} "
                                          f"({r['reason'][:80]}), with no injury entry")
+        if c["tag"] == "Q" and c.get("q_sat"):           # IJ2
+            return "new", "tag-q", (f"Yahoo has him Q and he sat his team's last {Q_SAT_GAMES} games, "
+                                    "with no injury entry")
         return None
     rd = _date(e.get("return_date"))
     if rd is None:                                       # an out-for-season entry
@@ -1997,8 +2034,9 @@ def model_name(mid: str) -> str:
 
 def with_fresh(rt: Optional[str], d: dict) -> Optional[str]:
     """IF1: a card's return words with its freshness words after them ("Back Mon 12-22 - newest news: Fri 12-18 5:26 PM
-    PT"), at most the Worker's 400 characters."""
-    s = " \N{MIDDLE DOT} ".join(x for x in (rt, d.get("fresh_text")) if x)
+    PT"), at most the Worker's 400 characters. IJ2: then how long injuries like his have lasted (history_text: always
+    with its count), unless the card says he's back."""
+    s = " \N{MIDDLE DOT} ".join(x for x in (rt, d.get("fresh_text"), None if d.get("back") else d.get("history_text")) if x)
     return _clean(s, 400) if s else None
 
 
@@ -2227,7 +2265,7 @@ def _settled(c: Optional[dict], today: date) -> bool:
 
 def summary(now: datetime, *, entries: int, followed: int, unchecked: list, missed: list, confirmed: int = 0,
             unfollowed=(), other=(), rest: int = 0, rest_late=(), rechecked: int = 0, stale: int = 0,
-            recheck_model: str = None) -> dict:
+            recheck_model: str = None, score: str = None) -> dict:
     """AF3 3.3: the line over his cards, in the engine's words (the Worker and the page only count the open cards into
     it). unchecked: [(player, why)] due tonight and not checked; missed: [(player, why)] coverage's; other: [str], what
     else went wrong. rest (IS1): how many rest entries there are; rest_late: [(player, why)] the temporary ones due
@@ -2249,6 +2287,8 @@ def summary(now: datetime, *, entries: int, followed: int, unchecked: list, miss
     red.extend(other)
     at = time_text(now)
     ok = followed - len(unchecked) - sum(1 for _n, w in missed if w != UNTAGGED)
+    note = " ".join(x for x in (f"Not re-checked (not in Yahoo's player list, or not O there): {names_text(list(unfollowed))}."
+                                if unfollowed else None, score) if x)              # IJ2: score, the month's (injury_score.line)
     out = {"card": "summary", "key": hashlib.sha256(f"summary {now.isoformat()}".encode()).hexdigest()[:12],
            "head": f"Injury file: {entries} {'entry' if entries == 1 else 'entries'} \N{MIDDLE DOT} {ok} checked on "
                    "schedule" + (f" \N{MIDDLE DOT} {rest - len(rest_late)} rest {'entry' if rest - len(rest_late) == 1 else 'entries'} "
@@ -2257,8 +2297,7 @@ def summary(now: datetime, *, entries: int, followed: int, unchecked: list, miss
                    + (f" \N{MIDDLE DOT} {stale} stale" if stale else "")
                    + (f" \N{MIDDLE DOT} {confirmed} confirmed by you" if confirmed else ""),
            "tail": f"{len(missed)} missed", "red": red, "clear": f"Injury file up to date as of {at}",
-           "note": (f"Not re-checked (not in Yahoo's player list, or not O there): {names_text(list(unfollowed))}."
-                    if unfollowed else None),
+           "note": _clean(note, 400) or None,
            "stale": f"The injury file hasn't been checked since {at}.",
            "built_at": now.isoformat(timespec="seconds"),
            "valid_until": (now + timedelta(days=7)).isoformat(timespec="seconds")}
@@ -2321,6 +2360,10 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     fx = facts(base, now, records=records, report=report, cfg_full=cfg_full, also=passed)
     if not fx["report_ok"]:
         out["notes"].append("no NBA report read: tags only")
+    if fx["q"]["error"]:                                 # IJ2
+        out["notes"].append(f"THE Q PLAYERS WEREN'T CHECKED ({fx['q']['error']})")
+    elif fx["q"]["unknown"]:
+        out["notes"].append(f"Q with no box scores to go by: {names_text(fx['q']['unknown'])}")
     cands, blocked = candidates(fx, rec, cfg, now)
     # AF3: nobody out is unaccounted for: whoever coverage misses is checked tonight, before the re-checks
     out["coverage"] = coverage(fx, rec, cfg, now)
@@ -2392,6 +2435,21 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
               and not d.get("superseded")]
     to_push = []
     key, done, answered, carded, stopped = None, set(), set(), set(), None
+    past = {}                                            # IJ2: injury_history.load's, read once a night
+
+    def history(c, ck):
+        """IJ2: the card's history line, or None. SOFT: a failure is named in the run's notes, once."""
+        try:
+            from . import injury_history as ih
+            if "absences" not in past:
+                past["absences"] = []
+                past["absences"] = ih.load(base)["absences"]
+            return ih.card_text(past["absences"], c["player"], ck.get("details"), c.get("report_line"), cfg_full)
+        except Exception as e:                           # noqa: BLE001 -- the card goes without it
+            if not past.get("failed"):
+                past["failed"] = True
+                out["notes"].append(f"INJURY HISTORY FAILED ({type(e).__name__}: {e})")
+            return None
     unread, failed, flag_trouble = {}, {}, block is None and cfg["flag_cards"] == "on"
     try:
         key = ana.read_key(env)                          # read here so every message is redacted with it
@@ -2488,6 +2546,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 unread[c["player"]] = "its answer couldn't be read"
                 continue
             d["checked"] = ck
+            d["history_text"] = history(c, ck)           # IJ2
             d["fresh_text"] = fresh_text(val["fresh"], now, stale=stale, recheck=(esc or {}).get("error"))
             out["stale"] += stale
             if ck["no_trusted_source"]:                  # said in the run's line even when no card goes
@@ -2578,14 +2637,22 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
         + (["The hub's flags couldn't be read."] if flag_trouble else []) \
         + (["The free agents weren't read."] if fx["raw_free_agents"] is None else []) \
         + ([] if fx["report_ok"] else ["The NBA injury report wasn't read."])
+    try:                                                 # IJ2: the injury file's return dates, scored once a month
+        from . import injury_score
+        scored = injury_score.monthly(base, now)
+    except Exception as e:                               # noqa: BLE001 -- named here and in the record
+        scored = {"month": f"{now:%Y-%m}", "wrote": False, "line": None, "error": f"{type(e).__name__}: {e}"}
+        out["notes"].append(f"THE MONTHLY SCORE FAILED ({scored['error']})")
     line = summary(now, entries=len(fx["all_entries"]), followed=len(followed),
                    unchecked=[(n, w) for n, w in reason.items() if n not in gone],
                    missed=[(m["player"], reason.get(m["player"]) or (
                        UNTAGGED if m["player"] in fx["untagged"] else "no entry, card or check")) for m in cov["missed"]],
                    confirmed=conf, unfollowed=idle, other=other, rest=len(fx["rest"]) if block is not None else 0,
                    rest_late=[(n, "the night's safety limit" if w == over else LEFT.get(w, w)) for n, w in rest_late.items()],
-                   rechecked=out["escalated"], stale=out["stale"], recheck_model=cfg["escalate_model"])
+                   rechecked=out["escalated"], stale=out["stale"], recheck_model=cfg["escalate_model"],
+                   score=scored["line"])
     out["line"] = summary_text(line, waiting)
+    out["score"] = scored
     try:                                                 # on its own, last: a line never costs the cards their push
         push(url, token, COMMISSIONER, [line], now.isoformat(timespec="seconds"))
     except WorkerUnavailable as e:
@@ -2594,7 +2661,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
     rec["last_run"] = {"run_id": run_id, "at": now.isoformat(timespec="seconds"), "candidates": len(cands),
                        "drafted": out["drafted"], "same": out["same"], "usd": out["usd"], "held_back": out["blocked_list"],
                        "seconds": out["seconds"], "coverage": out["coverage"], "line": out["line"], "rest": out["rest"],
-                       "escalated": out["escalated"], "stale": out["stale"]}
+                       "escalated": out["escalated"], "stale": out["stale"], "score": scored}
     write_record(base, rec, now, cfg["keep_days"])
     try:                                                 # IS1: tonight's news and last night's games, onto the ledger
         from . import injury_ledger

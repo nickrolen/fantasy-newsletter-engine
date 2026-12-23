@@ -69,6 +69,7 @@ IA2 (Nick, 11-28), rest entries -- Nick decides a rest pattern; the data only fl
 
     python scripts/overrides.py rest "Kyrie Irving" --b2b [--review 2026-12-31]
     python scripts/overrides.py rest "Kyrie Irving" --one-in 4 [--review 2026-12-31]
+    python scripts/overrides.py rest "Kyrie Irving" --b2b-one-in 2      (IJ2: second nights only)
     python scripts/overrides.py remove-rest "Kyrie Irving"
 
 rest        b2b: he sits the second night of every back-to-back; --one-in N:
@@ -573,7 +574,7 @@ def remove_plays_change(base: Path, name: str, *, now: datetime = None, by: str,
 #     python scripts/overrides.py remove-rest "Kyrie Irving"
 #
 # Stored in config/INJURY_OVERRIDES.json's "rest" list:
-#     {"player_name", "nba_team", "kind": "b2b" | "one_in", ("n": N), "review_on",
+#     {"player_name", "nba_team", "kind": "b2b" | "one_in" | "b2b_one_in" (IJ2), ("n": N), "review_on",
 #      "set_at", "set_by"}
 # review_on: the date given, else absence_rest_entry.review_after_days after
 # today (the league clock). Refused: a player who matches no NBA player; one
@@ -605,7 +606,7 @@ def resolve_rest_entry(blob: dict, name: str) -> tuple:
 
 def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, now: datetime = None,
                 by: str, issue=None, reference=None, tag_now: str = None, term: str = None) -> dict:
-    """A rest entry: "<player> b2b" or "<player> 1 in N", reviewed on
+    """A rest entry: "<player> b2b", "<player> 1 in N" or (IJ2) "<player> b2b 1 in N", reviewed on
     `review_on` (default: absence_rest_entry.review_after_days from today).
     Returns the change (apply() writes). tag_now: his Yahoo tag (default: the
     latest tag record's; unknown is allowed -- only OFS refuses)."""
@@ -616,8 +617,8 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
     try:
         shape = absence.rest_spec(spec)
     except ValueError as e:
-        raise ie.EntryRefused(f"{e}. A rest entry is `Rest: <player> b2b` or `Rest: <player> 1 in N` "
-                              "(N 2 or more).") from None
+        raise ie.EntryRefused(f"{e}. A rest entry is `Rest: <player> b2b`, `Rest: <player> 1 in N` or "
+                              "`Rest: <player> b2b 1 in N` (N 2 or more).") from None
     ref = reference or nr.Reference(base)
     name = resolve_player(name, ref)
     schedule = _read(base, SCHEDULE)
@@ -642,7 +643,7 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
                               "Yahoo: there is no game for a rest entry to decide.")
     team, _source = ref.team_for(name)
     entry = {"player_name": name, "nba_team": team, "kind": shape["kind"]}
-    if shape["kind"] == "one_in":
+    if "n" in shape:
         entry["n"] = shape["n"]
     if term is not None and term not in REST_TERMS:
         raise ie.EntryRefused(f"a rest entry is permanent or temporary, not {term!r}")
@@ -661,7 +662,8 @@ def rest_change(base: Path, name: str, spec: dict, *, review_on: date = None, no
         entry["since"] = rest_since(was).isoformat()
     entry.update(set_at=now.isoformat(timespec="seconds"), set_by=str(by))
     what = ("he sits the second night of every back-to-back his team plays" if shape["kind"] == "b2b"
-            else f"each game he sits with probability 1 in {shape['n']}")
+            else f"each back-to-back's second night he sits with probability 1 in {shape['n']}, and no other game"
+            if shape["kind"] == "b2b_one_in" else f"each game he sits with probability 1 in {shape['n']}")
     shown = [f"Commissioner's call: {absence.rest_text(shape)} -- {what}, on the games nothing else "
              f"decides (an out entry, the NBA report and Yahoo's Q/D/O come first).",
              f"Review on {review_on:%a %m-%d} ({how}): it keeps applying, and the nightly asks you to "
@@ -918,9 +920,10 @@ def cmd_edit(a, base: Path, ask=input, now: datetime = None) -> int:
         elif a.cmd == "remove-plays":
             ch = remove_plays_change(base, a.name, now=now, by="overrides.py (desk)")
         elif a.cmd == "rest":
-            if bool(a.b2b) == (a.one_in is not None):
-                raise ie.EntryRefused("give one of --b2b and --one-in N")
-            spec = {"kind": "b2b"} if a.b2b else {"kind": "one_in", "n": a.one_in}
+            if [bool(a.b2b), a.one_in is not None, a.b2b_one_in is not None].count(True) != 1:
+                raise ie.EntryRefused("give one of --b2b and --one-in N (or --b2b-one-in N)")
+            spec = ({"kind": "b2b"} if a.b2b else {"kind": "one_in", "n": a.one_in} if a.one_in is not None
+                    else {"kind": "b2b_one_in", "n": a.b2b_one_in})
             ch = rest_change(base, a.name, spec, review_on=_day(a.review, "--review") if a.review else None,
                              now=now, by="overrides.py (desk)", term=a.term)
         elif a.cmd == "rest-term":                      # IS1
@@ -1106,6 +1109,8 @@ def main(argv=None) -> int:
     rs.add_argument("name")
     rs.add_argument("--b2b", action="store_true", help="he sits the second night of every back-to-back")
     rs.add_argument("--one-in", dest="one_in", type=int, help="each game he sits with probability 1/N")
+    rs.add_argument("--b2b-one-in", dest="b2b_one_in", type=int,
+                    help="IJ2: each back-to-back's second night he sits with probability 1/N, no other game")
     rs.add_argument("--review", help="the review date, YYYY-MM-DD (default: absence_rest_entry.review_after_days)")
     rs.add_argument("--term", choices=REST_TERMS, help="IS1: whether the pattern lasts; a temporary one is re-checked")
     rs.add_argument("--yes", action="store_true")

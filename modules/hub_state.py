@@ -493,6 +493,7 @@ class Availability:
     # IA1: nothing decided unless __init__ says so (an instance built without it reads none)
     _report: dict = {}
     _plays: dict = {}
+    _rest_out: dict = {}
     _rest: dict = {}
     _rest_review: dict = {}
     decided: dict = {}
@@ -534,7 +535,11 @@ class Availability:
         self.decided = absence.decided_checked(decided)
         self._report = PlayerIndex({k: {date.fromisoformat(d): x for d, x in v.items()}
                                     for k, v in (self.decided.get("nba_report") or {}).items()})
-        self._plays = PlayerIndex({k: date.fromisoformat(v) for k, v in (self.decided.get("plays") or {}).items()})
+        # IJ2: Nick's plays entries, and his team's next game after each rest night (absence.AfterRest)
+        self._plays = PlayerIndex({k: v if isinstance(v, date) else date.fromisoformat(v)
+                                   for k, v in absence.plays_dates(self.decided).items()})
+        self._rest_out = PlayerIndex({k: date.fromisoformat(v["night"])
+                                       for k, v in (self.decided.get("rest_out") or {}).items()})
         self._rest = PlayerIndex(dict(self.decided.get("rest") or {}))
         self._rest_review = PlayerIndex({str(e.get("player_name")): str(e.get("review_on") or "")
                                          for e in (self.overrides.get("rest") or [])})
@@ -588,8 +593,13 @@ class Availability:
         return v.get(d) if v else None
 
     def plays_from(self, name: str):
-        """His live plays entry's date, or None."""
+        """The day his tag stops counting: his live plays entry's date, or (IJ2) his
+        team's next game after his rest night. None: neither."""
         return self._plays.get(name)
+
+    def rest_night(self, name: str):
+        """IJ2: the game the NBA report has him Out of for rest (that one only), or None."""
+        return self._rest_out.get(name)
 
     # --- IA2: Nick's rest entries
     def rest_of(self, name: str):
@@ -634,7 +644,10 @@ class Availability:
         tag, or any player the report has less than available."""
         out = []
         pf = self.plays_from(name)
-        if pf is not None:
+        night = self.rest_night(name)
+        if night is not None:                    # IJ2: the reason, in place of the report's "Out"
+            out.append({"text": self.absence.rest_night_text(night, self.today), "kind": "note"})
+        if pf is not None and not isinstance(pf, self.absence.AfterRest):
             out.append({"text": f"Commissioner's call: plays from {pf:%a} {pf.month:02d}-{pf.day:02d}",
                         "kind": "note"})
         spec = self.rest_of(name)
@@ -650,7 +663,7 @@ class Availability:
         if v is not None:
             tag = self.tags.get(name)
             chained = tag is not None and self.absence.chain_tag(tag) is not None
-            if chained or v != "plays":
+            if (chained or v != "plays") and nxt != night:
                 word = {"plays": "available", "Q": "Questionable", "D": "Doubtful", "O": "Out"}[v]
                 out.append({"text": f"NBA report: {word} for {nxt:%a} {nxt.month:02d}-{nxt.day:02d}",
                             "kind": "note"})
@@ -689,9 +702,9 @@ class Availability:
         overrides, player info and today. joiner_decided (S3): the joining
         free agents' verdicts (free_agent_decided), added to this instance's."""
         dec = self.decided
-        if joiner_decided and joiner_decided.get("nba_report"):
-            dec = dict(self.decided)
-            dec["nba_report"] = {**dict(self.decided.get("nba_report") or {}), **joiner_decided["nba_report"]}
+        for part in ("nba_report", "rest_out"):          # IJ2: a joiner's rest night too
+            if joiner_decided and joiner_decided.get(part):
+                dec = {**dec, part: {**dict(dec.get(part) or {}), **joiner_decided[part]}}
         return Availability(rosters, il_slots, tags, self.overrides, self.this_week, self.info,
                             self.team_dates, self.weeks, self.today, dict(self.nba_outs), dec, self.ramps)
 
@@ -887,16 +900,20 @@ def free_agent_decided(tag_row: dict, names) -> dict:
     from .fetch_injury_statuses import free_agent_decided_checked
     from . import absence
     t = tag_row.get("tags") or {}
-    fa = PlayerIndex(dict(free_agent_decided_checked(t.get("free_agent_decided")).get("nba_report") or {}))
-    ro = PlayerIndex(dict(absence.decided_checked(t.get("decided")).get("nba_report") or {}))
-    rep = {}
-    for n in names:
-        v = fa.get(n)
-        if v is None:
-            v = ro.get(n)
-        if v:
-            rep[n] = dict(v)
-    return {"nba_report": rep} if rep else {}
+    out = {}
+    for part in ("nba_report", "rest_out"):              # IJ2: and his rest night
+        fa = PlayerIndex(dict(free_agent_decided_checked(t.get("free_agent_decided")).get(part) or {}))
+        ro = PlayerIndex(dict(absence.decided_checked(t.get("decided")).get(part) or {}))
+        rep = {}
+        for n in names:
+            v = fa.get(n)
+            if v is None:
+                v = ro.get(n)
+            if v:
+                rep[n] = dict(v)
+        if rep:
+            out[part] = rep
+    return out
 
 
 def override_back(entry: dict, weeks: dict) -> Optional[date]:
@@ -937,6 +954,10 @@ def free_agent_status(av: Availability, name: str, tag: str, window) -> dict:
     e = av.override_covers(name, window)
     if e is not None:
         return {"source": "override", "chips": [override_chip(e, av)]}
+    night = av.rest_night(name)
+    if night is not None:                    # IJ2: that game only, and why
+        return {"source": "tag", "chips": [{"text": absence.rest_night_text(night, av.today),
+                                            "kind": "out" if night >= av.today else "q"}]}
     if norm == "O":
         return {"source": "tag", "chips": [{"text": f"O \u00b7 up to {absence.MAX_TAG_GAMES} games",
                                             "kind": "out"}]}
@@ -1506,7 +1527,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
                 chips.append({"text": UNCONFIRMED_MARK, "kind": "q"})
                 chips.append({"text": UNCONFIRMED_TIP, "kind": "note"})
             elif st["source"] == "tag":
-                t = st["why"].split(" ")[0]
+                t = "O" if av.rest_night(n) is not None else st["why"].split(" ")[0]    # IJ2: a rest night's why is words
                 chips.append({"text": t, "kind": "out" if t == "O" else "q"})
             if not in_il:
                 chips += av.decided_chips(n)       # IA1: the report's call and the commissioner's
@@ -1757,6 +1778,11 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     # plain (hub_cards.strip) and is handed to the run (cards_out["error"]) to
     # record loudly; the hub itself goes on.
     from . import hub_cards
+    # CV1: everyone the hub, the newest newsletter and the GM name (modules/coverage, the one list): those on none
+    # of the hub's own lists get a card, a row and the daily lines too. Soft, and said in the run's record.
+    named = coverage_named(base, payload, now=now, fa_records=fa_records, fa_av=fa_av, info=player_info,
+                           window=[d for ds in col_days for d in ds],
+                           season_names=sorted(set(data.lineups["player_name"].dropna())), echo=echo)
     try:
         hub_cards.annotate(payload)
     except Exception as e:                           # noqa: BLE001 -- the cards fail softly
@@ -1891,10 +1917,12 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
     if payload["v2"] is not None:
         v2data.front_soft(base, payload, {"data": data, "now": now, "today": today, "week": week,
                                           "wk_dates": wk_dates, "ranges": rsrc}, echo=echo)
+    obj = None
     if payload["v2"] is not None:
         obj = v2data.players_file(payload)
         if players_out is not None:
             players_out.update(obj)
+    payload["coverage"] = coverage_check(payload, obj, named, echo=echo)          # CV1
     if cards_out is not None:
         cards_out.update(keeper_watch=kw, data=data)
     return payload
@@ -1958,6 +1986,47 @@ def awards_step(base, live, actuals: dict, echo=print, mvp_odds_blob: dict = Non
         echo(f"AWARDS FAILED (the new hub's Awards say why; the current hub goes on): {out['error']}")
     out["seconds"] = round(_time.perf_counter() - t0, 2)
     return out
+
+
+def coverage_named(base, payload: dict, *, now, fa_records, fa_av, info, window, season_names, echo=print) -> dict:
+    """CV1: coverage.named on this build's inputs, and payload["also_named"]: [{"name", "where", "tags"}], the players
+    named that none of the hub's own lists has (hub_cards.annotate gives each a card key). Their chips are the free
+    agents' own rule (free_agent_status); a player outside PLAYERLIST has none here (his injury entry's chip comes
+    with his Players row). A PLAYERLIST free agent with no tag in the record is left out and named: he can't be shown
+    as healthy, and hub_v2.players would refuse the whole build. SOFT: {"error"} and no one added."""
+    from . import coverage
+    payload["also_named"] = []
+    try:
+        vocab = coverage.vocabulary(base)
+        nm = coverage.named(base, payload, now=now, fa_records=fa_records, season_names=season_names, vocab=vocab)
+        for x in coverage.extra(nm):
+            tag = fa_av.tags.get(x["name"])
+            if tag is None and (info.get(x["name"]) or {}).get("nba_team") is not None:
+                nm["errors"].setdefault("free_agents", f"no Yahoo tag for {x['name']}: left out")
+                continue
+            chips = free_agent_status(fa_av, x["name"], tag, window)["chips"] if tag is not None else []
+            payload["also_named"].append(dict(x, tags=chips))
+        return dict(nm, vocab=vocab)
+    except Exception as e:                           # noqa: BLE001 -- soft: the hub shows its own lists' cards
+        payload["also_named"] = []
+        why = f"{type(e).__name__}: {e}".splitlines()[0][:300]
+        echo(f"COVERAGE LIST FAILED (the hub goes on with its own lists' cards): {why}")
+        return {"error": why}
+
+
+def coverage_check(payload: dict, side, nm: dict, echo=print) -> dict:
+    """CV1: coverage.check on the built payload (who is named and lacks a card, a row or stats), or {"error"}. SOFT;
+    hub_v2.data.soft_notes puts its lines in the run's record."""
+    from . import coverage
+    if nm.get("error"):
+        return {"error": nm["error"]}
+    try:
+        rec = coverage.check(payload, side, nm, vocab=nm["vocab"])
+    except Exception as e:                           # noqa: BLE001 -- soft
+        rec = {"error": f"{type(e).__name__}: {e}".splitlines()[0][:300]}
+    for x in coverage.lines(rec):
+        echo(f"coverage: {x}")
+    return rec
 
 
 def ratings_fa_step(base, rt: dict, payload: dict, live, actuals: dict, info: dict, proj: dict,

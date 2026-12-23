@@ -145,7 +145,11 @@ def build(inp: dict) -> dict:
         out["settled"].append({"t": f"{_wk(b)}{_short(b)}", "r": rt, "dir": d})
     rec = lines_calibration.summary(base)
     if rec.get("n"):
-        out["record"] = {"fav": rec["fav"], "cover": rec["cover"], "n": str(rec["n"])}
+        def row(label, r):                           # CV1: the season, then the current engine's weeks
+            return {"t": label, "n": f"{r['n']} matchup{'' if r['n'] == 1 else 's'}", "fav": r["fav"], "cover": r["cover"],
+                    "over": r["over"]}
+        out["record"] = [row("Season", rec)] + (
+            [row(f"Since Wk {rec['since']['week']}", rec["since"])] if rec["since"] else [])
     if on:
         latest = inp.get("latest")
         if latest:

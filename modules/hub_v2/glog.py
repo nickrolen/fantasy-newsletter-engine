@@ -672,7 +672,8 @@ def cal_summary(games: List[list], career: Optional[float] = None) -> dict:
     hi = sum(1 for f in fps if _band(f) == "h")
     sub = ""
     if avg is not None and career is not None:
-        sub = f"{'+' if avg >= career else MINUS}{abs(avg - career):.1f} vs career"
+        d = f"{abs(avg - career):.1f}"                            # CV1: a gap that prints 0.0 has no sign
+        sub = f"{'' if d == '0.0' else '+' if avg > career else MINUS}{d} vs career"
     own: Dict[str, list] = {}
     for g in games:
         if g[1] is not None and g[2]:
@@ -744,6 +745,9 @@ def calendar_view(seasons: List[dict], owners: Optional[Dict[str, str]] = None,
     if len(seasons) > 3:
         quick.append(("Last 3 seasons", N - sum(len(s["g"]) for s in seasons[-3:]), N - 1))
     quick += [(f"Last {k} games", N - k, N - 1) for k in (82, CAL_SIDE) if N > k]
+    # CV1: an absence with no game on either side (a rookie who hasn't played) has nothing to compare
+    on = [i for i, g in enumerate(flat) if g[1] is not None]
+    outs = [x for x in outs if on and (on[0] < x[1] or on[-1] > x[2])]
     longest = sorted(sorted(outs, reverse=True)[:CAL_OUT_SHOW], key=lambda x: -x[1])
     return {"rows": rows, "quick": quick, "side": str(CAL_SIDE), "hi": CAL_HI, "sum": cal_summary(flat),
             "outs": [(f"{date.fromisoformat(iso):%b %Y} {DOT} {k} games", a, b) for k, a, b, iso in longest],

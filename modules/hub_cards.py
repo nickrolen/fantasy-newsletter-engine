@@ -17,7 +17,9 @@ WHICH NAMES (annotate, called by hub_state.build on every payload): every
 player name the hub shows in a table or list --
     the rosters, the free agents, the stash candidates, the trade block, the
     moves feed (each add, drop, claim, IL step and trade side) and the advice
-    view (when its switch is on).
+    view (when its switch is on); and (CV1) everyone else we name, in Advice's
+    other options, the injury entries, the newsletter and so on
+    (payload["also_named"], modules/coverage: the one list of who is named).
 Each gets a card key (his slug, modules/headshots.player_slug; one key for one
 player's several spellings, by the PlayerIndex rules), written into the
 payload beside the name (row["card"], or a part's "segs"), and
@@ -262,6 +264,16 @@ def annotate(payload: dict) -> dict:
                         raise CardsError(f"advice for {c['manager']}: {missing} not in a step's {fld} text")
                     if st.get(fld):
                         st[f"{fld}_segs"] = segments(st[fld], named)
+    # CV1: everyone else we name (modules/coverage: Advice's other options, an injury entry, the newsletter ...).
+    # Last, so a player on a list above keeps that list's key and status. One whose key is another player's
+    # (Keys) is left out and says so: he must not cost every card.
+    for r in payload.get("also_named") or []:
+        try:
+            k = r["card"] = keys.key(r["name"])
+        except CardsError as e:
+            r["card"], r["left_out"] = None, str(e)
+            continue
+        status.setdefault(k, [{"text": FREE_AGENT, "kind": "fa"}] + [dict(c) for c in r.get("tags") or []])
     players = {}
     for k, v in keys.players.items():
         if k in owner:
@@ -294,6 +306,9 @@ def strip(payload: dict) -> dict:
         for lst in c["lists"]:
             for r in lst["rows"]:
                 r.pop("card", None)
+    for r in payload.get("also_named") or []:                                 # CV1
+        r.pop("card", None)
+        r.pop("left_out", None)
     for w in (payload.get("moves") or {}).get("weeks") or []:
         for it in w["items"]:
             for x in it["parts"]:
