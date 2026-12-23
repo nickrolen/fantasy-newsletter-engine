@@ -430,11 +430,13 @@ def populate_actual_stats(
 
     Modifies projections in place.
     """
-    actual_stats = compute_actual_stats(data)
+    # names through PlayerIndex (bug hunt B1, 12-23): the log writes "Luka Doncic" and Yahoo's list "Luka Don\u010di\u0107",
+    # so an exact match priced five players all season as if they had played no game
+    actual_stats = PlayerIndex(compute_actual_stats(data))
 
     for name, proj in player_projections.items():
-        if name in actual_stats:
-            stats = actual_stats[name]
+        stats = actual_stats.get(name)
+        if stats is not None:
             proj.actual_fppg = stats['actual_fppg']
             proj.actual_games = stats['games']
             proj.actual_std = stats['std']
