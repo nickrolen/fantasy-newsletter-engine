@@ -497,11 +497,18 @@ SNAPSHOT_DIR = Path("data") / "keepability"
 MOVE_MIN = 0.01             # a riser or faller must move at least 1 point
 
 
-def why_table(rosters: dict, params: dict, scored: dict, missing: dict, K: int = LINE_UNDECIDED) -> dict:
-    """KC1: {(manager, player): [{"key", "value", "typical", "effect"}]} -- what each input does to his
-    chance at K: his chance now minus what it would be with that one input typical and everything else, his
-    teammates included, as it is. Typical: the median rostered player's level, age and games played; for how
-    his manager came by him, a player drafted this season. The effects need not add up to anything."""
+WHY_KEYS = ("skill", "age", "status", "availability")
+
+
+def why_table(rosters: dict, params: dict, scored: dict, missing: dict, K=LINE_UNDECIDED) -> dict:
+    """KC1: {(manager, player): [{"key": "start", "effect"}, {"key", "value", "typical", "effect"}, ...]}, what
+    makes up his chance at K (one line, or {manager: line} once the Cup is decided). "start" is the chance of a
+    typical rostered player in his place, his teammates as they are; then what each input adds. Nick, 12-22:
+    "Does it not add up to 100?" It does now: start + the effects = his chance.
+    Typical: the median rostered player's level, age and games played; for how his manager came by him, a player
+    drafted this season. Near 0% and 100% an input's effect depends on what is already in, so each one's effect is
+    its average over every order of adding the four (the Shapley value): no order is favoured, and they add up."""
+    from itertools import combinations
     from statistics import median
     beta = params["points"]
     allc = [c for v in rosters.values() for c in v]
@@ -517,24 +524,26 @@ def why_table(rosters: dict, params: dict, scored: dict, missing: dict, K: int =
         raise ValueError("why_table: the scores are from no fitted point")
     av = lambda c: float(c.availability) if c.availability is not None else fill["availability"]
     typ = {"skill": median(_skill_level(c) for c in allc), "age": median(float(c.age) for c in allc),
-           "availability": median(av(c) for c in allc)}
+           "status": "drafted", "availability": median(av(c) for c in allc)}
+    n = len(WHY_KEYS)
+    sets = [frozenset(x) for r in range(n + 1) for x in combinations(WHY_KEYS, r)]
+    weight = [math.factorial(r) * math.factorial(n - r - 1) / math.factorial(n) for r in range(n)]
     out = {}
     for m, rows in scored.items():
         base = [(c.player, s) for c, s in rows]
-        now = probabilities_from_scores({m: base}, K, missing)[m]
+        line = K if isinstance(K, int) else int(K[m])
         for i, (c, s) in enumerate(rows):
-            def eff(ds):
-                alt = base[:i] + [(c.player, s + ds)] + base[i + 1:]
-                return now[c.player] - probabilities_from_scores({m: alt}, K, missing)[m][c.player]
-            status = coef["kept"] * float(c.kept) + coef["undrafted"] * FEATURES["undrafted"](c, {})
-            out[(m, c.player)] = [
-                {"key": "skill", "value": _skill_level(c), "typical": typ["skill"],
-                 "effect": eff(coef["skill"] * (typ["skill"] - _skill_level(c)))},
-                {"key": "age", "value": c.age, "typical": typ["age"], "effect": eff(coef["age"] * (typ["age"] - c.age))},
-                {"key": "status", "value": "kept" if c.kept else "added" if c.undrafted else "drafted",
-                 "typical": "drafted", "effect": eff(-status)},
-                {"key": "availability", "value": av(c), "typical": typ["availability"],
-                 "effect": eff(coef["availability"] * (typ["availability"] - av(c)))}]
+            val = {"skill": _skill_level(c), "age": c.age, "availability": av(c),
+                   "status": "kept" if c.kept else "added" if c.undrafted else "drafted"}
+            pts = {k: coef[k] * (float(val[k]) - typ[k]) for k in ("skill", "age", "availability")}
+            pts["status"] = coef["kept"] * float(c.kept) + coef["undrafted"] * FEATURES["undrafted"](c, {})
+            at = {}                                 # his chance with only these inputs his own, the rest typical
+            for x in sets:
+                alt = base[:i] + [(c.player, s - sum(pts[k] for k in WHY_KEYS if k not in x))] + base[i + 1:]
+                at[x] = probabilities_from_scores({m: alt}, line, missing)[m][c.player]
+            out[(m, c.player)] = [{"key": "start", "effect": at[frozenset()]}] + [
+                {"key": k, "value": val[k], "typical": typ[k],
+                 "effect": sum(weight[len(x)] * (at[x | {k}] - at[x]) for x in sets if k not in x)} for k in WHY_KEYS]
     return out
 
 
@@ -682,7 +691,10 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
     probs = {K: probabilities_from_scores(
         {m: [(c.player, s) for c, s in v] for m, v in sc.items()}, K, missing) for K in KS}
 
-    why = why_table(by, params, sc, missing) if "skill" in params["features"] else {}
+    winner = cup_winner(season)
+    nxt = kh.next_season(season)
+    why = (why_table(by, params, sc, missing, keepers_for(nxt) if winner else LINE_UNDECIDED)
+           if "skill" in params["features"] else {})
 
     info, ofs, injured = _display_inputs(data, week)
     players = []
@@ -726,8 +738,6 @@ def keeper_watch(data, week: int, root=ROOT, params: Optional[dict] = None,
             r["rank"] = i
         players.extend(rows)
 
-    winner = cup_winner(season)
-    nxt = kh.next_season(season)
     kw = {
         "model": "keepability v3", "season": season, "decision": nxt,
         "week": week, "as_of": snap.as_of, "log_week": snap.week,

@@ -76,27 +76,60 @@ def _why():
     return cs, sc, miss, M.why_table(ros, params, sc, miss)
 
 
-def test_each_effect_is_his_chance_minus_the_chance_with_that_one_thing_typical():
+def test_the_parts_add_up_to_his_chance():
+    """Nick, 12-22: "Does it not add up to 100?"."""
+    from itertools import permutations
     cs, sc, miss, why = _why()
     p = lambda rows: M.probabilities_from_scores({"Nick": rows}, 5, miss)["Nick"]
     base = [(c.player, s) for c, s in sc["Nick"]]
-    k = M.load_params()["points"]["mid"]["coef"]
-    age = next(w for w in why[("Nick", "P5")] if w["key"] == "age")
-    alt = [(n, s + k["age"] * (25.5 - 25) if n == "P5" else s) for n, s in base]
-    assert age["typical"] == 25.5 and age["effect"] == pytest.approx(p(base)["P5"] - p(alt)["P5"], abs=1e-12)
-    assert next(w for w in why[("Nick", "P5")] if w["key"] == "status")["effect"] == 0       # drafted: the usual case
-    assert next(w for w in why[("Nick", "P9")] if w["key"] == "status")["effect"] < 0
+    for n, ch in p(base).items():
+        w = why[("Nick", n)]
+        assert [x["key"] for x in w] == ["start", *M.WHY_KEYS]
+        assert sum(x["effect"] for x in w) == pytest.approx(ch, abs=1e-12)
+    # P9's, the long way: every order of adding the four inputs, averaged
+    k, c = M.load_params()["points"]["mid"]["coef"], cs[9]
+    w = {x["key"]: x for x in why[("Nick", "P9")]}
+    pts = {x: k[x] * (float(w[x]["value"]) - w[x]["typical"]) for x in ("skill", "age", "availability")}
+    pts["status"] = k["undrafted"]
+    at = lambda on: p([(a, b - sum(v for x, v in pts.items() if x not in on)) if a == "P9" else (a, b) for a, b in base])["P9"]
+    assert w["start"]["effect"] == pytest.approx(at(()), abs=1e-12) and w["age"]["typical"] == 25.5
+    tot = dict.fromkeys(pts, 0.0)
+    for o in permutations(pts):
+        for i, x in enumerate(o):
+            tot[x] += (at(o[:i + 1]) - at(o[:i])) / 24
+    assert all(w[x]["effect"] == pytest.approx(v, abs=1e-12) for x, v in tot.items())
+    assert w["status"]["effect"] < 0
+    assert next(x for x in why[("Nick", "P5")] if x["key"] == "status")["effect"] == pytest.approx(0, abs=1e-12)
+
+
+def test_a_cup_winners_line_is_his_own():
+    cs, sc, miss, _ = _why()
+    w = M.why_table({"Nick": cs}, M.load_params(), sc, miss, {"Nick": 6})
+    p6 = M.probabilities_from_scores({"Nick": [(c.player, s) for c, s in sc["Nick"]]}, 6, miss)["Nick"]
+    assert sum(x["effect"] for x in w[("Nick", "P5")]) == pytest.approx(p6["P5"], abs=1e-12)
+
+
+def test_the_printed_parts_add_up_to_the_printed_chance():
+    cs, sc, miss, why = _why()
+    num = lambda t: round(10 * float(t.replace("\u2212", "-").rstrip("%")))
+    ch = M.probabilities_from_scores({"Nick": [(c.player, s) for c, s in sc["Nick"]]}, 5, miss)["Nick"]
+    for c in cs:
+        v = C.why_view({"why": why[("Nick", c.player)], "skill": c.skill}, M.pct(round(ch[c.player], 4)), None, "x", "X", "Nick")
+        assert num(v["start"]) + sum(num(r["effect"]) for r in v["rows"]) == num(v["total"]) == num(M.pct(ch[c.player]))
+    with pytest.raises(ValueError, match="add up to"):
+        C.why_view({"why": why[("Nick", "P9")], "skill": cs[9].skill}, "88.0%", None, "x", "X", "Nick")
 
 
 def test_the_cards_words():
     cs, sc, miss, why = _why()
     order = [{"rank": i + 1, "name": c.player, "card": c.player.lower(), "keep": f"{90 - 7 * i}.0%"} for i, c in enumerate(cs)]
-    v = C.why_view({"why": why[("Nick", "P9")], "skill": cs[9].skill}, "4.0%", {"line": 5, "order": order}, "p9", "P9", "Nick")
-    assert v["title"] == "Why 4.0%" and [r["label"] for r in v["rows"]] == [
+    kp = {n: M.pct(sum(x["effect"] for x in w)) for (_m, n), w in why.items()}
+    v = C.why_view({"why": why[("Nick", "P9")], "skill": cs[9].skill}, kp["P9"], {"line": 5, "order": order}, "p9", "P9", "Nick")
+    assert v["title"] == f"Why {kp['P9']}" and v["total"] == kp["P9"] and [r["label"] for r in v["rows"]] == [
         "Scoring level", "Age", "Added during the season", "Games played"]
     assert v["level"] == ("Every NBA game counts: 22.4 FPPG in 69 games (2025-26), then 29.5 in 25 games this season. "
                           "This season carries 50.0% of it.")
     assert "P4's now, at 62.0%" in v["race"]
-    v = C.why_view({"why": why[("Nick", "P1")], "skill": cs[1].skill}, "9%", {"line": 5, "order": order}, "p1", "P1", "Nick")
+    v = C.why_view({"why": why[("Nick", "P1")], "skill": cs[1].skill}, kp["P1"], {"line": 5, "order": order}, "p1", "P1", "Nick")
     assert "first player outside" in v["race"] and "P5" in v["race"]
     assert C.why_view({}, "4.0%", None, "p9", "P9", "Nick") is None              # a payload from before KC1

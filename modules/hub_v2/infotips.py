@@ -258,10 +258,10 @@ TIPS = {
                  "shows the 15 games he played before it beside the 15 after. Past seasons at today's league "
                  "scoring."),                                        # R4a: the calendar's legend (glog.BANDS)
     "keep_why": ("What goes into it",
-                 "A model fitted on every keeper decision since 2021-22: 24 rosters and who each manager kept. Each "
-                 "number on the right is what that one thing does to his chance: his chance now, minus what it would "
-                 "be if that one thing were typical and the rest stayed as it is. They don't add up to the total. His "
-                 "teammates matter too: a roster keeps only so many, so a crowded one lowers everyone. The scoring "
+                 "A model fitted on every keeper decision since 2021-22: 24 rosters and who each manager kept. It "
+                 "starts from a typical rostered player in his place, then adds or takes away for each thing about "
+                 "him, and ends at his keep chance. Near 100% there is little room left, so a star's age or games "
+                 "played barely move him. His teammates matter too: a roster keeps only so many, so a crowded one lowers everyone. The scoring "
                  "level is the same estimate his OVR comes from; a short NBA career counts for less until he has "
                  "more games."),
     "keep_race": ("The keeper race",

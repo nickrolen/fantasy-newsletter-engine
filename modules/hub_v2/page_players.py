@@ -950,12 +950,14 @@ def _keeper_html(k: dict, ids) -> str:
     o.append("</div></div></section>")
     y = k.get("why")
     if y:
-        o.append('<section class="lh-card v2-gap8">' + head_html(y["title"], _info(ids, "keep_why"), "Points of chance")
-                 + '<div class="pc-why">')
+        o.append('<section class="lh-card v2-gap8">' + head_html(y["title"], _info(ids, "keep_why"), "")
+                 + '<div class="pc-why"><div class="pc-wy"><span><b>A typical player</b><span class="lh-sub">'
+                 f'On this roster, in his place.</span></span><b class="pc-wt">{clean(y["start"])}</b></div>')
         for x in y["rows"]:
             o.append(f'<div class="pc-wy"><span><b>{clean(x["label"])}</b><span class="lh-sub">{clean(x["sub"])}</span></span>'
                      f'<span class="lh-delta lh-delta--{clean(x["dir"])}">{clean(x["effect"])}</span></div>')
-        o.append(f'</div><p class="v2-p">{clean(y["level"])}</p>'
+        o.append(f'<div class="pc-wy"><span><b>His keep chance</b></span><b class="pc-wt">{clean(y["total"])}</b></div>'
+                 f'</div><p class="v2-p">{clean(y["level"])}</p>'
                  + (f'<p class="v2-p">{clean(y["race"])}</p>' if y["race"] else "") + "</section>")
     r = k.get("race")
     if r:
@@ -1136,7 +1138,7 @@ button.pc-wkr:focus-visible{outline:var(--space-2) solid var(--accent);outline-o
 .pc-cal{gap:var(--space-8)}
 .pc-wy{display:flex;justify-content:space-between;align-items:center;gap:var(--space-12);padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
 .pc-wy>span:first-child{display:flex;flex-direction:column;min-width:0}
-.pc-wy>.lh-delta{flex:none;font-variant-numeric:tabular-nums}
+.pc-wy>.lh-delta,.pc-wt{flex:none;font-variant-numeric:tabular-nums}
 .pc-cr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-2) var(--space-8);align-items:baseline}
 .pc-cs,.pc-cn{font-size:var(--type-small-size);color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pc-cs{overflow:hidden;text-overflow:ellipsis}

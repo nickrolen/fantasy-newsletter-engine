@@ -267,16 +267,31 @@ HOW = {"kept": ("Kept this season", "Players kept before tend to be kept again."
        "added": ("Added during the season", "Neither kept nor drafted: those are kept less often.")}
 
 
+def _tenths(parts: list, total: float) -> list:
+    """parts (percent), each printed to one decimal so that what's printed adds up to total as printed: the
+    largest leftovers round up."""
+    import math
+    x = [round(10 * p, 6) for p in parts]
+    lo = [math.floor(v) for v in x]
+    left = round(10 * total) - sum(lo)
+    if not 0 <= left <= len(x):
+        raise ValueError(f"why: the parts add up to {sum(parts):.3f}%, not his {total:.1f}%")
+    for i in sorted(range(len(x)), key=lambda i: lo[i] - x[i])[:left]:
+        lo[i] += 1
+    return [v / 10 for v in lo]
+
+
 def why_view(ki: dict, keep: str, rc: Optional[dict], key: str, name: str, m: str) -> Optional[dict]:
-    """KC1: what goes into his keep chance, in words (keepability_v3.why_table's effects). None for a
-    payload from before KC1."""
+    """KC1: what goes into his keep chance, in words (keepability_v3.why_table): a typical player's chance, then
+    what each thing about him adds, down to his chance as printed. None for a payload from before it."""
     from .text import num1, share1, signed1
     from .players import ordinal
     why, sk = ki.get("why"), ki.get("skill")
-    if not why or not sk:
+    if not why or not sk or why[0]["key"] != "start":
         return None
     rows = []
-    for w in why:
+    shown = _tenths([100 * w["effect"] for w in why], float(keep.rstrip("%")))
+    for w, sh in zip(why[1:], shown[1:]):
         k, v, t = w["key"], w["value"], w["typical"]
         if k == "skill":
             lab, sub = "Scoring level", f"{num1(v)} FPPG. Typical rostered player: {num1(t)}."
@@ -286,7 +301,7 @@ def why_view(ki: dict, keep: str, rc: Optional[dict], key: str, name: str, m: st
             lab, sub = HOW[v]
         else:
             lab, sub = "Games played", f"{share1(100 * v)} of his team's games while rostered. Typical: {share1(100 * t)}."
-        e = signed1(100 * w["effect"])
+        e = signed1(sh)
         rows.append({"label": lab, "sub": sub, "effect": e, "dir": "up" if e[0] == "+" else "down" if e != "0.0" else "flat"})
     now = f"{num1(sk['fppg'])} in {sk['games']} game{'' if sk['games'] == 1 else 's'} this season" if sk["games"] else ""
     if sk["seasons"]:
@@ -308,7 +323,7 @@ def why_view(ki: dict, keep: str, rc: Optional[dict], key: str, name: str, m: st
             o = order[i]
             race = (f"{_own(m)} {ordinal(line)} and last spot is {o['name']}'s now, at {o['keep']}." if me["rank"] > line
                     else f"The first player outside {_own(m)} {line} is {o['name']}, at {o['keep']}.")
-    return {"title": f"Why {keep}", "rows": rows, "level": lev, "race": race}
+    return {"title": f"Why {keep}", "start": share1(shown[0]), "total": keep, "rows": rows, "level": lev, "race": race}
 
 
 def race_view(rc: dict, key: str, name: str, m: str) -> dict:
