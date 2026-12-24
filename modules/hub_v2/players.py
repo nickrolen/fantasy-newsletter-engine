@@ -68,7 +68,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import day_text, hub_words, num1, share1
+from .text import day_text, hub_minus, hub_words, num1, share1, signed1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -169,11 +169,11 @@ def _int_or_none(text: str, scale: int = 1) -> Optional[int]:
     what is printed. Engine side only."""
     if text in (None, DASH, ""):
         return None
-    return int(round(float(str(text).replace("%", "").replace(",", "")) * scale))
+    return int(round(float(str(text).replace("%", "").replace(",", "").replace(MINUS, "-")) * scale))
 
 
 def _signed1(x: float) -> str:
-    return f"+{x:.1f}" if x > 0 else (f"{MINUS}{abs(x):.1f}" if x < 0 else "0.0")
+    return signed1(x)
 
 
 def minutes_cells(actuals: dict, name: str, first: date, through: date, l14_first: date,
@@ -326,6 +326,20 @@ def schedule_opponents(games: list) -> dict:
     return out
 
 
+def add_missing_tags(uni: list, fa_av, window: list, reg: dict) -> None:
+    """E3: a player named only in the moves feed (claimed in the chat, or dropped since) is on no list that
+    carries a tag, so his status had none and he read "Healthy". He gets the free agents' own chips
+    (hub_state.free_agent_status), on his row's status and his card's (reg), in place."""
+    from ..hub_state import free_agent_status
+    for u in uni:
+        tag = fa_av.tags.get(u["name"]) if u["kind"] == "fa" else None
+        if tag is None or any(c.get("kind") in ("out", "q", "il") for c in u["status"]):
+            continue
+        chips = free_agent_status(fa_av, u["name"], tag, window)["chips"]
+        for x in ([u] + ([reg[u["key"]]] if u.get("key") in reg else [])) if chips else []:
+            x["status"] = list(x["status"]) + [dict(c) for c in chips]
+
+
 def override_window(av, first) -> list:
     """The days an INJURY_OVERRIDES entry is read over for a free agent's
     status: from `first` (today) to the end of next fantasy week, as the
@@ -460,6 +474,10 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         fa_av = av.for_free_agents(fa_ok, free_agent_tags(ctx["tag_row"], [n for n in fa_ok if n not in fa_override]),
                                    extra_info=fa_info, decided=free_agent_decided(ctx["tag_row"], fa_ok))
 
+    if fa_av is not None and window:
+        add_missing_tags([u for u in uni if u["name"] in fa_ok and u["name"] not in fa_override], fa_av, window,
+                         (payload.get("cards") or {}).get("players") or {})
+
     ctx["_fa_av"], ctx["_fa_ok"] = fa_av, list(fa_ok)     # 5d2: the Players groups' Schedule columns
     sched_opp = ctx["sched_opp"] if "sched_opp" in ctx else schedule_opponents(_nba_games(base))
 
@@ -494,8 +512,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
     for u in uni:
         n, m = u["name"], u["m"]
         x = nums[n]
-        fppg = pa.fppg_text(x["pts"], x["gp"])
-        l14 = pa.fppg_text(x["l14_pts"], x["l14_gp"])
+        fppg = hub_minus(pa.fppg_text(x["pts"], x["gp"]))
+        l14 = hub_minus(pa.fppg_text(x["l14_pts"], x["l14_gp"]))
         if u["kind"] == "rostered":
             if n not in row_of or row_of[n][0] != m:
                 raise PlayersError(f"{n} ({m}) is rostered in the card list but not on {m}'s roster rows")
@@ -625,9 +643,9 @@ def build(base, payload: dict, ctx: dict) -> tuple:
                  {"t": fppg, "k": _int_or_none(fppg, 10)},
                  {"t": l14, "k": _int_or_none(l14, 10)},
                  {"t": row["min"], "k": row["min_k"]},                    # 4a3: more is better
-                 {"t": row["avail"], "k": _int_or_none(row["avail"])},
+                 {"t": row["avail"], "k": _int_or_none(row["avail"], 10)},
                  {"t": g3, "k": _int_or_none(g3)},
-                 {"t": keep, "k": _int_or_none(keep) if u["kind"] == "rostered" else None},
+                 {"t": keep, "k": _int_or_none(keep, 10) if u["kind"] == "rostered" else None},
                  {"t": row["age"], "k": None}]                          # age has no winner
         for attr in order:                                  # 4a4 s.4: Compare follows the tiles
             if row["grades"] is None:

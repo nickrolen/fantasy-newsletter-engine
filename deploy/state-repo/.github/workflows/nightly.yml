@@ -26,6 +26,7 @@ on:
 permissions:
   contents: write
   issues: write
+  actions: write         # 12-23: a nightly pushed out of the queue is fired again (run.yml's run-cancelled)
 
 jobs:
   nightly:

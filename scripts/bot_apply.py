@@ -50,6 +50,11 @@ minutes after the window opens. If that run didn't publish the checklist, the ni
 G3b's steps after the night's commit run the bot (`--phase nightly`, the fallback). due() and the
 result file keep it to once a window either way; the issue says which phase it ran in.
 
+FX2 (2026-12-23; BUG_HUNT_C): a move that can't be made is left alone, whole, and nobody is dropped for it;
+the issue lists it apart ("Not made at this window"). If an add fails after its drop all the same, the issue
+opens with the team that is a player short. The bot is told whose games have started (_started: a drop of such
+a player says "tomorrow"), and a player with no Yahoo id costs his own move, not the window.
+
 It prints the checklist's own lines and nothing else of the league; never the session.
 
     python scripts/bot_apply.py due   --base-path .
@@ -237,6 +242,23 @@ def _league(oauth_file):
     return get_league(build_oauth(str(p), OAuth2=OAuth2))
 
 
+def _started(base):
+    """C11: (name -> his game's tip when it has started by now, else None; "" or why it couldn't be set up):
+    move_ledger.started_games on the schedule every reader reads. A failure here is said in the issue and
+    never stops the window: Yahoo's own page still refuses such a drop."""
+    from modules.league_clock import league_now
+    try:
+        from modules import nba_reference, nba_schedule
+        from modules.data_loader import load_nba_schedule
+        from modules.move_ledger import started_games
+        ref = nba_reference.Reference(base)
+        f = started_games(load_nba_schedule(nba_schedule.schedule_path(base)), lambda n: ref.team_for(n)[0])
+        f("nobody", league_now())
+    except Exception as e:                           # noqa: BLE001
+        return None, f"whose games have started couldn't be read ({type(e).__name__}: {e})"
+    return (lambda name: f(name, league_now())), ""
+
+
 def _rel(base, p) -> str:
     try:
         return Path(p).resolve().relative_to(Path(base).resolve()).as_posix()
@@ -245,7 +267,7 @@ def _rel(base, p) -> str:
 
 
 def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None,
-        launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None,
+        launcher=None, read_roster=None, pairs=None, key_managers=None, pages=None, started=None,
         confirm_reads: int = yb.CONFIRM_READS, confirm_wait_s: float = yb.CONFIRM_WAIT_S,
         phase: str = "nightly", trade_pages=None, trade_ids=None) -> dict:
     """Apply week `week`'s checklist (see the module's doc). The keyword arguments after
@@ -278,7 +300,10 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
               "phase": phase, "status": "started", "started_at": stamp, "finished_at": None,
               "checklist_built_at": cl.get("built_at"), "checklist_run_id": cl.get("run_id"),
               "checklist_stopped": [{"team": s["team"], "reason": s["reason"]}
-                                    for s in cl.get("stopped") or []],
+                                    for s in cl.get("stopped") or [] if not s.get("waits")],
+              # FX2 (C1): one move the window can't make (it depends on a move that isn't made, ...)
+              "checklist_not_made": [{"team": s["team"], "entries": list(s["entries"]), "reason": s["reason"]}
+                                     for s in cl.get("stopped") or [] if s.get("waits")],
               # G3c: the commissioner's queued moves the checklist itself refused at the window
               "queue_stopped": [{"label": s["label"], "text": s["text"], "reason": s["reason"]}
                                 for s in (cl.get("queue") or {}).get("stopped") or []],
@@ -298,7 +323,7 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
                         x[k] = src[k]
             record.update({"session_expired": r["session_expired"], "lines": r["lines"],
                            "aborted": r["aborted"] or aborted})
-            for k in ("trades", "approved", "pending"):        # TR1: only when the trade phase ran
+            for k in ("trades", "approved", "pending", "short"):   # TR1: only when the trade phase ran; C1
                 if k in r:
                     record[k] = r[k]
         else:
@@ -315,12 +340,9 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
             print(f"bot: {record['aborted']}")
         return record
 
-    # -- the ids, before anything opens: a name with no id, or two, refuses the run
+    # -- the ids, before anything opens: a name with no id, or two, and that move alone isn't made (C20)
     pairs = _id_pairs(base) if pairs is None else pairs
-    try:
-        lines = yb.resolve_player_ids(lines, pairs)
-    except yb.PlayerIdError as e:
-        return finish(aborted=str(e))
+    lines = yb.resolve_player_ids(lines, pairs)
     trades = None
     if tmode != "off":
         try:
@@ -361,6 +383,11 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
     if any(x.get("unblock") for x in lines):
         from modules.move_ledger import il_eligible_tags
         il_tags = il_eligible_tags(cfg)
+    if started is None:                              # C11
+        started, why = _started(base)
+        if why:
+            print(f"bot: {why}")
+            extra["started_check"] = why
     bot = yb.YahooBot(mode=mode, team_keys=keys, out_dir=out_dir, pages=pages, launcher=launcher,
                       window_date=cl["window"], trade_mode=amode if trades is not None else "off",
                       trade_pages=trade_pages, trade_team=cfg["commissioner"])
@@ -385,7 +412,8 @@ def run(base, week: int, *, oauth=None, now=None, cfg: dict = None, session=None
                 page_check = {"team": cfg["commissioner"], "ok": False,
                               "reason": f"{type(e).__name__}: {e}", "screenshots": []}
         res = yb.apply_lines(lines, mode, read_roster, bot, confirm_reads=confirm_reads,
-                             confirm_wait_s=confirm_wait_s, trades=trades, il_eligible_tags=il_tags)
+                             confirm_wait_s=confirm_wait_s, trades=trades, il_eligible_tags=il_tags,
+                             started=started)
     finally:
         bot.close()
     if trades is not None and res.approved:          # TR1: a confirmed approval, "on" only
@@ -470,7 +498,10 @@ def _shot_links(paths, repo_url: str) -> str:
 def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "success") -> str:
     mode = record["mode"]
     head, say = MODE_WORDS[mode]
-    out = [f"**{head}** (`roster_moves.auto_apply` = `{mode}`): {say}", ""]
+    out = []
+    for x in record.get("short") or []:            # C1: first, before anything else
+        out += [f"**{yb.short_text(x)}. Fix it in Yahoo before the window closes.**", ""]
+    out += [f"**{head}** (`roster_moves.auto_apply` = `{mode}`): {say}", ""]
     st = record.get("started_at")
     when = ""
     if st:
@@ -540,6 +571,8 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
             and int(x["n"]) not in covered]
     stopped_teams = record.get("checklist_stopped") or []
     qstop = record.get("queue_stopped") or []
+    if record.get("started_check"):                # C11
+        out += [f"Before each drop: {record['started_check']}; Yahoo's own page was left to refuse one.", ""]
     if mode == "on" and (left or stopped_teams or record.get("status") != "done"):
         out.append("**Still for a person, in the checklist's order:**")
         out += [f"- {x['n']}. {x.get('text') or x['player']}" for x in left]
@@ -548,6 +581,11 @@ def issue_body(record: dict, *, run_url: str, repo_url: str, committed: str = "s
     elif stopped_teams:
         out.append("Stopped in the checklist itself (the bot never had these):")
         out += [f"- {s['team']}: {s['reason']}" for s in stopped_teams]
+        out.append("")
+    not_made = record.get("checklist_not_made") or []
+    if not_made:                                   # C1, C10: that move alone; nobody was dropped for it
+        out.append("Not made at this window (the bot never had these, and nobody was dropped for them):")
+        out += [f"- {s['team']}, entry {', '.join(map(str, s['entries']))}: {s['reason']}" for s in not_made]
         out.append("")
     if qstop:
         out.append("Queued moves the checklist refused at the window (the bot never had these; nothing to do "

@@ -474,6 +474,42 @@ def parse_cats(row: dict, header: dict, who: str, d, games: int) -> List[int]:
 
 
 def load(base_path=".", *, required: bool = True) -> Optional[dict]:
+    """The cache as every READER sees it: the games that count (counted). The
+    fetches in this module, which write it back, use read_cache."""
+    blob = read_cache(base_path, required=required)
+    return None if blob is None else counted(blob)
+
+
+def counted(blob: dict) -> dict:
+    """`blob` with the NBA Cup final made a day nobody played, in place.
+
+    The league doesn't count that game (it is not one of the 82, and
+    nba_schedule leaves it out), but Yahoo's daily line for the day has it, so
+    ten men's season averages, totals, best games and ratings carried it (bug
+    hunt B9). The day comes from config season.nba_unscheduled_window.
+    cup_final, the date the schedule leaves out; null, or another season's
+    cache: nothing to leave out. The file on disk keeps the lines."""
+    from .data_loader import CURRENT_SEASON
+    from .nba_schedule import window_config
+    day = window_config()["cup_final"] if blob["season"] == CURRENT_SEASON else None
+    if day is None:
+        return blob
+    iso = day.isoformat()
+    for rec in blob["players"].values():
+        if not (rec["days"].get(iso) or [0.0, 0])[1]:
+            continue
+        rec["days"][iso] = [0.0, 0]                     # the cache's shape for a day he did not play
+        if rec.get("cat_days") is not None:
+            rec["cat_days"][iso] = [0] * len(blob["cats"]["order"])
+        if rec.get("min_days") is not None:
+            rec["min_days"][iso] = 0
+        for k in ("cat_corrections", "late_filled", "cat_pending", "cat_missing"):
+            (rec.get(k) or {}).pop(iso, None)
+    return blob
+
+
+def read_cache(base_path=".", *, required: bool = True) -> Optional[dict]:
+    """The file as written, every line Yahoo gave (validated)."""
     p = cache_path(base_path)
     if not p.is_file():
         if required:
@@ -885,7 +921,7 @@ def update(base_path=".", *, source=None, ids: Dict[str, int] = None, yahoo_name
         from . import season_performers as sp
         season = season or CURRENT_SEASON
         first_day = first_day or sp.season_first_day(sp.load_nba_schedule(base))
-    blob = load(base, required=False) or empty(season, first_day)
+    blob = read_cache(base, required=False) or empty(season, first_day)
     if blob["season"] != season or blob["first_day"] != first_day.isoformat():
         raise ActualsError(f"{CACHE_RELPATH} is for {blob['season']} from {blob['first_day']}, "
                            f"not {season} from {first_day}: a new season starts a new file")
@@ -1079,7 +1115,7 @@ def filed_ids(base_path, names: Iterable[str]) -> Dict[str, int]:
             if n is not None and n not in out and pid:
                 got.setdefault(n, set()).add(int(pid))
         out.update({n: next(iter(p)) for n, p in got.items() if len(p) == 1})
-    cache = load(base, required=False)
+    cache = read_cache(base, required=False)
     take((rec["name"], pid) for pid, rec in ((cache or {}).get("players") or {}).items())
     if len(out) == len(want):
         return out
@@ -1180,7 +1216,7 @@ def extras_set(base_path, rostered: Dict[str, int], *, names: List[str] = None,
     pick_rest = [e for e in picks if ridx.get(e["name"]) is None]
     ids, none = extra_ids(base_path, list(dict.fromkeys(rest + [e["name"] for e in pick_rest])))
     if blob is None and pick_rest:
-        blob = load(base_path, required=False)
+        blob = read_cache(base_path, required=False)
     tracked = pick_tracked(pick_rest, ids, blob, today)
     keep = set(tracked["window"]) | set(tracked["catch_up"])
     none = [n for n in none if n in set(rest) or n in keep]          # a pick's name outside its window: not listed
@@ -1215,7 +1251,7 @@ def update_extras(base_path=".", *, source, rostered: Dict[str, int], today: dat
     from .league_clock import league_today
     today = today or league_today()
     last = today - timedelta(days=1)
-    blob = load(base)
+    blob = read_cache(base)
     first = date.fromisoformat(blob["first_day"])
     if not dry_run and hasattr(source, "day_full"):
         header = header or scoring_header(base)
@@ -1275,7 +1311,7 @@ def rostered_dry_plan(base_path=".", today: date = None) -> dict:
     base = Path(base_path)
     today = today or league_today()
     last = today - timedelta(days=1)
-    blob = load(base)
+    blob = read_cache(base)
     first = date.fromisoformat(blob["first_day"])
     idx = PlayerIndex(dict(blob["roster_names"]))
     ids, new = {}, []
@@ -1344,7 +1380,7 @@ def backfill_categories(base_path=".", *, source=None, today: date = None, cap: 
     from .league_clock import league_today, league_now
     today = today or league_today()
     last = today - timedelta(days=1)
-    blob = load(base)
+    blob = read_cache(base)
     header = header or scoring_header(base)
     ensure_cats(blob, header)
     cap = cap if cap is not None else backfill_cap(base)
@@ -1497,7 +1533,7 @@ def recheck_recent(base_path=".", *, source=None, today: date = None, header: di
     base = Path(base_path)
     from .league_clock import league_today, league_now
     today = today or league_today()
-    blob = load(base)
+    blob = read_cache(base)
     header = header or scoring_header(base)
     ensure_cats(blob, header)
     n = days if days is not None else recheck_days(base)
@@ -1588,7 +1624,7 @@ def backfill_minutes(base_path=".", *, source=None, today: date = None, cap: int
     from .league_clock import league_today, league_now
     today = today or league_today()
     last = today - timedelta(days=1)
-    blob = load(base)
+    blob = read_cache(base)
     cap = cap if cap is not None else minutes_cap(base)
     names = tracked_ids(blob)
     todo = backfill_plan(blob, last, key="min_days")
@@ -1686,8 +1722,10 @@ def last14(blob: dict, roster_name: str, through: date) -> Tuple[float, int]:
 
 
 def fppg_text(points: float, games: int) -> str:
-    """One decimal, or an em dash with no games in the window."""
-    return "\u2014" if games == 0 else f"{points / games:.1f}"
+    """One decimal, or an em dash with no games in the window. Rounded as the hub prints every number
+    (hub_v2/text.printed1, half up): 35.25 was 35.2 here and 35.3 on the same card (E28)."""
+    from .hub_v2.text import printed1
+    return "\u2014" if games == 0 else f"{printed1(points / games):.1f}"
 
 
 # =============================================================================

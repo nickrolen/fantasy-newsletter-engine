@@ -123,7 +123,7 @@ THE DRAFT:
 
 """
 
-FIX_INSTRUCTION = """The claim check (scripts/check_draft.py) flagged the sentences below in this week's draft. Each finding says what it couldn't trace to the documents above: a number with no source, a ranking with no source, a history claim with no lore tag, a dek or pull quote that can't run, and so on.
+FIX_INSTRUCTION = """The claim check (scripts/check_draft.py) flagged the sentences below in this week's draft. Each finding says what it couldn't trace to the documents above: a number with no source, a ranking with no source, a history claim with no lore tag, a statement the report contradicts (the finding says what the report has), a dek or pull quote that can't run, and so on.
 
 For each numbered sentence, write a replacement that fixes its finding using only the documents above: correct the number from the stats report, give the ranking its source, add the lore tag from lore_for_drafting.json that supports the claim, or drop the claim the documents can't support. Keep the league's voice (VOICE.md) and the sentence's place in its paragraph, and change nothing the finding doesn't need. To delete a sentence entirely, give an empty string. A dek or pull-quote line is replaced whole, its **Dek:** or **Pull quote:** label included.
 
@@ -567,13 +567,17 @@ def commands_text(revisions_left: int) -> str:
 def status_lines(res: dict, nc: dict, month_usd: float) -> list:
     ed = res.get("editor") or {}
     left = res.get("left") or []
+    un = res.get("unchecked") or []
     out = [
         f"**Dek:** {res.get('dek') or '(none)'}",
         "",
-        "**Claim check:** " + ("clean" if not left else
+        "**Claim check:** " + ("no findings. It checks every number, and results, scores, streaks and places "
+                               "against the report; it can't vouch for the rest" if not left else
                                 f"{len(left)} finding(s) left after {res.get('fix_rounds', 0)} fix round(s), for you:"),
     ]
     out += [f"- {x}" for x in left] + ([""] if left else [])
+    if un:                                # C8: not findings, and not checked: Nick reads them
+        out += [f"**Not checked, for you to read:** {len(un)} sentence(s)"] + [f"- {x}" for x in un] + [""]
     out += [
         f"**Table check:** {res.get('table_check') or 'not run'}",
         "**Editor pass:** " + ("applied" if ed.get("applied") else
@@ -672,6 +676,11 @@ class Options:
     missed: bool = False       # AN3: a missed week (the steps run, in the as-of folder; a dry run's too)
 
 
+def left_line(pub: dict) -> list:
+    """What a publish left to do, as one line ([] when nothing)."""
+    return [f"**Still to do:** {'; '.join(pub['left'])}."] if pub.get("left") else []
+
+
 class Pipeline:
     def __init__(self, base, week: int, client, cfg: dict, opts: Options, *, now: Callable[[], datetime],
                  runner: Callable = None, claim_check: Callable = None, echo=print, key: str = None):
@@ -766,6 +775,9 @@ class Pipeline:
                 continue
             rc, out = self.runner(argv)
             done.append(f"{name}: exit {rc}")
+            if rc != 0 and name == "check_playerlist" and self.last_issue():
+                done[-1] += " (the season is over: no games left to project, so its projections stop nothing)"
+                continue
             if rc != 0:
                 tail = "\n".join(out.strip().split("\n")[-8:])
                 if self.writes_state:
@@ -774,6 +786,12 @@ class Pipeline:
         done.append("engine: " + self.engine_check())
         done.append("season log: " + self.log_check())
         return done
+
+    def last_issue(self) -> bool:
+        """This is the schedule's last week's issue: no week follows it (A6)."""
+        p = self.base / "config/SCHEDULE.json"
+        weeks = json.loads(p.read_text(encoding="utf-8")).get("weeks") if p.is_file() else None
+        return bool(weeks) and self.week == max(int(w["week"]) for w in weeks)
 
     def log_check(self) -> str:
         """AN2: every earlier issue's entry is in the season log before issue N is
@@ -972,10 +990,11 @@ class Pipeline:
         # the cloud refreshes the derived lore entries once (as Nick's check does) and records the
         # tags the final draft used; a preview or a dry run only reads the lore file
         refresh = self.writes_state and not getattr(self, "_lore_refreshed", False)
-        findings, text, _meta = cd.check_week(
+        findings, text, meta = cd.check_week(
             self.base, self.week, draft, refresh_lore=refresh,
             record_usage=self.writes_state and final, report_path=report_path, echo=self.echo)
         self._lore_refreshed = True
+        self.unchecked = cd.unchecked_lines(meta)
         return findings, text
 
     def fix_loop(self, conv, draft: str, pull_allowed) -> tuple:
@@ -1051,6 +1070,7 @@ class Pipeline:
                 res["pre_edit_sha256"] = sha256(draft)
                 draft, res["editor"] = self.edit(conv, draft, pull_allowed)
                 draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
+                res["unchecked"] = list(getattr(self, "unchecked", None) or [])
                 dpath = self.path(f"assets/WEEK{self.week}_DRAFT.md")
                 dpath.parent.mkdir(parents=True, exist_ok=True)
                 dpath.write_bytes(draft.encode("utf-8"))
@@ -1109,7 +1129,16 @@ class Pipeline:
         return res
 
     # -- publish (approve, or auto)
+    def _why(self, e: Exception) -> str:
+        """A stop's reason: a named refusal's own words, else its type too."""
+        known = isinstance(e, (Refused, slog.LogRefused, api.ApiError, api.CapRefused))
+        return api.redact(str(e) if known else f"{type(e).__name__}: {e}", self.key)
+
     def publish(self, rec: dict) -> dict:
+        """Step 9, the archive, then the recap and the season log. Once the
+        issue is in the archive it is published: the record says so at once, and
+        nothing after it raises (D4: a dropped connection in the recap read "Not
+        done" on an archived issue). "left" names what is still to do."""
         draft_path = self.base / f"assets/WEEK{self.week}_DRAFT.md"
         text = draft_path.read_text(encoding="utf-8")
         if sha256(text) != rec.get("draft_sha256"):
@@ -1124,6 +1153,16 @@ class Pipeline:
         if rc != 0:
             raise Refused(f"archive_issue failed (exit {rc}): {out.strip()[-500:]}")
         self.echo(out.strip())
+        left = []
+        try:
+            now = self.now().isoformat(timespec="seconds")
+            rec.update(state="published", published=now,
+                       history=rec.get("history", []) + [{"at": now, "event": "published"}])
+            write_record(self.live, rec)
+        except Exception as e:      # noqa: BLE001 -- the issue is archived whatever happens here
+            why = self._why(e)
+            self.echo(f"  the record: NOT written: {why}")
+            left.append(f"the week's record, which still says it awaits approval ({why}): don't approve it again")
         recap = "Nick's (newsletter.recap is \"nick\")"
         c = None
         if self.nc["recap"] == "api":
@@ -1134,19 +1173,18 @@ class Pipeline:
                 body = strip_fence(c.ask(RECAP_INSTRUCTION.format(week=self.week) + text, "recap", "recap"))
                 (self.base / "config/LAST_WEEK_RECAP.md").write_bytes((body.strip("\n") + "\n").encode("utf-8"))
                 recap = f"written by the model (${c.usd:.2f})"
-            except (Refused, api.ApiError, api.CapRefused) as e:
-                why = api.redact(str(e), self.key)
+            except Exception as e:      # noqa: BLE001 -- any stop, named or not (D4)
+                why = self._why(e)
                 self.echo(f"  the recap: NOT written: {why}")
+                left.append(f"config/LAST_WEEK_RECAP.md for week {self.week}, before the next draft")
                 recap = (f"**NOT written** ({why}). The issue is published; config/LAST_WEEK_RECAP.md is still the "
                          f"week before's, so write week {self.week}'s before the next draft")
                 c = None                      # the season log's entry gets a call of its own
         season_log = self.season_log_entry(text, c)
-        rec.update(state="published", published=self.now().isoformat(timespec="seconds"),
-                   history=rec.get("history", []) + [{"at": self.now().isoformat(timespec="seconds"),
-                                                      "event": "published"}])
-        write_record(self.live, rec)
+        if season_log.startswith("NOT written"):
+            left.append(f"the season log's week {self.week} entry")
         return {"table_check": line, "archive": out.strip().split("\n")[-1], "recap": recap,
-                "season_log": season_log}
+                "season_log": season_log, "left": left}
 
     def log_conversation(self):
         """A lean conversation for one season-log entry: no uploads, nothing cached
@@ -1175,8 +1213,8 @@ class Pipeline:
                                   followup=recap_conv is not None)
             blk = slog.block(self.week, slog.issue_dek(self.base, self.week, text), body)
             slog.append(slog.log_path(self.base), self.week, blk, self.season)
-        except (slog.LogRefused, api.ApiError, api.CapRefused) as e:
-            why = api.redact(str(e), self.key)
+        except Exception as e:          # noqa: BLE001 -- any stop, named or not (D4): the issue is published
+            why = self._why(e)
             self.echo(f"  the season log entry: NOT written: {why}")
             return f"NOT written ({why}): {later}"
         return f"week {self.week}'s entry appended ({len(blk):,} characters, ${conv.usd - before:.2f})"
@@ -1204,7 +1242,7 @@ class Pipeline:
                 why = api.redact(str(e), self.key)
                 self.write_comment([f"**Not published:** {why}"], close=False)
                 return {"action": "approve", "done": False, "why": why}
-            self.write_comment([f"**Published** to the hub's archive: issue {self.week}.",
+            self.write_comment([f"**Published** to the hub's archive: issue {self.week}.", *left_line(pub),
                                 f"- Step 9's table check: {pub['table_check']}",
                                 f"- {pub['archive']}", f"- The recap: {pub['recap']}",
                                 f"- The season log: {pub['season_log']}",
@@ -1242,6 +1280,7 @@ class Pipeline:
                 draft = one_dek(draft)
                 draft, res["editor"] = self.edit(conv, draft, pull_allowed)
                 draft, res["fix_rounds"], res["left"] = self.fix_loop(conv, draft, pull_allowed)
+                res["unchecked"] = list(getattr(self, "unchecked", None) or [])
                 work.write_bytes(draft.encode("utf-8"))
                 ok, res["table_check"], tail = self.preview(work, log=False)
                 res["usd"], res["calls"] = conv.usd, len(conv.calls)
@@ -1306,7 +1345,7 @@ class Pipeline:
     def write_issue_published(self, res: dict, pub: dict) -> None:
         head = self._header(f"Week {self.week} published automatically")
         head += status_lines(res, self.nc, self.usage.month_total(self.now()))
-        head += ["", f"- Step 9: {pub['table_check']}", f"- {pub['archive']}", f"- The recap: {pub['recap']}",
+        head += ["", *left_line(pub), f"- Step 9: {pub['table_check']}", f"- {pub['archive']}", f"- The recap: {pub['recap']}",
                  f"- The season log: {pub['season_log']}"]
         texts = self.body_and_comments(head, res["draft"])
         self._write_plan({"kind": "issue", "title": f"Week {self.week} published", "labels": [LABEL],

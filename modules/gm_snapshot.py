@@ -113,7 +113,11 @@ UNITS = {"teams.*.odds": "percent (title = League Champion, playoff = Playoff Ch
          "teams.*.advice_options[].options[].title_odds": "change in title odds as a fraction (0.026 = +2.6 points)",
          "teams.*.advice_options[].options[].win_change": "change in win chance by week number, as a fraction (0.074 = +7.4 points)",
          "stakes": "probabilities 0-1. leverage is measured among near-tie outcomes (what that week itself causes), so it is smaller than title_if_win minus title_if_loss: quote the two odds, and use leverage only to rank weeks",
-         "fppg": "fantasy points per game; projected_fppg is Yahoo's projection",
+         "fppg": "his fantasy points per game this season, over every NBA game he played (games_played): the hub's FPPG. "
+                 "Quote this one as his average",
+         "engine_level": "the points a game the engine expects of him from here and prices every move on: Yahoo's "
+                         "projection blended with his season so far. Not his average",
+         "projected_fppg": "Yahoo's projection for the rest of the season",
          "games": "games he will play in that fantasy week, from today (injuries and tags applied)",
          "season_weeks": "per team, every remaining regular-season week (this one from today): games and starts as "
                          "[low, high] (high counts Q-tagged players as playing), light and overflow days: Team > "
@@ -259,17 +263,21 @@ def _free_agents(ctx, latest: Optional[dict], n: int = FA_N) -> list:
             for o in ge.get("options") or []:
                 if o.get("add"):
                     wanted.setdefault(o["add"], set()).add(m)
+    from .gm_scout import actuals_through, season_average
     pool = sorted(inp.pool, key=lambda f: (-float(inp.projection(f).projected_fppg or 0.0), f))[:n]
     out = []
+    blob, through = actuals_through(ctx)
     for f in pool:
         p = inp.projection(f)
+        avg, played = season_average(blob, f, through)
         games = {}
         for w in weeks:
             days = [d for d in g.wk_dates[int(w)] if d >= g.today]
             if days:
                 games[str(w)] = g.src.player_games(f, days, av=g.fa_av)
         out.append({"player": f, "nba_team": p.nba_team, "positions": list(p.positions),
-                    "fppg": _r(p.effective_fppg), "projected_fppg": _r(p.projected_fppg),
+                    "fppg": _r(avg, 1), "games_played": played, "engine_level": _r(p.effective_fppg, 1),
+                    "projected_fppg": _r(p.projected_fppg, 1),
                     "tag": inp.status(f), "return_date": p.return_date, "games": games,
                     "in_advice_of": sorted(wanted.get(f, ()))})
     return out

@@ -146,9 +146,14 @@ def load_last_week_grades(current_week: int, output_dir: Path) -> dict:
     }
 
 
-def load_last_week_title_odds(current_week: int, output_dir: Path) -> dict:
+def load_last_week_title_odds(current_week: int, output_dir: Path, playoff: bool = False) -> dict:
     """
     Load the previous week's title odds from power_rankings.
+
+    playoff: this week's rankings hold the playoffs' odds (is_playoff_week).
+    Last week's come back only when they are the same race's: the first
+    playoff-odds report follows a title-odds one, and there is nothing to
+    compare (C3).
     
     Returns dict mapping manager name to title odds percentage:
     {"Nick": 74.85, "Benton": 25.15, "Garrett": 0.0, "Hayden": 0.0}
@@ -167,6 +172,9 @@ def load_last_week_title_odds(current_week: int, output_dir: Path) -> dict:
     except Exception:
         return {}
     
+    if bool(last_data.get("is_playoff_week")) != bool(playoff):
+        return {}
+
     # power_rankings is None when the prior week ran with --fast (no sims) -- use `or []`.
     return {
         pr["manager"]: pr.get("title_odds", 0.0)
@@ -1201,6 +1209,7 @@ def _health_why(p: dict) -> str:
 
 def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
     """Format Section 1: Matchup Summaries."""
+    from modules.hub_matchups import _margin
     lines = ["## SECTION 1: MATCHUP SUMMARIES\n"]
     
     for i, matchup in enumerate(data["matchup_summaries"], 1):
@@ -1229,7 +1238,7 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         # Result
         lines.append(f"- Winner: {matchup['winner']}")
         lines.append(f"- Score: {matchup['score_a']:.1f} -> {matchup['score_b']:.1f}")
-        lines.append(f"- Margin: {matchup['margin']:.1f}")
+        lines.append(f"- Margin: {_margin(matchup['score_a'], matchup['score_b'])}")   # B19: of the printed scores
         
         # Series
         season_a = matchup["season_series"].get(mgr_a, 0)
@@ -1328,7 +1337,7 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         if ib_a.get("il_players"):
             top_il = ib_a["il_players"][0]
             lines.append(f"  - Top IL player: {top_il['player']} ({top_il['games']} games)")
-        lines.append(f"  - NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + IL games.")
+        lines.append(f"  - NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + the IL games he didn't play.")
         
         lines.append(f"- {mgr_b}: {ib_b.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_b.get('games_out', 0)} | Missed games: {ib_b.get('missed_games', 0)} | IL games: {ib_b.get('il_games', 0)}")
         if ib_b.get("il_players"):
@@ -1454,7 +1463,7 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
             )
             lines.append(f"- Top IL players: {il_parts}")
         
-        lines.append(f"- NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + IL games.")
+        lines.append(f"- NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + the IL games he didn't play.")
         
         lines.append("\n---\n")
     
@@ -2142,7 +2151,7 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
         lines.append("")
     
     # Championship probability
-    lines.append("**Championship Probability:**")
+    lines.append("**Playoff Championship Probability:**")
     lines.append("| Seed | Manager | Team | Record | Champ % | Runner-Up % | 3rd % | 4th % |")
     lines.append("|------|---------|------|--------|---------|-------------|-------|-------|")
     
@@ -2171,9 +2180,13 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
             lines.append(f"- {m1} vs {m2}: {prob:.1f}%")
         lines.append("")
     
-    # Title odds movement from last week
+    # Playoff odds movement from last week (never against title odds, C3)
+    if not prev_title_odds and rankings and playoff_round == "pre_playoffs":
+        lines.append("**No movement to report:** these are the first playoff odds (Playoff Champion). Last issue's "
+                     "odds were the League Championship's, another race: never compare the two.")
+        lines.append("")
     if prev_title_odds and rankings:
-        lines.append("**Championship Odds Movement (vs Last Week):**")
+        lines.append("**Playoff Championship Odds Movement (vs Last Week):**")
         for pr in rankings:
             mgr = pr["manager"]
             current = pr["title_odds"]
@@ -2219,7 +2232,7 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
         il_games = ib.get("il_games", 0)
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
         lines.append(f"| {mgr} | {total_pct:.1f}% | {total_games} | {non_il} | {il_games} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Games Out = Missed Games + IL Games. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
+    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
     lines.append("")
     
     # Current team health (critical for playoff context)
@@ -2375,7 +2388,7 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
     for mgr, ib in sorted_ib:
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
         lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Games Out = Missed Games + IL Games. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
+    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
     lines.append("")
     
     # Current team health
@@ -3108,7 +3121,7 @@ def main():
     # Load previous week's title odds for delta computation
     prev_title_odds = None
     if current_week > 1:
-        prev_title_odds = load_last_week_title_odds(current_week, output_dir)
+        prev_title_odds = load_last_week_title_odds(current_week, output_dir, bool(data.get("is_playoff_week")))
         if prev_title_odds:
             print(f"Loaded previous title odds from week {current_week - 1}: {', '.join(f'{m} {o:.1f}%' for m, o in prev_title_odds.items())}")
     

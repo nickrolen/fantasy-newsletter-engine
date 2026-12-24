@@ -670,7 +670,9 @@ class Availability:
         r = self.ramps.get(name) if self.ramps else None
         if r is not None and max(list(r.factors) + list(r.b2b) + [r.return_game]) >= self.today:
             from .return_ramp import note
-            out.append({"text": note(r), "kind": "note"})          # RR1: once, while it has games to come
+            said = note(r, self.today)                             # RR1: once, while it has games to come (B14)
+            if said:
+                out.append({"text": said, "kind": "note"})
         return out
 
     def for_free_agents(self, names, tags: dict, extra_info: dict = None,
@@ -1491,6 +1493,7 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
         int(_LEAGUE_CONFIG["league_structure"]["bench"])
     for m in managers:
         il_here = PlayerIndex({n: True for n in il_slots.get(m, [])})
+        from .hub_v2.text import hub_minus
         players = []
         for n in rosters.get(m, []):
             row = proj.get(n)
@@ -1543,9 +1546,9 @@ def build(base_path=".", *, now: datetime = None, data=None, allow_engine_mismat
             players.append({
                 "name": n, "pos": str(row.get("player_position(s)") or ""),
                 "nba": info[n]["nba_team"],
-                "fppg": pa.fppg_text(s_pts, s_gp), "gp": s_gp,    # gp: not shown; his card's GP equals it
+                "fppg": hub_minus(pa.fppg_text(s_pts, s_gp)), "gp": s_gp,    # gp: not shown; his card's GP equals it
                 "proj": f"{float(row.get('projectedFPPG') or 0):.1f}",
-                "l14": pa.fppg_text(l_pts, l_gp), "gl": DASH if in_il else str(gl),
+                "l14": hub_minus(pa.fppg_text(l_pts, l_gp)), "gl": DASH if in_il else str(gl),
                 "keep": kv3.pct(keep_p), "keep_strong": keep_p >= 0.5,
                 "in_il": in_il, "tags": chips, "status": st, "_sort": sort})
         orders = {}

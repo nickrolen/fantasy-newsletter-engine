@@ -574,7 +574,9 @@ def power_history(inp: dict) -> dict:
             else:
                 k = prev[m] - rank[m]
                 move, d = ((f"{UP} {k}", "up") if k > 0 else (f"{DOWN} {-k}", "down") if k < 0 else (NDASH, "flat"))
-            rows.append({"rank": str(rank[m]), "m": m, "odds": chance1(p["title_odds"]), "record": str(p["record"]),
+            rows.append({"rank": str(rank[m]), "m": m, "record": str(p["record"]),
+                         # C3: from the final regular-season week a report's odds are the playoffs'
+                         "odds": DASH if rep.get("is_playoff_week") else chance1(p["title_odds"]),
                          "move": move, "dir": d})
         d0 = (rep.get("metadata") or {}).get("date_range") or {}
         # R4: the dates alone (the label beside them says the week)
@@ -1275,7 +1277,10 @@ def _wl(s) -> tuple:
 
 def alltime(inp: dict, results: dict) -> dict:
     """Every season with records: LEAGUEHISTORY's completed seasons (2014-15 and
-    2016-17 included) plus this season, live (its regular-season weeks so far)."""
+    2016-17 included) plus this season, live (its regular-season weeks so far).
+    PF is every Yahoo matchup's score (all_matchups, as Head to head reads it)
+    plus this season's: LEAGUEHISTORY's hand-kept points total was about 28,000
+    too high for every manager before this season began (B7)."""
     reg = inp["reg_weeks"]
     live: dict = {m: [0, 0, 0] for m in inp["managers"]}
     live_post: dict = {m: [0, 0, 0] for m in inp["managers"]}
@@ -1288,6 +1293,11 @@ def alltime(inp: dict, results: dict) -> dict:
             ia, ib = (0, 1) if o == "a" else ((1, 0) if o == "b" else (2, 2))
             tgt[a][ia] += 1
             tgt[b][ib] += 1
+    done_pts: dict = {m: 0.0 for m in inp["managers"]}
+    for r in inp["all_matchups"]:
+        if r["season"] != inp["season"]:
+            for x in "ab":
+                done_pts[r[f"manager_{x}"]] += float(r[f"score_{x}"])
     by = {r["manager_name"]: r for r in inp["leaguehistory"]}
     # MC2 (one source for titles): the Titles and Playoff columns are the trophy
     # case's (modules/trophy_case.build), as the manager card's are; a case that
@@ -1299,15 +1309,14 @@ def alltime(inp: dict, results: dict) -> dict:
         if r is None:
             raise LeagueError(f"LEAGUEHISTORY has no row for {m}")
         for k in ("seasons_completed", "regular_season_record", "playoff_record", "titles_won",
-                  "playoff_championships", "total_points_scored_to_date", "total_points_current_season"):
+                  "playoff_championships"):
             if r.get(k) is None:
                 raise LeagueError(f"LEAGUEHISTORY {m} lacks {k}")
         w, l, t = _wl(r["regular_season_record"])
         pw, pl, pt = _wl(r["playoff_record"])
         W, L, T = w + live[m][0], l + live[m][1], t + live[m][2]
         PW, PL, PT = pw + live_post[m][0], pl + live_post[m][1], pt + live_post[m][2]
-        done_pts = float(r["total_points_scored_to_date"]) - float(r["total_points_current_season"])
-        pf = done_pts + live_pts[m]
+        pf = done_pts[m] + live_pts[m]
         g = W + L + T
         pct = (W + 0.5 * T) / g if g else 0.0
         rows.append({"m": m, "record": _rec(W, L, T), "pct": win_pct1(pct), "_pct": pct,
@@ -1697,8 +1706,8 @@ RECORD_INFOS = {
     "Team season lineups": "Every week of a season, playoffs included. Dead start: a starter who didn't play. Starts "
                            "lost: missed games he'd have started. Points lost: what they'd have added. Rates wait "
                            "until a season is over.",
-    "Team season injuries": "Every week of a season, playoffs included. Games out: missed games plus games in an IL "
-                            "slot. Out rate: games out as a share of all its players' games, once a season is over.",
+    "Team season injuries": "Every week of a season, playoffs included. Games out: missed games plus the games "
+                            "players in an IL slot didn't play. Out rate: games out as a share of all its players' games, once a season is over.",
     "Team season luck": "Finished seasons only. Luck: wins above what the team would have playing everyone every "
                         "week. Opponents: their points above their own average. Both are the regular season. "
                         "Steadiest: the smallest swing from week to week, playoffs included.",

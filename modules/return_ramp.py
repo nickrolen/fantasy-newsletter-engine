@@ -203,9 +203,13 @@ def plans(entries: list, played: dict, team_of: dict, dates_of: dict, c: dict = 
     return out
 
 
-def note(r: Ramp) -> str:
+def note(r: Ramp, today: Optional[date] = None) -> str:
     """The one line a person reads (the card, the GM's pricing): "Back from 7 weeks out: projected limited for his
-    first 5 games". Under 4 weeks it counts days."""
+    first 5 games". Under 4 weeks it counts days. today (B14, 12-23): once those games are behind him his points are
+    no longer scaled, so only what is left is said ("may sit a back-to-back through Sun 01-03"); "" with nothing left."""
     w = r.days_out // 7
     out = f"{w} weeks" if r.days_out >= 28 else f"{r.days_out} days"
+    if today is not None and not any(d >= today for d in list(r.factors) + [r.return_game]):
+        left = [d for d in r.b2b if d >= today]
+        return f"Back from {out} out: may sit a back-to-back through {max(left):%a %m-%d}" if left else ""
     return f"Back from {out} out: projected limited for his first {len(r.factors) or 'few'} games"

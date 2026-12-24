@@ -335,7 +335,7 @@ async function priced(m, trade) {
   return b.job.id;
 }
 const offers = async (m) => (await J(await call("/offer_status", as(m))))[1];
-const send = async (m, job) => J(await call("/offer_send", as(m, { job })));
+const send = async (m, job, extra = {}) => J(await call("/offer_send", as(m, { job, ...extra })));
 
 test("the two-sided path with both on the list: send, his side, counter, decline, withdraw, accept, expiry", async () => {
   env.TRADES_LIVE = "Marcus,Dana";
@@ -351,7 +351,7 @@ test("the two-sided path with both on the list: send, his side, counter, decline
   assert.equal(offersChip((await offers("Marcus")).offers, true), null);
   for (const m of ["Tyler", "Jordan"]) assert.deepEqual(await offers(m), { live: false, offers: [] });
   // counter
-  [st] = await send("Dana", await priced("Dana", BACK));
+  [st] = await send("Dana", await priced("Dana", BACK), { counter: d.offers[0].id });
   assert.equal(st, 200);
   let me = await offers("Marcus");
   assert.deepEqual(me.offers.map((o) => o.state).sort(), ["countered", "open"]);

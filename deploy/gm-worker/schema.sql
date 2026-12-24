@@ -6,6 +6,7 @@
 -- One set up before GM4 (moves through the GM) runs migrations/0005_moves.sql once.
 -- One set up before T2 (trade offers) runs migrations/0006_offers.sql once (idempotent: a second run changes nothing).
 -- One set up before BT1 (bets) runs migrations/0007_bets.sql once (idempotent: a second run changes nothing).
+-- One set up before FX7 (the day's runs) runs migrations/0008_runs.sql once (idempotent: a second run changes nothing).
 -- No message text is stored in the clear: messages.ct is AES-GCM ciphertext
 -- made in the manager's browser (src/client_crypto.js).
 
@@ -78,6 +79,15 @@ CREATE TABLE IF NOT EXISTS usage (     -- per manager per league day (Pacific); 
   PRIMARY KEY (manager, day)
 );
 
+-- FX7 (12-23): the engine runs each manager starts in a day (a pricing, a move's check and apply, a status or journal
+-- save, an offer's re-check or re-price), whatever came of them: usage.pricings is given back on a refusal, this never is.
+CREATE TABLE IF NOT EXISTS runs (
+  manager  TEXT NOT NULL,
+  day      TEXT NOT NULL,             -- the league day (Pacific)
+  n        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (manager, day)
+);
+
 -- GP1 (12-03): the GM's engine pricings (claude/HANDOFF_GP1_GM_PRICING_2026-12-03.md). One row a pricing.
 -- moves, result, pid and chat_id are plain text ONLY until the page has stored the result (encrypted) and
 -- acked it, or for 24 hours undelivered; then they're set to NULL and the row keeps only the id, the
@@ -110,7 +120,8 @@ CREATE INDEX IF NOT EXISTS price_jobs_by_manager ON price_jobs (manager, deliver
 -- reason) | failed (no result in 5 minutes) | expired (the card's 15 minutes passed, or a receipt since the
 -- check touched the same player or manager) | cancelled | confirmed (the receipt: binding, the player
 -- reserved) | applied (in the ledger: applied_entry_id, Nick's issue) | needs_nick (the ledger refused it at
--- the apply: a race outside the GM; Nick rules). One checking row a manager (the unique index).
+-- the apply: a race outside the GM; Nick rules on his page: applied, or ruled_out: no receipt any more).
+-- A card that never became a receipt (no code) keeps its words two days, or until he clears his history. One checking row a manager (the unique index).
 CREATE TABLE IF NOT EXISTS moves (
   id               TEXT PRIMARY KEY,      -- 16 random bytes, base64url: the only thing a dispatch carries
   manager          TEXT NOT NULL,         -- the session's, never the model's
@@ -155,7 +166,8 @@ CREATE INDEX IF NOT EXISTS move_players_by_player ON move_players (player);
 -- as a price job's result is before its delivery (the Worker shows them to two managers, so they can't be sealed with
 -- one manager's key): priced and repriced go a day after the offer closes, the trade text 30 days after (an accepted
 -- trade's text stays: a record). state: open | accepting (Accept's re-check running: check_job) | accepted | declined |
--- withdrawn | countered (the receiver sent a counter: countered_by) | expired. One open offer between two managers.
+-- withdrawn | countered (the receiver sent a counter: countered_by) | expired | undone (an accepted trade Nick took back:
+-- scripts/gm_takeback.py). One open offer between two managers.
 CREATE TABLE IF NOT EXISTS offers (
   id            TEXT PRIMARY KEY,        -- 16 random bytes, base64url
   sender        TEXT NOT NULL,           -- the session's (A), never the model's or the page's

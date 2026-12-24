@@ -267,6 +267,7 @@ def test_the_shipped_config_has_the_key_dry_run_with_the_pages_filled():
 K1, K2, K3, K4 = (TEAM_KEYS[m] for m in ("Nick", "Hayden", "Garrett", "Benton"))
 ENTRY = {"id": 5, "kind": "trade", "text": "Trade: Nick gets Nikola Jokic, 2027 4th (Garrett); "
          "Garrett gets Tyler Brook, 2027 3rd (Nick)", "claim_week": 8, "window": DAY,
+         "claimed_at": "2026-12-10T18:00:00-08:00",
          "parsed": {"sides": [{"manager": "Nick", "gets": ["Nikola Jokic"], "picks": ["2027 4th (Garrett)"]},
                               {"manager": "Garrett", "gets": ["Tyler Brook"], "picks": ["2027 3rd (Nick)"]}]}}
 

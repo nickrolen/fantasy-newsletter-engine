@@ -279,7 +279,10 @@ def blocks_check(original: str, rerender: str, week: int, base: Path, fixes: lis
     line reads."""
     from modules import hub_matchups as hm
     from modules.data_loader import MANAGER_TO_TEAM
-    sched = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
+    from modules.data_loader import CURRENT_SEASON
+    from modules.season_outcomes import paired          # weeks 16-23 as the seeds pair them (12-23, bug hunt A3)
+    sched = paired(CURRENT_SEASON, json.loads((base / "config" / "RECORDS.json").read_text(encoding="utf-8")),
+                   json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8")))
     nxt = [w for w in sched.get("weeks", []) if int(w["week"]) == int(week) + 1]
     if not nxt:
         return [f"config/SCHEDULE.json has no week {int(week) + 1}: the previews issue {week} feeds "

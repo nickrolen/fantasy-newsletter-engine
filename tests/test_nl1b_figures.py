@@ -220,6 +220,18 @@ D = "2027-01-04"
     # a voided test add and its undoing are neither
     ([fx.tx(D, "add", [("add", "Dana", "T")], void=("T",)), fx.tx(D, "drop", [("drop", "Dana", "T")]),
       fx.tx(D, "drop", [("drop", "Dana", "B")]), fx.tx(D, "add", [("add", "Dana", "A")])], [], "B"),
+    # FX5 (C7): the drop a voided add took back is no drop: +A -T, then +T [void] -B, is +A -B
+    # (with another pair of the day beside it, which used to make it a guess)
+    ([fx.tx(D, "drop", [("drop", "Dana", "C")]), fx.tx(D, "add", [("add", "Dana", "E")]),
+      fx.tx(D, "add/drop", [("add", "Dana", "A"), ("drop", "Dana", "T")]),
+      fx.tx(D, "add/drop", [("add", "Dana", "T"), ("drop", "Dana", "B")], void=("T",))], [], "B"),
+    # ... and the player dropped for him was a voided add: +T [void] -B, then +A -T, is +A -B
+    ([fx.tx(D, "add/drop", [("add", "Dana", "T"), ("drop", "Dana", "B")], void=("T",)),
+      fx.tx(D, "add/drop", [("add", "Dana", "A"), ("drop", "Dana", "T")])], [], "B"),
+    # ... a tried and undone swap leaves the real one alone
+    ([fx.tx(D, "add/drop", [("add", "Dana", "T"), ("drop", "Dana", "B")], void=("T",)),
+      fx.tx(D, "add/drop", [("add", "Dana", "B"), ("drop", "Dana", "T")], void=("B",)),
+      fx.tx(D, "add/drop", [("add", "Dana", "A"), ("drop", "Dana", "B")])], [], "B"),
     # another manager's drop, another day's drop, no drop at all
     ([fx.tx(D, "drop", [("drop", "Tyler", "B")]), fx.tx("2027-01-03", "drop", [("drop", "Dana", "C")]),
       fx.tx(D, "add", [("add", "Dana", "A")])], [], None),
@@ -301,7 +313,9 @@ def test_a_swap_that_only_ties_doesnt_flip_it():
 
 def test_a_streak():
     g = [("2027-01-01", 10), ("2027-01-02", 30), ("2027-01-03", 31), ("2027-01-04", 32), ("2027-01-05", 5)]
-    assert nf.hot_run(g, 25, "2027-01-04") == 3 and nf.hot_run(g, 25, "2027-01-05") == 0 and nf.hot_run(g, 30, "2027-01-04") == 2
+    assert nf.hot_run(g[:4], 25, "2027-01-04") == 3 and nf.hot_run(g[:4], 30, "2027-01-04") == 2
+    # FX5 (C15): the last game ended the run, so he "has gone" none; a run from before the week isn't the week's
+    assert nf.hot_run(g, 25, "2027-01-04") == 0 and nf.hot_run(g[:4], 25, "2027-01-05") == 0 and nf.hot_run([], 25, "x") == 0
     cfg = lib(potw_nights={"night_min": 200, "streak_over": 1.0})
     c = one("potw_nights", cfg=cfg)
     assert c["eligible"] and c["measure"]["streak"] == 5 and "straight games" in c["finding"]      # 1/8's 66.5, then the week

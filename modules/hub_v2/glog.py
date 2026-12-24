@@ -218,6 +218,34 @@ def started_days(playerlog) -> Dict[str, Dict[str, bool]]:
     return out
 
 
+def team_day(projix, name: str, iso: str, week: Optional[int], team_now: Optional[str],
+             team_dates: Dict[str, set]) -> tuple:
+    """(his NBA team on iso, whether it had a game then): the projection log's team that day, else his team now."""
+    from .. import projection_log as PL
+    team = PL.team_on(projix, name, iso, week) or team_now or ""
+    return team, iso in (team_dates.get(team) or set())
+
+
+class Missed:
+    """B8: the "Missed" columns (Team > Roster, Players), by the game log's own rule (team_day): the games of the
+    team he was on that day, so a trade never makes his new team's earlier games his. days() -> [iso, ...]."""
+
+    def __init__(self, projix, wk_dates: dict, team_dates: dict, first: date, through: date):
+        self.projix = projix
+        self.team_dates = {t: {_iso(d) for d in ds} for t, ds in team_dates.items()}
+        self.week = {_iso(d): int(w) for w, ds in wk_dates.items() for d in ds}
+        self.span = [(first + timedelta(days=i)).isoformat() for i in range((through - first).days + 1)]
+
+    @classmethod
+    def read(cls, base, wk_dates: dict, team_dates: dict, first: date, through: date) -> "Missed":
+        from .. import projection_log as PL
+        return cls(PL.Index(PL.read(base)), wk_dates, team_dates, first, through)
+
+    def days(self, name: str, played, team_now: Optional[str]) -> List[str]:
+        return [iso for iso in self.span if iso not in played
+                and team_day(self.projix, name, iso, self.week.get(iso), team_now, self.team_dates)[1]]
+
+
 def game_log(rec: dict, name: str, *, first: date, through: date, team_now: Optional[str],
              team_dates: Dict[str, set], opp_of: Dict[str, Dict[str, str]], week_of: Callable,
              projix, started: Dict[str, bool], reasons: Reasons) -> List[list]:
@@ -231,11 +259,11 @@ def game_log(rec: dict, name: str, *, first: date, through: date, team_now: Opti
     while d <= through:
         iso = d.isoformat()
         w = week_of(iso)
-        team = PL.team_on(projix, name, iso, w) or team_now or ""
+        team, had_game = team_day(projix, name, iso, w, team_now, team_dates)
         tds = team_dates.get(team) or set()
         pts, games = (days.get(iso) or [0.0, 0])
         played = int(games) == 1
-        if played or iso in tds:
+        if played or had_game:
             opp = (opp_of.get(team) or {}).get(iso) or ""
             st = started.get(iso)
             start = "" if st is None else ("s" if st else "b")
@@ -786,7 +814,7 @@ def league_phrases(card: dict, st: Dict[str, list]) -> Dict[str, str]:
         for i, e in enumerate(evs):
             how = _HOW.get(e.get("acquired_via") or "", e.get("acquired_via") or "")
             rd = drafts.get((sk, e["manager"])) if how in ("drafted", "kept") else None
-            b = f"{e['manager']}, {how}" + (f" R{rd}" if rd else "")
+            b = e["manager"] + (f", {how}" if how else "") + (f" R{rd}" if rd else "")    # E8: "" = nothing says how
             if aligned:
                 flag = mine[i][1]
                 if flag == "next":

@@ -948,7 +948,7 @@ def _keeper_html(k: dict, ids) -> str:
     o.append(f'<div class="pc-kline"><span>{clean(k["keep_ctx"])}</span>')
     if k["rank"] != "\u2014":
         o.append(f'<span class="lh-sub">{clean(k["rank"])} &middot; POT {clean(k["pot"])}'
-                 + (f' <span class="lh-delta lh-delta--{clean(k["pot_dir"])}">{clean(k["pot_d"])}</span>'
+                 + (f' (<span class="lh-delta lh-delta--{clean(k["pot_dir"])}">{clean(k["pot_d"])}</span>)'
                     if k["pot_d"] else "") + "</span>")
     o.append("</div></div></section>")
     y = k.get("why")

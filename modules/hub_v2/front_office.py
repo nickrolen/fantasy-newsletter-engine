@@ -393,6 +393,18 @@ def _pct0(x) -> str:
     return DASH if x is None else chance1(100 * float(x))
 
 
+def _times_over(a: float, b: float) -> float:
+    """How many times b's title-odds points a is worth: inf when a is worth something and b nothing (or
+    less), 0 when a is worth nothing."""
+    return 0.0 if a <= 0 else math.inf if b <= 0 else a / b
+
+
+def _worth(head: str, ratio: float) -> str:
+    """"... twice any other week.", or "... the most." (under twice, and when no other week is worth
+    anything: E11, infinitely many times has no number)."""
+    return f"{head} {_times(ratio)} any other week." if TWICE <= ratio < math.inf else f"{head} the most."
+
+
 def finding(weeks: list) -> str:
     """The chart's title, from the data: [{"w", "pts", "opp"}]."""
     if len(weeks) == 1:
@@ -408,20 +420,19 @@ def finding(weeks: list) -> str:
     rest = [x for x in weeks if x["opp"] != lead]
     if rest:
         lo, hi = min(x["pts"] for x in grp), max(x["pts"] for x in rest)
-        ratio = (lo / hi) if hi > 0 else math.inf
+        ratio = _times_over(lo, hi)
         if ratio >= STANDS_OUT and len(grp) > 1:
             n = NUM_WORD.get(len(grp), str(len(grp)))
-            head = f"Your {n} weeks against {lead} are worth"
-            return f"{head} {_times(ratio)} any other week." if ratio >= TWICE else f"{head} the most."
+            return _worth(f"Your {n} weeks against {lead} are worth", ratio)
         if ratio >= STANDS_OUT:
-            head = f"Week {grp[0]['w']} against {lead} is worth"
-            return f"{head} {_times(ratio)} any other week." if ratio >= TWICE else f"{head} the most."
+            return _worth(f"Week {grp[0]['w']} against {lead} is worth", ratio)
     s = sorted(weeks, key=lambda x: -x["pts"])
-    if s[1]["pts"] > 0 and s[0]["pts"] / s[1]["pts"] >= STANDS_OUT:
-        r = s[0]["pts"] / s[1]["pts"]
-        head = f"Week {s[0]['w']} against {s[0]['opp']} is worth"
-        return f"{head} {_times(r)} any other week." if r >= TWICE else f"{head} the most."
-    return "No week stands out: each is worth about the same."
+    r = _times_over(s[0]["pts"], s[1]["pts"])
+    if r >= STANDS_OUT:
+        return _worth(f"Week {s[0]['w']} against {s[0]['opp']} is worth", r)
+    # E10: "about the same" only when the lowest bar is too (the same 1.25 bar)
+    return ("No week stands out: each is worth about the same." if _times_over(s[0]["pts"], s[-1]["pts"]) < STANDS_OUT
+            else "No one week stands out.")
 
 
 def _times(r: float) -> str:
@@ -544,7 +555,9 @@ def next_weeks(inp: dict, m: str) -> list:
         wk = int(w["week"])
         rest = inp["week_first"].get(wk) is not None and inp["week_first"][wk] < inp["today"]
         # the seats he leaves empty most (gm_scout sorts them, most first): the top EMPTY_TOP
-        es = DOT.join(f"{k}×{v}" for k, v in list(w["empty_seats"].items())[:EMPTY_TOP]) or "none"
+        seats = list(w["empty_seats"].items())
+        rest_n = sum(int(v) for _k, v in seats[EMPTY_TOP:])      # B20: what the three leave out, so they add up
+        es = DOT.join([f"{k}×{v}" for k, v in seats[:EMPTY_TOP]] + ([f"+{rest_n} more"] if rest_n else [])) or "none"
         n_e = _empty_n(w)
         shown = {"starts": _rng(w["starts"]), "light": str(w["light_days"]), "over": str(w["over_days"]),
                  "empty": str(n_e)}
@@ -605,9 +618,12 @@ def advice(inp: dict, m: str) -> dict:
             rows.append({"goal": chips.get(key, key), "add": None, "lines": [], "value": r["value"],
                          "label": r["label"], "stop": _no_add(r), "href": f"{href}/{quote(key, safe='')}"})
             continue
-        lines = list(mvs[0].get("lines") or [])
-        for x in mvs[1:]:
-            lines += [{"kind": "add", "sign": "+", "name": x["add"]["name"]}] + list(x.get("lines") or [])
+        lines = []
+        for i, x in enumerate(mvs):
+            # E20: a player who goes straight to an IL slot says so, as his Advice row does
+            lines += (([{"kind": "add", "sign": "+", "name": x["add"]["name"]}] if i else [])
+                      + ([{"kind": "il", "sign": "", "name": x["to_il"]}] if x.get("to_il") else [])
+                      + list(x.get("lines") or []))
         rows.append({"goal": chips.get(key, key), "add": mvs[0]["add"], "lines": lines,
                      "value": r["value"], "label": r["label"], "stop": "", "href": f"{href}/{quote(key, safe='')}"})
     return {"rows": rows, "note": "" if rows else "No move to suggest this run.", "href": href}
@@ -705,7 +721,7 @@ CSS = """
 .v2-fo-delta{display:inline-block;margin-top:var(--space-6);font-size:var(--type-body-size);font-weight:800;border-radius:var(--radius-6);padding:var(--space-2) var(--space-8);background:var(--surface-sunken);white-space:nowrap}
 .v2-fo-delta.lh-delta--up{background:var(--grade-a-tint)}
 .v2-fo-delta.lh-delta--down{background:var(--status-out-tint)}
-.v2-fo-trend{display:flex;flex-direction:column;gap:var(--space-2);min-width:0}
+.v2-fo-trend{display:flex;flex-direction:column;gap:var(--space-2);min-width:0;max-width:calc(var(--tap-min) * 1.75 * 64 / 24)}
 .v2-fo-trend svg{display:block;width:100%;height:auto;max-height:calc(var(--tap-min) * 1.75);overflow:visible}
 .v2-fo-trend polyline{fill:none;stroke:var(--team,var(--accent));stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
 .v2-fo-trend circle{fill:var(--team,var(--accent))}
@@ -725,7 +741,7 @@ CSS = """
 .v2-fo-bar--now{outline:var(--hairline) solid var(--ink);outline-offset:var(--hairline)}
 .v2-fo-labs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:var(--space-4);text-align:center;margin-top:var(--space-4)}
 .v2-fo-labs span{display:flex;flex-direction:column;font-size:var(--type-small-size);line-height:1.25;color:var(--ink-3);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.v2-fo-labs b{color:var(--ink);font-family:var(--font-display);font-size:var(--type-heading-size)}
+.v2-fo-labs b{color:var(--ink);font-family:var(--font-display);font-size:max(var(--type-small-size),min(var(--type-heading-size),3.9vw))}
 .v2-fo-labs i{font-style:normal;font-weight:700;color:var(--ink-2)}
 .v2-fo-next{display:flex;flex-direction:row;align-items:center;gap:var(--space-8);min-height:var(--tap-min);border-radius:var(--radius-12);background:var(--surface-subtle);text-decoration:none;color:var(--ink);padding:var(--space-10) var(--space-12)}
 .v2-fo-bm{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
@@ -754,12 +770,11 @@ CSS = """
 .v2-fo-tile{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2);background:var(--surface-subtle);border:var(--hairline) solid var(--line-soft);border-radius:var(--radius-12);padding:var(--space-10) var(--space-8);min-width:0}
 .v2-fo-tl{font-size:var(--type-meta-size);font-weight:800;color:var(--ink-2);white-space:nowrap}
 .v2-fo-tile>.lh-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.v2-fo-tn{font-family:var(--font-display);font-weight:700;font-size:var(--type-display-lg-size);line-height:1;margin-top:var(--space-4);white-space:nowrap;color:var(--ink)}
+.v2-fo-tn{font-family:var(--font-display);font-weight:700;font-size:max(var(--type-heading-size),min(var(--type-display-lg-size),7.7vw));line-height:1;margin-top:var(--space-4);white-space:nowrap;color:var(--ink)}
 .v2-fo-tn--sm{font-size:var(--type-display-row-size)}
 .v2-fo-tn.v2-tone{border-radius:var(--radius-6);padding:var(--space-2) var(--space-4)}
 .v2-fo-tu{font-size:var(--type-small-size);font-weight:700;color:var(--ink-3)}
 .v2-fo-tile ul{list-style:none;margin:var(--space-6) 0 0;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2);font-size:var(--type-small-size);font-weight:600;color:var(--ink-2);max-width:100%}
-.v2-fo-tile li{white-space:nowrap}
 .v2-fo-tile li.v2-tone{border-radius:var(--radius-6);padding:0 var(--space-4)}
 .v2-fo-tile li.v2-fo-seats{white-space:normal;color:var(--ink-3)}
 .v2-fo-plusn{display:inline-block;margin-left:var(--space-2);font-family:var(--font-display);font-weight:700;font-size:var(--type-label-size);padding:0 var(--space-4);border-radius:var(--radius-3);background:var(--status-q-tint);color:var(--status-q)}

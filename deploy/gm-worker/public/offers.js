@@ -10,7 +10,7 @@
 
 export const OPOLL_MS = 10000;          // while an Accept is being checked or a re-price runs
 export const OPOLL_IDLE_MS = 60000;     // while an offer is open
-export const ACCEPTED_NOTE = "Do it on Yahoo and post it in the group chat; it takes effect the Monday after (rule 13).";
+export const ACCEPTED_NOTE = "Do it on Yahoo and post it in the group chat; it takes effect the Monday after.";
 const OPEN = ["open", "accepting"];
 
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -106,6 +106,8 @@ export function offerCardView(v) {
       return { ...base, head: "Countered", note: v.mine ? `${other} sent a counter: it's under Trade offers.` : "You sent a counter.", tone: "off" };
     case "withdrawn":
       return { ...base, head: "Withdrawn", note: v.mine ? "You withdrew it." : `${other} withdrew it.`, tone: "off" };
+    case "undone":                                         // FX7: Nick took it back (scripts/gm_takeback.py)
+      return { ...base, head: "Taken back", note: "The trade was never made.", tone: "off" };
     case "expired":
       return { ...base, head: "Expired", note: "It wasn't answered in time.", tone: "off" };
     default:

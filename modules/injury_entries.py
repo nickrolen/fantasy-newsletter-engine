@@ -8,7 +8,7 @@ the second. Neither touches the network.
 
 Fantasy weeks come from config/SCHEDULE.json, NEVER the calendar: week 7 is 14
 days (LEAGUE_RULES.md rule 9). NBA games come from the season's NBA schedule
-file (data/nba_schedule_2026-27.json), each game on its date's first ten
+file (nba_schedule.schedule_path), each game on its date's first ten
 characters -- the reading simulator_betting.team_season_dates uses.
 """
 
@@ -117,6 +117,21 @@ def check_dates(out: date, back: Optional[date], schedule: dict, today: date) ->
         raise EntryRefused(f"--back {back} is not after --out {out}.")
 
 
+def check_out_day(team: str, out: date, schedule: dict, games_by_team: dict, today: date) -> None:
+    """C18 (12-23): an entry has no out day of its own: out_weeks are whole fantasy weeks, so an `out` still
+    to come would take the games he plays before it that week too. Raise EntryRefused when there are any."""
+    week = week_of(schedule, out)
+    if week is None or out <= today:
+        return
+    start, _end = week_bounds(schedule, week)
+    before = [d for d in games_by_team.get(str(team).upper(), []) if max(start, today) <= d < out]
+    if before:
+        raise EntryRefused(f"--out {out} is still to come, and {str(team).upper()} play "
+                           + ", ".join(f"{d:%a %m-%d}" for d in before) + f" before it in week {week}. An entry is out "
+                           "for whole weeks until his return, so it would take those games from him too. Add it "
+                           f"after {before[-1]:%a %m-%d}'s game instead.")
+
+
 def compute(name: str, team: str, out: date, back: Optional[date], season: bool,
             schedule: dict, games_by_team: dict, notes: str = None,
             return_notes: str = None) -> tuple:
@@ -192,7 +207,10 @@ def shape_problems(entry: dict, schedule: dict, games_by_team: dict, today: date
     """(failures, warnings) for one entry. Failures: out_weeks not
     contiguous; return_week not one after the last out week; return_date
     malformed or outside return_week; with nba_team, return_games or
-    total_week_games not what the NBA schedule says. Warnings: no nba_team
+    total_week_games not what the NBA schedule says (a warning instead for an
+    entry the tool wrote, "updated_at": it was right then, so the NBA has moved
+    a game since, and the engine reads his return date, not the counts; C16).
+    Warnings: no nba_team
     (the schedule fields are unverified); a return that has passed."""
     name = str(entry.get("player_name", "?"))
     fail, warn = [], []
@@ -225,12 +243,13 @@ def shape_problems(entry: dict, schedule: dict, games_by_team: dict, today: date
                 fail.append(f"{name}: nba_team {team!r} has no games in the NBA schedule")
             else:
                 games = games_by_team[str(team).upper()]
+                off = fail if not entry.get("updated_at") else warn
                 want_total, want_back = games_in(games, start, end), games_in(games, start, end, rd)
                 if entry.get("total_week_games") != want_total:
-                    fail.append(f"{name}: total_week_games {entry.get('total_week_games')} but "
+                    off.append(f"{name}: total_week_games {entry.get('total_week_games')} but "
                                 f"{team} plays {want_total} in week {rw}")
                 if entry.get("return_games") != want_back:
-                    fail.append(f"{name}: return_games {entry.get('return_games')} but {team} "
+                    off.append(f"{name}: return_games {entry.get('return_games')} but {team} "
                                 f"plays {want_back} in week {rw} on or after {rd}")
     if rd is not None and rd < today:
         warn.append(f"{name}: return_date {rd} has passed -- a candidate to remove "

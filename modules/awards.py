@@ -108,15 +108,13 @@ def config(cfg: Optional[dict] = None) -> dict:
 
 
 def _d1(x) -> str:
-    v = round(float(x), 1)
-    s = f"{abs(v):,.1f}"
-    return (MINUS + s) if v < 0 else s
+    from .hub_v2.text import num1                # B20: the hub's one rounding (679.75 was 679.7 here, 679.8 in Players)
+    return num1(x)
 
 
 def _s1(x) -> str:
-    v = round(float(x), 1)
-    s = f"{abs(v):,.1f}"
-    return ("+" + s) if v > 0 else (MINUS + s) if v < 0 else s
+    from .hub_v2.text import signed1
+    return signed1(x)
 
 
 def _half(x: float) -> str:

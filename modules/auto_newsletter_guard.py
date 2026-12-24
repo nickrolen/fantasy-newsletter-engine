@@ -15,6 +15,9 @@ A firing DRAFTS week N when, on the league clock:
   - N = W - 1 is not archived (output/hub_archive/index.json), has no AN1
     record (output/auto_newsletter_weekN.json) and no hand-made draft
     (assets/WEEKN_DRAFT.md).
+The season's LAST issue has no window after it and no line to print (week 24
+doesn't exist): it goes on the day after its last day, once that night's run has
+banked it (last_issue).
 A week with a record never drafts again on a firing: a failed run waits for
 Nick's dispatch with retry (state "failed" only), so no firing spends twice.
 "settled: none" (the week has no closing line at all) is a REFUSAL: it opens one
@@ -85,6 +88,51 @@ def window_drafting(base, state_dir, now, tz, rg) -> tuple:
     return None, None
 
 
+def drafted(state_dir, n: int, retry: bool) -> str:
+    """Why issue `n` isn't drafted again ("" when it can be)."""
+    st = week_state(state_dir, n)
+    if st["archived"]:
+        return f"issue {n} is archived"
+    if st["hand_draft"]:
+        return f"assets/WEEK{n}_DRAFT.md exists with no AN1 record: Nick is building it by hand"
+    # retry: a failed run, or one that died mid-run (its record still says drafting)
+    if st["record"] is not None and not (retry and st["record"] in ("failed", "drafting")):
+        return (f"issue {n} already has an AN1 run ({st['record']})"
+                + ("; Nick retries a failed one by dispatch with retry ticked" if st["record"] == "failed" else ""))
+    return ""
+
+
+def last_week(base, rg) -> tuple:
+    """(the schedule's last week, the day after it ends)."""
+    w = max(rg._read(base, "config/SCHEDULE.json").get("weeks") or [], key=lambda x: int(x["week"]))
+    return int(w["week"]), datetime.fromisoformat(str(w["end_date"])[:10]).date() + timedelta(days=1)
+
+
+def last_issue(base, state_dir, now, rg, *, week: int = None, retry: bool = False):
+    """decide()'s answer for the season's last issue, or None when this isn't its
+    time. No window follows it, so it waits for the last night instead: the
+    nightly of the day after (or a later one) ran OK. A firing drafts it that day
+    or the next morning, as after a window; Nick may ask for it by number later."""
+    n, day = last_week(base, rg)
+    if now.date() < day or (week is not None and int(week) != n):
+        return None
+    ends = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo).replace(
+        hour=MORNING_AFTER_HOUR)
+    if week is None and now >= ends:
+        return None
+    m = rg.read_marker(state_dir)
+    if m is None or m["league_day"] < day or not m["ok"]:
+        return {"go": False, "week": n, "mode": "draft", "refuse": "",
+                "why": f"issue {n} is the season's last: it waits for {day:%a %m-%d}'s nightly, which banks the last "
+                       "night's games: nothing yet"}
+    why = drafted(state_dir, n, retry)
+    if why:
+        return {"go": False, "week": n, "mode": "draft", "refuse": "", "why": why}
+    return {"go": True, "week": n, "mode": "draft", "refuse": "",
+            "why": f"the season's last issue: week {n} is over and its last night is banked; no window or closing "
+                   "line follows it"}
+
+
 def decide_missed(now_utc: datetime, base, state_dir, *, week: int, retry: bool = False) -> dict:
     """AN3: does Nick's dispatch draft missed issue `week` (N)? decide()'s dict,
     plus "missed": True when it goes (mode "draft": the same run). It goes when:
@@ -107,6 +155,10 @@ def decide_missed(now_utc: datetime, base, state_dir, *, week: int, retry: bool 
     now = now_utc.astimezone(tz)
     nxt = n + 1
     day = next((d for d in rg.window_days(base) if rg.window_week(base, d) == nxt), None)
+    last, over = last_week(base, rg)
+    if n == last and now.date() >= over:
+        return no(f"it's the season's last issue, which waits for no window. Run it the normal way: week {n}, "
+                  "missed_week not ticked.")
     if n < 1 or day is None:
         return no(f"week {nxt if n >= 1 else n} is not in config/SCHEDULE.json. Check the week number.")
     win = rg.window_open(base, day, tz, state_dir)
@@ -202,21 +254,16 @@ def decide(now_utc: datetime, base, state_dir, *, week: int = None, retry: bool 
                     "refuse": f"week {w} has no closing line (output/closing_none_week{w}.json): Step 6 can't "
                               f"print issue {n}'s Betting Lines. Build it by hand (Step 6 --own-line).",
                     "why": "no closing line"}
+        why = drafted(state_dir, n, retry)
+        if why:
+            return {"go": False, "week": n, "mode": "draft", "refuse": "", "why": why}
         st = week_state(state_dir, n)
-        if st["archived"]:
-            return {"go": False, "week": n, "mode": "draft", "refuse": "", "why": f"issue {n} is archived"}
-        if st["hand_draft"]:
-            return {"go": False, "week": n, "mode": "draft", "refuse": "",
-                    "why": f"assets/WEEK{n}_DRAFT.md exists with no AN1 record: Nick is building it by hand"}
-        # retry: a failed run, or one that died mid-run (its record still says drafting)
-        if st["record"] is not None and not (retry and st["record"] in ("failed", "drafting")):
-            return {"go": False, "week": n, "mode": "draft", "refuse": "",
-                    "why": f"issue {n} already has an AN1 run ({st['record']})"
-                           + ("; Nick retries a failed one by dispatch with retry ticked"
-                              if st["record"] == "failed" else "")}
         return {"go": True, "week": n, "mode": "draft", "refuse": "",
                 "why": f"the window closed {close:%H:%M} {close:%Z}; week {w}'s closing line is on file; "
                        f"issue {n} " + ("is retried" if st["record"] else "is not drafted")}
+    last = last_issue(base, state_dir, now, rg, week=week, retry=retry)
+    if last is not None:
+        return last
     return {"go": False, "week": None, "mode": "draft",
             "refuse": (f"week {week} was asked for, but today isn't a window day (or the morning after one)"
                        if week is not None else ""),

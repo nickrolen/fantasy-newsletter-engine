@@ -823,8 +823,9 @@ def test_the_push_trigger_never_loops():
     run = (WF / "run.yml").read_text(encoding="utf-8")
     commits = [ln for ln in run.splitlines() if re.search(r"\bgit commit\b", ln)]
     # the entry, the state, the hub, the bot (G3b); G3d: the window's checklist and the bot at 12:01
-    assert len(commits) == 6
-    assert run.count('git config user.name "newsletter-bot"') == 6
+    # FX1 (12-23): and the published hub, on the night's marker
+    assert len(commits) == 7
+    assert run.count('git config user.name "newsletter-bot"') == 7
     assert "secrets.GITHUB_TOKEN" not in run
 
 
@@ -833,7 +834,7 @@ def test_the_entry_workflow_calls_the_one_run_definition_and_only_run_yml_has_a_
     assert entry[True]["issues"]["types"] == ["opened", "edited"]
     assert entry["jobs"]["entry"]["uses"] == "./.github/workflows/run.yml"
     assert entry["jobs"]["entry"]["with"] == {"mode": "refresh", "entry": True}
-    assert entry["permissions"] == {"contents": "write", "issues": "write"}
+    assert entry["permissions"] == {"contents": "write", "issues": "write", "actions": "read"}      # FX1 (12-23)
     for name in ("entry.yml", "overrides-push.yml", "nightly.yml", "pretip.yml"):
         assert "concurrency" not in (WF / name).read_text(encoding="utf-8")
     run = _wf("run.yml")

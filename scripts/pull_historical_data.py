@@ -452,6 +452,8 @@ def extract_trades(lg, season, teams):
                    trans_data[0] if trans_data else None)
         
         for t in trans_data:
+            if t.get("status") != "successful":      # a disallowed trade is not a trade
+                continue
             # Structure from diagnostic: direct dict with trade info
             trade = {
                 "season": season,

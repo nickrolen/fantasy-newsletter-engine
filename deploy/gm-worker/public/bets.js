@@ -41,6 +41,23 @@ export function sidesCents(stakeCents, odds) {
   return { proposer: { risk: stakeCents, win: w }, accepter: { risk: w, win: stakeCents } };
 }
 
+// THE CAP (Nick 12-23): the most EITHER side can lose on a bet. The proposer risks his stake; the accepter risks what it
+// would win. RAISES BetRefused. Checked at the slip and the send (checkProposal), the accept and the confirm (the Worker, at
+// the number then), and the settle (modules/bets.recheck).
+export function maxStake(odds, cap) {                     // whole dollars; 0: even $1 is too much
+  for (let s = cap; s >= 1; s--) if (toWinCents(s * 100, odds) <= cap * 100) return s;
+  return 0;
+}
+export function checkRisk(stakeCents, odds, capDollars) {
+  const cap = Number(capDollars);
+  if (!Number.isInteger(cap) || cap < 1) throw new BetRefused("the league snapshot doesn't carry the cap yet");
+  const win = toWinCents(stakeCents, odds);
+  if (stakeCents <= cap * 100 && win <= cap * 100) return;
+  const most = maxStake(odds, cap);
+  throw new BetRefused(`At ${oddsText(odds)} the other side would risk ${usd(win)}, and neither of you can lose more than $${cap}. `
+    + (most ? `The most you can bet is $${most}.` : "Even $1 is too much at these odds."));
+}
+
 export function usd(cents, sign = false) {
   const c = Math.trunc(Number(cents) || 0);
   const a = Math.abs(c);
@@ -225,6 +242,7 @@ export function checkProposal(bm, managers, m, input, { forSlip = false } = {}) 
   if (!forSlip || input.stake !== undefined) {
     if (!Number.isInteger(stake) || stake < 1) throw new BetRefused("the stake is whole dollars");
     if (stake > cap) throw new BetRefused(`Up to $${cap} a bet.`);
+    checkRisk(stake * 100, odds, cap);                    // the other side's risk too
   }
   let receiver = input.to === undefined || input.to === null || input.to === "" || input.to === "anyone" ? null : String(input.to);
   if (receiver !== null) {
@@ -253,6 +271,18 @@ export function lineNow(bm, row) {
 }
 export const moved = (row, now) => !!now && (Number(now.odds) !== Number(row.odds)
   || (row.line !== null && row.line !== undefined && Number(now.line) !== Number(row.line)));
+
+// D14: the same number (a moneyline and a season market have no line)
+export const sameNumber = (a, b) => Number(a.odds) === Number(b.odds)
+  && (b.line === null || b.line === undefined ? true : Number(a.line) === Number(b.line));
+// Did the number move against the side that accepted? He'd risk more on the same stake, or his spread or total is worse.
+// from / to: the proposer's side's {line, odds}.
+export function worseForAccepter(kind, side, stakeCents, from, to) {
+  if (toWinCents(stakeCents, to.odds) > toWinCents(stakeCents, from.odds)) return true;
+  if (kind === "spread") return Number(to.line) > Number(from.line);
+  if (kind === "total") return side === "over" ? Number(to.line) < Number(from.line) : Number(to.line) > Number(from.line);
+  return false;
+}
 
 // ------------------------------------------------------------------ who sees what
 
@@ -290,12 +320,17 @@ export function betView(r, m, bm = null, nowMs = Date.now(), { commissioner = nu
     v.new_terms = describe(mk, side, r.new_line);
     v.new_proposer = sidesCents(r.stake_cents, r.new_odds).proposer;
   }
-  if (mv) { v.moved = { line: mv.line, odds: mv.odds, terms: describe(mk, side, mv.line) }; }
+  if (mv) {
+    const s = sidesCents(r.stake_cents, mv.odds).accepter;          // what taking it now would mean
+    v.moved = { line: mv.line, odds: mv.odds, terms: describe(mk, side, mv.line), risk: s.risk, win: s.win };
+    try { checkRisk(r.stake_cents, mv.odds, bm?.cap_dollars); } catch { v.over = true; }
+  }
   if (r.state === "open") {
     if (mine) v.buttons = ["withdraw"];
     else if ((r.receiver === null || r.receiver === m) && !declinedBy(r).includes(m)) {
       const bad = kind !== "custom" && oSide && against(m, mk, oSide);
       if (bad) v.note = "You can't take this one: it's against your own team.";
+      else if (v.over) v.buttons = ["decline"];                       // D5: past the cap at the number now
       else v.buttons = kind === "custom" || mv ? ["accept", "decline"] : ["accept", "counter", "decline"];   // moved: the mock's two
     }
   } else if (r.state === "confirming") {
@@ -379,14 +414,16 @@ export function betCardView(v) {
     o.head = `Bet proposed${v.to ? " to you" : ""}`;
   } else if (v.state === "open" && !v.mine) {
     o.head = v.moved ? "Line moved" : `Bet proposed${v.to ? " to you" : ""}`;
-    o.tiles = [["You'd risk", usd(v.accepter_side.risk), ""], ["To win", usd(v.accepter_side.win), "up"]];
+    const now = v.moved || v.accepter_side;                         // the number his Accept takes (D14)
+    o.tiles = [["You'd risk", usd(now.risk), ""], ["To win", usd(now.win), "up"]];
     o.note = o.note || `You'd be taking ${v.other_terms}${v.kind === "moneyline" || v.kind === "season" ? ` at ${oddsText(-v.odds)}` : ""}.`
       + (v.to ? "" : " Open to anyone: the first to accept takes it.");
     if (v.moved) {
       o.note = `${v.kind === "total" ? "The total" : v.kind === "spread" ? "The spread" : "The odds"} moved from `
         + `${v.kind === "moneyline" || v.kind === "season" ? oddsText(v.odds) : v.terms} to `
         + `${v.kind === "moneyline" || v.kind === "season" ? oddsText(v.moved.odds) : v.moved.terms} since ${v.from} sent it. `
-        + `If you accept, ${v.from} confirms at the new number before the bet is made.`;
+        + (v.over ? "One of you could lose more than the cap at that number, so it can't be taken now."
+          : `If you accept, ${v.from} confirms at the new number before the bet is made.`);
       o.tone = "warn";
     }
   } else if (v.state === "open") {

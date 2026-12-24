@@ -732,7 +732,9 @@ def ramp_notes(inputs, manager: str, req: Request) -> list:
         if max(list(r.factors) + list(r.b2b) + [r.return_game]) < inputs.anchor:
             continue                                   # its games are behind us
         seen.add(p.player_name)
-        note = rr.note(r)
+        note = rr.note(r, inputs.anchor)               # B14: only what is still ahead of him
+        if not note:
+            continue
         out.append(f"{p.player_name}: {note[0].lower()}{note[1:]}.")
     return out
 
@@ -1282,29 +1284,11 @@ def _why_not_fn(ctx):
 
 
 def _also_wanted_fn(latest: Optional[dict]):
-    """[(manager, [where, ...])] for an add in another manager's latest
-    Advice: Balanced's plan ("Balanced"), or a goal's plan that differs from
-    Balanced or is a claim (its chip: "Wks 7\u20139", "Wk 8"). Names compared
-    through PlayerIndex."""
-    def f(manager, add):
-        if not latest:
-            return []
-        from .data_loader import PlayerIndex
-        same = lambda s: bool(s.get("add")) and PlayerIndex({s["add"]: 1}).get(add) is not None
-        g = latest.get("goals") or {}
-        chip = {x.get("key"): x.get("chip") or x.get("key") for x in g.get("goals") or []}
-        out = {}
-        for o, e in (latest.get("managers") or {}).items():
-            if o != manager and any(same(s) for s in e.get("plan") or []):
-                out.setdefault(o, []).append("Balanced")
-        for o, gs in (g.get("managers") or {}).items():
-            if o == manager:
-                continue
-            for key, ge in gs.items():
-                if ge.get("vs_balanced") in ("different", "claim") and any(same(s) for s in ge.get("plan") or []):
-                    out.setdefault(o, []).append(chip.get(key, key))
-        return [[o, ws] for o, ws in sorted(out.items())]
-    return f
+    """[[manager, [where, ...]]] for an add in another manager's latest Advice: every goal and option he is shown
+    (advice_live.also_advised, the Advice page's own list: E1, 12-23)."""
+    from .advice_live import advised_adds, also_advised
+    adds = advised_adds(latest) if latest else {}
+    return lambda manager, add: [[o, ws] for o, ws in also_advised(latest or {}, manager, add, adds)]
 
 
 def check_without(ctx, req: Request) -> None:
@@ -1437,7 +1421,8 @@ def _week_lines(xs: list) -> list:
                   f"({_pct(x['dwp'])})")
         long = f" ({x['days']} days)" if x["days"] > 7 else ""
         tail = "" if x.get("changes", True) else " (before the claim joins: unchanged)"
-        st = f"; starts {_pts(x['dstarts'])}" if x.get("dstarts") is not None else ""
+        # E16: the simulation's average (a player may miss a game), named so: the grid below counts the plan's own starts
+        st = f"; average starts {_pts(x['dstarts'])}" if x.get("dstarts") is not None else ""
         out.append(f"  Wk {x['week']}{long}: {wp}; points {_pts(x['dpts'])}{st}{tail}")
     return out
 
@@ -1588,7 +1573,8 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
     if gr:
         L.append("")
         L.append("Starts and bench by day (Team \u203a Schedule's count, before \u2192 after; "
-                 "bench: players with a game left on the bench):")
+                 "bench: players with a game left on the bench). These are his card's starts; the average starts above "
+                 "allow for games a player may miss:")
         shown = 0
         for w in gr["weeks"]:
             b, a = w["starts"]

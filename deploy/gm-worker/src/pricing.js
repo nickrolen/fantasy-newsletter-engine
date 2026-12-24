@@ -217,7 +217,7 @@ export const PROPOSE_TRADE_DEF = {
     trade: { type: "string", description: "The trade, his side first: \"Nick trade Benton: gives Pascal Siakam, 2027 1st; "
       + "gets 2027 1st (Benton)\". Players by full name, comma-separated; a pick as \"<draft year> <round>\" with its "
       + "original owner in brackets when it isn't the giving side's own (\"2027 2nd (Hayden)\"). The pick rules hold: "
-      + "picks only for picks, the same number each way, no keeper-round picks. Leave out drops and adds: the engine "
+      + "picks only for picks, the same number each way within each draft, no keeper-round picks. Leave out drops and adds: the engine "
       + "chooses a team's forced drop and fills an open spot the trade leaves (its Balanced value, with the trade "
       + "applied). Name one only when he asks for that one: \"; Benton drops <player>\", \"; Nick adds <player>\"." },
     why: { type: "string", description: "One sentence: why it needs pricing (for the record)." } },

@@ -47,6 +47,7 @@ on:
 permissions:
   contents: write
   issues: write
+  actions: read          # 12-23: run.yml's run-cancelled reads why the run job was cancelled
 
 jobs:
   refuse:
@@ -64,7 +65,7 @@ jobs:
           N: ${{ github.event.issue.number }}
         run: |
           msg="Only Nick's entries are applied."
-          if gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[].body' | grep -qxF "$msg"; then
+          if grep -qxF "$msg" <<<"$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[].body')"; then
             echo "already said"; exit 0
           fi
           gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "$msg"
@@ -86,6 +87,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      actions: read
     uses: ./.github/workflows/run.yml
     with:
       mode: refresh

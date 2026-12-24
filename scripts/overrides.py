@@ -143,7 +143,6 @@ from modules.rest_patterns import rest_since  # noqa: E402
 
 OVERRIDES = Path("config") / "INJURY_OVERRIDES.json"
 SCHEDULE = Path("config") / "SCHEDULE.json"
-NBA_SCHEDULE = Path("data") / "nba_schedule_2026-27.json"
 
 
 def _read(base: Path, rel: Path) -> dict:
@@ -151,6 +150,16 @@ def _read(base: Path, rel: Path) -> dict:
     if not path.is_file():
         raise ie.EntryRefused(f"{path} is missing")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _nba_games(base: Path) -> dict:
+    """{team: its game dates} from the schedule every reader reads (nba_schedule.schedule_path: the
+    refetched copy once there is one; C16, 12-23: October's file misses a game the NBA has moved since)."""
+    from modules import nba_schedule
+    path = nba_schedule.schedule_path(base)
+    if not path.is_file():
+        raise ie.EntryRefused(f"{path} is missing")
+    return ie.team_games(nba_schedule.read_raw(path))
 
 
 def _day(text: str, flag: str) -> date:
@@ -239,7 +248,7 @@ def prepare_add(base: Path, name: str, out: str, back: str = None, season: bool 
     ref = reference or nr.Reference(base)
     name = resolve_player(name, ref)
     schedule = _read(base, SCHEDULE)
-    games = ie.team_games(_read(base, NBA_SCHEDULE))
+    games = _nba_games(base)
     out_d = _day(out, "--out")
     back_d = _day(back, "--back") if back else None
     if season and back_d is not None:
@@ -274,6 +283,7 @@ def prepare_add(base: Path, name: str, out: str, back: str = None, season: bool 
             f"'Injury: {hit} back MM/DD' or 'Injury: {hit} notes <text>' (overrides.py set-return / "
             f"set-notes), or remove it first ('Injury remove: {hit}'); on the desk, --replace "
             "overwrites it")
+    ie.check_out_day(team, out_d, schedule, games, today)
     entry, said = ie.compute(name, team, out_d, back_d, season, schedule, games, notes,
                              return_notes)
     entry = _stamp(ie.ordered(entry), now)
@@ -357,7 +367,7 @@ def set_return_change(base: Path, name: str, back: date, *, now: datetime = None
     i, hit = resolve_entry(blob, name)
     old = dict(blob["players"][i])
     schedule = _read(base, SCHEDULE)
-    games = ie.team_games(_read(base, NBA_SCHEDULE))
+    games = _nba_games(base)
     weeks = [int(w) for w in old.get("out_weeks") or []]
     first = min(weeks) if weeks else old.get("return_week")
     if first is None:

@@ -130,7 +130,7 @@ def _ledger_world(monkeypatch, rows, now=WINDOW):
     monkeypatch.setattr(ml, "verify", lambda world, rows, states, run_id=None: ([], {
         "flags": [], "applied": [], "missing": [], "conflict": [], "carried": [], "pending": [],
         "unmatched": []}))
-    monkeypatch.setattr(data_loader, "load_all_data", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(data_loader, "load_all_data", lambda *a, **k: SimpleNamespace(schedule={"weeks": []}))
     return w
 
 

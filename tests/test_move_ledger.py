@@ -367,7 +367,7 @@ def test_a_healthy_player_in_an_il_slot_whose_own_lines_clear_it_goes_first_rule
 
 def test_a_healthy_player_in_an_il_slot_his_lines_dont_clear_stops_his_team_rule_3():
     w, rows = make_world(), []
-    enter(w, rows, "Garrett move: -Pat Garrett01")
+    enter(w, rows, "Garrett move: +Anthony Black -Pat Garrett01")
     enter(w, rows, "Benton move: +Bane -Pat Benton01")
     w2 = make_world(now=at("2026-11-09", 0, 2), tags={"Alex Sarr": "HEALTHY"})
     cl = ml.checklist(w2, rows, [], 4)

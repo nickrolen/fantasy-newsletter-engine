@@ -444,7 +444,9 @@ test("the callback's states, the catch-up list and the redispatch", async () => 
   let [s2] = await jsonOf(await post("/move_applied", { move: a.mid, verdict: "needs_nick", reason: "Chet Holmgren is reserved", issue: 58 }));
   assert.equal(s2, 200); assert.equal(row(a.mid).state, "needs_nick"); assert.equal(row(a.mid).issue, 58);
   const [, st] = await status("Marcus");
-  assert.match(moveCardView({ mid: a.mid, text: "" }, st.moves[0]).note, /^Done: GM #/);   // it binds: still done
+  // FX7 (D1): it binds, but it isn't in: the card says so and why (it read "Move confirmed · Done")
+  const nv = moveCardView({ mid: a.mid, text: "" }, st.moves[0]);
+  assert.equal(nv.head, "It didn't go in"); assert.equal(nv.reason, "Chet Holmgren is reserved."); assert.match(nv.note, /Nick is ruling on it\.$/);
   [s2] = await jsonOf(await post("/move_applied", { move: a.mid, verdict: "applied", entry_id: 42 }));
   assert.equal(row(a.mid).state, "applied"); assert.equal(row(a.mid).applied_entry_id, 42); assert.equal(row(a.mid).issue, 58);
   assert.equal((await post("/move_applied", { move: a.mid, verdict: "maybe" })).status, 400);
@@ -524,7 +526,7 @@ test("pendingText: the post lines, a needs-Nick receipt marked", () => {
   assert.equal(pendingText([r, { ...r, code: "P9X3", state: "needs_nick" }]),
     "Pending moves (binding from their receipt times; confirmed through the GMs since the snapshot's run, and not in the snapshot yet):\n"
     + "- Tyler: +Chet Holmgren to IL (claim, joins Mon 12-14) · GM #K7Q2 · 2:14 PM (Wed 12-09)\n"
-    + "- Tyler: +Chet Holmgren to IL (claim, joins Mon 12-14) · GM #P9X3 · 2:14 PM (Wed 12-09); Nick is ruling on it");
+    + "- Tyler: +Chet Holmgren to IL (claim, joins Mon 12-14) · GM #P9X3 · 2:14 PM (Wed 12-09); it didn't go in: Nick is ruling on it");
 });
 
 // ------------------------------------------------------------------ end to end

@@ -416,7 +416,8 @@ def week_view(I: Inputs, mid: str, a: str, b: str, days: List[date], label: str)
     """A future week's Week view: the projected comparison over the week."""
     return {"v": V, "kind": "preview_week", "id": f"{mid}:week", "view": "week", "a": a, "b": b,
             "head": label, "cmp": cmp_rows(I, a, b, days),
-            "note": "Tap a day for its projected lineups."}
+            "note": ("As if everyone plays, with IL slots as they are now; the early look counts missed games and "
+                     "IL returns. Tap a day for its lineups.")}
 
 
 def attach(mp: dict, previews: Dict[str, dict], today: str) -> dict:

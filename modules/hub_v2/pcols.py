@@ -49,7 +49,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from .text import hub_words, md_text, share1
+from .text import hub_words, md_text, num1, share1, signed1
 
 DASH = "\u2014"
 MINUS = "\u2212"
@@ -103,13 +103,16 @@ class PcolsError(RuntimeError):
     """A Players-column input is missing or inconsistent; named."""
 
 
+def _games(n: int) -> str:
+    return "His last game: " if n == 1 else f"His last {n} games: "
+
+
 def _f1(x: float) -> str:
-    return f"{x:.1f}"
+    return num1(x)                               # E28: the hub's one rounding and its minus
 
 
 def _signed1(x: float) -> str:
-    v = round(float(x), 1)
-    return f"+{v:.1f}" if v > 0 else (f"{MINUS}{abs(v):.1f}" if v < 0 else "0.0")
+    return signed1(x)
 
 
 def _pct(x: float) -> str:
@@ -189,6 +192,8 @@ def build(base, payload: dict, ctx: dict) -> dict:
     proj = ctx["proj"]
     src = ctx["ranges"]
     av = src.av
+    from .glog import Missed
+    away = Missed.read(base, src.wk_dates, av.team_dates, first, yesterday)                # B8
     fa_av = ctx.get("fa_av")
     fa_ok = set(ctx.get("fa_ok") or [])
     rl = {r.key: r for r in ctx["range_list"]}
@@ -306,7 +311,7 @@ def build(base, payload: dict, ctx: dict) -> dict:
         last = pts[-R.TREND_GAMES:] if covered else []
         if last:
             trend.append({"values": [round(x, 1) for x in last],
-                          "aria": f"His last {len(last)} games: " + ", ".join(f"{x:.1f}" for x in last)})
+                          "aria": _games(len(last)) + ", ".join(num1(x) for x in last)})
             tmax = max(tmax, max(last))
             put("trend", "", sum(last) / len(last))
         else:
@@ -412,8 +417,7 @@ def build(base, payload: dict, ctx: dict) -> dict:
         if rostered:
             put("missed", rd["missed"], _num(rd["missed"]))
         elif covered and team and team in av.team_dates:
-            tds = [d for d in av.team_dates[team] if first <= d <= yesterday]
-            mi = sum(1 for d in tds if d.isoformat() not in played)
+            mi = len(away.days(n, played, team))
             put("missed", str(mi), mi)
         else:
             put("missed", DASH)

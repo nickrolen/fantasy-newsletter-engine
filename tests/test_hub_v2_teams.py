@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 import league_state                                    # noqa: E402,F401
-from test_hub_v2 import (synth_payload, render, visible_text, strings, tap_violations, budget_bytes, dyn_route,
+from test_hub_v2 import (final_totals, synth_payload, render, visible_text, strings, tap_violations, budget_bytes, dyn_route,
                          ALL_CSS, GEN, PASS, ROOT, MGRS, TEAMS, SYN_PRICE, SYN_TV)
 
 from modules.hub_v2 import data as v2data, roster as R, page, view, card as C, page_players as PP, tokens, infotips
@@ -634,6 +634,8 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
     rc = v2["roster_cols"]
     from modules.hub_v2 import data as v2data
     assert all("detail" not in t["roster"] for t in v2["teams"].values())   # 5b: in the side file
+    from modules import move_ledger as ml
+    pending = ml.entries(ml.read_rows(ROOT))
     for m, t in v2["teams"].items():
         det = po["moved"][v2data.DETAIL_KEY][m]
         assert len(det["rows"]) == len(p["rosters"][m]["players"])
@@ -641,6 +643,8 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
             c = dict(zip(rc["keys"], row))
             if pl["in_il"]:
                 assert c["tv"] == DASH
+            elif c["tv"] == DASH:                      # B3 (12-23): only a player his team's pending move sends away
+                assert any(pl["name"] in e["text"] and m in e["text"] for e in pending), (m, pl["name"])
             else:
                 assert c["tv"] != DASH
                 if c["tdelta"] != DASH and c["tv"] not in ("0",):
@@ -669,6 +673,7 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
     from modules.hub_page import age_words, STALE_HOURS
     static = {str(STALE_HOURS), "10", "130"} | set(re.findall(r"\d+", age_words(datetime.fromisoformat(
         p["generated_at"]), now)[0]))
+    static |= final_totals(p)                          # HD1: the page adds a finished card's two printed scores
     for n in re.findall(r"\d+(?:[.,]\d+)*", visible_text(h)):
         assert n in known or n in static, f"{n!r} on the page is in no payload string"
     rep = v2pub.build(ROOT, p, PASS, salt=b"\x03" * 16, out_dir=tmp_path / "pub", iterations=1000, now=now)

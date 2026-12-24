@@ -212,7 +212,7 @@ def range_tables(payload: dict, ctx: dict) -> dict:
                                                  "status")}
             cells["age"] = pl["rows"][i]["age"]
             cells["total"], cells["pts"] = str(tot), num1(pts)            # DEC1: one decimal
-            cells["pfppg"] = f"{float(pjv):.1f}"         # Nick 11-30: the rate beside the total
+            cells["pfppg"] = num1(float(pjv))         # Nick 11-30: the rate beside the total
             fit = [m for m, ds in fit_days.items() if fa_av.playable(n, ds)]
             light = [m for m, ds in light_days.items() if ds and fa_av.playable(n, ds)]
             vals = fv.get(n)                        # VTY1: a manager the record can't stand behind: a dash

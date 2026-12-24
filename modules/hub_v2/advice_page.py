@@ -597,15 +597,15 @@ class Builder:
             k = self.keep(dr) if self.keep else None
             if k:
                 cost.append(al.keep_text(dr, k))
-        if len(parts) == 1:
-            also = list(d.get("also_wanted_by") or [])
-            cost.append("Also wanted by " + ", ".join(also) if also else "Nobody else’s advice adds him")
-        else:
-            wanted = [(x["add"], list(x.get("also_wanted_by") or [])) for x in parts]
-            also = sorted({o for _a, os_ in wanted for o in os_})
-            hit_ = [f"{a}: {', '.join(os_)}" for a, os_ in wanted if os_]
-            if parts:
-                cost.append("Also wanted by " + "; ".join(hit_) if hit_ else "Nobody else’s advice adds them")
+        # E1: every goal and option the others are shown (advice_live.also_advised, the one list the GM reads
+        # too), not their Balanced plans alone: only then can it say nobody else's advice adds him
+        wanted = [(x["add"], [o for o, _w in al.also_advised(self.latest, m, x["add"], self.advised())])
+                  for x in parts]
+        also = sorted({o for _a, os_ in wanted for o in os_})
+        hit_ = [f"{a}: {', '.join(os_)}" if len(parts) > 1 else ", ".join(os_) for a, os_ in wanted if os_]
+        if parts:
+            cost.append("Also wanted by " + "; ".join(hit_) if hit_ else
+                        "Nobody else’s advice adds " + ("him" if len(parts) == 1 else "them"))
         out["cost"] = cost
         pts = _pts3(d, self.weeks, xs_all) if by is not None else None
         out["cmp"] = {
@@ -629,6 +629,13 @@ class Builder:
         out["_by"] = by                         # the why line reads the goal's weeks off it (_xs)
         self.memo[("move", sig)] = out
         return out
+
+    def advised(self) -> dict:
+        """advice_live.advised_adds of this file, made once."""
+        if "_advised" not in self.memo:
+            from .. import advice_live as al
+            self.memo["_advised"] = al.advised_adds(self.latest)
+        return self.memo["_advised"]
 
     def _xs(self, mvd: dict, goal_weeks: List[int]) -> list:
         gw = {int(w) for w in goal_weeks}
@@ -892,6 +899,8 @@ class Builder:
                    "lines": _lines(d, self.key_of),
                    "why": lead + (DOT + sn if sn else "") + (DOT + why if why else ""),
                    "value": val, "label": lab, "risk": ""}
+            if d.get("kind") == "il_stash":
+                row["to_il"] = sn                      # E20: the Front office's line says it too
             more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left)
             if more:
                 row["il"] = more                       # AP1: the plan in words
@@ -968,7 +977,8 @@ class Builder:
         il = self._start_line(d, act, act is not None) + il + plan_lines(d, cap, left)
         w = d.get("weak")
         return {"id": mvd["id"], "rank": str(d.get("rank", i)),
-                "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of)} for x in d["moves"]],
+                "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of),
+                           **({"to_il": stash_note(x)} if x.get("kind") == "il_stash" else {})} for x in d["moves"]],
                 "il": il, "why": lead + (DOT + why if why else ""), "value": val, "label": lab,
                 "weak": "" if not w else weak_line(k, float(w["gain"]), goal)}
 

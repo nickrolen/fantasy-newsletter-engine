@@ -154,8 +154,12 @@ def get_recent_transactions(lg: yfa.League, since_date: Optional[dt.date] = None
             if last_ts:
                 print(f"  [DEBUG] Oldest transaction: {league_date_of_timestamp(last_ts)}")
         
-        for txn in raw_transactions:
-            txn_type = txn.get("type", "").lower()
+        # only completed moves (12-23, bug hunt A1): a disallowed trade moved nobody
+        from modules.transaction_log import split
+        moves, skipped = split(raw_transactions)
+        for s in skipped:
+            print(f"  SKIPPED {s['text']}")
+        for txn in moves:
             txn_timestamp = txn.get("timestamp")
             
             if not txn_timestamp:
@@ -176,7 +180,9 @@ def get_recent_transactions(lg: yfa.League, since_date: Optional[dt.date] = None
             
             # Process players in this transaction
             # Structure: players = {'0': {'player': [[info_dicts...], {transaction_data}]}, 'count': 1}
-            players_dict = txn.get("players", {})
+            players_dict = txn.get("players") or {}
+            if isinstance(players_dict, list):              # a trade of picks alone may carry an empty list
+                players_dict = dict(enumerate(players_dict))
             
             for key, player_entry in players_dict.items():
                 # Skip 'count' and other non-player keys
@@ -719,9 +725,11 @@ def _sync_once(base_path, *, run_id: str = None, now=None, raw=None, live=None,
     schedule = load_schedule(base_path)
     if not schedule:
         raise RuntimeError("config/SCHEDULE.json is missing or empty")
-    week = roster_plan.fantasy_week_on(schedule, today)
+    # the morning after the season's last night: the last week's rosters, no adds file (12-23, bug hunt A6)
+    over = roster_plan.season_over(schedule, today)
+    week = roster_plan.roster_week_on(schedule, today)
     week_start, week_end = get_week_date_range(schedule, week)
-    if week_end < today:
+    if week_end < today and not over:
         raise RuntimeError(f"week {week} ended {week_end}: the nightly sync never writes a "
                            "finished week's adds file")
     rulings = load_rulings(base_path)
@@ -737,6 +745,8 @@ def _sync_once(base_path, *, run_id: str = None, now=None, raw=None, live=None,
                        run_id=run_id, now=now, page_full=len(raw) >= YAHOO_FETCH_COUNT)
     echo(f"  transaction log: {logged['appended']} new, {logged['rulings_rows']} rulings row(s), "
          f"{logged['total']} logged")
+    for s in logged["skipped"]:
+        echo(f"  SKIPPED {s['text']}")
 
     # 2. the current week's partial adds file
     parsed = get_recent_transactions(None, since_date=None, until_date=None, raw=raw)
@@ -781,7 +791,8 @@ def _sync_once(base_path, *, run_id: str = None, now=None, raw=None, live=None,
         raise err
 
     # every check passed: write
-    write_waivers_file(counted, week, base_path, partial=True, applied=applied)
+    if not over:                    # a finished week's adds file is never written here
+        write_waivers_file(counted, week, base_path, partial=True, applied=applied)
     save_rosters(updated, base_path)
     il = {m: v["il"] for m, v in live.items()}
     roster_plan.write_il_slots(base_path, il, week, now)
@@ -838,7 +849,7 @@ def write_il_file(base_path: Path) -> int:
               f"{roster_plan.IL_FILE} NOT written")
         return 2
     now = league_now()
-    week = roster_plan.fantasy_week_on(load_schedule(base_path), now.date())
+    week = roster_plan.roster_week_on(load_schedule(base_path), now.date())
     path = roster_plan.write_il_slots(base_path, slots, week, now)
     on = {m: v for m, v in slots.items() if v}
     print(f"\nWrote {path} (fantasy week {week}): "

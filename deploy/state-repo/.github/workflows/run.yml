@@ -88,6 +88,17 @@
 #     closing_refused=true; the failure issue then opens (or is commented on)
 #     from the closing run's row, and the good night does not close it.
 #
+# FX1 (claude/BUG_HUNT_A_2026-12-23.md):
+#   - PUBLISHED IS PART OF A NIGHT BEING DONE (A7): after every publish the night's
+#     marker says which run's hub is on display (scripts/night_state.py, its own small
+#     commit). A night whose publish failed, or that was cut off before it, is retried by
+#     the night's later firings, and the next check starts the refresh that publishes.
+#   - A CUT-OFF OR DISPLACED RUN IS SAID (A8, A11, D17): the run-cancelled job. Past the
+#     run job's time limit GitHub cancels it, and failure() is not true then: it opens
+#     the failure issue. A nightly that a newer run pushed out of the queue is fired again.
+#   - ONE ISSUE FOR WHAT FAILS SOFTLY (A10): label soft-failure (scripts/soft_issue.py).
+#     The issue steps are soft too (A15): a GitHub hiccup is named there, never a red night.
+#
 # Lives in the ENGINE at deploy/state-repo/.github/workflows/run.yml and is
 # installed into the private repo by `python scripts\state.py install-workflows`.
 # Edit it in the engine, never in the private repo.
@@ -237,6 +248,7 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
             /output/nightly_runs.jsonl
+            /output/nightly_last.json
             /data/transaction_log.jsonl
             /config/RECORDS.json
           sparse-checkout-cone-mode: false
@@ -397,6 +409,12 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/install.log"
           exit "${PIPESTATUS[0]}"
 
+      # 12-23 (D20): what this night installed, for the reviewer to pin (names and versions only)
+      - name: Installed versions
+        if: inputs.mode == 'nightly'
+        continue-on-error: true
+        run: python -m pip freeze
+
       - name: Overlay the state onto the engine
         id: overlay-in
         working-directory: engine
@@ -526,6 +544,7 @@ jobs:
       #    callback. A receipt whose commit failed is left waiting: the next run
       #    applies it again. Soft: it never fails the run
       - name: "GM moves: Nick's issues and the Worker's receipts"
+        id: gm-finish
         if: always() && steps.entry.outputs.gm == 'true'
         continue-on-error: true
         working-directory: engine
@@ -654,6 +673,7 @@ jobs:
           exit "${PIPESTATUS[0]}"
 
       - name: "Yahoo bot (12:01): the window's issue"
+        id: bot-early-issue
         if: always() && steps.bot-early.outcome != 'skipped' && steps.bot-early-due.outputs.due == 'true'
         continue-on-error: true
         env:
@@ -866,6 +886,42 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/publish.log"
           exit "${PIPESTATUS[0]}"
 
+      # -- A7 (12-23): the run whose hub is on display, on the night's marker, in its own commit
+      #    (the state's was made before the hub went out). A desk push in between: rebased, tried
+      #    three times. Soft: not recorded, a later firing runs the night again
+      - name: Record that the hub is published
+        id: published
+        if: steps.publish.outcome == 'success'
+        continue-on-error: true
+        env:
+          ROWS: ${{ steps.before.outputs.rows }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          {
+            python3 engine/scripts/night_state.py published --base-path engine --state-dir state --skip "${ROWS:-0}" || exit 1
+            cd state
+            git config user.name "newsletter-bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add output/nightly_last.json
+            if git diff --cached --quiet; then echo "the marker is unchanged"; exit 0; fi
+            git commit -q -m "hub published: $MODE run $RUN_ID" -m "$RUN_URL"
+            mine="$(git rev-parse HEAD)"
+            for _ in 1 2 3; do
+              if git push -q origin "HEAD:$BRANCH"; then
+                echo "recorded: $(git rev-parse --short HEAD)"
+                # back off a rebase onto a desk push: a later step copies this run's whole state over
+                # this tree, and on the desk's commit that would undo it. Behind it, that step's push
+                # is refused and goes to its rescue branch, as before
+                git reset -q --hard "$mine"
+                exit 0
+              fi
+              git pull -q --rebase origin "$BRANCH" || { git rebase --abort; break; }
+            done
+            echo "the hub is published, but the private repo would not take the record of it"
+            exit 1
+          } 2>&1 | tee "$RUNNER_TEMP/published.log"
+          exit "${PIPESTATUS[0]}"
+
       # -- the hub's GM chat (claude/HUB_GM_CHAT_DESIGN_2026-12-01.md s.4): the
       #    league snapshot to the GM Worker after each run that ran. Optional and
       #    soft: with the two secrets unset it says so and skips; a failure never
@@ -969,6 +1025,7 @@ jobs:
       # dry_run says what it would have done; on, what it applied and what is left for a
       # person; an expired session says to sign in again
       - name: "Yahoo bot: the window's issue"
+        id: bot-issue
         if: always() && steps.bot-due.outputs.due == 'true'
         continue-on-error: true
         env:
@@ -996,6 +1053,9 @@ jobs:
       # -- the failure issue: one open at a time; the next good run closes it
       # -- step 3a: the entry's effect, once the refresh has priced (or not)
       - name: Comment the entry's effect
+        id: effect
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && steps.entry.outputs.applied == 'true' && steps.entry-answer.outcome == 'success' && steps.entry-commit.outcome == 'success'
         working-directory: engine
         env:
@@ -1019,6 +1079,9 @@ jobs:
       #    starts line as a comment when it doesn't already hold that text (a
       #    later night's start), and closes the night after the next window
       - name: Open or close the passed-return issues
+        id: issue-returns
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && steps.run.outputs.returns == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1084,6 +1147,9 @@ jobs:
       #    open one gets the afternoon's words as a comment when it doesn't
       #    already hold them (the player brought up in a starting slot tonight)
       - name: Open the mid-week IL issues (afternoon)
+        id: issue-il
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && steps.run.outputs.il_watch == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1120,12 +1186,21 @@ jobs:
       # a refresh never closes the failure issue: it skips the log pull, so a
       # night that failed there is not repaired by it (nor do a poll and the
       # afternoon check, refreshes too: step 3b; nor the closing run, H52). A
-      # good night whose closing line refused (closing_refused) keeps it open
+      # good night whose closing line refused (closing_refused) keeps it open.
+      # 12-23 (A14): a pre-tip run closes it only when tonight's nightly is done: it
+      # does none of the nightly's own jobs (the player list, passed returns, nudges)
       - name: Close the failure issue
+        id: issue-close
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: success() && steps.run.outputs.ran == 'true' && inputs.mode != 'refresh' && inputs.mode != 'afternoon' && needs.guard.outputs.kind != 'poll' && needs.guard.outputs.kind != 'closing' && steps.run.outputs.closing_refused != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$MODE" = pretip ] && ! python3 engine/scripts/night_state.py 'done' --base-path engine; then
+            echo "tonight's nightly is not done: the failure issue stays open"
+            exit 0
+          fi
           gh label create run-failed --repo "$GITHUB_REPOSITORY" --color B60205 \
             --description "A nightly or pre-tip run failed" --force
           for n in $(gh issue list --repo "$GITHUB_REPOSITORY" --label run-failed --state open \
@@ -1138,6 +1213,7 @@ jobs:
       #    looks like a rostered player's and matches nobody): one issue per player
       #    per game, deduped by title; the nightly closes those whose game is over
       - name: Open or close the NBA-report issues
+        id: issue-nba
         if: always() && steps.run.outcome == 'success' && (steps.run.outputs.nba_flags == 'true' || inputs.mode == 'nightly')
         # 12-11: issues only; a GitHub API hiccup here (12-10's 503) must not turn a good run red. The next
         # run's plan reconciles them (deduped by title), so nothing is lost.
@@ -1163,6 +1239,9 @@ jobs:
       # -- step 3b: the O-past-3-games nudge (nightly): one issue per player,
       #    matched by the player (its count grows nightly), closed once answered
       - name: Open, update or close the O-past-3-games issues
+        id: issue-nudges
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && steps.run.outcome == 'success' && steps.run.outputs.nudges == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1186,6 +1265,9 @@ jobs:
       # -- the move ledger's flags (step 2): their own issue, never the failure
       #    issue -- a flag does not fail the run, and a good run does not close it
       - name: Open or comment on the ledger issue
+        id: issue-ledger
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && (steps.run.outputs.ledger_flags == 'true' || steps.window.outputs.ledger_flags == 'true')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1213,6 +1295,7 @@ jobs:
       #    night whose read failed sets no flag: nothing is said or closed. Soft: issues
       #    only, and the next night's plan catches up
       - name: Open, update or close the trade watch issue
+        id: issue-trade-watch
         if: always() && steps.run.outcome == 'success' && steps.run.outputs.trade_watch == 'true'
         continue-on-error: true
         env:
@@ -1240,6 +1323,9 @@ jobs:
       #    window. Its own issue: the run did not fail, and a good run closes the
       #    failure issue, so that one could not carry it
       - name: Open or comment on the schedule issue
+        id: issue-schedule
+        # 12-23 (A15): issues only; a GitHub hiccup here must not turn a good run red (soft-failure names it)
+        continue-on-error: true
         if: always() && steps.run.outputs.schedule_flags == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1261,6 +1347,44 @@ jobs:
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label nba-schedule \
               --body-file "$RUNNER_TEMP/schedule.md"
           fi
+
+      # -- A10 (12-23): one issue for what failed softly, in the run (its row's "soft") or in a soft
+      #    step above. A nightly rewrites it and closes it when nothing is left; any other run only
+      #    adds. Last of the issue steps, and tried three times: it is where their own hiccups go
+      - name: Open, update or close the soft-failure issue
+        if: always() && steps.run.outcome == 'success' && steps.run.outputs.ran == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROWS: ${{ steps.before.outputs.rows }}
+          SOFT_STEPS: >-
+            entry-list=${{ steps.entry-list.outcome }},entry=${{ steps.entry.outcome }},entry-commit=${{ steps.entry-commit.outcome }},entry-answer=${{ steps.entry-answer.outcome }},gm-finish=${{ steps.gm-finish.outcome }},window=${{ steps.window.outcome }},window-commit=${{ steps.window-commit.outcome }},bot-early-commit=${{ steps.bot-early-commit.outcome }},bot-early-issue=${{ steps.bot-early-issue.outcome }},bets-settle=${{ steps.bets-settle.outcome }},injury-drafts=${{ steps.injury-drafts.outcome }},il-cards=${{ steps.il-cards.outcome }},published=${{ steps.published.outcome }},gm-snapshot=${{ steps.gm-snapshot.outcome }},gm-pack=${{ steps.gm-pack.outcome }},bot-commit=${{ steps.bot-commit.outcome }},bot-issue=${{ steps.bot-issue.outcome }},effect=${{ steps.effect.outcome }},issue-returns=${{ steps.issue-returns.outcome }},issue-il=${{ steps.issue-il.outcome }},issue-close=${{ steps.issue-close.outcome }},issue-nba=${{ steps.issue-nba.outcome }},issue-nudges=${{ steps.issue-nudges.outcome }},issue-ledger=${{ steps.issue-ledger.outcome }},issue-trade-watch=${{ steps.issue-trade-watch.outcome }},issue-schedule=${{ steps.issue-schedule.outcome }}
+        run: |
+          gh3() {
+            local i
+            for i in 1 2 3; do
+              if gh "$@" </dev/null; then return 0; fi
+              sleep $((i * 10))
+            done
+            return 1
+          }
+          d="$RUNNER_TEMP/soft"
+          mkdir -p "$d"
+          gh3 label create soft-failure --repo "$GITHUB_REPOSITORY" --color FBCA04 \
+            --description "The run was good, and a part of it failed quietly" --force
+          gh3 issue list --repo "$GITHUB_REPOSITORY" --label soft-failure --state open --limit 1 \
+            --json number,title,body > "$d/open.json"
+          python3 engine/scripts/soft_issue.py --mode "$MODE" --runs-file engine/output/nightly_runs.jsonl \
+            --skip "${ROWS:-0}" --steps "$SOFT_STEPS" --logs "$RUNNER_TEMP" --open "$d/open.json" \
+            --out-dir "$d" --run-url "$RUN_URL"
+          while IFS=$'\t' read -r act n title f; do
+            case "$act" in
+              create)  gh3 issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label soft-failure --body-file "$d/$f" ;;
+              edit)    gh3 issue edit "$n" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$d/$f" ;;
+              comment) gh3 issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f" ;;
+              close)   gh3 issue close "$n" --repo "$GITHUB_REPOSITORY" ;;
+            esac
+          done < "$d/plan.tsv"
 
       # H52: also a good night whose closing line refused (the night went on)
       - name: Open or comment on the failure issue
@@ -1292,4 +1416,65 @@ jobs:
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label run-failed \
               --body-file "$RUNNER_TEMP/issue.md"
+          fi
+
+  # ---------------------------------------------------------------------------
+  # A8, A11, D17 (12-23): the run job was cancelled. failure() is not true for a cancelled
+  # job, so nothing in it could say so. Which it was is read from the job itself:
+  #   - it never started (no steps): a newer run took the one waiting place in the
+  #     newsletter-state group. A nightly is fired again at once (the later firings would
+  #     only come half an hour apart); it then also applies the entry that displaced it, if
+  #     that one waits. Any other run is made up by the run that took its place or by the
+  #     next check.
+  #   - it ran for the job's whole time limit: the failure issue. The night's later firings
+  #     retry it (its hub was never published).
+  #   - anything else: cancelled by hand. Nothing to say.
+  # A job that failed in the ordinary way opened its own issue: only one that also ran to
+  # the limit is said here. Skipped (and not billed) after a good run. Needs the callers'
+  # actions permission: read, and write for the nightly's.
+  # ---------------------------------------------------------------------------
+  run-cancelled:
+    needs: [guard, run]
+    if: always() && (needs.run.result == 'cancelled' || needs.run.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cut off, or pushed out of the queue?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LIMIT_MINUTES: '45'
+          RESULT: ${{ needs.run.result }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          j="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=50" \
+                --jq '[.jobs[] | select((.name | split(" / ") | last) == "run")] | last // empty')"
+          if [ -z "$j" ]; then echo "the cancelled job could not be read"; exit 1; fi
+          steps="$(jq '.steps | length' <<<"$j")"
+          secs="$(jq '((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601))' <<<"$j")"
+          at="$(jq -r '[.steps[] | select(.conclusion == "cancelled")][0].name // "an unknown step"' <<<"$j")"
+          echo "steps $steps, $secs s, at: $at"
+          if [ "$RESULT" = cancelled ] && [ "$steps" -eq 0 ]; then
+            newer="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?per_page=30" \
+                      --jq "[.workflow_runs[] | select(.id > $RUN_ID and .status != \"completed\")] | length")"
+            if [ "$newer" -eq 0 ]; then echo "cancelled by hand before it started"; exit 0; fi
+            echo "pushed out of the queue by a newer run before it started"
+            if [ "$MODE" = nightly ]; then
+              gh workflow run nightly.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f force="$FORCE"
+              echo "the nightly is fired again"
+            fi
+            exit 0
+          fi
+          if [ "$secs" -lt $(( (LIMIT_MINUTES - 1) * 60 )) ]; then echo "$RESULT before the limit: nothing to say here"; exit 0; fi
+          title="Nightly run failed: timed out: the $MODE run was cut off after $LIMIT_MINUTES minutes at '$at'"
+          printf 'The %s run passed its %s-minute limit at "%s", so GitHub cut it off.\n\nRun: %s\n\nIf its hub was not published, a later firing tonight runs the night again. This issue closes on the next good run.\n' \
+            "$MODE" "$LIMIT_MINUTES" "$at" "$RUN_URL" > body.md
+          gh label create run-failed --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "A nightly or pre-tip run failed" --force
+          n="$(gh issue list --repo "$GITHUB_REPOSITORY" --label run-failed --state open \
+                --json number --jq '.[0].number // empty')"
+          if [ -n "$n" ]; then
+            printf '\n**%s**\n' "$title" >> body.md
+            gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label run-failed --body-file body.md
           fi

@@ -129,7 +129,7 @@ def _spread(ys: List[float], gap: float = 12.0) -> List[float]:
     return list(ys)
 
 
-def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = None, issue_attr=None) -> dict:
+def final_card(c: dict, teams: dict, *, sub: str, paras: list, issue_attr=None) -> dict:
     """A finished matchup (data.final_cards) for its card and its page: last
     week's (with its Summary) and every earlier week's (BX1: the week picker).
     R1: the card in the live card's shape (data.final_r1's strings), the
@@ -148,9 +148,9 @@ def final_card(c: dict, teams: dict, *, sub: str, paras: list, power: dict = Non
     tiles = [t for t in r1["tiles"] if t["label"] in ("Line", "Margin")] + [ou_tile(total, c["score_a"], c["score_b"])]
     lines = dict(lines, rows=[dict(r, ctx=f"Final total {final_total(c['score_a'], c['score_b'])}")
                               if r["label"] == "Total" else r for r in lines["rows"]])
-    power = power or {}
+    recs = c.get("recs") or ["", ""]                 # E22: after that week, never today's
     sides = [{"m": m, "team": teams[m], "name": teams[m]["team"], "manager": m, "score": sc,
-              "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": (power.get(m) or {}).get("record", ""),
+              "win": w, "won": c["won"] == s, "res": r1["res"][s], "record": recs[0 if s == "a" else 1],
               "vsp": (c.get("vsp") or {}).get(s)}                          # HL1: the week's final vs proj
              for s, m, sc, w in (("a", a, c["score_a"], c["win_a"]), ("b", b, c["score_b"], c["win_b"]))]
     return {"id": c["id"], "route": f"matchups/{c['id']}", "href": f"#/matchups/{c['id']}", "mgrs": f"{a}|{b}",
@@ -518,7 +518,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         lcards = []
         for c in lw["cards"]:
             sv = views[c["views"]["sum"]]
-            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"], power=power, issue_attr=issue_attr))
+            lcards.append(final_card(c, teams, sub=sv["sub"], paras=sv["paras"], issue_attr=issue_attr))
         last = {"title": lw["title"], "note": lw["note"], "cards": lcards}
     # BX1: the box score (each matchup's parts, drawn by page_box) and the
     # week picker (this week, last week, and each earlier week's final cards)
@@ -533,7 +533,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
         if last is not None:
             mw_weeks[str(lw["week"])] = {"list": dict(last, note=lw["note"]), "pages": []}
         for w, blk in (bxd.get("past") or {}).items():
-            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[], power=power, issue_attr=issue_attr)
+            cards = [final_card(c, teams, sub=f"Week {w} \u00b7 final", paras=[], issue_attr=issue_attr)
                      for c in blk["cards"]]
             mw_weeks[w] = {"list": {"title": blk["title"], "cards": cards,
                                     "note": "How the week ended, and how its closing line did."},   # HC1 M3
@@ -681,7 +681,7 @@ def market(payload: dict, teams: dict) -> dict:
         if r["name"] not in base_rows:
             pos = [x for x in str(r["pos"]).replace(" ", "").split(",") if x]
             base_rows[r["name"]] = {"name": r["name"], "card": r.get("card") or "", "href": href(r.get("card")),
-                                    "sub": f"{r['pos']} \u00b7 {r['nba']}", "chips": list(r.get("tags") or []),
+                                    "sub": f"{r['pos']} \u00b7 {r['nba']}", "chips": [dict(t, text=hub_words(t["text"])) for t in r.get("tags") or []],
                                     "h": "" if r.get("tags") else "1", "pos": " ".join(pos)}
     rtabs = []
     for x in rg["list"]:

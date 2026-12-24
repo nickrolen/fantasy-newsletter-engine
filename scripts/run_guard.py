@@ -119,6 +119,16 @@ job fails, the Actions list shows it red, and the workflow's guard-failed job
 comments on (or opens) the failure issue with the headline. Any other no-op
 ("ran", "outside" after a good night, every pretip and afternoon no-op) exits 0.
 
+PUBLISHED IS PART OF A NIGHT BEING DONE (12-23, bug hunt A7 and A8). The state is
+committed before the hub is pushed, so a night whose publish failed, or whose
+job was cut off at its time limit, used to read as done and stayed off the hub.
+The marker also carries "ok_at" (when tonight's good run finished) and
+"published" ({"run_id", "mode", "at"}: the run whose hub is on display, written
+by scripts/night_state.py after every publish, whatever the mode). A night is
+done when it ran OK and a hub has been published since (night_done); until then
+the night's later firings retry it. A marker from before 12-23 has no "ok_at"
+and reads as before.
+
 Prints the decision and why. Exit 0 (or 2, above); when $GITHUB_OUTPUT is set
 it also writes go=true|false there for the workflow.
 """
@@ -258,6 +268,20 @@ def read_marker(state_dir) -> dict:
     return {**m, "league_day": day}
 
 
+def hub_published(marker: dict) -> bool:
+    """A hub was published after the marker's good run finished (any later run's hub holds that night)."""
+    ok_at = marker.get("ok_at")
+    if not ok_at:
+        return True                              # a marker from before "ok_at"
+    at = (marker.get("published") or {}).get("at")
+    return bool(at) and datetime.fromisoformat(str(at)) >= datetime.fromisoformat(str(ok_at))
+
+
+def night_done(marker: dict, day: date) -> bool:
+    """`day`'s nightly ran OK and its hub is published."""
+    return marker is not None and marker["league_day"] == day and marker["ok"] and hub_published(marker)
+
+
 def night_cutoff(base, day: date, tz: ZoneInfo, state_dir=None) -> tuple:
     """(cutoff, why): the end of `day`'s nightly window on the league clock.
 
@@ -306,25 +330,38 @@ def nightly_verdict(now_utc: datetime, tz: ZoneInfo, marker: dict = None, cutoff
     if cutoff is None:
         cutoff = now.replace(hour=NIGHTLY_LAST_HOUR, minute=0, second=0, microsecond=0)
     today = marker is not None and marker["league_day"] == now.date()
+    done = night_done(marker, now.date())
+    unpub = (f"ran OK at {_hm(marker.get('ok_at'))}, but its hub was never published"
+             if today and marker["ok"] and not done else "")
     err = (marker or {}).get("error")
     last = f" (last: {str(err).splitlines()[0][:120]})" if today and err else ""
     if now >= cutoff.astimezone(tz):
         why = (f"{clock}: outside the night's window "
                f"(00:00-{cutoff.astimezone(tz):%H:%M}{'; ' + cutoff_why if cutoff_why else ''})")
-        if today and marker["ok"]:
+        if done:
             head = f"No run: outside the night's window; tonight's nightly ran OK at {_hm(marker.get('finished_at'))}"
+        elif unpub:
+            head = f"No run: outside the night's window, and tonight's nightly {unpub}"
         elif today:
             head = (f"No run: outside the night's window, and tonight's nightly refused "
                     f"{_times(marker['attempts'])}{last}")
         else:
             head = "No run: outside the night's window, and tonight's nightly has not run"
-        return {"go": False, "why": why, "kind": "outside", "headline": head, "night_ok": bool(today and marker["ok"])}
+        return {"go": False, "why": why, "kind": "outside", "headline": head, "night_ok": done}
     if marker is not None and marker["league_day"] > now.date():
         raise GuardError(f"{MARKER_REL} is for {marker['league_day']}, after today ({now.date()})")
     if marker is None or not today:
         why = f"{clock}: " + ("no night recorded yet" if marker is None else "tonight's run has not happened")
         return {"go": True, "why": why, "kind": "first", "headline": "Run: tonight's nightly", "night_ok": False}
     n = int(marker["attempts"])
+    if unpub:
+        if n >= NIGHTLY_MAX_ATTEMPTS:
+            return {"go": False, "kind": "used_up", "night_ok": False,
+                    "why": f"tonight's run {unpub}, attempts used up; waiting for a run by hand",
+                    "headline": f"No run: tonight's nightly {unpub}, attempts used up; force a Nightly"}
+        return {"go": True, "kind": "retry", "night_ok": False,
+                "why": f"tonight's run {unpub} ({marker.get('run_id')}); attempt {n + 1} of {NIGHTLY_MAX_ATTEMPTS}",
+                "headline": f"Run: tonight's nightly, attempt {n + 1} of {NIGHTLY_MAX_ATTEMPTS} ({unpub})"}
     if marker["ok"]:
         at = _hm(marker.get("finished_at"))
         return {"go": False, "why": f"tonight's run already happened ({marker.get('run_id')})", "kind": "ran",

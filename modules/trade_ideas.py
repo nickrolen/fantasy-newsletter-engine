@@ -61,6 +61,10 @@ HOW AN IDEA IS MADE (no model; every number from the engine's own functions):
     gm_trade.price -- the card's every number, at `sims` (config simulations.trade_sims), the week's live
     seed, against ONE baseline pass shared by every trade (run_passes' base_pass: the pass each pricing
     would run itself). Nothing is priced a second way.
+    B4 (Nick, 12-23): a side whose trade includes a free agent is priced against the season in which he makes his
+    own best add and no trade (gm_trade.without_trade, one pass a manager for the night): a trade must beat the best
+    add that team could make without it. The screen does the same with its stand-in (screen_add): its free agent in
+    the place of the player he'd miss least.
  6. THE FILTER (decision 3): an idea is kept only if EACH side gains beyond the noise on at least one line:
     a week's win %, title odds or expected money (the priced change, positive and outside G2's bar:
     gm_trade's "within"), or next season (at least `next_season_min`, recounted on the trade as priced,
@@ -447,6 +451,22 @@ def screen_drop(inputs, roster: Sequence[str], protected) -> str:
     return min(cands, key=lambda n: (float(inputs.projection(n).projected_fppg), n))
 
 
+def screen_add(m: str, scr: "Screen", active: Sequence[str], droppable: Sequence[str], spots: int, fill: Optional[str],
+               keepers_change: Callable, status: str, rules: Rules, floor: float) -> Optional[dict]:
+    """B4: the screen's lines of the best add m could make without a trade (`fill`, screen_drop's kind of stand-in for
+    the engine's own pick), over who he drops for him (no one while a spot is open), or None when it helps nothing."""
+    if not fill:
+        return None
+    best = None
+    for d in list(droppable) + ([None] if len(active) < spots else []):
+        ln = scr.lines(m, [n for n in active if n != d] + [fill])
+        ln["next"] = keepers_change(d)
+        r = screen_rank(ln, status, rules, floor)
+        if r > 0 and (best is None or r > best[0]):
+            best = (r, ln)
+    return best[1] if best else None
+
+
 def screen_ok(c: "Cand", rules: Rules) -> bool:
     """The shortlist's test (module docstring, 4): both sides gain on a screened line (decision 3), each
     side's own score is at least partner_min_score (both would plausibly take it), and no rebuild gate."""
@@ -708,6 +728,10 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
     fppg_rank = {n: i + 1 for i, n in enumerate(allp)}
     fill = best_fill(inputs)
     base_next = {m: ns.keepers(m, list(st[m].roster())) + ns.picks(held[m]) for m in managers}
+    alone = {m: screen_add(m, scr, list(st[m].active), tradable[m], int(tw.active_spots), fill,
+                           lambda d, m=m: (0.0 if d is None else
+                                           ns.keepers(m, [n for n in st[m].roster() if n != d]) + ns.picks(held[m])
+                                           - base_next[m]), status[m], rules, floor) for m in managers}
 
     def evaluate(c: Cand) -> Cand:
         for m in (c.a, c.b):
@@ -725,6 +749,10 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
             roster = _after(st[m].roster(), gv, gt_)
             hp = [p for p in held[m] if p not in c.picks_out(m)] + c.picks_in(m)
             ln["next"] = ns.keepers(m, roster) + ns.picks(hp) - base_next[m]
+            if adds and alone[m]:                                 # B4: over the add he could make without the trade
+                ln["near"] = [x - y for x, y in zip(ln["near"], alone[m]["near"])]
+                ln["title"], ln["next"] = ln["title"] - alone[m]["title"], ln["next"] - alone[m]["next"]
+                ln["pts"] = {w: v - alone[m]["pts"][w] for w, v in ln["pts"].items()}
             ln["gains"] = score_lines(ln, floor=floor, next_min=rules.next_season_min)
             ln["rank"] = screen_rank(ln, status[m], rules, floor)
             ln["gate"] = gate(m, c.picks_out(m), gt_, status[m], rules, info, fppg_rank)
@@ -772,6 +800,8 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
         best = None
         for vw, pw in pv[w]:
             for vl, pl in pv[l_]:
+                if pw.year != pl.year:                  # C12: picks match within each draft (Nick, 12-23)
+                    continue
                 gain = vw - vl
                 if gain < need or gain <= 0:
                     continue
@@ -836,9 +866,11 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
     t4 = time.perf_counter()
     if price_fn is None:
         args = gt.pricing_args(ctx, tw)
+        without = {}                                             # B4: {manager: his season with his own best add}
 
         def price_fn(trade, base_pass):
-            return price_one(ctx, trade, sims=int(sims), now=now, noise=noise, base_pass=base_pass, args=args)
+            return price_one(ctx, trade, sims=int(sims), now=now, noise=noise, base_pass=base_pass, args=args,
+                             without=without)
     base_pass = None
     priced = []
     for i, c in enumerate(order):
@@ -884,6 +916,10 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
             roster = _after(st[m].roster(), gv, gt_)
             hp = [p for p in held[m] if p not in c.picks_out(m)] + c.picks_in(m)
             nxt = ns.keepers(m, roster) + ns.picks(hp) - base_next[m]
+            own = (pub.get("without") or {}).get(m)
+            if own:                                              # B4: next season too, over his own best add
+                kept = _after(st[m].roster(), [own["drop"]] if own.get("drop") else [], [own["add"]])
+                nxt -= ns.keepers(m, kept) + ns.picks(held[m]) - base_next[m]
             pl = _priced_lines(pub, m)
             gains = priced_gains(pl, nxt, rules)
             lines[m] = {"next": round(nxt, 4), "gains": gains, "rank": round(priced_rank(pl, nxt, status[m], rules), 4),
@@ -932,18 +968,21 @@ def build(ctx, *, rules: Rules, sims: int, now: datetime, noise=None, ns: NextSe
     return out
 
 
-def price_one(ctx, trade, *, sims: int, now: datetime, noise, base_pass=None, args: dict = None) -> dict:
+def price_one(ctx, trade, *, sims: int, now: datetime, noise, base_pass=None, args: dict = None,
+              without: dict = None) -> dict:
     """One checked trade priced exactly as G2's price_live prices it: G2b's choices (gm_trade_choice.choose on
     advice's inputs) when a side is over or short, then gm_trade.price with price_live's own inputs
     (gm_trade.pricing_args) and its extras (gm_trade.live_extras) -- against base_pass, the shared baseline
-    (None: its own)."""
+    (None: its own). without (B4): the night's {manager: his season with his own best add} (gm_trade.without_trade's
+    cache)."""
     from . import gm_trade as gt
     if trade.need_drops or trade.fill_spots or trade.adds or trade.drops:
         from . import gm_trade_choice as gc
         trade = gt.with_choices(trade, gc.choose(ctx.inputs, trade, rules=noise))
     if args is None:
         args = gt.pricing_args(ctx, gt.trade_world(ctx, *gt.window_of(ctx)))
-    res = gt.price(ctx.data, trade, sims=int(sims), now=now, rules=noise, base_pass=base_pass, **args)
+    own, base_pass = gt.without_trade(ctx, trade, args=args, sims=int(sims), now=now, base_pass=base_pass, cache=without)
+    res = gt.price(ctx.data, trade, sims=int(sims), now=now, rules=noise, base_pass=base_pass, without=own, **args)
     res.update(gt.live_extras(ctx, trade))
     return res
 

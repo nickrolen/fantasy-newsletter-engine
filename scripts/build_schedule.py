@@ -30,12 +30,20 @@ Yahoo does not know about the league's real format. It is configured with a
   * weeks 16-21 come back as ordinary round-robin pairings. Under the real
     format those are the best-of-3 bracket, and the pairings depend on the
     final standings, so they cannot be known until week 15 is over. They are
-    written as-is and flagged.
+    written as-is and flagged. NOBODY EDITS THEM LATER: the engine works out
+    weeks 16-23's pairings from the seeds as the weeks before them finish
+    (modules/season_outcomes.postseason) and never reads the file's.
   * weeks 22-23 come back EMPTY, because Yahoo is holding them for a playoff
     bracket it will seed itself, by record. The Cup is seeded by POINTS. Turn
-    Yahoo's playoffs off to be able to set those pairings.
+    Yahoo's playoffs off to give those weeks their dates' matchups in Yahoo.
+
+--check-scores (12-23, bug hunt B10) reads the same scoreboard for every week
+that is over, one call a week, and prints each week's scores that differ from
+Yahoo's. It writes nothing and changes no result. The nightly checks the last
+finished week by itself.
 
 USAGE
+    python scripts/build_schedule.py --check-scores
     py scripts/build_schedule.py               # preview
     py scripts/build_schedule.py --execute
     py scripts/build_schedule.py --execute --league-key 478.l.16778
@@ -152,9 +160,20 @@ def audit(weeks):
             f"  {label} (wks {wks[0]['week']}-{wks[-1]['week']}): "
             + (f"{len(empty)} week(s) with no matchups: {empty}" if empty
                else "pairings present, but they are Yahoo's round robin -- "
-                    "they depend on seeding and must be set once week "
-                    f"{REGULAR_SEASON_WEEKS} is final"))
+                    "the engine works out the real ones from the seeds once "
+                    f"week {REGULAR_SEASON_WEEKS} is final; nothing to edit"))
     return notes
+
+
+def check_scores(league):
+    """Every finished week against Yahoo's scoreboard; exit 1 when one differs."""
+    from modules import season_outcomes as so
+    from modules.data_loader import load_all_data
+    data = load_all_data(PROJECT_ROOT)
+    rows = so.check_yahoo_scores(data, league, weeks=sorted(so.final_scores(data)))
+    for r in rows:
+        print("  " + r["text"])
+    return 1 if any(r["differences"] for r in rows) else 0
 
 
 def main():
@@ -162,6 +181,8 @@ def main():
         description="Write config/SCHEDULE.json for the current season from Yahoo.")
     ap.add_argument("--execute", action="store_true",
                     help="write the file (default: preview)")
+    ap.add_argument("--check-scores", action="store_true",
+                    help="compare every finished week's scores with Yahoo's (one call a week); writes nothing")
     ap.add_argument("--league-key", default=None,
                     help="override the league key")
     args = ap.parse_args()
@@ -185,6 +206,8 @@ def main():
 
     oauth = OAuth2(None, None, from_file=str(PROJECT_ROOT / "oauth2.json"))
     league = yfa.League(oauth, league_key)
+    if args.check_scores:
+        return check_scores(league)
 
     settings = league.settings()
     yahoo_season = str(settings.get("season", ""))

@@ -160,6 +160,13 @@ s.2.4 and s.4 the design. The nightly run:
                    "projlog" block and PROJECTION LOG FAILED, never a stop.
   10 the record    output/nightly_runs.jsonl: one row per run
 
+SOFT FAILURES (12-23, bug hunt A10): a part that fails softly says so in capitals
+("AWARD NOT COMPUTED (roy): ...", "CARDS FAILED: ..."), in the step's line, in the
+summary or through the hub build's echo, and the run stays green. soft_failures()
+reads those words, one place for every one of them, onto the run's row ("soft":
+[{"key", "text"}]); the workflow keeps one issue of them (label soft-failure,
+scripts/soft_issue.py). A NEW SOFT FAILURE NEEDS ONLY SUCH A LINE.
+
 FAILURE POLICY (refresh_service's): any step that refuses stops the run; the
 outputs of the steps after it are left exactly as the last good run wrote
 them; the run is recorded and exits 1. A price lock is not a failure: the run
@@ -284,6 +291,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -346,6 +354,48 @@ STEPS = {
 }
 
 
+SOFT_RE = re.compile(r"^(?:PLAYER )?((?:[A-Z][A-Z0-9'&>,\- ]*? )?(?:FAILED|NOT COMPUTED|NOT WRITTEN|NOT RECORDED))\b"
+                     r"((?: \(\w+\))?(?: for \w+)?)")
+SOFT_WORDS_RE = re.compile(r"^(.{3,80}?) (couldn't (?:update|be priced)\b)")
+SOFT_STEP_NAME = {"projlog": "PROJECTION LOG"}
+SOFT_OWN_ISSUE = ("MID-WEEK IL CHECK FAILED",)            # said in an issue of its own already
+SOFT_TEXT_MAX = 300
+
+
+def soft_failures(steps: list, lines: list, skipped: list = ()) -> list:
+    """[{"key", "text"}] of what failed softly in a run (the module's notes): `lines` (the hub build's echo
+    and the summary's lines) first, then each finished step's detail, one entry a key. skipped: the sync's
+    records that aren't moves (transaction_log.split); only one nobody has seen before ("flag") counts."""
+    out: dict = {}
+
+    def take(text, step=None):
+        text = " ".join(str(text).split())
+        m, w = SOFT_RE.match(text), SOFT_WORDS_RE.match(text)
+        if m:
+            key = m.group(1)
+            if key.split(" ")[0] in ("FAILED", "NOT"):               # a step's bare "FAILED (recorded...)"
+                if step is None:
+                    return
+                key = f"{SOFT_STEP_NAME.get(step, step.replace('_', ' ').upper())} {key}"
+            key += m.group(2)
+        elif w:
+            key = f"{w.group(1)} {w.group(2)}"
+        else:
+            return
+        if key not in SOFT_OWN_ISSUE:
+            out.setdefault(key, text[:SOFT_TEXT_MAX])
+    for x in lines:
+        take(x)
+    for s in steps:
+        if s.get("outcome") == "ok":
+            for seg in re.split(r"; | -- ", s.get("detail") or ""):
+                take(seg, s["step"])
+    for s in skipped or ():
+        if s.get("flag"):
+            out.setdefault(f"YAHOO RECORD NOT LOGGED ({s.get('key')})", s["text"][:SOFT_TEXT_MAX])
+    return [{"key": k, "text": v} for k, v in out.items()]
+
+
 class StepRefused(RuntimeError):
     """A step refused; the run stops here."""
 
@@ -399,12 +449,18 @@ def record_night(base_path, run_row: dict, ok: bool, now=None) -> dict:
     """After every nightly-mode run: output/nightly_last.json, the marker the
     guard reads (one run a night; a refused night is retried by the night's later
     firings, up to run_guard.NIGHTLY_MAX_ATTEMPTS). A run on the same league day
-    adds an attempt; ok sticks once any attempt succeeded. SG1: "error" is this
+    adds an attempt; ok sticks once any attempt succeeded. THE NIGHT is the league
+    day the run STARTED on (its row's started_at): a run forced at 11:50 PM that
+    ends after midnight is not the next night's run (12-23, bug hunt A13). SG1: "error" is this
     run's error's first line when it failed (None when it ran OK), so the guard's
-    no-op can say what refused."""
+    no-op can say what refused. "ok_at" and "published" (kept from the last marker):
+    run_guard's rule that a night is done once its hub is published."""
     from .data_loader import atomic_write_json
     from .league_clock import league_now
     rg = run_guard()
+    if now is None and run_row.get("started_at"):
+        from .league_clock import league_tz
+        now = datetime.fromisoformat(str(run_row["started_at"])).astimezone(league_tz())
     now = now or league_now()
     day = now.date()
     path = Path(base_path) / rg.MARKER_REL
@@ -415,7 +471,9 @@ def record_night(base_path, run_row: dict, ok: bool, now=None) -> dict:
          "ok": bool(ok or (same and prev["ok"])),
          "run_id": run_row.get("run_id"),
          "finished_at": run_row.get("finished_at"),
-         "error": None if ok else (str(run_row.get("error") or "").splitlines() or ["(no error recorded)"])[0][:200]}
+         "error": None if ok else (str(run_row.get("error") or "").splitlines() or ["(no error recorded)"])[0][:200],
+         "ok_at": run_row.get("finished_at") if ok else (prev.get("ok_at") if same else None),
+         "published": (prev or {}).get("published")}
     atomic_write_json(path, m)
     return m
 
@@ -865,9 +923,25 @@ class Run:
         log = out["log"]
         detail = (f"week {out['week']}: {log['appended']} new transaction(s), {log['total']} logged; "
                   + "; ".join(out["counts"]))
+        for s in log.get("skipped") or []:                  # 12-23 (A1): named, never logged, never a stop
+            detail += f"; skipped {s['text']}"
         if self.mode == "closing":
             detail += f"; {self._capture_il_at_close()}"
+        if self.mode == "nightly":
+            detail += f"; {self._yahoo_score_check()}"
         return detail
+
+    def _yahoo_score_check(self) -> str:
+        """12-23 (bug hunt B10): the last finished week's scores against Yahoo's own, one call
+        (season_outcomes.check_yahoo_scores: league.matchups(week)). SOFT and read-only: a difference or a
+        failed read is named (YAHOO SCORE CHECK FAILED), and no score or result is changed."""
+        from .data_loader import load_all_data
+        from .season_outcomes import check_yahoo_scores
+        try:
+            rows = check_yahoo_scores(load_all_data(self.base, current_week=None), self._yahoo_league())
+        except Exception as e:                          # noqa: BLE001 -- named, never silent
+            return f"YAHOO SCORE CHECK FAILED ({type(e).__name__}: {e})".splitlines()[0].replace("; ", ", ")
+        return rows[0]["text"] if rows else "no finished week to check against Yahoo's scores"
 
     def _capture_il_at_close(self) -> str:
         """H52: the closing run's sync is the first after the close: keep the IL
@@ -948,10 +1022,11 @@ class Run:
             # --no-bbref-ages: the nightly run reads Yahoo only; a missing
             # age is reported, never guessed, and Monday's workflow fetch
             # (Step 4.75) seeds it from basketball-reference as before
-            _subprocess(self.base, ["scripts/fetch_playerlist.py", "--execute", "--no-bbref-ages"],
-                        "fetch_playerlist --execute --no-bbref-ages")
+            out = _subprocess(self.base, ["scripts/fetch_playerlist.py", "--execute", "--no-bbref-ages"],
+                              "fetch_playerlist --execute --no-bbref-ages")
             _subprocess(self.base, ["scripts/check_playerlist.py"], "check_playerlist")
             done.append("PLAYERLIST fetched and checked")
+            done += [x.strip() for x in str(out or "").splitlines() if x.strip().startswith("NO AGE FOUND")]
         tags = fetch_injury_statuses(oauth_file=str(self.base / "oauth2.json"), verbose=False)
         self.ctx["tags"] = tags
         n = sum(1 for t in dict(tags).values() if str(t).upper() != "HEALTHY")
@@ -1222,7 +1297,8 @@ class Run:
         if "hub_before" not in self.ctx:
             from .jsonl_log import read_rows
             p = self.base / RUNS_FILE
-            self.ctx["hub_before"] = poll_module().baseline(read_rows(p)) if p.is_file() else None
+            mp = poll_module()
+            self.ctx["hub_before"] = mp.baseline(read_rows(p), mp.published_run(self.base)) if p.is_file() else None
         return self.ctx["hub_before"]
 
     def live_changes(self, strict: bool = False) -> list:
@@ -1235,12 +1311,20 @@ class Run:
                 was = self._hub_before()
                 self.ctx["live_changes"] = [] if now is None or was is None else \
                     poll_module().changes(was, now, self.today)
+                self.ctx["live_changes"] += self._unpublished()
             except Exception as e:                      # noqa: BLE001 -- named, never silent
                 if strict:
                     raise
                 self.ctx["live_error"] = f"{type(e).__name__}: {e}"[:300]
                 self.ctx["live_changes"] = []
         return self.ctx["live_changes"]
+
+    def _unpublished(self) -> list:
+        """12-23 (A7): an earlier run built a hub that never went out (monday_poll.unpublished), as a
+        change: this run publishes one."""
+        from .jsonl_log import read_rows
+        mp, p = poll_module(), self.base / RUNS_FILE
+        return mp.unpublished(read_rows(p), mp.published_run(self.base), self.now) if p.is_file() else []
 
     # -- poll (step 3b, WR1): what this run read names the cause
     def step_moves(self):
@@ -1285,6 +1369,9 @@ class Run:
         mode = ml.mode()
         rows, states = ml.read_rows(self.base), ml.read_states(self.base)
         data = load_all_data(self.base, current_week=None)
+        from .roster_plan import season_over
+        if season_over(data.schedule, self.today):          # 12-23 (A6): no window is left to verify
+            return "the season is over: no window left, nothing to verify"
         world = ml.World.from_base(self.base, now=self.now, data=data)
         new, rep = ml.verify(world, rows, states, run_id=self.run_id)
         ml.append_states(self.base, new)
@@ -1685,7 +1772,7 @@ class Run:
         fa_value_out = {}
         payload = hub_state.build(self.base, now=self.now, allow_engine_mismatch=self.allow_dirty,
                                   previous_engine_ok=self.mode in REFRESH_MODES,
-                                  echo=lambda *a: None,
+                                  echo=self._hub_echo,
                                   night="build" if self.mode == "nightly" else "reuse",
                                   night_out=night_out, nba_report=self.ctx.get("nba_report"),
                                   # HF1: this run's flags; IW2: the afternoon's IL check in place of the last
@@ -1767,7 +1854,7 @@ class Run:
                 fa_rec_note += f" -- VALUE TO YOU RECORD NOT WRITTEN: {type(e).__name__}: {e}"
         self.ctx["headshots"] = hub_cards.coverage(self.base, payload) if cards is not None else None
         enc = bool(os.environ.get("HUB_PASSPHRASE"))
-        res = build_hub.run(self.base, preview_only=not enc, echo=lambda *a: None)
+        res = build_hub.run(self.base, preview_only=not enc, echo=self._hub_echo)
         if res["rc"] != 0:
             raise StepRefused(f"build_hub exited {res['rc']}")
         if res["cards_error"] is not None and err is None:
@@ -1811,6 +1898,12 @@ class Run:
                + (f" -- lazy files over the cap: {rep['over_cap']}" if rep.get("over_cap") else "")) \
             + "".join(f" -- {x}" for x in _v2data_notes(payload, players_out)) \
             + fa_rec_note + wa_note                                                 # VTY1, HD1
+
+    def _hub_echo(self, *a) -> None:
+        """The hub build's lines: not printed; what failed softly among them is kept (soft_failures)."""
+        text = " ".join(str(x) for x in a)
+        if SOFT_RE.match(text):
+            self.ctx.setdefault("hub_lines", []).append(text)
 
     def _ratings_record(self, rt: dict, published: bool) -> dict:
         """4c1: the ratings step's record (the run's "ratings" block), and the
@@ -2050,6 +2143,12 @@ class Run:
             row["il_at_close"] = self.ctx["il_at_close"]
         if self.ctx.get("closing_block") is not None:              # H52: the night's closing line
             row["closing"] = self.ctx["closing_block"]
+        soft = soft_failures(rows, [x for k in ("advice_lines", "ratings_lines", "awards_lines", "mvp_lines",
+                                                "actuals_lines", "cards_lines", "team_pictures_lines", "hub_lines")
+                                    for x in self.ctx.get(k) or []],
+                             ((self.ctx.get("sync") or {}).get("log") or {}).get("skipped"))
+        if soft:                                                   # 12-23 (A10)
+            row["soft"] = soft
         if self.mode == "nightly":
             row["afternoon"] = afternoon_plan_today(self.base, self.today)
         from .jsonl_log import append_rows
@@ -2068,8 +2167,10 @@ def moves_cause(rows: list, monday: bool = True) -> str:
             for p in t["players"]:
                 fm, to = (p.get("from") or {}).get("manager"), (p.get("to") or {}).get("manager")
                 sides.setdefault((fm, to), []).append(p["name"])
-            bits.append("trade: " + "; ".join(f"{fm} sends {', '.join(v)} to {to}"
-                                               for (fm, to), v in sorted(sides.items(), key=str)))
+            bits.append("trade: " + ("; ".join(f"{fm} sends {', '.join(v)} to {to}"
+                                                for (fm, to), v in sorted(sides.items(), key=str))
+                                     or "; ".join(f"{m} gets {', '.join(v)}"          # picks alone
+                                                  for m, v in sorted((t.get("gets_picks") or {}).items()))))
             continue
         by = {}
         for p in t["players"]:

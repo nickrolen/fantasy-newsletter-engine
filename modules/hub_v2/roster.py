@@ -123,8 +123,7 @@ class RosterError(RuntimeError):
 # =============================================================================
 
 def _signed1(x: float) -> str:
-    v = round(float(x), 1)
-    return f"+{v:.1f}" if v > 0 else (f"{MINUS}{abs(v):.1f}" if v < 0 else "0.0")
+    return signed1(x)
 
 
 def _signed0(x: float) -> str:
@@ -184,7 +183,7 @@ def form_spread(pts: List[float], fppg: Optional[float]) -> Optional[tuple]:
     fl, ce = nearest_rank(pts, 0.10), nearest_rank(pts, 0.90)
     bo = sum(1 for x in pts if x >= BOOM * fppg) / gp
     bu = sum(1 for x in pts if x <= BUST * fppg) / gp
-    return ({"floor": f"{fl:.1f}", "ceil": f"{ce:.1f}", "boom": _pct0(bo), "bust": _pct0(bu)},
+    return ({"floor": num1(fl), "ceil": num1(ce), "boom": _pct0(bo), "bust": _pct0(bu)},
             {"floor": fl, "ceil": ce, "boom": bo, "bust": bu})
 
 
@@ -315,6 +314,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
     src = ctx.get("ranges")
     if src is None:
         raise RosterError("the roster's Next starts need the run's range source (hub_v2.ranges.Source)")
+    from .glog import Missed
+    away = Missed.read(base, src.wk_dates, av.team_dates, first, yesterday)                # B8
     nstarts = {m: src.player_starts(m, next_days) for m in v2["teams"]}
 
     groups = []
@@ -346,7 +347,6 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             if p["gp"] != gp:
                 raise RosterError(f"{n}: {gp} games here, {p['gp']} on his roster row")
             team = str(p["nba"]).upper()
-            tdates = sorted(x for x in av.team_dates.get(team, ()) if first <= x <= yesterday)
             r, v = {}, {}
 
             # --- Value
@@ -354,7 +354,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             ovr_d.append(z.get("ovr_d"))
             r["pot"], v["pot"] = z["pot"], z.get("pot_k")
             t = (tv.get("values") or {}).get(m, {}).get(n)
-            if p["in_il"]:
+            if p["in_il"] or n in ((tv.get("leaving") or {}).get(m) or ()):   # B3: gone before those weeks
                 r["tv"] = r["tdelta"] = DASH
                 v["tv"] = v["tdelta"] = None
             elif t is None:
@@ -393,7 +393,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             last = pts[-TREND_GAMES:]
             if last:
                 trend.append({"values": [round(float(x), 1) for x in last],
-                              "aria": f"His last {len(last)} games: " + ", ".join(f"{x:.1f}" for x in last)})
+                              "aria": ("His last game: " if len(last) == 1 else f"His last {len(last)} games: ")
+                              + ", ".join(num1(x) for x in last)})
                 tmax = max(tmax, max(last))
                 r["trend"], v["trend"] = "", sum(last) / len(last)
             else:
@@ -432,8 +433,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             r["gp"], v["gp"] = str(gp), gp
             r["avail"], v["avail"] = z["avail"], (None if z["avail"] == DASH else
                                                    float(str(z["avail"]).rstrip("%")))
-            played = {g[0] for g in games}
-            missed = sum(1 for d in tdates if d not in played)
+            missed = len(away.days(n, {g[0].isoformat() for g in games}, team))
             r["missed"], v["missed"] = str(missed), missed
             back = [c["text"] for c in p["tags"] if str(c["text"]).startswith("back ")]
             e = over_idx.get(n)
@@ -460,7 +460,7 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             since = [g for g in games if j is None or g[0] >= date.fromisoformat(j)]
             if since:
                 sv = sum(g[1] for g in since) / len(since)
-                r["since"], v["since"] = f"{sv:.1f}", sv
+                r["since"], v["since"] = num1(sv), sv
             else:
                 r["since"], v["since"] = DASH, None
 
@@ -504,8 +504,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             raise RosterError(f"{m}: no value for column(s) {missing}")
         out[m] = {"rows": [[r[k] for k in allc] for r in rows], "ovr_d": ovr_d, "trend": trend,
                   "trend_max": round(float(tmax), 1), "orders": {k: orders[k] for k in allc}}
-    why = {"tv": "IL slot: no Team value until he is active",
-           "tdelta": ("IL slot, or no title-odds stakes on this run" + (f" ({price_note})" if price_note else "")),
+    why = {"tv": "IL slot: no Team value until he is active; or he leaves before those weeks",
+           "tdelta": ("IL slot, leaving, or no title-odds stakes on this run" + (f" ({price_note})" if price_note else "")),
            "start": "No games on this team yet",
            "floor": f"Fewer than {MIN_GAMES_SPREAD} games", "ceil": f"Fewer than {MIN_GAMES_SPREAD} games",
            "boom": f"Fewer than {MIN_GAMES_SPREAD} games", "bust": f"Fewer than {MIN_GAMES_SPREAD} games",

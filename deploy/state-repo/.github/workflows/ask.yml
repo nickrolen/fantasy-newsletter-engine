@@ -126,7 +126,7 @@ jobs:
           N: ${{ github.event.issue.number }}
         run: |
           msg="Only Nick's questions are answered."
-          if gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[].body' | grep -qxF "$msg"; then
+          if grep -qxF "$msg" <<<"$(gh api "repos/$GITHUB_REPOSITORY/issues/$N/comments" --jq '.[].body')"; then
             echo "already said"; exit 0
           fi
           gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "$msg"

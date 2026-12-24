@@ -106,6 +106,11 @@ def num1(x) -> str:
     return MINUS + t if v < 0 else t
 
 
+def hub_minus(t: str) -> str:
+    """A number's text from outside the hub ("-2.2") with the hub's minus, U+2212 (E28)."""
+    return MINUS + t[1:] if t[:1] == "-" and t[1:2].isdigit() else t
+
+
 def signed1(x) -> str:
     """A measured number with its sign (DEC1): "+51.0", "\u2212181.5"; "0.0"
     with no sign when it prints as zero."""
@@ -127,6 +132,15 @@ def share1(x) -> str:
     zero (a category that costs points): "\u221216.0%". The engine's number is
     unchanged; only its print."""
     return num1(x) + "%"
+
+
+def chance_pair(a: float, b: float) -> tuple:
+    """Two sides' chances of one matchup as printed. When they add to 100 the prints do too: 67.65 and 32.35
+    both round up, to 100.1 (E28, B20), so the second is 100 minus the first as printed."""
+    ta, tb = chance1(a), chance1(b)
+    if abs(float(a) + float(b) - 100.0) < 1e-6 and ta[0] not in "<>" and tb[0] not in "<>":
+        tb = share1(100.0 - printed1(a))
+    return ta, tb
 
 
 def pct_move1(x: float) -> tuple:

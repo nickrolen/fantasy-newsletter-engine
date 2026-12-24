@@ -144,7 +144,7 @@ export function offerView(r, m, snapAt = null) {
 
 // What a manager can't do to an offer in its state (a 409's words).
 export function offerStateText(r) {
-  return { accepting: "it's being accepted", accepted: "it's already accepted", declined: "it was declined",
+  return { undone: "Nick took it back: it was never made", accepting: "it's being accepted", accepted: "it's already accepted", declined: "it was declined",
     withdrawn: "it was withdrawn", countered: "it was countered", expired: "it has expired" }[r.state] || `it is ${r.state}`;
 }
 
@@ -160,7 +160,8 @@ export const TRADES_RULES = `Trade offers to another manager (through his GM; pr
 - His offers are listed below, with their numbers (the engine's, from the run each names): quote them as given; the picks are never in the odds or the money.`;
 
 const STATE_WORD = { open: "open", accepting: "being accepted (the rules are being re-checked)", accepted: "accepted",
-  declined: "declined", withdrawn: "withdrawn", countered: "countered", expired: "expired" };
+  declined: "declined", withdrawn: "withdrawn", countered: "countered", expired: "expired",
+  undone: "taken back by Nick: the trade was never made" };
 
 // His offers (rows where he is the sender or the receiver), for his block. Prices only for an open one.
 export function offersText(rows, m) {

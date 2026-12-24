@@ -333,7 +333,7 @@ def test_game_flow_triggers():
 
 
 def _dm(day_wins_loser, n=6):
-    mu = {"a": "Nick", "b": "Hayden", "i": 0, "winner": "Nick", "loser": "Hayden", "margin": 1, "raw": {}}
+    mu = {"a": "Nick", "b": "Hayden", "i": 0, "winner": "Nick", "loser": "Hayden", "margin": 1, "margin_text": "1.0", "raw": {}}
     da = [10.0 if i >= day_wins_loser else 1.0 for i in range(n)]
     db = [5.0 if i >= day_wins_loser else 2.0 for i in range(n)]
     ca = [sum(da[:i + 1]) for i in range(n)]

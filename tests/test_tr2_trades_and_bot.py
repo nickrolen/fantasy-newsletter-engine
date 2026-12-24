@@ -401,6 +401,7 @@ class ViewTradePage(FormPage):
 
 
 ENTRY = {"id": 5, "kind": "trade", "text": "Trade: (made up)", "claim_week": 8, "window": DAY,
+         "claimed_at": "2026-12-10T18:00:00-08:00",
          "parsed": {"sides": [{"manager": "Nick", "gets": ["Nikola Jokic"], "picks": ["2027 4th (Garrett)"],
                                "drops": ["Jordan Dale"]},
                               {"manager": "Garrett", "gets": ["Tyler Brook"], "picks": ["2027 3rd (Nick)"]}]}}

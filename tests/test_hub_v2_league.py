@@ -336,7 +336,8 @@ def test_alltime_is_leaguehistory_plus_the_live_season():
         ll = sum(1 for rows in res.values() for a, b, _sa, _sb, o in rows if (a == r["m"] and o == "b") or (b == r["m"] and o == "a"))
         lt = sum(1 for rows in res.values() for a, b, _sa, _sb, o in rows if r["m"] in (a, b) and o == "tie")
         assert r["record"] == L._rec(w + lw, l + ll, t + lt)
-        done = float(lh["total_points_scored_to_date"]) - float(lh["total_points_current_season"])
+        done = sum(float(g[f"score_{x}"]) for g in inp["all_matchups"] if g["season"] != inp["season"]
+                   for x in "ab" if g[f"manager_{x}"] == r["m"])          # B7: never LEAGUEHISTORY's hand-kept total
         live = sum(e["score"] for e in inp["weekly_scores"][r["m"]])
         assert r["pf"] == f"{done + live:,.1f}"
         assert r["titles"] == str(lh["titles_won"]) and r["playoff_titles"] == str(lh["playoff_championships"])

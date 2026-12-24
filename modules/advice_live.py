@@ -141,7 +141,7 @@ THE PLAN (H53, claude/HANDOFF_53_ADVICE_PLAN_2026-11-18.md): each manager's
 advice is a plan of up to his adds left (advice_v2.plan_for), capped by
 league_config advice.plan_steps_max (required). Per manager "plan" is the
 ordered steps -- each carrying everything a move carries, plus "step", its own
-"also_wanted_by" (another manager's PLAN has the same add) and "cumulative"
+"also_wanted_by" (another manager's shown advice adds him, in any goal or option: mark_also_wanted, E1) and "cumulative"
 (the steps so far, summed) -- and "plan_total" is the whole plan priced
 directly against no move. "move" IS plan[0] (every reader before 53 works
 unchanged) and "backup" stays, for step 1 only. Each step's pricing time is
@@ -350,71 +350,18 @@ def series_results(pairs, scores_by_week: dict, seeds: dict) -> list:
 
 def bracket_opponents(data, week: int) -> dict:
     """{manager: (opponent, tie value)} for bracket or Cup week `week` once
-    its pairing is set, {} before (no matchup yet: no win-chance term).
-    Semifinals: the regular season fully recorded, seeded by the standings.
-    Final and third place: every semifinal week played. Cup semifinals: weeks
-    1 to the week before the Cup played (seeded on total points). Cup final
-    and third place: the Cup semifinal played. A tie rule other than
-    higher_seed raises."""
-    from .data_loader import CURRENT_SEASON, league_rule, regular_season_weeks_for
-    from .season_sim import recorded_weeks
-    from . import simulator_playoff_odds as po
-    from . import simulator_cup_odds as co
+    its pairing is set, {} before (no matchup yet: no win-chance term): the
+    one function the engine's own bracket uses (season_outcomes.postseason_of,
+    12-23: it reads the finished weeks from the logs, so the round's first
+    night has its matchups). A tie rule other than higher_seed raises."""
+    from .data_loader import league_rule
     for k in ("series_week", "cup_game"):
         if league_rule("tiebreaker_rules", k) != "higher_seed":
             raise AdviceInputError(f"tiebreaker_rules.{k} is {league_rule('tiebreaker_rules', k)!r}: "
                                    "advice models higher_seed only")
-    last_reg = int(regular_season_weeks_for(CURRENT_SEASON))
-    rounds, crounds = po.bracket_rounds(), co.cup_rounds()
-
-    def within(rng):
-        return rng is not None and int(rng[0]) <= int(week) <= int(rng[1])
-
-    def played(weeks):
-        out = {}
-        for w in weeks:
-            s = po.resolve_completed_week(data, w)
-            if not s:
-                return None
-            out[w] = s
-        return out
-
-    def semis(seeds):
-        pairs, _why = po.get_semifinal_matchups(data, seeds)
-        return [(p["manager_a"], p["manager_b"]) for p in pairs]
-
-    reg_done = set(range(1, last_reg + 1)) <= recorded_weeks(data, last_reg)
-    semi = rounds.get(po.SEMIFINAL_ROUND)
-    if within(semi):
-        if not reg_done:
-            return {}
-        seeds = po.get_playoff_seeds(data)
-        return pairing_map(semis(seeds), seeds)
-    if within(rounds.get(po.FINAL_ROUND)) or within(rounds.get(po.THIRD_PLACE_ROUND)):
-        sc = played(range(int(semi[0]), int(semi[1]) + 1)) if reg_done else None
-        if sc is None:
-            return {}
-        seeds = po.get_playoff_seeds(data)
-        res = series_results(semis(seeds), sc, seeds)
-        return pairing_map([(res[0][0], res[1][0]), (res[0][1], res[1][1])], seeds)
-    csemi = crounds.get(co.CUP_SEMIFINAL_ROUND)
-    if within(csemi):
-        before = range(last_reg + 1, int(csemi[0]))
-        if not reg_done or played(before) is None:
-            return {}
-        seeds = co.get_cup_seeds(data)
-        pairs, _why = co.get_cup_semifinal_matchups(data, seeds)
-        return pairing_map([(p["manager_a"], p["manager_b"]) for p in pairs], seeds)
-    if within(crounds.get(co.CUP_FINAL_ROUND)):
-        before = range(last_reg + 1, int(csemi[0]))
-        sc = played(range(int(csemi[0]), int(csemi[1]) + 1)) if reg_done and played(before) else None
-        if sc is None:
-            return {}
-        seeds = co.get_cup_seeds(data)
-        pairs, _why = co.get_cup_semifinal_matchups(data, seeds)
-        res = series_results([(p["manager_a"], p["manager_b"]) for p in pairs], sc, seeds)
-        return pairing_map([(res[0][0], res[1][0]), (res[0][1], res[1][1])], seeds)
-    return {}
+    from .season_outcomes import postseason_of
+    got = postseason_of(data).get(int(week))
+    return pairing_map(got["pairs"], got["seeds"]) if got else {}
 
 
 def phase_of(week: int) -> str:
@@ -472,7 +419,7 @@ def line_chain(base, data, tps: dict, run, tags, fetch_day: date) -> tuple:
     as the live line and the pass do (claude/HANDOFF_TA1_TAG_ANCHORS_2026-12-07).
 
     The pass's own pieces, in its own order (season_sim.run_season): the weeks
-    in progress (in_progress_weeks), and their states from the pass's one
+    in progress (weeks_in_progress: bracket and Cup weeks too), and their states from the pass's one
     week-state function, season_sim.in_progress_states (DS1: each week's as-of,
     _as_of_for, and played state, week_state.week_state on the plan's rosters
     for that week: roster_plan.week_rosters of this run's plan, the plan the
@@ -491,11 +438,11 @@ def line_chain(base, data, tps: dict, run, tags, fetch_day: date) -> tuple:
     league day), and named in the meta ("fetch_anchored"). The record itself
     must exist: a missing file raises (line_anchors)."""
     from . import absence, season_sim as ss
-    from .data_loader import CURRENT_SEASON, PlayerIndex, regular_season_weeks_for
+    from .data_loader import PlayerIndex
     from .title_odds_run import line_anchors
     # DS1: the pass's own week-state loop (season_sim.in_progress_states), never a copy
     states = ss.in_progress_states(data, run, tps,
-                                   ss.in_progress_weeks(data, int(regular_season_weeks_for(CURRENT_SEASON))))
+                                   ss.weeks_in_progress(data))
     live = sorted(w for w, st in states.items() if st[3].remaining)
     if not live:
         return None, {"note": "no week in progress: every tag anchored at the fetch date"}
@@ -1757,6 +1704,75 @@ def _total_dict(t, inputs, hz, cfg) -> dict:
             "title_label": None if no_stakes else ("title odds" if regular else "playoff title odds")}
 
 
+def advised_adds(payload: dict) -> dict:
+    """E1 (12-23): {manager: PlayerIndex {player: [where, ...]}} -- everyone each manager's shown advice adds:
+    Balanced's plan and options, and every shown goal's (the picker's "public") plan, options and packages, by
+    the goal's chip. A goal waiting to be priced, or that failed, adds nobody. The closest move under a "no
+    move" line is not advice."""
+    from .data_loader import PlayerIndex
+    out = {m: PlayerIndex() for m in payload.get("managers") or {}}
+
+    def add(m, d, where):
+        n = (d or {}).get("add")
+        if n and where not in out.setdefault(m, PlayerIndex()).setdefault(n, []):
+            out[m][n].append(where)
+
+    def entry(m, e, where):
+        for d in list(e.get("plan") or []) + list(e.get("options") or []):
+            add(m, d, where)
+        for pks in ((e.get("packages") or {}).get("by_k") or {}).values():
+            for d in [d for pk in pks for d in pk["moves"]]:
+                add(m, d, where)
+    g = payload.get("goals") or {}
+    chip = {x["key"]: x.get("chip") or x["key"] for x in g.get("goals") or [] if x.get("public")}
+    for m, e in (payload.get("managers") or {}).items():
+        entry(m, e, "Balanced")
+    for m, e in (g.get("balanced") or {}).items():
+        entry(m, e, "Balanced")
+    for m, es in (g.get("managers") or {}).items():
+        for k, e in es.items():
+            if k in chip:
+                entry(m, e, chip[k])
+    return out
+
+
+def also_advised(payload: dict, manager: str, add: str, adds: dict = None) -> list:
+    """E1: [(other manager, [where, ...])] whose shown advice adds `add` (advised_adds). THE ONE LIST: the
+    Advice page's line, the GM's pricing."""
+    adds = advised_adds(payload) if adds is None else adds
+    return [(o, list(ix[add])) for o, ix in sorted(adds.items()) if o != manager and add in ix]
+
+
+def mark_also_wanted(payload: dict) -> None:
+    """E1: every shown move's "also_wanted_by" from the whole payload (also_advised), once Balanced and the goals
+    are both in it. Before 12-23 it was the other managers' Balanced plans alone, and "nobody else's advice adds
+    him" was said of players two other teams were being told to add."""
+    adds = advised_adds(payload)
+
+    def mark(m, d):
+        if (d or {}).get("add"):
+            d["also_wanted_by"] = [o for o, _w in also_advised(payload, m, d["add"], adds)]
+
+    def entry(m, e):
+        for d in list(e.get("plan") or []) + list(e.get("activate_plan") or []) + list(e.get("options") or []) \
+                + [e.get("closest")]:
+            mark(m, d)
+        for pks in ((e.get("packages") or {}).get("by_k") or {}).values():
+            for d in [d for pk in pks for d in pk["moves"]]:
+                mark(m, d)
+    g = payload.get("goals") or {}
+    for m, e in (payload.get("managers") or {}).items():
+        entry(m, e)
+        if e.get("move"):
+            mark(m, e["move"])
+            e["also_wanted_by"] = list(e["move"]["also_wanted_by"])
+    for m, e in (g.get("balanced") or {}).items():
+        entry(m, e)
+    for m, es in (g.get("managers") or {}).items():
+        for e in es.values():
+            entry(m, e)
+
+
 def av_also_wanted(advice: dict, manager: str, add: str) -> tuple:
     from .advice_v2 import also_wanted
     return also_wanted(advice, manager, add)
@@ -2528,6 +2544,8 @@ def run_step(base_path, now: datetime, *, run_id: str, mode: str, cause: Optiona
             seconds["goals"] = round(time.perf_counter() - t2, 2)
             if goals is not None:
                 payload["goals"] = goals
+                if not goals.get("error"):
+                    mark_also_wanted(payload)    # E1: every goal and option, not only Balanced's plans
     except Exception as e:                       # noqa: BLE001 -- recorded loudly, never stops the run
         err = f"{type(e).__name__}: {e}"
         seconds["failed_after"] = round(time.perf_counter() - t0, 2)

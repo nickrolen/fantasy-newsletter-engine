@@ -83,7 +83,7 @@ def test_the_entry_is_committed_and_answered_before_the_refresh_runs():
     eff = next(s for s in steps if s.get("name") == "Comment the entry's effect")
     assert eff["if"].startswith("always()") and "steps.entry-commit.outcome == 'success'" in eff["if"]
     # the run's own row comes after the answer: the entry's comment never waits on the refresh
-    assert ids.index("entry-answer") < ids.index("run") < ids.index("Comment the entry's effect")
+    assert ids.index("entry-answer") < ids.index("run") < ids.index("effect")
 
 
 def test_a_failed_commit_answers_unsaved_and_a_dead_entry_step_answers_too():

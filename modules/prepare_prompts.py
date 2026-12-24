@@ -66,10 +66,10 @@ different weeks. Week N's trades are:
 REFUSED: a Yahoo trade in week N outside the Monday window (rule 13); a
 ledger entry and a Yahoo trade between the same managers in the same window
 that name different players; two of either between the same managers in one
-window (no way to pair them). Picks: only data/weeklycontextinput_weekN.json
-carries them (the ledger and Yahoo's log name players); a trade there must
-name the same players as the ledger/log trade between those managers, or
-name only picks.
+window (no way to pair them). Picks: the ledger's entry and the log's trade
+carry them (12-23: a side may give picks alone); a trade in
+data/weeklycontextinput_weekN.json must name the same players as the
+ledger/log trade between those managers, or name only picks, and its picks win.
 
 Raise, never guess: every missing file, key or disagreement refuses with the
 reason (PromptsRefused). The script never writes a state file but its own
@@ -530,6 +530,11 @@ def _log_sides(t: dict) -> dict:
                                  f"between two managers ({p.get('name')})")
         sides.setdefault(to, []).append(p["name"])
         froms.setdefault(to, set()).add(fr)
+        sides.setdefault(fr, [])
+        froms.setdefault(fr, set()).add(to)
+    for m in t.get("gets_picks") or {}:              # a side that got picks alone
+        sides.setdefault(m, [])
+        froms.setdefault(m, set(t["gets_picks"]) - {m})
     if len(sides) != 2 or any(froms[m] != set(sides) - {m} for m in sides):
         raise PromptsRefused(f"Yahoo trade {t.get('key')} is not a trade between two managers")
     return sides
@@ -537,6 +542,10 @@ def _log_sides(t: dict) -> dict:
 
 def _ledger_sides(e: dict) -> dict:
     return {s["manager"]: list(s["gets"]) for s in e["parsed"]["sides"]}
+
+
+def _ledger_picks(e: dict) -> dict:
+    return {s["manager"]: list(s["picks"]) for s in e["parsed"]["sides"] if s.get("picks")}
 
 
 def _agree(a: dict, b: dict) -> bool:
@@ -618,12 +627,12 @@ def week_trades(base, cfg: dict, schedule: dict, week: int, wcti: Optional[Path]
                     f"Monday {e['window']} window")
             if hit:
                 when += f", made in Yahoo {_pacific(hit[0]['time'])}"
-            out.append({"sides": _ledger_sides(e), "picks": {}, "when": when})
+            out.append({"sides": _ledger_sides(e), "picks": _ledger_picks(e), "when": when})
     for (w, p), (t, sides) in sorted(log_by_window.items(), key=lambda kv: kv[1][0]["timestamp"]):
         if w == week and (w, p) not in by_window:
             if not set(sides) <= managers:
                 raise PromptsRefused(f"Yahoo trade {t['key']} names a manager not in the config")
-            out.append({"sides": sides, "picks": {},
+            out.append({"sides": sides, "picks": dict(t.get("gets_picks") or {}),
                         "when": f"made in Yahoo {_pacific(t['time'])}, in the Monday window"})
 
     if wcti is not None:

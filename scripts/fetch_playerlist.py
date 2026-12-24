@@ -50,6 +50,11 @@ id rather than by name so a spelling change cannot orphan an entry. A player
 with no cached age is reported, not guessed; fill them in once and they carry
 forever, including across the season reset -- which the old carry-forward
 from last week's spreadsheet did not.
+A player new to the file takes his age from basketball-reference's pages, live
+when they are read and always from the copy the engine keeps on disk
+(data_loader.known_age: no network, so the nightly run, --no-bbref-ages, fills
+him too; 12-23, FX3 N1). One still without an age is NAMED in the output (NO AGE
+FOUND) and left blank; no reader assumes one.
 
 USAGE
     python scripts/fetch_playerlist.py                 # preview, writes nothing
@@ -81,7 +86,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from modules.data_loader import (  # noqa: E402
     CURRENT_SEASON, LEAGUE_KEY, MANAGER_TO_TEAM, PlayerIndex, load_injury_overrides,
-    normalize_player_name,
+    known_age, normalize_player_name,
 )
 from modules import playerlist_freshness  # noqa: E402
 from modules import projection_overrides  # noqa: E402
@@ -790,6 +795,14 @@ def seed_ages(rows: list, cached: dict, use_bbref: bool,
     return seeded
 
 
+def ages_kept_on_disk(rows: list, cached: dict) -> dict:
+    """{yahoo_id: (age, source)} for each row the cache has no age for, from the
+    basketball-reference pages the engine keeps on disk (data_loader.known_age).
+    No network."""
+    found = {r["yahoo_id"]: known_age(r["player_name"]) for r in rows if r["yahoo_id"] not in cached}
+    return {pid: got for pid, got in found.items() if got[0] is not None}
+
+
 def recheck_ages(rows: list, execute: bool = False, cached: dict = None,
                  derive=None, write=None, players: list = None) -> int:
     """Compare every cached age with what its sources say now. Exit 0 when
@@ -1016,6 +1029,10 @@ def main():
     if seeded:
         print(f"    seeded {len(seeded)} new age(s)")
         cached.update(seeded)
+    kept = ages_kept_on_disk(rows, cached)
+    if kept:
+        print(f"    {len(kept)} new age(s) from the basketball-reference pages on disk")
+        cached.update({pid: age for pid, (age, _src) in kept.items()})
 
     records, bad, ageless = [], [], []
     for r in rows:
@@ -1102,13 +1119,9 @@ def main():
         print("  These would get a 0.0 FPPG projection in every simulation.")
 
     if ageless:
-        print(f"\n  {len(ageless)} player(s) with no cached age:")
-        for n in ageless[:12]:
-            print(f"    - {n}")
-        if len(ageless) > 12:
-            print(f"    ... and {len(ageless) - 12} more")
+        print(f"\n  NO AGE FOUND for {len(ageless)} player(s): {', '.join(ageless)}")
         print(f"  Add them to {AGES.name} (keyed by Yahoo player id); the file "
-              "shows the ids. Missing ages default to 27 in keepability.")
+              "shows the ids. Until then their age is blank and nothing assumes one.")
 
     if not args.execute:
         print("\n  [DRY-RUN] Nothing written. Re-run with --execute.")

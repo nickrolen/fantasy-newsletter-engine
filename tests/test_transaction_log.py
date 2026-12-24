@@ -163,11 +163,16 @@ def test_a_sunday_2330_pacific_transaction_lands_on_sunday(tmp_path, machine_clo
     assert (r["league_day"], r["fantasy_week"], r["time"]) == ("2026-11-08", 3, "2026-11-08T23:30:00-08:00")
 
 
-def test_unknown_type_action_or_status_raises(tmp_path):
-    for bad in (dict(ADD, type="commish"), dict(ADD, status="pending"), dict(ADD, timestamp=None)):
+def test_a_completed_move_that_cannot_be_read_raises(tmp_path):
+    bad_action = json.loads(json.dumps(ADD))
+    bad_action["players"]["0"]["player"][1]["transaction_data"][0]["type"] = "loan"
+    for bad in (bad_action, dict(ADD, timestamp=None), dict(ADD, players={"count": 0})):
         with pytest.raises(tlog.TransactionLogError):
             _sync(tmp_path, [bad])
     assert not (tmp_path / tlog.LOG_FILE).exists()
+    # a status or type that isn't a completed move: skipped and named, never a stop (12-23, tests/test_fx1_*)
+    out = _sync(tmp_path, [dict(ADD, type="commish"), dict(ADD, status="pending")])
+    assert (out["appended"], [s["flag"] for s in out["skipped"]]) == (0, [True, True])
 
 
 def test_a_ruling_written_after_the_move_is_appended_not_rewritten(tmp_path):

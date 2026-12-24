@@ -45,6 +45,7 @@ THE GRAMMAR -- strict; anything else is refused with the reason and the forms:
                                              the move ledger (move_ledger's grammar); TR1: a
                                              side may get picks too, "2027 3rd (Nick)" (the
                                              original owner in brackets), equal numbers each way
+                                             within each draft
   Trade: ...; ...; <Manager> drops <player>  TR2: a drop that rides with the trade (Yahoo
                                              attaches it on a full roster): part of the
                                              trade, never an entry of its own
@@ -120,7 +121,7 @@ FORMS = (
     "<Manager> move: +<add> to IL  (a stash: no drop, into an open IL slot; nothing else in the entry)",
     "Trade: <Manager> gets <player>[, ...]; <Manager> gets <player>[, ...]",
     "Trade: <Manager> gets <player>, 2027 4th (<Manager>); <Manager> gets <player>, 2027 3rd (<Manager>)  "
-    "(picks: the original owner in brackets; equal numbers each way)",
+    "(picks: the original owner in brackets; equal numbers each way within each draft)",
     "Trade: <Manager> gets <player>, <player>; <Manager> gets <player>; <Manager> drops <player>  "
     "(a drop that rides with the trade: Yahoo attaches it on a full roster)",
     "Nick queue: +<add> -<drop> IL+<player> IL-<player>  (the commissioner's window move, for the bot at the next window)",

@@ -132,7 +132,7 @@ def fetch_trades_for_season(oauth, season: str, league_key: str, teams: dict) ->
         timestamp = txn.get("timestamp", "")
         txn_type = txn.get("type", "").lower()
 
-        if txn_type != "trade":
+        if txn_type != "trade" or txn.get("status") != "successful":     # a disallowed trade is not a trade
             continue
 
         # Parse date from timestamp

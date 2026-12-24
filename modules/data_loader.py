@@ -48,6 +48,29 @@ class UnknownTeam(KeyError):
 _TEAM_KEY_MANAGERS: dict = {}
 
 
+def known_age(name: str, season: str = None):
+    """(age, where it came from) for `name` in `season` (this one) from the
+    basketball-reference pages ON DISK (keeper_history.age_for over
+    data/historical/BBREF_AGES.json, joined through PlayerIndex), or (None,
+    None): nobody guesses an age. Never a network call (FX3 N1, 12-23)."""
+    from . import keeper_history as kh
+    season = season or CURRENT_SEASON
+    root = Path(__file__).resolve().parent.parent
+    path = root / kh.AGES_FILE
+    stamp = _file_stamp(path)
+    if _KNOWN_AGES.get("stamp") != stamp:
+        with open(path, "r", encoding="utf-8") as f:
+            held = sorted(json.load(f)["seasons"])
+        _KNOWN_AGES.update(stamp=stamp, ages=kh.load_ages(held, root))      # only seasons it holds: nothing to fetch
+    try:
+        return kh.age_for(_KNOWN_AGES["ages"], season, name)
+    except kh.AgeNotFound:
+        return None, None
+
+
+_KNOWN_AGES: dict = {}
+
+
 def team_key_managers(season: str = None, base_path="." ) -> dict:
     """{Yahoo team key: manager} for a season, from RECORDS.team_name_history.
 
@@ -405,9 +428,12 @@ def standings_order(records: dict, h2h: dict, points: dict, managers=None, notes
 
       1. winning percentage, (W + 0.5*T) / (W + L + T)
       2. among the managers still level: head-to-head, each one's record
-         against the others in that group, a T counting half a win
-         (tiebreaker_rules.standings = h2h_regular_season). A split series
-         -- 2-2-1 -- cannot separate them.
+         against the others in that group as a winning percentage, a T
+         counting half a win (tiebreaker_rules.standings =
+         h2h_regular_season). A split series -- 2-2-1 -- cannot separate
+         them. A percentage, not a count of wins: mid-season three tied
+         managers have not all played each other equally often, and 2-1 is
+         the better record than 3-3 (bug hunt C21).
       3. total points (tiebreaker_rules.fallback = total_points)
     Still level after points, with games played: UnspecifiedRule -- the
     rules stop there. Before any game is played everyone is level by
@@ -429,8 +455,10 @@ def standings_order(records: dict, h2h: dict, points: dict, managers=None, notes
     for pct in sorted(groups, reverse=True):
         tied = groups[pct]
         if len(tied) > 1:
-            within = {m: sum((h2h.get(m, {}).get(o, Record()).standing for o in tied if o != m),
-                             Fraction(0)) for m in tied}
+            within = {}
+            for m in tied:
+                vs = [h2h.get(m, {}).get(o, Record()) for o in tied if o != m]
+                within[m] = Record(sum(r.wins for r in vs), sum(r.losses for r in vs), sum(r.ties for r in vs)).win_pct
             tied = sorted(tied, key=lambda m: (within[m], points.get(m, 0.0)), reverse=True)
             keys = [(within[m], points.get(m, 0.0)) for m in tied]
             if len(set(keys)) < len(keys):
@@ -1958,7 +1986,10 @@ def load_all_data(
         max_week = data.playerlog["week"].max()
         data.current_week = int(max_week) if pd.notna(max_week) else 0
 
-    return data
+    # Weeks 16-23: who plays whom comes from the seeds, worked out from the
+    # weeks that are over, never from SCHEDULE.json's placeholders (12-23)
+    from .season_outcomes import settle_pairings
+    return settle_pairings(data)
 
 
 def atomic_write_json(path, data, indent: int = 2, separators=None) -> None:

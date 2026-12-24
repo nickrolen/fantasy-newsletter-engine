@@ -360,7 +360,11 @@
     },
     "projection_shrinkage": {
         "k0_games": 20,
-        "_k0_games": "How much a player's season-to-date FPPG counts against his projection: weight on actuals = k / (k + k0_games), k = games he has actually played this season (modules/projections.py, PlayerProjection.effective_fppg). One curve, no threshold; the projection never drops to zero weight. 20 set 2026-10-28 (HANDOFF_SHRINKAGE_CURVE): measured k0 is 4.7 against the league mean (589 player-seasons), 13 against prior-season FPPG (401), 24.5 against the real Yahoo projection (21 players); the better the prior, the larger k0, and 20 is the safer end. Replaced MIN_GAMES_FOR_ACTUAL = 10 (pure actuals from 10 games), which was chosen, not measured."
+        "_k0_games": "How much a player's season-to-date FPPG counts against his projection: weight on actuals = k / (k + k0_games), k = games he has actually played this season (modules/projections.py, PlayerProjection.effective_fppg). One curve, no threshold; the projection never drops to zero weight. 20 set 2026-10-28 (HANDOFF_SHRINKAGE_CURVE): measured k0 is 4.7 against the league mean (589 player-seasons), 13 against prior-season FPPG (401), 24.5 against the real Yahoo projection (21 players); the better the prior, the larger k0, and 20 is the safer end. Replaced MIN_GAMES_FOR_ACTUAL = 10 (pure actuals from 10 games), which was chosen, not measured.",
+        "all_nba_games": "off",
+        "_all_nba_games": "B6 (Nick, 12-23: back-tested first, off until it passes). \"off\": a player's season so far is the games he started in a league lineup, with k0_games. \"on\": every NBA game he played this season (data/player_actuals.json), with all_nba_k0_games. The back-test passed its bar (claude/FX4_RESULT_2026-12-23.md, B6); Nick turns it on.",
+        "all_nba_k0_games": 26,
+        "_all_nba_k0_games": "The weight for every NBA game: 20 x 6.5 / 5.0, the refit on 2018-19 to 2023-24 (the same fit gives 5.0 for league starts, whose production number is 20)."
     },
     "projection_error": {
         "scale": 1.5,

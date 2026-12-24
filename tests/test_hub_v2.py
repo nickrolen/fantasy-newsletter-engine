@@ -846,6 +846,8 @@ def test_no_text_under_10px():
         elif re.fullmatch(r"calc\(var\(--[a-z0-9-]+\) \* [0-9.]+\)", m):     # FO2: a token scaled (the hero number)
             t, k = re.fullmatch(r"calc\(var\(--([a-z0-9-]+)\) \* ([0-9.]+)\)", m).groups()
             assert float(vals[t].replace("px", "")) * float(k) >= 10, (m, vals[t])
+        elif re.fullmatch(r"max\(var\(--[a-z0-9-]+\),min\(var\(--[a-z0-9-]+\),[0-9.]+vw\)\)", m):   # FX6 (E26): a floor
+            assert float(vals[re.match(r"max\(var\(--([a-z0-9-]+)\)", m).group(1)].replace("px", "")) >= 10, m
         else:
             assert m in ("inherit",), m
 
@@ -1041,6 +1043,18 @@ def real_payload():
         pytest.skip(f"the hub's real inputs are not current today ({e})")
 
 
+def final_totals(obj) -> set:
+    """Every finished card's Final total as the page prints it: its two printed scores added up."""
+    from modules.hub_v2.week_ahead import final_total
+    if isinstance(obj, list):
+        return set().union(*map(final_totals, obj)) if obj else set()
+    if not isinstance(obj, dict):
+        return set()
+    out = set().union(*map(final_totals, obj.values())) if obj else set()
+    a, b = obj.get("score_a"), obj.get("score_b")
+    return out | ({final_total(a, b)} if isinstance(a, str) and isinstance(b, str) and a and b else set())
+
+
 @pytest.mark.slow
 @pytest.mark.real
 def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
@@ -1065,6 +1079,7 @@ def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
     from modules.hub_page import age_words, STALE_HOURS
     static = {str(STALE_HOURS), "10", "130"} | set(re.findall(r"\d+", age_words(datetime.fromisoformat(
         p["generated_at"]), now)[0]))
+    static |= final_totals(p)                          # HD1: the page adds a finished card's two printed scores
     for n in re.findall(r"\d+(?:[.,]\d+)*", text):
         assert n in known or n in static, f"{n!r} on the page is in no payload string"
     routes = set(re.findall(r'data-route="([^"]+)"', h))
@@ -1078,6 +1093,7 @@ def test_real_v2_preview_from_todays_inputs(real_payload, tmp_path):
     from modules.open_flags import NEW_ISSUE_URL   # HF1: the flags' "New issue" link, the other known one
     ext = ext.replace(f'href="{NEW_ISSUE_URL}"', "")
     ext = ext.replace('xmlns="http://www.w3.org/2000/svg"', "")      # an inline SVG's namespace, not a link
+    ext = re.sub(r"https://api\.github\.com/repos/[\w.-]+/[\w.-]+/releases/tags/live-check", "", ext)   # WR1: the hub's own check
     left = sorted({m.group(0)[:90] for m in re.finditer(r'.{0,30}https?://[^"\s<]*', ext)})
     assert not left and "lore:" not in h, left[:5]
     assert not tap_violations(h)

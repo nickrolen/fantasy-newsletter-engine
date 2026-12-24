@@ -139,12 +139,12 @@ def _strong(inp: dict, o: str) -> str:
     tops = [have[k]["label"] for k in RANK_KEYS if k in have and have[k].get("tone") == "top"]
     if not tops:
         return DASH
-    return ", ".join(tops[:STRONG_MAX]) + (f" +{len(tops) - STRONG_MAX}" if len(tops) > STRONG_MAX else "")
+    return ", ".join(tops[:STRONG_MAX]) + (f" and {len(tops) - STRONG_MAX} more" if len(tops) > STRONG_MAX else "")
 
 
 def _short(fit) -> str:
     if not fit:
-        return "Nothing lost"
+        return "No position"
     pos = [s for s, _n in fit["seats"]]
     n = int(fit["lost"])
     return f"{', '.join(pos)} ({n} start{'s' if n != 1 else ''})"

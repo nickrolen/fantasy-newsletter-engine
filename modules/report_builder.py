@@ -657,8 +657,13 @@ def build_power_rankings(
     records: dict,
     leaguehistory: "pd.DataFrame" = None,
     keeper_watch: dict = None,
+    same_race: bool = True,
 ) -> list[dict]:
     """Build power rankings section.
+
+    same_race: last week's stored odds are the same race's. The final
+    regular-season week's report is the first to hold playoff odds, and last
+    week's are title odds: no trend (None), never one minus the other (C3).
     
     When keeper_watch is provided (keepability v3), a keeper_quality is
     computed for each team -- the expected FPPG level of his likely keepers:
@@ -730,6 +735,8 @@ def build_power_rankings(
         else:
             trend = "flat"
             trend_value = 0
+        if not same_race:
+            trend, trend_value = None, None
         
         # Career record for this manager
         career = career_stats.get(manager, {})
@@ -1204,7 +1211,7 @@ def build_season_health(data: FantasyData) -> dict:
     - missed games: roster games a player didn't play (is_injured: hurt,
       resting or otherwise out), any non-IL slot, bench included
     - IL games: every game a player in an IL slot had, played or not
-    - games out = missed games + IL games
+    - games out = missed games + the IL games he didn't play
     - out rate = games out / all games (roster games + IL games)
     - missed rate = missed games / roster games
 
@@ -1280,6 +1287,10 @@ def build_current_team_health(
          simulator reads it) ends the tag at its date: only his games before
          it can be missed, and none of them this week is not counted at all.
          Why: "O tag, plays from 12-23: expected to miss ~1 of 4 games".
+         Week N+1 in progress (the hub, all week): only the games he has left,
+         the days after the last one in the player log. Why: "Q tag, expected
+         to miss ~0.6 of 3 games left"; with none, "Q tag, no games left this
+         week" (still listed: he is tagged).
 
     The weighting is PLAYERLIST's projected FPPG, as before.
 
@@ -1369,6 +1380,13 @@ def build_current_team_health(
     week_start = {int(w["week"]): date.fromisoformat(str(w["start_date"])[:10])
                   for w in (data.schedule or {}).get("weeks", [])}
     season_dates = team_season_dates(data) if week_dates else {}
+
+    # E5: the week in progress: a game already played is not one he can still miss
+    log = getattr(data, "playerlog", None)
+    banked = {date.fromisoformat(str(d)[:10]) for d in log["date"].dropna().unique()} & set(week_dates) \
+        if log is not None and len(log) else set()
+    last_played = max(banked) if banked else None
+    left = " left" if banked else ""
 
     def back_date(info):
         if info["return_date"] is not None:
@@ -1480,7 +1498,8 @@ def build_current_team_health(
             if not team:
                 raise TeamHealthInputError(f"{player} ({manager}) is tagged {tag} but has no NBA "
                                            "team in PLAYERLIST: his games can't be counted")
-            games = [d for d in season_dates.get(team, []) if week_dates[0] <= d <= week_dates[-1]]
+            games = [d for d in season_dates.get(team, []) if week_dates[0] <= d <= week_dates[-1]
+                     and (last_played is None or d > last_played)]
             n = len(games)
             if night is not None and night not in games:
                 continue                        # IJ2: his rest night was another week's game
@@ -1491,15 +1510,17 @@ def build_current_team_health(
                 p * min(r, open_games) for r, p in enumerate(absence.missed_distribution(ctag)))
             share = expected / n if n else 0.0
             injured_fppg += proj * share
+            game_word = "game" if n == 1 else "games"
             injured_players.append({
                 "player": player, "proj_fppg": round(proj, 1),
                 "notes": "", "remaining_weeks": 0, "is_season_long": False,
                 "status": "tagged", "availability_pct": round(100 * (1 - share), 0),
                 "tag": ctag or "O", "expected_missed": round(expected, 2), "week_games": n,
                 "source": "tag",
-                "why": (f"{absence.rest_night_text(night)}, 1 of {n} games" if night is not None else
+                "why": (f"{absence.rest_night_text(night)}, 1 of {n} {game_word}{left}" if night is not None else
+                        f"{ctag} tag, no games left this week" if not n else
                         f"{ctag} tag, " + (f"plays from {plays_from:%m-%d}: " if plays_from else "")
-                        + f"expected to miss ~{_tilde(expected)} of {n} games"),
+                        + f"expected to miss ~{_tilde(expected)} of {n} {game_word}{left}"),
             })
 
         healthy_fppg = total_fppg - injured_fppg
@@ -2813,7 +2834,7 @@ def build_record_book(data) -> dict:
 
     # Most Games Out (Season) -- current season onward only. The stored keys
     # keep their names (RECORDS.json; team_stats.RECORDS_KEYS): games out =
-    # missed games + IL games
+    # missed games + the IL games the player didn't play
     if all_time.get("most_total_injury_games_top10"):
         manager_records.append(_build_team_record(
             record_name="Most Games Out (Season)",
@@ -2823,10 +2844,10 @@ def build_record_book(data) -> dict:
             season_rec={},
             value_field="total_injury_games",
             current_season=current_season,
-            detail_fn=lambda e: f"{e.get('non_il_injuries', 0)} missed + {e.get('il_games', 0)} IL games, {e.get('burden_pct', 0):.1f}% out rate",
+            detail_fn=lambda e: f"{e.get('non_il_injuries', 0)} missed + {e.get('total_injury_games', 0) - e.get('non_il_injuries', 0)} in IL slots, {e.get('burden_pct', 0):.1f}% out rate",
             holder_fn=lambda e: e.get("manager", ""),
             unit="games",
-            note="Games out: missed games (hurt, resting or otherwise out) + IL games. *2025-26 onward only",
+            note="Games out: missed games (hurt, resting or otherwise out) + IL games the player didn't play. *2025-26 onward only",
         ))
 
     result["manager_records"] = manager_records
@@ -3837,7 +3858,8 @@ def build_stats_report(
             "notable_swaps": what_if.notable_swaps,
         },
         
-        "power_rankings": build_power_rankings(title_odds, data.records, data.leaguehistory, keeper_watch=keeper_watch_data) if title_odds else None,
+        "power_rankings": build_power_rankings(title_odds, data.records, data.leaguehistory, keeper_watch=keeper_watch_data,
+                                                 same_race=not (use_playoff_odds and week == regular_season_weeks)) if title_odds else None,
         
         "best_worst": build_best_worst(report, data, week),
         

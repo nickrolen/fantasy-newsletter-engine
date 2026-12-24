@@ -30,6 +30,7 @@ export const WHY_CHARS = 400;
 export const CHECK_TIMEOUT_S = 300;        // no check result 5 minutes after the proposal: failed ("Check again")
 export const VALID_S = 900;                // a Confirm card: 15 minutes at most (the check may say sooner)
 export const PENDING_DAYS = 14;            // receipts a check takes into account (older ones are in the ledger)
+export const CLOSED_DAYS = 2;              // a card that ended stays on his page this long (D6: and its words no longer)
 export const LIST_DAYS = 7;                // a needs-Nick receipt stays in every GM's pending list this long
 export const REDISPATCH_S = 2700;          // a confirmed receipt with no callback 45 minutes on: dispatched again
 export const MAX_DISPATCHES = 4;
@@ -127,11 +128,12 @@ export function claimedText(r, player = null) {
   return `${who} was ${verb} by ${r.manager} at ${hm(r.confirmed_ms)} (GM #${r.code})`;
 }
 
-// Every GM's context: the receipts not yet in a snapshot, binding from their times (rule 17).
-export function pendingText(rows) {
+// Every GM's context: the receipts not yet in a snapshot, binding from their times (rule 17). m: whose GM reads it: one of
+// his own that the ledger refused says why (D1).
+export function pendingText(rows, m = null) {
   if (!rows.length) return "";
   const lines = rows.map((r) => `- ${postLine(checkOf(r), r.code, r.confirmed_ms)} (${dayLabel(r.confirmed_ms)})`
-    + (r.state === "needs_nick" ? "; Nick is ruling on it" : ""));
+    + (r.state === "needs_nick" ? `; it didn't go in${r.manager === m && r.reason ? ` (${r.reason})` : ""}: Nick is ruling on it` : ""));
   return "Pending moves (binding from their receipt times; confirmed through the GMs since the snapshot's run, "
     + "and not in the snapshot yet):\n" + lines.join("\n");
 }

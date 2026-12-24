@@ -68,6 +68,14 @@ AVAILABILITY -- one model, the simulators'
      (tests/test_baseline_hazard.py).
 `availability()` is steps 1 and 2; `tag_missed()` is step 3; `_draws`
 combines all four.
+  AS THE LINE (B11, 12-23; build_context(as_line=True), Team value and Value to
+  you): also his rest entry (decided "rest": a b2b's second nights, or 1 in N)
+  and his return ramp's back-to-back chance, on the games no tag, report or
+  injury entry decides, with the line's own draws (simulator_betting.
+  entry_available's order: a rest night, then the baseline); and on a game his
+  minutes limit or ramp covers his FPPG is scaled by its factor
+  (PlayerProjection.minutes_factors, projections.game_fp_params' rule). Off
+  (Advice's first screen: RR1's decision 9): none of these is read.
 
 SPEED
 -----
@@ -215,6 +223,13 @@ class MVPlayer:
     return_games: Optional[int] = None  # INJURY_OVERRIDES partial return, no date
     total_week_games: Optional[int] = None
     projected_fppg: Optional[float] = None  # Yahoo's projected FPPG (PLAYERLIST, refreshed each fetch), no blend with actuals
+    # B11 (as_line only): {date: factor} of his minutes limit and return ramp; {date: extra chance he sits} of the ramp
+    factors: Optional[dict] = None
+    ramp_nights: Optional[dict] = None
+
+    def fppg_on(self, d: date) -> float:
+        k = self.factors.get(d) if self.factors else None
+        return self.fppg if k is None else self.fppg * k
 
 
 @dataclass
@@ -261,6 +276,8 @@ class MVContext:
     # simulate_week_matrix's does with a chain (chain_start_for).
     tag_chain: Optional[object] = None
     baseline_anchor: Optional[date] = None
+    rest: Optional[object] = None                    # B11: absence.rest_index of the live rest entries (as_line only)
+    _rest: dict = field(default_factory=dict, repr=False)
     _chain_idx: tuple = field(default=None, repr=False)
     _baseline: dict = field(default_factory=dict, repr=False)
     _avail: dict = field(default_factory=dict, repr=False)
@@ -305,9 +322,11 @@ def _teams_by_date(nba_schedule: dict) -> dict:
     return out
 
 
-def mv_player(name: str, p, status: str = "HEALTHY") -> MVPlayer:
+def mv_player(name: str, p, status: str = "HEALTHY", as_line: bool = False) -> MVPlayer:
     """The context's player for projections.PlayerProjection `p`: the one
-    constructor (build_context and add_players)."""
+    constructor (build_context and add_players). as_line (B11): with his
+    minutes factors and his return ramp's back-to-back chances."""
+    ramp = getattr(p, "ramp", None) if as_line else None
     fppg = p.effective_fppg if (p.effective_fppg or 0) > 0 else p.projected_fppg
     return MVPlayer(
         name=name, team=str(p.nba_team).upper(),
@@ -319,7 +338,9 @@ def mv_player(name: str, p, status: str = "HEALTHY") -> MVPlayer:
         out_from=absence.parse_out_from(getattr(p, "out_from", None)),
         return_games=getattr(p, "return_games", None),
         total_week_games=getattr(p, "total_week_games", None),
-        projected_fppg=None if p.projected_fppg is None else float(p.projected_fppg))
+        projected_fppg=None if p.projected_fppg is None else float(p.projected_fppg),
+        factors=(dict(getattr(p, "minutes_factors", None) or {}) or None) if as_line else None,
+        ramp_nights=(dict(ramp.b2b) or None) if ramp is not None else None)
 
 
 def add_players(ctx: "MVContext", projections: dict) -> list:
@@ -363,6 +384,7 @@ def build_context(
     decided: Optional[dict] = None,
     tag_chain=None,
     baseline_anchor: Optional[date] = None,
+    as_line: bool = False,
 ) -> MVContext:
     """Everything marginal_value needs, passed in -- no files are read.
 
@@ -381,9 +403,12 @@ def build_context(
                      path passes data.durability_prior (advice_runner).
     decided:         S3: {"nba_report": {player: {YYYY-MM-DD: verdict}},
                      "plays": {player: YYYY-MM-DD}} (absence.decided_checked's
-                     shape; a "rest" part is not read here) -- the report's
+                     shape; a "rest" part is read only with as_line) -- the report's
                      verdicts and the live plays entries; None or empty: Yahoo's
                      tags only, exactly as before.
+    as_line:         B11: price every player as the line does -- decided's
+                     "rest" entries, return ramps and minutes limits too (the
+                     module docstring, AS THE LINE).
     tag_chain, baseline_anchor: TA1, the line's chain and the baseline's
                      rate anchor (MVContext); both or neither, else RAISES.
     """
@@ -404,7 +429,7 @@ def build_context(
                                      None, projected=False)
             unprojected.append(name)
             continue
-        players[name] = mv_player(name, p, statuses.get(name, "HEALTHY"))
+        players[name] = mv_player(name, p, statuses.get(name, "HEALTHY"), as_line)
     # An unmodelled tag on anyone simulated raises here, once, naming them all.
     absence.check_tags({n: pl.status for n, pl in dict.items(players)}, dict.keys(players))
 
@@ -422,7 +447,8 @@ def build_context(
                      durability_prior=durability_prior,
                      team_dates=team_dates, week_dates=by_week, tag_anchor=tag_anchor,
                      decided=_decided_index(decided), tag_chain=tag_chain,
-                     baseline_anchor=baseline_anchor)
+                     baseline_anchor=baseline_anchor,
+                     rest=absence.rest_index(absence.decided_checked(decided)) if as_line else None)
 
 
 def check_chain(tag_chain, baseline_anchor) -> None:
@@ -548,6 +574,11 @@ def baseline(ctx: MVContext, p: MVPlayer):
         override = absence.override_absence(
             ctx.week_dates, team_dates, anchor, p.out_weeks, p.return_week, p.return_date,
             p.out_from, p.return_games, p.total_week_games, player=p.name)
+        rest = (0, 0.0)
+        spec = absence.rest_for(ctx.rest, p.name) if ctx.rest is not None else None
+        if spec and absence.rest_config()["baseline"] == "net":      # IA2, as simulator_betting.baseline_blocks
+            rest = absence.rest_absence(spec, team_dates, anchor,
+                                        absence.remaining_team_games(team_dates, anchor, _baseline_params()))
         prior = ctx.durability_prior
         prior_gp = (prior.gp_for(p.name, p.projected_gp)[0] if prior is not None
                     else p.projected_gp)
@@ -556,8 +587,32 @@ def baseline(ctx: MVContext, p: MVPlayer):
             absence.durability_miss_rate(
                 absence.effective_projected_gp(p.status, prior_gp), _baseline_params()),
             ctx.sims, _baseline_params(), override, absence.season_out(p.status),
-            start=start, tagged=absence.tagged(p.status))
+            start=start, tagged=absence.tagged(p.status), rest=rest)
     return hit
+
+
+def rest_missed(ctx: MVContext, p: MVPlayer, d: date):
+    """B11: bool over simulations -- his rest entry or his return ramp sits him
+    on d -- or None when neither says anything about d. The line's own draws
+    (simulator_betting.TagBlock.rest_missed: keyed "rest" / "ramp", player,
+    date); the caller asks only on a game no tag, report or entry decides."""
+    out = None
+    spec = absence.rest_for(ctx.rest, p.name) if ctx.rest is not None else None
+    if spec:
+        chance = ctx._rest.get(p.name)
+        if chance is None:
+            plan = absence.plan_games(None, [], (), date.min, {}, None, spec, ctx.team_dates.get(p.team, []))
+            chance = ctx._rest[p.name] = ({x: 1.0 for x in plan.rest}, dict(plan.rest_nights), plan.rest_p)
+        sure, nights, every = chance
+        if d in sure:
+            out = np.ones(ctx.sims, dtype=bool)
+        elif nights.get(d) or every:
+            out = crn.keyed_uniforms(ctx.seed, "rest", p.name, d, n=ctx.sims) < (nights.get(d) or every)
+    q = (p.ramp_nights or {}).get(d)
+    if q:
+        r = crn.keyed_uniforms(ctx.seed, "ramp", p.name, d, n=ctx.sims) < q
+        out = r if out is None else (out | r)
+    return out
 
 
 _PARAMS = []
@@ -687,6 +742,9 @@ def _draws(ctx: MVContext, p: MVPlayer, d: date, week: int) -> np.ndarray:
         elif absence.baseline_applies(week, d, _dates_of_week(ctx, week), p.out_weeks,
                                       p.return_week, p.return_date, p.out_from, player=p.name):
             # RB5 (Nick 12-09): per game -- his return week's games after the return date too
+            sits = rest_missed(ctx, p, d)
+            if sits is not None:
+                out &= ~sits
             b = b0
             m = b.missed(d) if b is not None else None
             if m is not None:
@@ -748,8 +806,9 @@ def _day_totals(ctx: MVContext, di: int, playing: tuple) -> tuple[np.ndarray, np
         uniq, inverse = np.unique(masks, return_inverse=True)
         vals = np.empty((len(uniq), 2))
         # exact_fill's own order: by projection, best first, ties by the order given
-        order = [(1 << bit, ps[bit].positions, ps[bit].fppg)
-                 for bit in sorted(range(len(ps)), key=lambda i: -ps[i].fppg)]
+        level = [p.fppg_on(d) for p in ps]                       # B11: a minutes limit or ramp scales the game
+        order = [(1 << bit, ps[bit].positions, level[bit])
+                 for bit in sorted(range(len(ps)), key=lambda i: -level[i])]
         for i, m in enumerate(uniq.tolist()):
             lineup, started = _NOBODY, []
             for bit, positions, fppg in order:

@@ -126,6 +126,8 @@ def fetch_all_season_transactions(lg: yfa.League) -> list[dict]:
     results = []
 
     for txn in raw:
+        if txn.get("status") != "successful":        # a disallowed trade is not a move
+            continue
         # Get the timestamp for the whole transaction bundle
         ts = txn.get("timestamp")
         txn_date = (
@@ -134,7 +136,7 @@ def fetch_all_season_transactions(lg: yfa.League) -> list[dict]:
 
         # Each transaction bundle can contain multiple players
         # Structure: players = {"0": {player: [[info...], {txn_data}]}, "count": N}
-        players_dict = txn.get("players", {})
+        players_dict = txn.get("players") or {}
 
         for key, player_entry in players_dict.items():
             if key == "count" or not isinstance(player_entry, dict):

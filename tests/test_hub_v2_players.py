@@ -506,7 +506,7 @@ def test_compare_keys_are_integers_age_has_none_and_a_free_agent_has_no_keep(syn
     fa = _row(p, FA_NAME)                    # 5b: rated, so he competes on POT, Avail % and the grades
     assert fa["cmp"][labels.index("Keep %")] == {"t": DASH, "k": None}
     assert fa["cmp"][labels.index("POT")] == {"t": "72", "k": 72}
-    assert fa["cmp"][labels.index("Avail %")] == {"t": "90.0%", "k": 90}
+    assert fa["cmp"][labels.index("Avail %")] == {"t": "90.0%", "k": 900}
     assert fa["cmp"][labels.index("Scoring")]["t"] == "B" and fa["cmp"][labels.index("Shooting")]["k"] is None
 
 

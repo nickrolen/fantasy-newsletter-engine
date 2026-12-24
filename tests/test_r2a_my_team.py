@@ -214,9 +214,9 @@ def test_the_scouting_numbers_are_their_sources(syn):
             assert s["status"] == p["team_status"]["teams"][o]["label"]
             tops = [inp["tstats"][o][k]["label"] for k in fo.RANK_KEYS
                     if k in inp["tstats"][o] and inp["tstats"][o][k].get("tone") == "top"]
-            assert s["strong"] == ("—" if not tops else ", ".join(tops[:2]) + (f" +{len(tops) - 2}" if len(tops) > 2 else ""))
+            assert s["strong"] == ("—" if not tops else ", ".join(tops[:2]) + (f" and {len(tops) - 2} more" if len(tops) > 2 else ""))
             fit = (p["v2"]["sched"]["teams"].get(o) or {}).get("fit")
-            assert s["short"] == ("Nothing lost" if not fit else
+            assert s["short"] == ("No position" if not fit else
                                   f'{", ".join(x for x, _n in fit["seats"])} ({fit["lost"]} start{"s" if fit["lost"] != 1 else ""})')
             c = _card(parts[m], "trade")
             assert f'data-tc-scout="{o}"' in c and _html.escape(s["picks"], quote=False).replace("'", "&#x27;") in c

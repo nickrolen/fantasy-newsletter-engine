@@ -117,7 +117,7 @@ btn(s, "Marcus −140").click();
 btn(slipCard(), "$20").click();
 s = slipCard();
 assert.deepEqual(s.querySelectorAll("div.btile").map((t) => t.textContent), ["You risk$20.00", "You win$14.29"]);
-assert.match(s.textContent, /Up to \$50 a bet\./);
+assert.match(s.textContent, /Neither of you can lose more than \$50\./);
 assert.match(s.textContent, /Record only\. Settled with the season's money in April\./);
 btn(s, "Send to the league").click();
 await until(() => env.DB.raw.prepare("SELECT COUNT(*) n FROM bets").get().n === 1 && !slipCard(), "the proposal");

@@ -267,7 +267,7 @@ def _roster(lg):
 
 
 def _move(lg):
-    lg.raw = [{"transaction_key": "k2"}, *lg.raw]
+    lg.raw = [{"transaction_key": "k2", "type": "add", "status": "successful"}, *lg.raw]
 
 
 @pytest.mark.parametrize("change, says", [
@@ -593,7 +593,8 @@ def test_the_workflow_checks_starts_and_keeps_the_change():
     guard = jobs["guard"]
     live = next(s for s in guard["steps"] if (s.get("with") or {}).get("path") == "live")
     assert live["if"] == "steps.guard.outputs.poll == 'true'"
-    assert set(live["with"]["sparse-checkout"].split()) == {"/" + mp.RUNS_REL, "/" + mp.LOG_REL, "/config/RECORDS.json"}
+    assert set(live["with"]["sparse-checkout"].split()) == {"/" + mp.RUNS_REL, "/" + mp.LOG_REL, "/" + mp.MARKER_REL,
+                                                                  "/config/RECORDS.json"}
     poll = next(s for s in guard["steps"] if s.get("id") == "poll")
     assert "--state-dir live" in poll["run"] and '--mode "$MODE"' in poll["run"]
     assert guard["outputs"]["found"] == "${{ steps.poll.outputs.found }}"

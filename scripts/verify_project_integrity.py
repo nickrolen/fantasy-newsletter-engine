@@ -1195,7 +1195,8 @@ def _check_override_entries(blob, warnings, today, base=None):
                         "intended (overrides describe injuries, not rosters; 10-28).")
     try:
         schedule = json.loads((base / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
-        nba = json.loads((base / "data" / "nba_schedule_2026-27.json").read_text(encoding="utf-8"))
+        from modules import nba_schedule as ns                     # C16: the schedule every reader reads
+        nba = ns.read_raw(ns.schedule_path(base))
     except Exception as err:
         return failures + [f"[INJURY] cannot check override shapes: no schedule ({err})"]
     games = ie.team_games(nba)

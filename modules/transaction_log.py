@@ -20,7 +20,10 @@ One JSON object per line, APPEND-ONLY (modules/jsonl_log). Two kinds of row:
                 "from": {"type", "team_key", "team", "manager"},
                 "to":   {"type", "team_key", "team", "manager"}}],
    "rulings": [{"kind", "player", "label", "reason", ("claim_week" | "effective")}],
+   "picks": [{"round", "original", "from", "to"}],   only when Yahoo's trade carries draft picks
+                                                     (managers; Yahoo gives no draft year)
    "logged_at", "logged_by"}
+  A trade of picks alone (legal: LEAGUE_RULES, "Traded draft picks") has "players": [].
 
   {"row": "rulings", "key": ..., "rulings": [...], "logged_at", "logged_by"}
       A TRANSACTION_RULINGS ruling written after the transaction was logged
@@ -35,7 +38,14 @@ RULES (tests/test_transaction_log.py):
     action and source and destination (type and team KEY) are compared. A
     team's display name and its manager are not: a rename is not a changed
     transaction;
-  - an unknown transaction type, player action or status raises;
+  - WHAT IS NOT A COMPLETED MOVE IS NEVER LOGGED AND NEVER A STOP (12-23, bug hunt A1:
+    one disallowed trade stopped every run): split() skips and names it. A
+    status in NOT_MOVES (Yahoo's "vetoed") is known; any other status or type
+    is skipped too, and marked "flag" for the soft-failure issue. The roster
+    check after the sync still catches a move this would hide;
+  - a completed move with an unknown player action, no time or no player
+    raises (a trade may name picks alone);
+  - a LOGGED key Yahoo no longer calls completed raises TransactionChanged;
   - times are the league clock (league_clock), never the machine's.
 """
 
@@ -51,6 +61,7 @@ LOG_FILE = Path("data") / "transaction_log.jsonl"
 TYPES = ("add", "drop", "add/drop", "trade")
 ACTIONS = ("add", "drop", "trade")
 STATUSES = ("successful",)
+NOT_MOVES = ("vetoed",)       # known, and not a move: a trade the commissioner disallowed (LEAGUE_RULES)
 
 
 class TransactionLogError(ValueError):
@@ -81,9 +92,47 @@ def strip_accents(text: str) -> str:
 # Yahoo's record -> a row
 # =============================================================================
 
+def is_move(raw: dict) -> bool:
+    """A completed move: the one test every reader of Yahoo's raw records makes
+    (scripts/monday_poll.py keeps its own copy, standard library only; a test
+    pins the two)."""
+    return str(raw.get("status", "")) in STATUSES and str(raw.get("type", "")) in TYPES
+
+
+def split(raw_transactions: list) -> tuple:
+    """(Yahoo's completed moves as given, [{"key", "type", "status", "flag",
+    "text"}] for every record that isn't one). flag: a status or type nobody
+    has seen before, which someone should look at (module docstring)."""
+    moves, skipped = [], []
+    for raw in raw_transactions or []:
+        if is_move(raw):
+            moves.append(raw)
+            continue
+        kind, status, key = str(raw.get("type", "")), str(raw.get("status", "")), raw.get("transaction_key")
+        known = status in NOT_MOVES and kind in TYPES
+        skipped.append({"key": key, "type": kind, "status": status, "flag": not known,
+                        "text": f"Yahoo transaction {key}: {kind or 'no type'}, status {status or 'none'}: "
+                                + ("not a move" if known else "never seen before, so not logged as a move")})
+    return moves, skipped
+
+
+def _picks(raw: dict, manager_of) -> list:
+    """The draft picks Yahoo's trade carries, by manager. Yahoo's shape is
+    modules/trade_picks's (its reader, called)."""
+    if not raw.get("picks"):
+        return []
+    from . import trade_picks as TP
+    who = lambda k: None if k is None else manager_of(None, k)                # noqa: E731
+    return [{"round": p["round"], "original": who(p["original_team_key"] or p["source_team_key"]),
+             "from": who(p["source_team_key"]), "to": who(p["destination_team_key"])}
+            for p in (TP._pick(x) for x in TP._items(raw["picks"]))]
+
+
 def _player_entries(raw: dict) -> list:
     out = []
     players = raw.get("players") or {}
+    if isinstance(players, list):                 # Yahoo's form of "none" beside a list of picks
+        players = dict(enumerate(players))
     for k, entry in players.items():
         if k == "count":
             continue
@@ -106,7 +155,7 @@ def _player_entries(raw: dict) -> list:
             raise TransactionLogError(f"Yahoo transaction {raw.get('transaction_key')}: a player "
                                       "with no name, key or transaction_data")
         out.append((name, key, td))
-    if not out:
+    if not out and raw.get("type") != "trade":
         raise TransactionLogError(f"Yahoo transaction {raw.get('transaction_key')} names no player")
     return out
 
@@ -142,7 +191,7 @@ def row_from_yahoo(raw: dict, *, manager_of, week_of, rulings=(), logged_at: str
     status = str(raw.get("status", ""))
     if status not in STATUSES:
         raise TransactionLogError(f"Yahoo transaction {key}: status {status!r} -- only "
-                                  f"{STATUSES} are logged; anything else is not a move yet")
+                                  f"{STATUSES} are logged; split() skips the rest")
     try:
         ts = int(raw.get("timestamp"))
     except (TypeError, ValueError):
@@ -164,6 +213,14 @@ def row_from_yahoo(raw: dict, *, manager_of, week_of, rulings=(), logged_at: str
            "fantasy_week": week_of(day), "players": players,
            "rulings": rulings_for(players, day, rulings),
            "logged_at": logged_at, "logged_by": logged_by}
+    if kind == "trade":
+        try:
+            picks = _picks(raw, manager_of)
+        except Exception as e:                       # noqa: BLE001 -- the players are the move; said, never a stop
+            row["picks_unread"] = f"{type(e).__name__}: {e}"[:200]
+        else:
+            if picks:
+                row["picks"] = picks
     return row
 
 
@@ -229,7 +286,9 @@ def read(base_path=".") -> list:
 
 def transactions(base_path=".", rows: list = None) -> list:
     """The logged transactions, oldest first, each with the rulings that apply
-    now (the latest rulings row for its key, else its own)."""
+    now (the latest rulings row for its key, else its own). A trade also has
+    "gets_picks" ({manager: ["2027 4th (Garrett)"]}, trade_pick_labels) when
+    any draft pick went with it."""
     rows = read(base_path) if rows is None else rows
     latest = {}
     for r in rows:
@@ -242,7 +301,73 @@ def transactions(base_path=".", rows: list = None) -> list:
             if r["key"] in latest:
                 t["rulings"] = latest[r["key"]]
             out.append(t)
+    trades = [t for t in out if t["type"] == "trade"]
+    if trades:
+        recorded, year = _recorded_trades(base_path), _next_draft(base_path)
+        for t in trades:
+            got = trade_pick_labels(t, recorded, year)
+            if got:
+                t["gets_picks"] = got
     return sorted(out, key=lambda t: (int(t["timestamp"]), t.get("id", 0)))
+
+
+def _recorded_trades(base_path) -> list:
+    """config/TRADES.json's trades: the one record of a trade's picks with their
+    draft year, the ones agreed in the chat included (modules/trade_record).
+    [] when there is no readable file: Yahoo's own picks then stand."""
+    import json
+    try:
+        return list(json.loads((Path(base_path) / "config" / "TRADES.json").read_text(encoding="utf-8"))
+                    .get("trades") or [])
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _next_draft(base_path):
+    """The season's opening day (SCHEDULE.json's first fantasy day), or None."""
+    import json
+    try:
+        weeks = json.loads((Path(base_path) / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))["weeks"]
+        return min(date.fromisoformat(str(w["start_date"])[:10]) for w in weeks)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def trade_pick_labels(t: dict, recorded: list, opening: date = None) -> dict:
+    """{manager: the picks he got} of one logged trade: from config/TRADES.json's
+    row for it (the same day and the same two managers; the same players when
+    that pair traded twice that day), else from Yahoo's own record, whose
+    draft is trade_picks.draft_of's rule. {} for a trade with no pick."""
+    from .data_loader import PlayerIndex
+    pair = {s["manager"] for p in t["players"] for s in (p["from"], p["to"]) if s.get("manager")} \
+        | {p[k] for p in t.get("picks") or [] for k in ("from", "to")}
+    names = {p["name"] for p in t["players"]}
+
+    def sides(r):
+        return [r.get("side_a") or {}, r.get("side_b") or {}]
+
+    def same_players(r):
+        theirs = [n for s in sides(r) for n in s.get("sent_players") or []]
+        idx = PlayerIndex({n: n for n in theirs})
+        return len(theirs) == len(names) and all(idx.get(n) is not None for n in names)
+    hits = [r for r in recorded if str(r.get("date"))[:10] == t["league_day"]
+            and {s.get("manager") for s in sides(r)} == pair]
+    if len(hits) > 1:
+        hits = [r for r in hits if same_players(r)]
+    if len(hits) == 1:
+        a, b = sides(hits[0])
+        got = {a["manager"]: list(b.get("sent_picks") or []), b["manager"]: list(a.get("sent_picks") or [])}
+        return {m: v for m, v in got.items() if v}
+    out: dict = {}
+    for p in t.get("picks") or []:
+        year = ""
+        if opening is not None:
+            from .trade_picks import draft_of
+            season = f"{opening.year}-{(opening.year + 1) % 100:02d}"
+            year = draft_of({}, season, t["league_day"], opening.isoformat())[0][:4] + " "
+        from .gm_trade import ordinal
+        out.setdefault(p["to"], []).append(f"{year}{ordinal(p['round'])} ({p['original']})")
+    return out
 
 
 def sync(base_path, raw_transactions: list, *, manager_of, week_of, rulings=(),
@@ -257,7 +382,8 @@ def sync(base_path, raw_transactions: list, *, manager_of, week_of, rulings=(),
     there may be a gap, and it RAISES rather than log around it.
     {"appended": n, "rulings_rows": m, "total": logged transactions,
      "new_keys": the appended transactions' keys, oldest first (step 3b: a
-     Monday poll's refresh names its cause from them)}."""
+     Monday poll's refresh names its cause from them),
+     "skipped": split()'s records that are not completed moves}."""
     from .league_clock import league_now
     stamp = (now or league_now()).isoformat(timespec="seconds")
     rows = read(base_path)
@@ -267,13 +393,25 @@ def sync(base_path, raw_transactions: list, *, manager_of, week_of, rulings=(),
             f"Yahoo returned a full page ({len(raw_transactions)} transactions) and none of them is "
             "already logged: older transactions may have been cut off, and the log would have a "
             "gap. Page the Yahoo fetch before logging. Nothing was written.")
+    moves, skipped = split(raw_transactions)
+    for s in skipped:
+        if s["key"] in have:
+            raise TransactionChanged(
+                f"Yahoo's record for transaction {s['key']} changed since it was logged "
+                f"({have[s['key']]['time']}): it was a completed {have[s['key']]['type']}, and Yahoo now says "
+                f"{s['type']} {s['status']}. The log is never rewritten; nothing was written. Ask Nick.")
     new, amend, seen = [], [], set()
-    for raw in raw_transactions:
+    for raw in moves:
         row = row_from_yahoo(raw, manager_of=manager_of, week_of=week_of, rulings=rulings,
                              logged_at=stamp, logged_by=run_id)
         if row["key"] in seen:
             raise TransactionLogError(f"Yahoo returned transaction {row['key']} twice in one fetch")
         seen.add(row["key"])
+        if not row["players"] and not row.get("picks"):
+            skipped.append({"key": row["key"], "type": row["type"], "status": row["status"], "flag": True,
+                            "text": f"Yahoo transaction {row['key']}: a trade with no player and no pick this "
+                                    f"module can read ({row.get('picks_unread') or 'none listed'}), so not logged"})
+            continue
         old = have.get(row["key"])
         if old is None:
             new.append(row)
@@ -289,7 +427,7 @@ def sync(base_path, raw_transactions: list, *, manager_of, week_of, rulings=(),
     new.sort(key=lambda r: (r["timestamp"], r["id"]))
     append_rows(Path(base_path) / LOG_FILE, new + amend)
     return {"appended": len(new), "rulings_rows": len(amend), "total": len(have) + len(new),
-            "new_keys": [r["key"] for r in new]}
+            "new_keys": [r["key"] for r in new], "skipped": skipped}
 
 
 def after(base_path, moment: datetime, rows: list = None) -> list:
@@ -323,14 +461,19 @@ def feed_item(t: dict, schedule: dict) -> dict:
     by_player = {r["player"]: r for r in t.get("rulings") or []}
     parts, notes, who = [], [], []
     if t["type"] == "trade":
-        got = {}
+        got, picks = {}, t["gets_picks"] if "gets_picks" in t else trade_pick_labels(t, [])
         for p in t["players"]:
             got.setdefault(p["to"]["manager"] or p["to"]["type"], []).append(p["name"])
+        # a side that got picks alone reads "gets 2027 3rd (Nick)"; picks beside players go in the
+        # note, since every reader of a part's text takes the names after "gets" for players
+        beside = [f"{m} gets {', '.join(picks[m])}" for m in got if m in picks]
+        got.update({m: v for m, v in picks.items() if m not in got})
         tparts = [_part("trade", f"{m} gets {', '.join(v)}") for m, v in got.items()]
         what = "; ".join(x["text"] for x in tparts)
         return {"_ts": int(t["timestamp"]), "day": at.strftime("%a"), "date": f"{at.month}/{at.day}",
                 "time": at.strftime("%I:%M %p").lstrip("0"), "who": "Trade:", "what": what,
-                "parts": tparts, "note": "", "state": "Applied", "kind": "trade"}
+                "parts": tparts, "note": ("Picks: " + "; ".join(beside)) if beside else "",
+                "state": "Applied", "kind": "trade"}
     for p in sorted(t["players"], key=lambda p: (p["action"] != "add", p["name"])):
         if p["action"] == "add":
             parts.append(_part("add", f"added {p['name']}"))

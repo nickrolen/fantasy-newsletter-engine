@@ -263,7 +263,7 @@ test("the page's pure parts: the line, the cards' states, Send (and as a counter
   assert.equal(offerCardView(v({ mine: true })).head, "Sent to Dana");
   const ac = offerCardView(v({ state: "accepted", accepted_at: "2026-12-12T20:00:00Z" }));
   assert.equal(ac.head, "Accepted 12-12"); assert.equal(ac.note, ACCEPTED_NOTE); assert.equal(ac.tone, "ok");
-  assert.match(ACCEPTED_NOTE, /Do it on Yahoo and post it in the group chat; it takes effect the Monday after \(rule 13\)\./);
+  assert.match(ACCEPTED_NOTE, /Do it on Yahoo and post it in the group chat; it takes effect the Monday after\.$/);
   for (const [st, head] of [["declined", "Declined"], ["countered", "Countered"], ["withdrawn", "Withdrawn"], ["expired", "Expired"]]) {
     const x = offerCardView(v({ state: st }));
     assert.equal(x.head, head); assert.deepEqual(x.buttons, []); assert.equal(x.table, null);
@@ -437,7 +437,7 @@ test("Counter: a new priced trade on the counterer's count; the offer it answers
   const c1 = "Dana trade Marcus: gives 2027 1st; gets Zed Sentinelle, 2027 1st (Marcus)";
   const j2 = await priced("Dana", c1);
   assert.equal(usage("Dana").pricings, 1, "the counter costs the counterer one");
-  const [s2, b2] = await send("Dana", j2);
+  const [s2, b2] = await send("Dana", j2, { counter: b1.offer.id });
   assert.equal(s2, 200, JSON.stringify(b2));
   let o1 = offerRow(b1.offer.id), o2 = offerRow(b2.offer.id);
   assert.equal(o1.state, "countered"); assert.equal(o1.countered_by, o2.id); assert.equal(o2.parent, o1.id);
@@ -447,7 +447,7 @@ test("Counter: a new priced trade on the counterer's count; the offer it answers
   assert.deepEqual(m.map((v) => [v.mine, v.state]), [[false, "open"], [true, "countered"]]);
   assert.equal(offerCardView(m[1]).note, "Dana sent a counter: it's under Trade offers.");
   // round three
-  const [s3, b3] = await send("Marcus", await priced("Marcus", "Marcus trade Dana: gives Zed Sentinelle; gets 2027 2nd (Dana), Ava Lin"));
+  const [s3, b3] = await send("Marcus", await priced("Marcus", "Marcus trade Dana: gives Zed Sentinelle; gets 2027 2nd (Dana), Ava Lin"), { counter: o2.id });
   assert.equal(s3, 200);
   assert.equal(offerRow(o2.id).state, "countered"); assert.equal(offerRow(b3.offer.id).parent, o2.id);
   assert.equal(usage("Marcus").pricings, 2);

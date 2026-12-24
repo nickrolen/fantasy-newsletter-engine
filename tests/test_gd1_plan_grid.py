@@ -261,7 +261,7 @@ def test_the_move_cards_grid_is_strings_and_three_weeks(shape):
     for w in v["weeks"]:
         assert isinstance(w["label"], str) and w["label"].startswith(f"Wk {w['w']}")
         assert len(w["cells"]) == 7 and all(isinstance(c["n"], str) for c in w["cells"])
-        assert w["change"].endswith("starts")
+        assert w["change"].endswith("start" if w["change"][1:].split(" ")[0] == "1" else "starts")
     s = json.dumps(pub)
     assert len(s) < 120_000                                         # far under the Worker's 400 KB result cap
     assert "Wk 2" in gp.summary_text(out)

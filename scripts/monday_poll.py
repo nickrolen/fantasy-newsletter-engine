@@ -17,7 +17,10 @@ WHAT IT COMPARES (WR1): Yahoo now, against THE HUB AS IT STANDS -- the snapshot
 ("live") in the run record's (output/nightly_runs.jsonl) latest row of a run that
 priced and built the hub (baseline). Never against the last check: one change starts
 one refresh, whose own snapshot then holds it. A run that refused, or a facts-only
-refresh, leaves no baseline, so what it saw is still a change. A tag that flips back
+refresh, leaves no baseline, so what it saw is still a change. Nor does a run whose
+hub never went out (12-23, bug hunt A7: the night's marker names the run on
+display, published_run); a hub built and not published is itself a change, so the
+next check starts the refresh that publishes one. A tag that flips back
 is a change again. Compared (changes):
   transactions  a Yahoo transaction key not in data/transaction_log.jsonl
   rosters, IL   each team's players, and who sits in an IL slot
@@ -62,15 +65,19 @@ import time
 import unicodedata
 import urllib.request
 import zlib
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 POLL_COUNT = 25
 LOG_REL = "data/transaction_log.jsonl"
 RUNS_REL = "output/nightly_runs.jsonl"
+MARKER_REL = "output/nightly_last.json"     # run_guard's; its "published" names the run whose hub is on display
+PUBLISH_WAIT = timedelta(minutes=10)        # a run this fresh may still be publishing its hub
 RETRY_WAITS_S = (20, 60)            # a failed Yahoo read is tried again after each: three tries
 MAX_ATTEMPTS = 2                    # refreshes one change may start before it is held for the day
+MOVE_STATUSES = ("successful",)     # modules/transaction_log.STATUSES and TYPES (tests pin them): a record that
+MOVE_TYPES = ("add", "drop", "add/drop", "trade")   # isn't a completed move is never logged, so never "new"
 IL_SLOTS = ("IL", "IL+")            # modules/data_loader.IL_SLOTS (tests pin the two)
 PRICED_TAGS = ("Q", "D", "O", "OFS")
 LONG_TAGS = {"QUESTIONABLE": "Q", "DOUBTFUL": "D", "OUT": "O", "OUT FOR SEASON": "OFS",
@@ -117,12 +124,16 @@ def logged_keys(state_dir) -> set:
 
 
 def new_transactions(raw: list, keys: set) -> list:
-    """Yahoo's records whose key is not logged, as Yahoo returned them."""
+    """Yahoo's completed moves whose key is not logged, as Yahoo returned them. A
+    disallowed trade (or anything else the log skips) is not one: it would be
+    "new" on every check (12-23, bug hunt A1)."""
     out = []
     for r in raw or []:
         k = r.get("transaction_key") if isinstance(r, dict) else None
         if not k:
             raise PollError(f"a Yahoo transaction with no key: {r!r:.200}")
+        if r.get("status") not in MOVE_STATUSES or r.get("type") not in MOVE_TYPES:
+            continue
         if k not in keys:
             out.append(r)
     return out
@@ -280,6 +291,8 @@ def changes(before: dict, after: dict, today: date) -> list:
 def landed(snap: dict, item: dict) -> bool:
     """The snapshot shows this change's new value."""
     k, who, to = item["k"], item["who"], item["to"]
+    if k in ("move", "hub"):
+        return False                    # an item only while it hasn't landed (not in the log; not published)
     if k == "roster":
         return (snap["rosters"].get(who) or []) == to
     if k == "il":
@@ -304,9 +317,35 @@ def is_baseline(row: dict) -> bool:
             and isinstance((row.get("live") or {}).get("rosters"), dict))
 
 
-def baseline(rows: list) -> dict:
-    """The snapshot the hub on display was built from, or None."""
-    return next((r["live"] for r in reversed(rows) if is_baseline(r)), None)
+def published_run(state_dir):
+    """The run id whose hub is on display (the marker's "published"), or None: none recorded yet."""
+    p = Path(state_dir) / MARKER_REL
+    if not p.is_file():
+        return None
+    try:
+        return (json.loads(p.read_text(encoding="utf-8")).get("published") or {}).get("run_id")
+    except (ValueError, AttributeError) as e:
+        raise PollError(f"{MARKER_REL} is malformed ({e})") from None
+
+
+def _cut(rows: list, published) -> int:
+    """How many rows run up to the published run's (all of them when it isn't recorded)."""
+    return next((i for i in range(len(rows), 0, -1) if published and rows[i - 1].get("run_id") == published), len(rows))
+
+
+def baseline(rows: list, published=None) -> dict:
+    """The snapshot the hub on display was built from, or None: the latest run that built one, up to
+    the published run."""
+    return next((r["live"] for r in reversed(rows[:_cut(rows, published)]) if is_baseline(r)), None)
+
+
+def unpublished(rows: list, published, now: datetime) -> list:
+    """[the change] when a run after the published one built a hub that never went out, else []."""
+    for r in rows[_cut(rows, published):]:
+        built = r.get("outcome") in ("ok", "locked") and (r.get("live") or r.get("facts_only"))
+        if built and now - datetime.fromisoformat(str(r.get("finished_at") or r["started_at"])) > PUBLISH_WAIT:
+            return [{"k": "hub", "who": r["run_id"], "to": "", "text": "the last run's hub was never published"}]
+    return []
 
 
 def attempts(rows: list, item: dict, day: str) -> int:
@@ -506,7 +545,8 @@ def check(base, state_dir, oauth_file: str, now: datetime, *, reader=None, get=h
     """{"items": every change, "held": those not worth a third try, "report": its line, "seconds"}."""
     t0 = time.monotonic()
     rows = _jsonl(Path(state_dir) / RUNS_REL, RUNS_REL)
-    before = baseline(rows)
+    on_display = published_run(state_dir)
+    before = baseline(rows, on_display)
     if before is None:
         raise PollError("no run has recorded what it read yet: force a Nightly once")
     keys, names = managers_by_team(base, state_dir)
@@ -521,8 +561,8 @@ def check(base, state_dir, oauth_file: str, now: datetime, *, reader=None, get=h
     if tx and not any(x["k"] == "roster" for x in items):
         items.insert(0, {"k": "move", "who": ",".join(r["transaction_key"] for r in tx), "to": "",
                          "text": f"{len(tx)} new transaction(s)"})
-    tried = [x for x in items if x["k"] != "move"]
-    return {"items": items, "held": held(rows, tried, today.isoformat()), "report": rep_line,
+    items += unpublished(rows, on_display, now)
+    return {"items": items, "held": held(rows, items, today.isoformat()), "report": rep_line,
             "seconds": round(time.monotonic() - t0, 1)}
 
 

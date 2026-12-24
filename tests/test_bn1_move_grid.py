@@ -216,7 +216,7 @@ def test_the_recount_agrees_with_every_cell_of_every_move_grid(w):
             assert b_lo == wk_b["lo"]
             ch = s_lo - wk_b["lo"]
             sign = f"+{ch}" if ch > 0 else (f"−{-ch}" if ch < 0 else "+0")
-            assert wk_m["change"] == f"{sign} starts", (label, wk_m["w"], wk_m["change"], ch)
+            assert wk_m["change"] == f"{sign} start" + ("" if abs(ch) == 1 else "s"), (label, wk_m["w"], wk_m["change"], ch)
             assert mvw["delta"][int(wk_m["w"])] == own, (label, wk_m["w"])
     assert checked >= 10 * 20 and borders >= 10 and pre_days >= 7          # decision 2's days are reached
     assert {"up", "dn", "bn"} <= seen, seen                                  # the fixture reaches all three

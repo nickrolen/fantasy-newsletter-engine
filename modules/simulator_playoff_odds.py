@@ -183,12 +183,19 @@ def get_playoff_seeds(data: FantasyData) -> dict[str, int]:
     Determine playoff seeding from the FINAL REGULAR SEASON standings.
 
     Seeds are frozen at the end of the regular season -- playoff wins and
-    losses must NOT change them.
+    losses must NOT change them. Week 15 counts as soon as its last day is in
+    the logs, before the weekly build records it (season_outcomes.
+    postseason_of); until then these are the standings so far.
 
     Returns dict mapping manager -> seed (1=best record, 4=worst).
     Tiebreakers follow tiebreaker_rules in league_config.json (default:
     head-to-head regular-season series, then total points).
     """
+    from .season_outcomes import postseason_of
+    span = stage_weeks(CURRENT_SEASON, "playoffs")
+    got = postseason_of(data).get(span[0]) if span else None
+    if got:
+        return got["seeds"]
     ranked = rank_managers_by_standings(data)
     return {mgr: seed for seed, mgr in enumerate(ranked, 1)}
 
@@ -290,10 +297,14 @@ def get_semifinal_matchups(data: FantasyData, seeds: dict = None) -> list[dict]:
 # =============================================================================
 
 def resolve_completed_week(data: FantasyData, week: int) -> Optional[dict]:
-    """Actual {manager: score} for a week that has been played, else None.
+    """Actual {manager: score} for a week that is OVER, else None
+    (season_outcomes.final_week_scores: its last day is in the logs).
 
-    Uses compute_weekly_report -- the same scoring path as the recaps -- so a
-    locked-in series matches what the newsletter says happened.
+    A week with only some of its days played is None here: season_sim banks
+    those days and simulates the rest, as in the regular season. It used to be
+    taken as final from its first night (bug hunt A2). A week that is over and
+    cannot be read RAISES; it used to be simulated again as if it had never
+    been played.
 
     This replaces the old fixed_semis/fixed_finals pair. With a six-week
     postseason the bracket can be halfway through a series, so "which weeks
@@ -303,22 +314,12 @@ def resolve_completed_week(data: FantasyData, week: int) -> Optional[dict]:
     """
     if week > data.current_week:
         return None
-    # Lazy import avoids a circular import: report_builder imports this module
-    # at load time, so we can only import it back here inside the function.
-    from .report_builder import compute_weekly_report
-    try:
-        report = compute_weekly_report(data, week)
-    except Exception:
-        return None
-    scores = {}
-    for m in report.matchups:
-        scores[m.manager_a] = m.score_a
-        scores[m.manager_b] = m.score_b
-    return scores or None
+    from .season_outcomes import final_week_scores
+    return final_week_scores(data, week)
 
 
 def _decided_weeks(data: FantasyData) -> dict:
-    """{week: {manager: score}} for every bracket week already played."""
+    """{week: {manager: score}} for every bracket week that is over."""
     out = {}
     for week in bracket_weeks():
         scores = resolve_completed_week(data, week)

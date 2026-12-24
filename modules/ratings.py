@@ -665,12 +665,20 @@ def rate(snap, inputs, dates_by_team: dict, last_day: str, cfg: Optional[dict] =
         else:
             raw["durability"][name] = None
             why["durability"][name] = f"{b['team_games']} team game{'' if b['team_games'] == 1 else 's'}: shows after {need}"
-        need = g["min_games"].get("consistency", 0)
-        if b["n"] >= max(need, 2) and b["fppg"] and b["fppg"] > 0 and b["sd"] is not None:
-            raw["consistency"][name] = -b["sd"] / b["fppg"]
+        need = max(g["min_games"].get("consistency", 0), 2)
+        # his whole NBA season, as a free agent's grade and the other skill tiles read (bug hunt B17: a
+        # man of 26 NBA games read "12 games" because only his games on a league roster counted); the
+        # league log only without it (nba not given: the back-tests)
+        st = nba(name, b["team"]) if nba is not None else None
+        c_n, c_f, c_sd = b["n"], b["fppg"], b["sd"]
+        if st is not None:
+            c_n, c_f = len(st["scores"]), st["fppg"]
+            c_sd = statistics.pstdev(st["scores"]) if c_n >= 2 else None
+        if c_n >= need and c_f and c_f > 0 and c_sd is not None:
+            raw["consistency"][name] = -c_sd / c_f
         else:
             raw["consistency"][name] = None
-            why["consistency"][name] = f"{b['n']} game{'' if b['n'] == 1 else 's'}: shows after {max(need, 2)}"
+            why["consistency"][name] = f"{c_n} game{'' if c_n == 1 else 's'}: shows after {need}"
         # schedule (4a decision 5): games in the next schedule_weeks fantasy weeks
         if weeks is None:
             raw["schedule"][name], why["schedule"][name] = None, "no fantasy weeks given"

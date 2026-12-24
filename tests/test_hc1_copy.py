@@ -195,7 +195,7 @@ def test_the_moved_words_are_in_their_infotips():
     assert "prices a point at this week's stakes" in col("roster", "tdelta")[1]        # T5
     assert all("Shows from 10 games." in col("roster", k)[1] for k in ("floor", "ceil", "boom", "bust"))   # T6
     assert "Rank: his place on the team by keep chance." in t("keep")                  # T16
-    assert "Order: winning percentage" in t("title_odds") and "Markers:" in t("title_odds")   # L1, L3
+    assert "Standings by winning percentage" in t("title_odds") and "Markers:" in t("title_odds")   # L1, L3
     assert t("players").startswith("Every rostered player, and the free agents the hub names.")   # P1
 
 

@@ -102,7 +102,7 @@ def tone(kind: str, value, avg: float, c: dict, shown: str = "") -> dict:
     word = {"good": "better than", "mid": "about", "bad": "worse than"}[t]
     shown = shown or num(v)
     return {"tone": t, "arrow": arrow, "avg": num(avg),
-            "aria": f"{shown} {WORD[kind]}, {word} the league average of {num(avg)}"}
+            "aria": f"{shown} {WORD[kind][:-1] if shown == '1' else WORD[kind]}, {word} the league average of {num(avg)}"}
 
 
 def tone_week(kind: str, values: Dict[str, object], managers: Iterable[str], c: dict,

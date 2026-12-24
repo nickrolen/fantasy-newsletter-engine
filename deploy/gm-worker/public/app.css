@@ -44,10 +44,13 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .chat{display:flex;flex-direction:column}
 .meta{background:var(--dark2);color:var(--ond2);font-size:12px;padding:6px 12px;display:flex;justify-content:space-between;gap:8px;flex:none}
 .meta span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.meta span:last-child{white-space:nowrap}
+.meta span:last-child{white-space:nowrap;flex:none}
 /* GM6: "1 offer waiting" beside the day's messages, and a broken plan's card */
-.meta .ochip{border:0;border-radius:999px;background:#38BDF8;color:var(--dark2);font:800 12px var(--body);padding:4px 10px;min-height:28px;white-space:nowrap;cursor:pointer;margin:-4px 0}
+.meta .ochip{flex:none;border:0;border-radius:999px;background:#38BDF8;color:var(--dark2);font:800 12px var(--body);padding:4px 10px;min-height:28px;white-space:nowrap;cursor:pointer;margin:-4px 0}
 .meta .ochip[hidden]{display:none}
+.mleft{flex:none;margin:0;background:var(--dark2);color:#F59E0B;font-size:12px;font-weight:700;padding:0 12px 6px}
+.mleft[hidden]{display:none}
+.rulings .btn{white-space:normal}
 .plans{max-height:60vh;overflow-y:auto}
 .plcard{margin-top:6px}
 .chatwrap{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
@@ -153,22 +156,25 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .pres .pwhen{font-size:12px;color:var(--ink3);margin:2px 0 4px!important}
 .pbtns{display:flex;gap:8px}
 .pbtns .btn{flex:1;border-radius:999px;font-weight:800}
+/* E27: four buttons don't fit one line at 390: they wrap, and none is narrower than its words */
+.ocard .pbtns{flex-wrap:wrap}.ocard .pbtns .btn{flex:1 0 auto}
 .psm{font-size:12px;color:var(--ink3);margin:8px 0 0!important}
 .pend{display:flex;gap:10px;align-items:center;background:var(--sunken);border-color:transparent}
 .pend .psm{margin:2px 0 0!important;font-size:13px;color:var(--ink2)}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid #C7D3E6;border-top-color:var(--blue);animation:spin 1s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.spin{animation:none}}
-.pres table{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
-.pres td{padding:6px 2px;border-top:1px solid var(--sunken);vertical-align:top}
-.pres td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-.pres .up{color:var(--up);font-weight:800}.pres .dn{color:var(--down);font-weight:800}
+/* E27: .ocard: an offer's card reads like a result's */
+.pres table,.ocard table{width:100%;border-collapse:collapse;font-size:14px;margin-top:4px}
+.pres td,.ocard td{padding:6px 2px;border-top:1px solid var(--sunken);vertical-align:top}
+.pres td.n,.ocard td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pres .up,.ocard .up{color:var(--up);font-weight:800}.pres .dn,.ocard .dn{color:var(--down);font-weight:800}
 /* G2: the trade card */
 .tsides .mv{margin:2px 0!important}
-.tres .ttab th{font-size:12px;color:var(--ink3);font-weight:800;text-align:right;padding:4px 2px}
-.tres .ttab td.n{white-space:normal}
-.tres .tsub{display:block;font-size:11px;color:var(--ink3)}
-.tres .tnz{color:var(--ink3)}
+.tres .ttab th,.ocard .ttab th{font-size:12px;color:var(--ink3);font-weight:800;text-align:right;padding:4px 2px}
+.tres .ttab td.n,.ocard .ttab td.n{white-space:normal}
+.tres .tsub,.ocard .tsub{display:block;font-size:11px;color:var(--ink3)}
+.tres .tnz,.ocard .tnz{color:var(--ink3)}
 .tpick{margin-top:10px;border-top:1px solid var(--sunken);padding-top:8px}
 .tph{font-size:13px;font-weight:800}
 .tbar{display:flex;align-items:center;gap:8px;font-size:13px;margin-top:6px}

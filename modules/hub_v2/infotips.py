@@ -10,8 +10,9 @@ how to read it, not how it is computed.
 TIPS = {
     "title_odds": ("Title odds",
                    "The chance this team finishes first in the regular season (weeks 1\u201315), from the "
-                   "engine's simulation of every game left. The change is since the run before. Order: winning "
-                   "percentage (a T counts half), then head-to-head, then points. A T ends a streak. Markers: a "
+                   "engine's simulation of every game left. The change is since the run before. Power rankings go by "
+                   "title odds; Standings by winning percentage (a T counts half), then head-to-head, then points. "
+                   "A T ends a streak. Markers: a "
                    "week's results, a closing line, a trade. On the chart, Playoffs is the chance of winning the "
                    "bracket (weeks 16\u201321) and Cup the chance of winning the Cup (weeks 22\u201323)."),                    # HC1 L1, L3
     "win": ("Win %",
@@ -138,8 +139,9 @@ TIPS = {
                   "weeks count pending moves. The badge: your place among the four teams that week; the league "
                   "average is the four teams'. Empty slots: starting slots no one fills. Light day: 4 or fewer of "
                   "your players have a game; overflow day: more than 10, so someone sits. Total games: games your "
-                  "players will play. Idle: games by players who sit. Proj. points: your starters' projected "
-                  "points. A green or red tile: better or worse than the league that week (its arrow: above or "
+                  "players will play. Idle: games by players who sit. Pts if all play: your starters' projected "
+                  "points with nobody missing a game; a matchup's Projected points left is lower, because it counts "
+                  "each man's chance of missing one. A green or red tile: better or worse than the league that week (its arrow: above or "
                   "below the average). The bars: each day's starts, the number on top (amber on a light day); a "
                   "light block, a start if the Q plays; a red outline, an empty slot; grey over the line, \"+N\" "
                   "players with a game who sit. ~ an estimated day; \u2020 out tonight on the NBA's injury report. "
@@ -199,8 +201,8 @@ TIPS = {
                "night's last game starts (Pacific time); a 14-day week has one window. Adds left: each team's "
                "adds this fantasy week, of 3; a claim in the group chat uses the week it's posted in and the "
                "player joins the next Monday. A drop in the chat frees the player for the coming week at once. "
-               "A team with a player in an IL slot who no longer has an O, OFS, Q or D tag can make no moves "
-               "until he leaves it."),
+               "A team with a player in an IL slot who no longer has an O, OFS, Q or D tag can only drop a "
+               "player until he leaves it."),
     # Part B (5F_NOTES item 7; Advice goals handoff): the Advice tiles' Starts
     "advice_starts": ("Starts",
                       "Starts here are counted like Team \u203a Schedule: today's injury tags, filled day by day. "
@@ -214,7 +216,9 @@ TIPS = {
                      "alone, and shows what it costs against Balanced's advice. The grid starts at the first week "
                      "a move can change. A different move shows only when "
                      "it beats Balanced's on the goal by more than the noise. The near goals are re-priced after "
-                     "every Monday move; the far ones each night at 12:01 AM. \u2248 #1: as good as the top move, "
+                     "every Monday move; the far ones each night at 12:01 AM. Rest of "
+                     "season prices its top moves on more simulations, so one move's title odds can differ there by "
+                     "a few tenths. \u2248 #1: as good as the top move, "
                      "within the noise."),                                      # HC1 s.7 (Nick 12-01)
     # AR4 (12-08): the "adds to use" selector on Balanced and the near weeks
     "advice_packages": ("Adds to use",
@@ -355,7 +359,7 @@ TEAM_STATS = {
     'il_games': ('IL games',
         'Games by players in IL slots.'),
     'games_out': ('Games out',
-        'Missed games plus IL games: everything your players sat out.'),
+        "Missed games plus the IL games they didn't play: everything your players sat out."),
     'out_rate': ('Out rate',
         "Games out divided by all your players' games, IL slots included."),
     'il_slot_days': ('IL slot-days used',
@@ -517,7 +521,8 @@ TIPS["advice_grid"] = ("Your next 3 weeks",
                        "differs.")
 TIPS["fo_leverage"] = ("Where your title odds are decided",
                        "Each bar: how many percentage points a win that week moves your League Championship "
-                       "odds. Under it: your chance to win that week, from the same run.")
+                       "odds. Under it: your chance to win that week, from the same run: a separate simulation from the "
+                       "matchup's own, so this week's can differ by about half a point.")
 
 
 def tip(key: str) -> tuple:
@@ -577,7 +582,7 @@ COLUMNS = {
         "gl": ("GL", "Games left this fantasy week that he will play."),
         "b2b": ("B2B", "Back-to-backs (games on two days in a row) in the next 3 fantasy weeks."),
         "avail": ("Avail %", "How often he plays when his NBA team does, this season with his history."),
-        "missed": ("Missed", "His NBA team's games this season that he did not play."),
+        "missed": ("Missed", "His NBA team's games this season, while he was on it, that he did not play."),
         "back": ("Back", "When he is expected back, if he is out."),
         "keep": ("Keep %", "The chance he is one of this team's keepers next season, from the keeper model."),
         "keeprank": ("Keep rank", "His place on this team by keep chance, against the keeper line (the number "
@@ -669,7 +674,7 @@ COLUMNS = {
         "status": ("Status", "His injury tag, or Healthy."),
         "back": ("Back", "When he is expected back, if he is out."),
         "avail": ("Avail %", "How often he plays when his NBA team does, this season with his history."),
-        "missed": ("Missed", "His NBA team's games this season that he did not play."),
+        "missed": ("Missed", "His NBA team's games this season, while he was on it, that he did not play."),
         "ilslot": ("IL slot", "\"IL slot\" when he sits in one of his team's IL slots now."),
         "owner": ("Owner", "The manager whose team he is on, or Free agent."),
         "acq": ("Acquired", "How and when he joined his team: kept, drafted, a free-agent add or a trade."),

@@ -370,7 +370,7 @@ async function freeAgents(env, input, snapshot) {
   const out = new Map();
   for (const f of [...(snapshot?.free_agents || []), ...(snapshot?.free_agents_more || [])]) {
     out.set(fold(f.player), { player: f.player, nba: f.nba_team, positions: positions(f.positions), fppg: f.fppg,
-      projected_fppg: f.projected_fppg, tag: f.tag, return_date: f.return_date || undefined, games: f.games,
+      games_played: f.games_played, engine_level: f.engine_level, projected_fppg: f.projected_fppg, tag: f.tag, return_date: f.return_date || undefined, games: f.games,
       in_advice_of: f.in_advice_of?.length ? f.in_advice_of : undefined, from: "snapshot" });
   }
   const pool = await rec(env, "market:pool");
@@ -398,7 +398,8 @@ async function freeAgents(env, input, snapshot) {
     return true;
   }).sort((a, b) => (b.projected_fppg ?? b.fppg ?? 0) - (a.projected_fppg ?? a.fppg ?? 0)).slice(0, 25);
   return { head: { lookup: "free_agents", filters: { position: pos, week: w, min_games: ming, min_fppg: minf },
-      units: "games: by fantasy week from today (the snapshot's next 3 weeks)",
+      units: "games: by fantasy week from today (the snapshot's next 3 weeks). fppg: his average this season; " +
+        "engine_level: the points a game the engine expects from here (Yahoo's projection and his season so far)",
       ...(unknownGames ? { note: `${unknownGames} more have no game count for week ${w} (only the next 3 weeks are counted)` } : {}) },
     rec: { key: "free_agents", run: snapshot?.run?.id || null, data: rows } };
 }

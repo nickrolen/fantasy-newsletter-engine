@@ -69,12 +69,12 @@ Remove all `[from extraction: ...]` citations to produce the final version.
    - **Blunders** = bench games you could have started: an open seat, reached directly or by a reshuffle of starters (modules/blunders). Blunder points = what those bench players scored: pure points left behind. Fields: `blunders` / `blunder_points`
    - **Overflow** = bench games no seat could take without benching a starter who played (bench games minus blunders). Unavoidable, not a mistake
    - **IL games** = games by players in IL slots, played or not. Field: `il_games`
-   - **Games out** = missed games + IL games: everything a team's players sat out. Field: `games_out`
+   - **Games out** = missed games + the IL games the player didn't play: everything a team's players sat out. Field: `games_out`
    - **Out rate** = games out / (roster games + IL games). Field: `out_rate_pct`
    - **Start rate** = starts / roster games: how many of your players' games you started
    - **Vs projection** = starters' points / their projections, written as a delta: "+3.3% vs projection". Fields: `vs_projection_pct` (the ratio, 103.3) and `vs_projection` (the delta, +3.3)
    - **Points per start** = starters' points / starts. Field: `points_per_start`
-   - **The math:** Roster games = Starts + Missed games + Bench games (+ the rare bench game that scored 0 or less). Bench games = Blunders + Overflow. Games out = Missed games + IL games.
+   - **The math:** Roster games = Starts + Missed games + Bench games (+ the rare bench game that scored 0 or less). Bench games = Blunders + Overflow. Games out = Missed games + the IL games not played (so missed + IL games can be more than games out).
 9. **VS PROJECTION != MISSED GAMES** - Vs projection measures how the starters who played scored against their projections. Missed games cut a team's starts, and so its total, but they never touch vs projection. These are SEPARATE facts. Never say absences "hurt" or "tanked" a team's vs-projection number -- that conflates two different things.
 10. **GAME COUNTING GLOSSARY (CRITICAL -- read before writing ANY availability stat):**
 
@@ -84,7 +84,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
    |------|-----------|-------------|---------|
    | **Missed games** | Roster games a player didn't play (hurt, resting or otherwise out), every non-IL slot, bench included | `missed_games` | "Hayden's players have missed 41 games this season" |
    | **IL games** | Every game a player in an IL slot had, played or not (the slot itself) | `il_games` | "plus 30 IL games, with Haliburton's 15 leading the way" |
-   | **Games out** | Missed games + IL games: everything a team's players sat out | `games_out` | "Hayden has had 71 games out this season -- 41 missed and 30 in IL slots" |
+   | **Games out** | Missed games + the IL games the player didn't play: everything a team's players sat out | `games_out` | "Hayden has had 71 games out this season -- 41 missed and 30 sat out in IL slots" |
    | **Out rate** | Games out / all games (roster games + IL games), as a % | `out_rate_pct` | "a league-high 22.5% out rate" |
    | **Bench games** | Roster games played on the bench that scored (production that didn't count) | `bench_games` | "left 5 bench games this week" |
    | **Blunders** | Bench games you could have started (an open seat, directly or by a reshuffle). Pure manager error. | `blunders` / `blunder_points` | "2 blunders (54.5 FP wasted) -- Zion and Knueppel left on the bench with open seats" |
@@ -188,7 +188,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
 For each matchup in matchup_summaries[]:
 - Winner: [matchup_summaries[i].winner]
 - Score: [matchup_summaries[i].score_a] - [matchup_summaries[i].score_b]
-- Margin: [matchup_summaries[i].margin]
+- Margin: [the report's Margin line: the difference of the two scores as printed]
 - Team A: [manager_a], [record], [team_stats.starts] starts, [team_stats.points_per_start] points per start
   - Positional: G: [g points per start] | F: [f points per start] | C: [c points per start]
   - Top performers: [stats_a.best_performers[0].name] ([stats_a.best_performers[0].fp] FP, [games] games)

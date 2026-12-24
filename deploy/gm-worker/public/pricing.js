@@ -20,7 +20,7 @@
 // hub's own cells), and a trade's card grids (both teams', his first: gm_trade.card's "grids"); public/grid.js.
 
 import { moveCardText } from "./moves.js";
-import { pctOf, signedPctOf, signed1 } from "./numfmt.js";
+import { pctOf, signedPctOf, signed1, MINUS } from "./numfmt.js";
 import { journalCardText } from "./journal.js";
 import { statusCardText } from "./status.js";
 import { offerCardText } from "./offers.js";
@@ -165,6 +165,10 @@ export function resultCard(res, moves, pid = null, job = null) {
   const at = clock(res?.priced_at);
   const sub = `${when}${at ? ` · priced ${at}` : ""}${res?.run ? ` on ${res.run}` : ""}`;
   const rows = [];
+  // E16: the week's starts are the grid's own count, the one drawn under the rows. The simulation's average (it counts the
+  // games a player may miss) is a different number, so it is used, and named, only when there is no grid.
+  const counted = new Map((Array.isArray(j.grid?.weeks) ? j.grid.weeks : [])
+    .filter((w) => Array.isArray(w?.starts) && w.starts.length === 2 && w.starts.every(Number.isInteger)).map((w) => [Number(w.week), w.starts[1] - w.starts[0]]));
   for (const w of total.weeks || []) {
     if (w.dwp === null || w.dwp === undefined) {
       rows.push([`Week ${w.week}`, "no matchup", ""]);
@@ -174,7 +178,9 @@ export function resultCard(res, moves, pid = null, job = null) {
       `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(w.dwp), cls(w.dwp)]);
     if (typeof w.dpts === "number" && Math.abs(w.dpts) >= 0.05) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
     // Nick 12-09: the week's net starts gained or lost, under its points (the engine's number)
-    if (typeof w.dstarts === "number") rows.push([`Week ${w.week} starts`, "", signed(w.dstarts, 1, "starts"), cls(Math.abs(w.dstarts) >= 0.05 ? w.dstarts : 0)]);
+    const n = counted.get(Number(w.week));
+    if (n !== undefined) rows.push([`Week ${w.week} starts`, "", n > 0 ? `+${n}` : n < 0 ? `${MINUS}${-n}` : "0", cls(n)]);
+    else if (typeof w.dstarts === "number") rows.push([`Week ${w.week} average starts`, "", signed(w.dstarts, 1, "starts"), cls(Math.abs(w.dstarts) >= 0.05 ? w.dstarts : 0)]);
   }
   const o = total.odds || {};
   if (typeof o.title === "number") rows.push(["Title odds", "", signed(o.title), cls(o.title)]);

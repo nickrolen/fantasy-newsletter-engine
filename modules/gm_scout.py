@@ -15,8 +15,10 @@ is recounted here:
                   from output/title_odds_history.jsonl (the rows as written);
   roster          the advice inputs (advice_live.build): the roster as it will
                   stand at the move's window (the ledger's pending claims
-                  applied), positions, FPPG (PlayerProjection.effective_fppg, the
-                  line's), the keep chance (the keeper watch advice protects
+                  applied), positions, "fppg" (his average over every NBA game he
+                  played this season: the Players tab's FPPG, season_average),
+                  "engine_level" (PlayerProjection.effective_fppg: the points a
+                  game the engine prices him at), the keep chance (the keeper watch advice protects
                   with), the tag, an injury entry's return date; IL slots;
   adds            the ledger's counter (move_ledger.adds_used) for this week
                   and next; pending claims (the ledger's live entries);
@@ -56,8 +58,10 @@ def _r(x, k=4):
 def _odds(base: Path, manager: str, week_start: datetime = None) -> dict:
     """The record, the three odds and their trend. week_start (FO1): the
     fantasy week's first moment on the league clock; with it, "change" is
-    each odds' move this week: the latest run's against the last history
-    row written before week_start (None with no such row)."""
+    each odds' move this week: the latest run's against this week's first
+    run, which has last week's results in it (E4, 12-23: the last run before
+    the week began had last Sunday's games still to play). None with no run
+    since the week began."""
     from . import title_odds_run as tor
     t = tor.load_latest(base)
     rec = (t.get("records_after_banked") or t.get("records") or {}).get(manager)
@@ -86,21 +90,48 @@ def _odds(base: Path, manager: str, week_start: datetime = None) -> dict:
         by_week[h["week"]] = h                       # each week's last row
     out["by_week"] = [by_week[w] for w in sorted(by_week)][-6:]
     if week_start is not None:                   # FO1: the change this week
-        before = [h for h in hist if h["as_of"] and datetime.fromisoformat(h["as_of"]) < week_start]
-        b = before[-1] if before else None
+        since = [h for h in hist if h["as_of"] and datetime.fromisoformat(h["as_of"]) >= week_start]
+        now_week = max((int(h["week"]) for h in since if h["week"] is not None), default=None)
+        # (the weekly build files its row under the week it reports, the one before)
+        b = next((h for h in since if h["week"] is not None and int(h["week"]) == now_week), None)
         out["change"] = {k: (None if b is None or out[k] is None or b[k] is None else round(out[k] - b[k], 3))
                          for k in ("title", "playoff", "cup")}
     return out
+
+
+def season_average(blob: Optional[dict], name: str, through) -> tuple:
+    """B5: (fantasy points a game, games) over every NBA game he played this season through `through`
+    (data/player_actuals.json, `blob`): the Players tab's FPPG. (None, None) when his days aren't all on file;
+    (None, 0) with no game played."""
+    from . import player_actuals as pa
+    days = pa.find_days(blob, name) if blob else None
+    if days is None:
+        return None, None
+    want = [d.isoformat() for d in pa.days_between(date.fromisoformat(blob["first_day"]), through)]
+    if any(d not in days for d in want):
+        return None, None
+    pts = [float(days[d][0]) for d in want if int(days[d][1]) >= 1]
+    return (sum(pts) / len(pts) if pts else None), len(pts)
+
+
+def actuals_through(ctx) -> tuple:
+    """(data/player_actuals.json or None, the last finished league day): season_average's inputs."""
+    from datetime import timedelta
+    from . import player_actuals as pa
+    return pa.load(ctx.base, required=False), ctx.now.date() - timedelta(days=1)
 
 
 def _roster(ctx, manager: str) -> dict:
     inp = ctx.inputs
     st = inp.managers[manager]
     rows = []
+    blob, through = actuals_through(ctx)
     for n in list(st.active) + list(st.il):
         p = inp.projection(n)
+        avg, games = season_average(blob, n, through)
         rows.append({"player": n, "slot": "IL" if n in st.il else "active", "nba_team": p.nba_team,
-                     "positions": list(p.positions), "fppg": _r(p.effective_fppg, 1),
+                     "positions": list(p.positions), "fppg": _r(avg, 1), "games_played": games,
+                     "engine_level": _r(p.effective_fppg, 1),
                      "projected_fppg": _r(p.projected_fppg, 1), "keep": _r(st.keep.get(n)),
                      "tag": inp.status(n), "return_date": p.return_date,
                      "joining": n in st.joining})
@@ -112,7 +143,7 @@ def _roster(ctx, manager: str) -> dict:
     for r in rows:
         nt = said.get(r["player"]) or {}
         r["yahoo_note"] = nt.get("injury_note") or nt.get("status_full")
-    rows.sort(key=lambda r: (r["slot"] != "active", -(r["fppg"] or 0.0)))
+    rows.sort(key=lambda r: (r["slot"] != "active", -(r["engine_level"] or 0.0)))
     by_pos = {}
     for r in rows:
         if r["slot"] != "active":
@@ -349,9 +380,10 @@ def summary_text(res: dict) -> str:
         L.append("Title odds by week: " + ", ".join(f"wk {h['week']} {_pc(h['title'])}" for h in o["by_week"]))
     r = res["roster"]
     L.append("")
-    L.append("Roster (as of the window; FPPG, keep chance, tag):")
+    L.append("Roster (as of the window; FPPG this season, the engine's expected points a game, keep chance, tag):")
     for p in r["players"]:
         bits = [f"{p['fppg']:.1f}" if p["fppg"] is not None else "\u2014",
+                *([f"engine expects {p['engine_level']:.1f}"] if p.get("engine_level") is not None else []),
                 "keep \u2014" if p["keep"] is None else f"keep {100 * p['keep']:.1f}%"]   # DEC1
         if p["tag"] and p["tag"] != "HEALTHY":
             bits.append(p["tag"])

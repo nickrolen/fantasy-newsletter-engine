@@ -575,8 +575,8 @@ def generate_season_injury_burden_facts(data: FantasyData) -> list[FunFact]:
     """
     Facts about season-long health: games out and the out rate
     (modules/team_stats.season_health, the one definition; s.2a):
-    - games out = missed games (is_injured, any non-IL slot) + IL games
-      (every game a player in an IL slot had, played or not)
+    - games out = missed games (is_injured, any non-IL slot) + the
+      IL games the player didn't play
     - out rate = games out / (roster games + IL games)
     The subcategory names (injury_burden_*) are content_freshness's stored
     keys and stay; the words are s.2a's.
@@ -785,6 +785,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
     
     if not report.matchups:
         return facts
+    from .hub_matchups import _margin                 # B19: the difference of the two printed scores
     
     # Find this week's closest and most lopsided matchups
     matchups_by_margin = sorted(report.matchups, key=lambda m: m.margin)
@@ -801,7 +802,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="close_game",
-            text=f"The {closest.manager_a} vs {closest.manager_b} matchup was decided by just {closest.margin:.1f} points -> the week's closest contest.",
+            text=f"The {closest.manager_a} vs {closest.manager_b} matchup was decided by just {_margin(closest.score_a, closest.score_b)} points -> the week's closest contest.",
             interestingness=67 + (30 - closest.margin) * 0.5,  # Closer = more interesting
             details={"matchup": f"{closest.manager_a}_vs_{closest.manager_b}", "margin": closest.margin},
         ))
@@ -812,7 +813,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
         facts.append(FunFact(
             category="weekly",
             subcategory="blowout",
-            text=f"{widest.winner}'s {widest.margin:.1f}-point victory over {loser} was the week's most lopsided result.",
+            text=f"{widest.winner}'s {_margin(widest.score_a, widest.score_b)}-point victory over {loser} was the week's most lopsided result.",
             interestingness=66 + min(widest.margin - 100, 100) * 0.1,
             details={"winner": widest.winner, "loser": loser, "margin": widest.margin},
         ))
@@ -824,7 +825,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
             facts.append(FunFact(
                 category="weekly",
                 subcategory="near_record_close",
-                text=f"The {closest.margin:.1f}-point margin between {closest.manager_a} and {closest.manager_b} nearly matched the all-time closest game ({record_margin:.1f} points).",
+                text=f"The {_margin(closest.score_a, closest.score_b)}-point margin between {closest.manager_a} and {closest.manager_b} nearly matched the all-time closest game ({record_margin:.1f} points).",
                 interestingness=80,
                 details={"this_week": closest.margin, "record": record_margin},
             ))
@@ -836,7 +837,7 @@ def generate_margin_facts(report: WeeklyReport, records: dict) -> list[FunFact]:
             facts.append(FunFact(
                 category="weekly",
                 subcategory="near_record_blowout",
-                text=f"{widest.winner}'s {widest.margin:.1f}-point win approached the all-time blowout record ({record_margin:.1f} points).",
+                text=f"{widest.winner}'s {_margin(widest.score_a, widest.score_b)}-point win approached the all-time blowout record ({record_margin:.1f} points).",
                 interestingness=78,
                 details={"this_week": widest.margin, "record": record_margin},
             ))

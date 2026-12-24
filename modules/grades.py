@@ -632,7 +632,8 @@ def projection_for(season: str, root=ROOT, cfg: Optional[dict] = None, rules_: O
     for n, tm, tot in zip(snap["player_name"], snap["player_nba_team"], snap["player_total_proj_FP"]):
         if isinstance(n, str) and tot == tot:
             proj[n] = (str(tm), float(tot))
-    act = _season_json(root, season, "data/player_actuals.json", lambda b: b.get("season"))
+    from .player_actuals import counted                 # the NBA Cup final is no game (12-23, bug hunt B9)
+    act = counted(_season_json(root, season, "data/player_actuals.json", lambda b: b.get("season")))
     days, last = PlayerIndex(), ""
     for rec in act["players"].values():
         days[rec["name"]] = rec["days"]

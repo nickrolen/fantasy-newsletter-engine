@@ -213,6 +213,34 @@ def parse(raw: dict) -> list:
 # which draft, who
 # ---------------------------------------------------------------------------
 
+# =============================================================================
+# the rule for a trade's picks (LEAGUE_RULES "Traded draft picks")
+# =============================================================================
+
+PICK_RULE = ('LEAGUE_RULES "Traded draft picks": a pick is traded only for a pick, in equal numbers each way '
+             'within each draft')
+
+
+def uneven_picks(gets: dict) -> str:
+    """Why a trade's picks break the rule, or "". gets: {manager: [the draft year of each pick he gets]},
+    the trade's two managers. THE ONE RULE (Nick, 12-01, 12-06 and 12-23: "Picks match within each
+    draft"): each side gets as many picks of a draft as it gives in that same draft, so everyone keeps his
+    ten; a 2027 pick for a 2028 pick is not allowed; no picks at all is fine. The ledger
+    (move_ledger._trade_picks), the trade pricing (gm_trade.check) and the trade ideas read it."""
+    (a, ya), (b, yb) = gets.items()
+    if len(ya) != len(yb):
+        if not ya or not yb:
+            n = len(ya) or len(yb)
+            return (f"a pick is never added to a player-only trade on its own ({PICK_RULE}): "
+                    f"{a if ya else b} gets {n} pick{'s' if n > 1 else ''} and the other side none")
+        return f"{PICK_RULE}: {a} gets {len(ya)} and {b} gets {len(yb)}"
+    off = [y for y in sorted(set(ya) | set(yb)) if ya.count(y) != yb.count(y)]
+    if off:
+        return (f"{PICK_RULE}: " + "; ".join(f"of the {y} draft's, {a} gets {ya.count(y)} and {b} gets {yb.count(y)}"
+                                               for y in off))
+    return ""
+
+
 def _next(season: str) -> str:
     a = int(season[:4]) + 1
     return f"{a}-{(a + 1) % 100:02d}"

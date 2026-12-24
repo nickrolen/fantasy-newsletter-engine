@@ -438,6 +438,12 @@ def current_season_record(games: list, schedule: dict, season: str) -> dict:
     for g in games:
         if g.get("season") == season:
             totals[(g["manager"], int(g["week"]))] += g["fantasy_points"]
+    if schedule:                       # weeks 16-23 as the seeds pair them (12-23, bug hunt A3), never the file's
+        from modules.season_outcomes import paired
+        scores = defaultdict(list)
+        for (m, w), pts in totals.items():
+            scores[m].append({"week": w, "score": round(pts, 2)})
+        schedule = paired(season, {"weekly_scores": scores}, schedule)
     out = defaultdict(lambda: {"wins": 0, "losses": 0,
                                "reg_wins": 0, "reg_losses": 0, "reg_weeks": 0})
     for wk in (schedule or {}).get("weeks", []):
@@ -1012,7 +1018,7 @@ def compute_expanded_leaderboards(games: list) -> dict:
     # ---- DUOS: Day, Week, Season ----
     duo_day, duo_week, duo_season = [], [], []
     for season, sg in games_by_season.items():
-        played = [g for g in sg if g["fantasy_points"] > 0]
+        played = [g for g in sg if g["fantasy_points"] != 0]   # a negative game is a game (B15)
 
         # Day
         ddt = defaultdict(list)
@@ -1065,7 +1071,7 @@ def compute_expanded_leaderboards(games: list) -> dict:
                 glw[key]["total"] += 1
                 if g["fantasy_points"] >= 40:
                     glw[key]["over_40"] += 1
-                if 0 < g["fantasy_points"] < 20:
+                if g["fantasy_points"] < 20:           # a negative game is a game, and under 20 (B15)
                     glw[key]["under_20"] += 1
         for (mgr, wk), c in glw.items():
             if c["over_40"] >= 3:
@@ -1078,7 +1084,7 @@ def compute_expanded_leaderboards(games: list) -> dict:
     # ---- OUTPERFORMANCE, CONSISTENCY, MOST GAMES UNDER 20, MONDAY, SUNDAY ----
     outperf, consist, garbage, monday, sunday = [], [], [], [], []
     for season, sg in games_by_season.items():
-        played = [g for g in sg if g["fantasy_points"] > 0]
+        played = [g for g in sg if g["fantasy_points"] != 0]   # a negative game is a game (B15)
         pstats = defaultdict(lambda: {"fps": [], "dates": [], "mgr": ""})
         for g in played:
             pstats[(g["player_name"], g["manager"])]["fps"].append(g["fantasy_points"])
@@ -1488,7 +1494,7 @@ def compute_total_injury_games() -> dict:
     """
     Most Games Out (Season), this season, from modules/team_stats (the one
     definition, TS1; s.2a): games out = missed games (is_injured, any non-IL
-    slot, bench included) + IL games (every game a player in an IL slot had).
+    slot, bench included) + the IL games the player didn't play.
     The stored keys stay (RECORDS.json is state): "total_injury_games" is
     games out, "non_il_injuries" missed games, "total_scheduled" all games
     (roster games + IL games), "burden_pct" the out rate
@@ -1528,7 +1534,7 @@ def compute_total_injury_games() -> dict:
 
     results.sort(key=lambda x: x["total_injury_games"], reverse=True)
     for r in results[:4]:
-        print(f"  {r['manager']}: {r['total_injury_games']} games out ({r['non_il_injuries']} missed + {r['il_games']} IL) = {r['burden_pct']}% out rate")
+        print(f"  {r['manager']}: {r['total_injury_games']} games out ({r['non_il_injuries']} missed + {r['total_injury_games'] - r['non_il_injuries']} in IL slots) = {r['burden_pct']}% out rate")
 
     return {
         "most_total_injury_games": results[0] if results else {},

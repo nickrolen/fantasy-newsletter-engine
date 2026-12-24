@@ -163,7 +163,12 @@ export function readNews(reply, rules, nowMs = Date.now()) {
     : `Nothing newer than ${newest.date} was found: say so, with the outlet and the date.` };
 }
 
-export class NewsFailed extends Error {}
+export class NewsFailed extends Error {
+  constructor(message, usage = null) { super(message); this.usage = usage; }     // usage: what it is taken to have cost
+}
+// D9: a search that was asked and never came back readable: Anthropic bills it, and doesn't say how much. About what one
+// uses (its request, one page of results, a short answer).
+export const NEWS_LOST = { web_searches: 1, input_tokens: 12000, output_tokens: 500 };
 // The search itself. RAISES NewsFailed (plain words). -> {reading, usage}
 export async function searchNews(env, q, rules, nowMs = Date.now()) {
   let r;
@@ -171,9 +176,9 @@ export async function searchNews(env, q, rules, nowMs = Date.now()) {
     r = await fetch("https://api.anthropic.com/v1/messages", { method: "POST",
       headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify(newsRequest(env, { ...q, domains: rules.domains, nowMs })), signal: AbortSignal.timeout(NEWS_TIMEOUT_MS) });
-  } catch { throw new NewsFailed("the news search didn't answer"); }
+  } catch { throw new NewsFailed("the news search didn't answer", NEWS_LOST); }
   if (!r.ok) throw new NewsFailed(`the news search failed (status ${r.status})`);
   let j;
-  try { j = await r.json(); } catch { throw new NewsFailed("the news search's answer couldn't be read"); }
+  try { j = await r.json(); } catch { throw new NewsFailed("the news search's answer couldn't be read", NEWS_LOST); }
   return { reading: readNews(j, rules, nowMs), usage: newsUsage(j.usage) };
 }

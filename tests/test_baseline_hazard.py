@@ -567,7 +567,7 @@ def test_a_mid_week_season_pass_starts_every_week_s_chain_at_its_as_of():
     so the remainder and every later week read one chain (a long absence
     that starts tonight is still there next week)."""
     src = inspect.getsource(__import__("modules.season_sim", fromlist=["run_season"]).run_season)
-    assert "chain_start = min(states[w][0] for w in pending) if pending else None" in src
+    assert "chain_start = min(st[0] for st in states.values()) if states else None" in src
     assert '"chain_start": chain_start' in src
     data, teams, weeks = _week_world()
     draws = sb.KeyedDraws(SEED, 500)

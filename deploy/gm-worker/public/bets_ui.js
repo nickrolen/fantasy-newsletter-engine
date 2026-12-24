@@ -6,7 +6,7 @@
 // (the "betslip" event, filled in: only his Send proposes), and from Counter. Every price is the Worker's (its snapshot
 // markets): the page only shows them. Drawn with textContent only (the page's CSP). The pure parts are bets.js's.
 
-import { slipView, betCardView, betsSummary, betFromHash, oddsText, lineText, numText, clockText, OPEN_STATES, POLL_MS } from "./bets.js";
+import { slipView, betCardView, betsSummary, betFromHash, marketOf, oddsText, lineText, numText, clockText, OPEN_STATES, POLL_MS } from "./bets.js";
 
 const LABELS = { accept: "Accept", counter: "Counter", decline: "Decline", withdraw: "Withdraw", confirm: "Confirm at the new number",
   mark_proposer: "Proposer won", mark_accepter: "Accepter won", mark_void: "Void" };
@@ -147,7 +147,7 @@ export function initBets({ $, el, api, who, signOut, location = globalThis.locat
       srow.append(x);
     }
     c.append(srow);
-    if (sv.cap) c.append(el("p", "psm", `Up to $${sv.cap} a bet.`));
+    if (sv.cap) c.append(el("p", "psm", `Neither of you can lose more than $${sv.cap}.`));
     const tiles = el("div", "btiles");
     tiles.append(tile("You risk", sv.risk || "—"), tile("You win", sv.win || "—", "bup"));
     c.append(tiles);
@@ -219,15 +219,25 @@ export function initBets({ $, el, api, who, signOut, location = globalThis.locat
     if (e) e.textContent = slipErr || (slip.side || sv.custom ? sv.error : "");
   }
 
+  // D14: the engine's number this slip shows for his side: the Worker sends nothing at another one. Custom odds are his.
+  function shown() {
+    if (slip.custom || !slip.side) return undefined;
+    try {
+      const s = marketOf(bm, slip.market).sides[slip.side];
+      return s && Number.isInteger(s.odds) ? { odds: s.odds, line: s.line ?? null } : undefined;
+    } catch { return undefined; }
+  }
+
   async function sendSlip() {
     const w = who();
     if (!w || !slip || busyAct) return;
     busyAct = true;
+    const saw = shown();
     const body = slip.counter
-      ? { manager: w.manager, token: w.token, bet: slip.counter.id, stake: slip.stake, custom_odds: slip.custom ? slip.custom_odds : undefined }
+      ? { manager: w.manager, token: w.token, bet: slip.counter.id, stake: slip.stake, custom_odds: slip.custom ? slip.custom_odds : undefined, saw }
       : { manager: w.manager, token: w.token, market: slip.market, side: slip.side, stake: slip.stake,
         to: slip.to === "anyone" ? null : slip.to, custom_odds: slip.custom ? slip.custom_odds : undefined,
-        text: slip.market === "c" ? slip.text : undefined };
+        text: slip.market === "c" ? slip.text : undefined, saw };
     try {
       await api(slip.counter ? "/bet_counter" : "/bet_propose", body);
       slip = null; slipErr = "";
@@ -238,6 +248,7 @@ export function initBets({ $, el, api, who, signOut, location = globalThis.locat
       busyAct = false;
       if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
       slipErr = e.message;
+      if (e.status === 409) await poll(true);               // the line moved: the slip shows the new number
       draw(true);
     }
   }
@@ -281,7 +292,11 @@ export function initBets({ $, el, api, who, signOut, location = globalThis.locat
     cardErr = {};
     try {
       if (k.startsWith("mark_")) await api("/bet_mark", { manager: w.manager, token: w.token, bet: v.id, result: k.slice(5) });
-      else await api(ROUTES[k], { manager: w.manager, token: w.token, bet: v.id });
+      else {                                                // D14: he takes the number this card shows, no other
+        const n = v.moved || v;
+        await api(ROUTES[k], { manager: w.manager, token: w.token, bet: v.id,
+          ...(k === "accept" ? { saw: { odds: n.odds, line: n.line ?? null } } : {}) });
+      }
     } catch (e) {
       if (e.status === 401) { busyAct = false; return signOut("Your passphrase changed. Sign in again."); }
       cardErr[v.id] = e.message;

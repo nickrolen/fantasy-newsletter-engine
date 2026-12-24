@@ -11,9 +11,11 @@ config/STATE_MANIFEST.json (a file entry's "merge"):
 
   append_jsonl     both sides only APPENDED lines to the common base: the
                    result is the base, then every new line of both sides in
-                   as_of order (a line both added, byte for byte, once). An
-                   edited or removed line, or a new line with no as_of with an
-                   offset, refuses.
+                   time order (a line both added, byte for byte, once): a
+                   line's time is its as_of, or its "at" (the projection log and
+                   the injury ledger write that one: 12-23). An edited or
+                   removed line, or a new line with neither, or with no offset,
+                   refuses.
   calibration_log  the calibration log (published_lines): the base's records
                    may have gained settle fields on either side (actual_a,
                    actual_b, actual_source, settled_at, and nothing else), and
@@ -48,15 +50,19 @@ def _lines(raw: bytes) -> list:
     return [ln for ln in (raw or b"").split(b"\n") if ln.strip()] if raw is not None else []
 
 
+TIME_KEYS = ("as_of", "at")          # a line's own time, the first it has
+
+
 def _as_of(line: bytes, rel: str) -> datetime:
     try:
         row = json.loads(line.decode("utf-8"))
-        when = datetime.fromisoformat(str(row["as_of"]))
-    except (ValueError, KeyError, TypeError, UnicodeDecodeError):
-        raise MergeRefused(f"{rel}: a new line has no readable as_of, so the two sides' lines cannot "
-                           f"be put in order: {line[:120]!r}") from None
+        said = row[next(k for k in TIME_KEYS if k in row)]
+        when = datetime.fromisoformat(str(said))
+    except (ValueError, KeyError, TypeError, StopIteration, UnicodeDecodeError):
+        raise MergeRefused(f"{rel}: a new line has no readable {' or '.join(TIME_KEYS)}, so the two sides' "
+                           f"lines cannot be put in order: {line[:120]!r}") from None
     if when.tzinfo is None:
-        raise MergeRefused(f"{rel}: a new line's as_of {row['as_of']!r} has no offset, so the two "
+        raise MergeRefused(f"{rel}: a new line's time {said!r} has no offset, so the two "
                            "sides' lines cannot be put in order")
     return when.astimezone(timezone.utc)
 
@@ -73,7 +79,7 @@ def append_jsonl(base, theirs: bytes, ours: bytes, rel: str = "") -> tuple:
     merged = b + [ln for _w, _i, ln in keyed]
     out = b"\n".join(merged) + (b"\n" if merged else b"")
     return out, (f"appended both sides: {len(b)} line(s) in common, {len(t_new)} from the private "
-                 f"repo, {len(o_new)} from here ({len(merged)} in all, new lines in as_of order)")
+                 f"repo, {len(o_new)} from here ({len(merged)} in all, new lines in time order)")
 
 
 def _blob(raw, rel: str, side: str) -> dict:

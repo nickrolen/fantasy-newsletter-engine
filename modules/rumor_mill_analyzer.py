@@ -53,7 +53,7 @@ from .projections import (
     get_overperformers,
     compute_underperformance_index,
 )
-from .data_loader import classify_position_group
+from .data_loader import classify_position_group, known_age
 
 
 # =============================================================================
@@ -149,6 +149,17 @@ class RumorMillAnalysis:
 # HELPER FUNCTIONS - AGE & TEAM SITUATION
 # =============================================================================
 
+# A player nobody has an age for is None (12-23, FX3 N1): he is neither young nor
+# old, no age moves his value, and no sentence describes one.
+
+def _at_most(age, limit) -> bool:
+    return age is not None and age <= limit
+
+
+def _at_least(age, limit) -> bool:
+    return age is not None and age >= limit
+
+
 def get_age_category(age: int) -> str:
     """Categorize player age for dynasty value assessment."""
     if age <= AGE_YOUNG:
@@ -208,6 +219,8 @@ def compute_dynasty_value(projected_fppg: float, age: int) -> float:
     actual performance and availability.
     """
     base_value = projected_fppg
+    if age is None:
+        return base_value
     category = get_age_category(age)
     
     if category == "young":
@@ -285,7 +298,7 @@ def compute_trade_value(
         availability_factor = 1.0
     
     # Age adjustment
-    category = get_age_category(age)
+    category = "prime" if age is None else get_age_category(age)      # no age: no adjustment
     if category == "young":
         age_factor = 1.15
     elif category == "prime":
@@ -299,11 +312,14 @@ def compute_trade_value(
 
 
 def load_player_ages(data: FantasyData) -> dict[str, int]:
-    """Load player ages from PLAYERLIST."""
+    """Player ages from PLAYERLIST; a blank one from the pages on disk
+    (data_loader.known_age). A player with neither is left out: no default."""
     ages = PlayerIndex()
     if hasattr(data, 'playerlist') and 'age' in data.playerlist.columns:
         for _, row in data.playerlist.iterrows():
-            ages[row['player_name']] = int(row['age']) if pd.notna(row['age']) else 26  # Default to 26
+            age = int(row['age']) if pd.notna(row['age']) else known_age(row['player_name'])[0]
+            if age is not None:
+                ages[row['player_name']] = age
     return ages
 
 
@@ -495,7 +511,7 @@ def generate_trade_ideas(
         
         # Add age, trade_value (projected production) and keep chance
         for p in team.players.values():
-            p.age = player_ages.get(p.player_name, 26)
+            p.age = player_ages.get(p.player_name)
             p.trade_value = projected_production(p)
             kd = keep_lookup.get(p.player_name) or {}
             p.keep_k5 = kd.get("keep_k5")
@@ -562,11 +578,11 @@ def generate_trade_ideas(
             # Find complementary swaps
             for player_a in block_a:
                 pos_a = classify_position_group(player_a.positions)
-                age_a = getattr(player_a, 'age', 26)
+                age_a = getattr(player_a, 'age', None)
                 
                 for player_b in block_b:
                     pos_b = classify_position_group(player_b.positions)
-                    age_b = getattr(player_b, 'age', 26)
+                    age_b = getattr(player_b, 'age', None)
                     
                     # Skip same position (no point)
                     if pos_a == pos_b:
@@ -593,9 +609,9 @@ def generate_trade_ideas(
                     
                     # Build rationale with age context
                     age_note = ""
-                    if age_a <= AGE_YOUNG and age_b > AGE_PRIME_END:
+                    if _at_most(age_a, AGE_YOUNG) and _at_least(age_b, AGE_PRIME_END + 1):
                         age_note = f" ({player_a.player_name} has youth upside)"
-                    elif age_b <= AGE_YOUNG and age_a > AGE_PRIME_END:
+                    elif _at_most(age_b, AGE_YOUNG) and _at_least(age_a, AGE_PRIME_END + 1):
                         age_note = f" ({player_b.player_name} has youth upside)"
                     
                     if a_needs_pos_b and b_needs_pos_a:
@@ -664,7 +680,7 @@ def generate_trade_ideas(
                             continue
                         
                         target_pos = classify_position_group(target.positions)
-                        target_age = getattr(target, 'age', 26)
+                        target_age = getattr(target, 'age', None)
                         needs_a = position_needs.get(manager_a, [])
                         fills_need = any(n.position == target_pos for n in needs_a)
                         
@@ -673,7 +689,7 @@ def generate_trade_ideas(
                         
                         # Add age context
                         age_context = ""
-                        if target_age <= AGE_YOUNG:
+                        if _at_most(target_age, AGE_YOUNG):
                             age_context = f" (and {target.player_name}'s {get_age_description(target_age)} upside)"
                         
                         ideas.append(TradeIdea(
@@ -701,14 +717,14 @@ def generate_trade_ideas(
         all_players_a = team_tiers[manager_a]["all_sorted"]
         min_star_val = TRADE_AGING_STAR_MIN
         aging_stars = [p for p in all_players_a[:6] 
-                       if getattr(p, 'age', 26) >= 30 
+                       if _at_least(getattr(p, 'age', None), 30)
                        and getattr(p, 'trade_value', p.projected_fppg) >= min_star_val]
         
         if not aging_stars:
             continue
         
         for aging_star in aging_stars:
-            star_age = getattr(aging_star, 'age', 26)
+            star_age = getattr(aging_star, 'age', None)
             star_value = getattr(aging_star, 'trade_value', aging_star.projected_fppg)
             
             for manager_b in MANAGERS:
@@ -723,7 +739,7 @@ def generate_trade_ideas(
                 
                 # B offers two younger players
                 all_players_b = team_tiers[manager_b]["all_sorted"]
-                young_pieces = [p for p in all_players_b[3:10] if getattr(p, 'age', 26) <= AGE_PRIME_END]
+                young_pieces = [p for p in all_players_b[3:10] if _at_most(getattr(p, 'age', None), AGE_PRIME_END)]
                 
                 if len(young_pieces) < 2:
                     continue
@@ -739,8 +755,8 @@ def generate_trade_ideas(
                         if ratio < 1.2 or ratio > 1.8:
                             continue
                         
-                        age1 = getattr(piece1, 'age', 26)
-                        age2 = getattr(piece2, 'age', 26)
+                        age1 = getattr(piece1, 'age', None)
+                        age2 = getattr(piece2, 'age', None)
                         avg_age = (age1 + age2) / 2
                         
                         # Prefer if return is significantly younger
@@ -784,11 +800,11 @@ def generate_trade_ideas(
                 continue
             
             for player_a in fringe_a:
-                age_a = getattr(player_a, 'age', 26)
+                age_a = getattr(player_a, 'age', None)
                 val_a = getattr(player_a, 'trade_value', player_a.projected_fppg)
                 
                 for player_b in fringe_b:
-                    age_b = getattr(player_b, 'age', 26)
+                    age_b = getattr(player_b, 'age', None)
                     val_b = getattr(player_b, 'trade_value', player_b.projected_fppg)
                     upgrade = val_b - val_a
                     
@@ -833,7 +849,7 @@ def generate_trade_ideas(
         player_obj = None
         
         for p in owner_tiers["by_keep"]:
-            if p.player_name == player_name:
+            if PlayerIndex({p.player_name: 1}).get(player_name):      # Yahoo's spelling against the roster's
                 player_obj = p
                 idx = owner_tiers["by_keep"].index(p)
                 # The "fringe" boundary is the keeper line, in keep-rank order:
@@ -850,7 +866,7 @@ def generate_trade_ideas(
         if not player_obj or player_tier == "core":
             continue
         
-        player_age = getattr(player_obj, 'age', 26)
+        player_age = getattr(player_obj, 'age', None)
         
         for buyer in MANAGERS:
             if buyer == owner:
@@ -873,9 +889,9 @@ def generate_trade_ideas(
             pos_name = {"G": "guard", "F": "forward", "C": "center"}[pos]
             
             # Add context based on situations
-            if situation_owner == "rebuilder" and player_age >= 30:
+            if situation_owner == "rebuilder" and _at_least(player_age, 30):
                 context = f"; {owner} may be ready to move on"
-            elif player_age <= AGE_YOUNG:
+            elif _at_most(player_age, AGE_YOUNG):
                 context = f" ({get_age_description(player_age)} with upside)"
             else:
                 context = ""

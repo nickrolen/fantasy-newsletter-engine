@@ -44,7 +44,7 @@ THE CHECKS (refused with the rule's words, nothing priced), all in check():
   a player not on that side's roster as of the window (move_ledger.simulate's coming rosters, the
   ledger's own view: Yahoo now plus every pending entry), or ambiguous; a player in an IL slot (the
   ledger's own rule: "trading an IL player is not modelled"); the same player or pick twice;
-  picks not equal in number each way, or a pick added to a player-only trade (LEAGUE_RULES "Traded
+  picks not equal in number each way within each draft, or a pick added to a player-only trade (LEAGUE_RULES "Traded
   draft picks": pick for pick, in equal numbers each way; players may ride along); a keeper-round
   pick (round past the draft's live rounds: draft_history.live_rounds); a pick the side doesn't own
   (gm_snapshot.draft_picks: config/TRADES.json's tracker); a draft the tracker doesn't hold, or one
@@ -65,6 +65,11 @@ HOW IT IS PRICED (one definition each; nothing recounted):
     draws are keyed by player, date and week (crn.py), so the two passes share every draw: a manager the
     trade does not touch scores bit-identically, a traded player carries his draws with him, and the
     changes are paired (common random numbers);
+  - WITHOUT THE TRADE (B4, Nick 12-23: a trade idea "must beat the best add that team could make without the
+    trade"): a side whose trade includes a free agent is measured against the season in which he keeps his team
+    and makes his own best add (best_add: Advice's Balanced pick, any move that beats standing pat), one more pass
+    on the same draws (without_trade) -- so the trade isn't credited with a pickup he could make anyway. The card
+    says so in a line. The other side, and a trade with no add, keep the plain baseline;
   - title odds = P(League Champion) per pass (title_result: the nightly's readout);
   - expected money, both pots = League > Money's own computation: title_odds_run.readouts (ledger_block)
     shaped as a title-odds run and read by hub_v2.money_view.build (its "check" expected nets) -- the
@@ -447,6 +452,10 @@ def check(req: TradeRequest, tw: TradeWorld) -> Trade:
                           "a pick sweetener is a swap of a better pick for a worse one.")
         raise _refuse(f"A pick is traded only for a pick, in equal numbers each way (LEAGUE_RULES \"Traded draft "
                       f"picks\"): {a} gives {na} and gets {nb}. Two picks for one is not allowed.")
+    from .trade_picks import uneven_picks                # C12 (Nick, 12-23): the one rule, draft by draft
+    why = uneven_picks({a: [x.year for x in pk(req.gets)], b: [x.year for x in pk(req.gives)]})
+    if why:
+        raise _refuse(why[:1].upper() + why[1:] + ".")
     a_picks_given = _picks_of(a, pk(req.gives), tw)
     b_picks_given = _picks_of(b, pk(req.gets), tw)
     allp = a_picks_given + b_picks_given
@@ -606,6 +615,50 @@ def run_passes(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchor
     return out[0], out[1]
 
 
+def best_add(inputs, m: str, settings=None):
+    """B4: (advice_v2.Priced, its known moves) of the best add m could make at the window with no trade -- Advice's
+    own ranking for him (advice_v2.recommend: Balanced, his team status) -- or None: none beats standing pat.
+    Asked only when the trade gives him a free agent, so he has an add at that window (gm_trade_choice.adds_left:
+    the window's own budget, even with this week's spent); the last add's bar is left out, as the trade spends it too."""
+    from . import advice_v2 as av
+    st = inputs.managers[m]
+    if st.adds_left < 1:
+        inputs = replace(inputs, managers={**inputs.managers, m: replace(st, adds_left=1)})
+    rec = av.recommend(inputs, m, settings or av.Settings())
+    if not rec.ranked or not av.qualifies(rec.keys[0], 0.0):
+        return None
+    p = rec.ranked[0][1]
+    w1, w2 = list(inputs.horizon)
+    return p, av.known_for(p.move, int(w1), p.followup_drop, w2, step=av.activation_step(inputs, m))
+
+
+def without_trade(ctx, trade: Trade, *, args: Mapping, sims: int, now: datetime, base_pass=None, cache: dict = None) -> tuple:
+    """B4: ({side: {"add", "drop", "to_il", "pass"}}, baseline pass) for each side whose trade includes a free agent: the
+    season in which he makes best_add and no trade. cache ({manager: record or None}) is shared by the trades priced
+    against one baseline (trade_ideas): one add and one pass a manager."""
+    from types import SimpleNamespace
+    cache = {} if cache is None else cache
+    out = {}
+    for m in (trade.a, trade.b):
+        if not (trade.adds or {}).get(m):
+            continue
+        if m not in cache:
+            hit = best_add(ctx.inputs, m)
+            if hit is None:
+                cache[m] = None
+            else:
+                p, known = hit
+                ctx.data.plan_now = now
+                base_pass, sp = run_passes(ctx.data, SimpleNamespace(window_week=trade.window_week, known=lambda: known),
+                                           seed=args["seed"], sims=sims, statuses=args["statuses"],
+                                           tag_anchors=args["tag_anchors"], known_base=args["known_base"],
+                                           base_pass=base_pass)
+                cache[m] = {"add": p.move.add, "drop": p.move.drop, "to_il": p.move.to_il, "pass": sp}
+        if cache[m] is not None:
+            out[m] = cache[m]
+    return out, base_pass
+
+
 def _place_of(sp) -> "np.ndarray":
     """[n, managers]: each manager's regular-season place, 1-based."""
     import numpy as np
@@ -695,10 +748,12 @@ def history_lines(base, inputs=None) -> list:
 
 def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, known_base: dict, now: datetime,
           keep: Mapping[str, Mapping[str, float]], lines: Sequence[dict], picks_in_round: Callable,
-          next_draft: int, rules=None, team_projections=None, min_gp: int = None, base_pass=None) -> dict:
+          next_draft: int, rules=None, team_projections=None, min_gp: int = None, base_pass=None,
+          without: Mapping[str, Mapping] = None) -> dict:
     """The trade priced for BOTH teams (JSON-able numbers; public() makes the strings). keep: {manager:
     {player: keep chance}} (advice's ManagerState.keep); lines: history_lines'. RAISES TradeRefused when
-    the money can't be priced. base_pass (V3): run_passes'."""
+    the money can't be priced. base_pass (V3): run_passes'. without (B4): without_trade's -- that side's
+    "before" is the season with his own best add and no trade; None: the plain baseline for both."""
     import numpy as np
     from . import draft_values as dv
     left = trade.unresolved()
@@ -711,9 +766,10 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
     base, aft = run_passes(data, trade, seed=seed, sims=sims, statuses=statuses, tag_anchors=tag_anchors,
                            known_base=known_base, team_projections=team_projections, base_pass=base_pass)
     t_pass = time.perf_counter() - t0
-    mb, ro_b = money_expected(base, as_of=now)
+    without = {m: x for m, x in (without or {}).items() if x}
+    before_of = {m: (without[m]["pass"] if m in without else base) for m in (trade.a, trade.b)}
     ma, ro_a = money_expected(aft, as_of=now)
-    tb, ta = base.title_result().title_odds, aft.title_result().title_odds
+    ta = aft.title_result().title_odds
     z = rules.z if rules is not None else None
     pfloor = rules.title_floor if rules is not None else 0.0
 
@@ -727,21 +783,25 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
     if weeks != [w for w in want if w <= max(base.week_results)]:
         raise _refuse(f"weeks {[w for w in want if w not in base.week_results]} are not in the season pass's "
                       "draws: the trade's weeks are reported from the pass, never simulated again")
-    teams = {}
+    teams, readout = {}, {}
     for m in (trade.a, trade.b):
+        ref = before_of[m]
+        if id(ref) not in readout:
+            readout[id(ref)] = (money_expected(ref, as_of=now)[0], ref.title_result().title_odds)
+        mb, tb = readout[id(ref)]
         j = base.managers.index(m)
         rows = {}
         # title odds: the readout's numbers (percent in title_result); the SE from the champion indicator
-        d, se = _paired((aft.reg_finish[:, 0] == j).astype(float), (base.reg_finish[:, 0] == j).astype(float))
+        d, se = _paired((aft.reg_finish[:, 0] == j).astype(float), (ref.reg_finish[:, 0] == j).astype(float))
         before, after = float(tb[m]) / 100.0, float(ta[m]) / 100.0
         rows["title"] = {"before": _r(before), "after": _r(after), "change": _r(after - before), "se": _r(se),
                          "bar": _r(bar(se, True))}
-        d, se = _paired(aft.dollars[:, j], base.dollars[:, j])
+        d, se = _paired(aft.dollars[:, j], ref.dollars[:, j])
         rows["money"] = {"before": _r(mb[m], 2), "after": _r(ma[m], 2), "change": _r(ma[m] - mb[m], 2),
                          "se": _r(se, 2), "bar": _r(bar(se, False), 2)}
         wk = []
         for w in weeks:
-            xb, xa = base.week_results[w][:, j], aft.week_results[w][:, j]
+            xb, xa = ref.week_results[w][:, j], aft.week_results[w][:, j]
             d, se = _paired(xa, xb)
             opp = _opponent(base, w, m)
             wk.append({"week": int(w), "opponent": opp,
@@ -783,6 +843,8 @@ def price(data, trade: Trade, *, seed: int, sims: int, statuses, tag_anchors, kn
             "drops": {m: list(v) for m, v in trade.drops.items()},
             "adds": {m: list(v) for m, v in (trade.adds or {}).items()},
             "chosen": _chosen_public(trade.chosen),
+            **({"without": {m: {k: x[k] for k in ("add", "drop", "to_il")} for m, x in without.items()}} if without
+               else {}),
             "teams": teams, "players": players, "picks": picks, "weeks": weeks, "near_weeks": weeks[:2],
             "sims": int(sims), "seed": int(seed),
             "noise": {"z": z, "title_floor": pfloor if rules is not None else None},
@@ -916,7 +978,9 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
         from . import gm_trade_choice as gc
         trade = with_choices(trade, gc.choose(ctx.inputs, trade, rules=rules))
     t_choice = round(time.perf_counter() - t_c, 2)
-    res = price(ctx.data, trade, sims=sims, now=ctx.now, rules=rules, **pricing_args(ctx, tw))
+    args = pricing_args(ctx, tw)
+    without, base = without_trade(ctx, trade, args=args, sims=sims, now=ctx.now)             # B4
+    res = price(ctx.data, trade, sims=sims, now=ctx.now, rules=rules, base_pass=base, without=without, **args)
     t_g = time.perf_counter()
     if with_grid:
         res["grid"] = trade_grids(ctx, trade, res["weeks"])
@@ -1067,6 +1131,10 @@ def move_lines(res: dict, first: str = None) -> list:
                 ru = e[kind].get("runner_up") or {}
                 if ru.get("within"):
                     out.append(f"≈ {', '.join(ru['players'])}: {_pct(ru['gap'])} behind, within the noise")
+        alone = (res.get("without") or {}).get(m)
+        if alone:                                # B4: what his "before" is
+            out.append(f"{m}{chr(8217)}s before: no trade, and he adds {alone['add']}"
+                       + (f" for {alone['drop']}" if alone.get("drop") else ""))
         wt = e.get("waits")
         if wt:
             n = int(wt["spots"])

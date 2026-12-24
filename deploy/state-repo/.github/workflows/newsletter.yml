@@ -84,6 +84,7 @@ on:
 permissions:
   contents: write
   issues: write
+  actions: read          # 12-23: command-displaced reads why the command's job was cancelled
 
 env:
   TZ: America/Los_Angeles
@@ -134,6 +135,7 @@ jobs:
             /output/closing_none_week*.json
             /output/hub_archive/index.json
             /output/auto_newsletter_week*.json
+            /output/nightly_last.json
             /assets/WEEK*_DRAFT.md
             /data/nba_schedule_*.refetched.json
           sparse-checkout-cone-mode: false
@@ -200,8 +202,8 @@ jobs:
           title="Newsletter: not drafted: $(printf '%s' "$REASON" | head -n 1 | cut -c1-120)"
           gh label create newsletter-failed --repo "$GITHUB_REPOSITORY" --color B60205 \
             --description "The automatic newsletter stopped" --force
-          if gh issue list --repo "$GITHUB_REPOSITORY" --label newsletter-failed --state open \
-               --json title --jq '.[].title' | grep -qxF "$title"; then
+          if grep -qxF "$title" <<<"$(gh issue list --repo "$GITHUB_REPOSITORY" --label newsletter-failed --state open \
+               --json title --jq '.[].title')"; then
             echo "already open"; exit 0
           fi
           printf '%s\n\nRun: %s\n' "$REASON" "$RUN_URL" > body.md
@@ -590,6 +592,27 @@ jobs:
           for f in "${files[@]}"; do gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file "$d/$f"; done
           if [ "$close" = true ]; then gh issue close "$N" --repo "$GITHUB_REPOSITORY"; fi
 
+  # A11 (12-23): GitHub keeps one waiting run in the newsletter-state group, and a newer one takes
+  # its place: Nick's comment then ran nothing and was answered by nobody. A phone entry has a
+  # catch-up; a comment doesn't. So it is answered: comment again. (A command that did start posts
+  # its own answer, whatever happened to it.)
+  command-displaced:
+    needs: command
+    if: always() && needs.command.result == 'cancelled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Answer a comment whose run was pushed out of the queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          N: ${{ github.event.issue.number }}
+        run: |
+          steps="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" \
+                    --jq '[.jobs[] | select(.name == "command")] | last | .steps | length')"
+          if [ "$steps" -ne 0 ]; then echo "the command started: it answered for itself"; exit 0; fi
+          printf '**Not done:** another run took this comment'"'"'s place in the queue before it started, so nothing was changed. Comment it again.\n\n%s\n' "$RUN_URL" > body.md
+          gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file body.md
+
   # An approve (or a stage-2 publish) that published: rebuild and publish the hub,
   # through run.yml's refresh (the same path a phone entry takes).
   hub-after-approve:
@@ -598,6 +621,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      actions: read
     uses: ./.github/workflows/run.yml
     with:
       mode: refresh
@@ -610,6 +634,7 @@ jobs:
     permissions:
       contents: write
       issues: write
+      actions: read
     uses: ./.github/workflows/run.yml
     with:
       mode: refresh

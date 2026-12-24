@@ -172,7 +172,8 @@ def test_next_three_weeks_are_the_grid_summarys(syn):
         for r, w in zip(rows, g):
             assert r["starts"] == fo._rng(w["starts"]) and r["light"] == str(w["light_days"])
             assert r["over"] == str(w["over_days"])
-            assert r["empty"] == (" · ".join(f"{k}×{v}" for k, v in list(w["empty_seats"].items())[:fo.EMPTY_TOP]) or "none")
+            top, more = list(w["empty_seats"].items())[:fo.EMPTY_TOP], sum(list(w["empty_seats"].values())[fo.EMPTY_TOP:])
+            assert r["empty"] == (" · ".join([f"{k}×{v}" for k, v in top] + ([f"+{more} more"] if more else [])) or "none")
             assert r["long"] == (len(r["starts"]) > fo.TILE_LONG)
 
 
@@ -281,6 +282,8 @@ def test_scouts_odds_change_is_this_weeks(tmp_path, monkeypatch):
     rows = [{"as_of": "2026-11-24T10:00:00-08:00", "week": 5, "title_odds": {"A": 30.0}, "playoff_odds": {"A": 40.0},
              "cup_odds": {"A": 20.0}},
             {"as_of": "2026-11-29T23:00:00-08:00", "week": 6, "title_odds": {"A": 25.0}, "playoff_odds": {"A": 41.0},
+             "cup_odds": {"A": 19.0}},
+            {"as_of": "2026-11-30T00:05:00-08:00", "week": 7, "title_odds": {"A": 27.0}, "playoff_odds": {"A": 40.5},
              "cup_odds": None},
             {"as_of": "2026-12-01T10:00:00-08:00", "week": 7, "title_odds": {"A": 19.5}, "playoff_odds": {"A": 42.0},
              "cup_odds": {"A": 21.0}}]
@@ -291,7 +294,8 @@ def test_scouts_odds_change_is_this_weeks(tmp_path, monkeypatch):
                                                           "title_odds": {"A": 19.5}, "playoff_odds": {"A": 42.0},
                                                           "cup_odds": {"A": 21.0}})
     o = gs._odds(tmp_path, "A", week_start=datetime(2026, 11, 30, tzinfo=tz))
-    assert o["change"] == {"title": -5.5, "playoff": 1.0, "cup": None}         # the 11-29 row; it had no Cup
+    # E4 (12-23): week 7's first run, not the 11-29 row (last Sunday's games weren't in it); it had no Cup
+    assert o["change"] == {"title": -7.5, "playoff": 1.5, "cup": None}
     assert "change" not in gs._odds(tmp_path, "A")                              # scout's own call: unchanged
 
 

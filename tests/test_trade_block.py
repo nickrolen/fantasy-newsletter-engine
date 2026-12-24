@@ -280,7 +280,7 @@ def test_an_applied_block_issue_edited_later_is_already_applied(tmp_path, monkey
 def test_a_block_entry_and_an_injury_entry_together_are_not_facts_only(tmp_path, monkeypatch):
     base = _league(tmp_path)
     calls = []
-    monkeypatch.setattr(ae, "apply_one", lambda b, title, n, c, now: (
+    monkeypatch.setattr(ae, "apply_one", lambda b, title, n, c, now, edited=None: (
         calls.append(n) or {"verdict": "applied", "cause": title, "comment": "x",
                             "facts_only": title.startswith("Block")}))
     open_ = [{"number": 3, "title": "Injury remove: Coby White", "createdAt": "2026-11-11T21:00:00Z",

@@ -7,6 +7,8 @@
 //   mdone  how it ended, stored once the page sees it: {mid, text, state: confirmed | refused | cancelled,
 //          code, at (ms), reason}. It shows nothing itself (the move card shows it) and keeps the outcome
 //          after the Worker's 2-day window, and tells the GM what happened.
+//          FX7 (bug hunt D1): a confirmed move the ledger then refused is "notin" (Nick is ruling on it), and one he
+//          ruled doesn't count "ruled_out": each is stored after the "confirmed" one, and the latest is the card's.
 // The Confirm card is UI, never model text: the model can't write a card (pricing.js clean).
 //
 // G3c: the commissioner's QUEUED WINDOW MOVES use the same cards ("Nick queue: ...", "Nick queue cancel: Q3"): the
@@ -61,8 +63,15 @@ export function moveCardView(card, v, done = null, nowS = Date.now() / 1000, aga
   const text = moveBody(v?.text || card?.text || "");
   const base = { head: "", text, line: "", note: "", reason: "", spin: false, buttons: [], tone: "" };
   if (isQueue(v?.text || card?.text)) return queueCardView(card, v, done, nowS, again, base);   // G3c
-  if (done?.state === "confirmed" || (v && ["confirmed", "applied", "needs_nick"].includes(v.state))) {
-    const code = done?.code || v?.code, ms = done?.at || v?.confirmed_ms;
+  // D1: the Worker's view first; the stored ending only once the Worker no longer lists it
+  const end = v ? ({ needs_nick: "notin", ruled_out: "ruled_out", confirmed: "confirmed", applied: "confirmed" }[v.state] || null)
+    : done?.state || null;
+  const code = v?.code || done?.code, ms = v?.confirmed_ms || done?.at;
+  if (end === "notin" || end === "ruled_out") {
+    return { ...base, head: end === "notin" ? "It didn't go in" : "It doesn't count", reason: sentence(v?.reason || done?.reason || ""),
+      note: end === "notin" ? `GM #${code}, ${hmOf(ms)}. Nick is ruling on it.` : `Nick ruled on it (GM #${code}).`, tone: "no" };
+  }
+  if (end === "confirmed" || done?.state === "confirmed") {
     return { ...base, head: "Move confirmed", note: doneText(code, ms), tone: "ok" };
   }
   if (done?.state === "refused" || v?.state === "refused") {
@@ -124,12 +133,30 @@ export function outcomeOf(card, v) {
     if (v.state === "cancelled") return { kind: "mdone", mid: card.mid, text, state: "cancelled" };
     return null;
   }
-  if (["confirmed", "applied", "needs_nick"].includes(v.state) && v.code) {
+  if (["needs_nick", "ruled_out"].includes(v.state) && v.code) {                    // D1
+    return { kind: "mdone", mid: card.mid, text: v.text || card.text, state: v.state === "needs_nick" ? "notin" : "ruled_out",
+      code: v.code, at: v.confirmed_ms, reason: String(v.reason || "").slice(0, 600) };
+  }
+  if (["confirmed", "applied"].includes(v.state) && v.code) {
     return { kind: "mdone", mid: card.mid, text: v.text || card.text, state: "confirmed", code: v.code, at: v.confirmed_ms };
   }
   if (v.state === "refused") return { kind: "mdone", mid: card.mid, text: v.text || card.text, state: "refused", reason: String(v.reason || "").slice(0, 600) };
   if (v.state === "cancelled") return { kind: "mdone", mid: card.mid, text: v.text || card.text, state: "cancelled" };
   return null;
+}
+
+// D1: is this ending news, beside the one the chat has (or null)? A confirmed move may still fail to go in, and one that
+// didn't may be ruled in or out; every other ending is final.
+export function newOutcome(had, out) {
+  if (!out) return false;
+  if (!had) return true;
+  return out.kind === "mdone" && ["confirmed", "notin"].includes(had.state) && had.state !== out.state;
+}
+
+// The commissioner's card for a move waiting for his ruling (the Worker's rulings row): {head, text, why, note}.
+export function rulingCardView(r) {
+  return { head: `${r.manager}'s move didn't go in`, text: moveBody(r.text), why: sentence(r.reason || "The ledger refused it."),
+    note: `GM #${r.code}, ${hmOf(r.confirmed_ms)}. Enter it yourself before you tap "It counts".${/(^|\s)\+/.test(moveBody(r.text)) ? " Until you rule, nobody else can claim him." : ""}` };
 }
 
 // What the GM sees of a move card in the history.
@@ -144,5 +171,7 @@ export function moveCardText(c) {
   if (c.kind === "move") return `[Proposed a move through the GM: ${t}]`;
   if (c.state === "confirmed") return `[He confirmed the move ${t}: GM #${c.code} at ${hmOf(c.at)} Pacific. It binds from then; Nick will post it in the group chat]`;
   if (c.state === "refused") return `[The engine refused the move ${t}: ${c.reason || ""}]`;
+  if (c.state === "notin") return `[The move ${t} (GM #${c.code}) didn't go in: ${c.reason || ""} Nick is ruling on it]`;
+  if (c.state === "ruled_out") return `[Nick ruled that the move ${t} (GM #${c.code}) doesn't count: ${c.reason || ""}]`;
   return `[He cancelled the move ${t}]`;
 }

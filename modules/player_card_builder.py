@@ -123,6 +123,23 @@ RECORD_BOOK_LABELS = {
     "best_pickup": "Best Pickup (PAR)",
 }
 
+# E2: the field each list is ranked by, the number its row shows ("Career Total FP" showed the FPPG).
+# A player's list with no field here raises: never the first number that happens to be there.
+RECORD_BOOK_VALUES = {
+    "highest_single_game": "fantasy_points", "lowest_single_game": "fantasy_points",
+    "best_rookie_single_game": "fantasy_points",
+    "best_season_fppg": "fppg", "career_fppg": "fppg", "best_rookie_season_fppg": "fppg",
+    "best_season_total_fp": "total_fp", "career_total_fp": "total_fp", "career_total_fp_by_manager": "total_fp",
+    "best_rookie_season_total_fp": "total_fp", "franchise_player": "total_fp", "best_keeper_value": "total_fp",
+    "most_fp_single_week": "weekly_fp", "best_rookie_fantasy_week": "weekly_fp",
+    "best_fppg_single_week": "weekly_fppg", "best_rookie_fppg_week": "weekly_fppg",
+    "most_games_over_40": "count", "most_games_under_20": "under_20_count", "garbage_time_king": ("under_15_count", "under_20_count"),       # Step 5.75 writes it as the sub-20 list
+    "most_consistent_player": "std_dev", "mr_monday_night": "avg_fp", "mr_4th_quarter": "avg_fp",
+    "longest_player_tenure": "consecutive_seasons", "biggest_outperformance": "delta",
+    "biggest_draft_steal": "delta", "biggest_draft_steal_totalfp": "delta",
+    "biggest_draft_bust": "delta", "biggest_draft_bust_totalfp": "delta", "best_pickup": "par",
+}
+
 # H56: record-book lists measured against a pick's slot (trusted seasons only)
 PICK_POSITION_RECORDS = ("biggest_draft_steal", "biggest_draft_steal_totalfp",
                          "biggest_draft_bust", "biggest_draft_bust_totalfp")
@@ -546,7 +563,7 @@ def build_player_cards(
     else:
         current_picks = []
     # Only add picks not already in all_drafts for the current season
-    existing_current = {d["player_name"] for d in all_drafts if d.get("season") == current_season_key}
+    existing_current = PlayerIndex({d["player_name"]: True for d in all_drafts if d.get("season") == current_season_key})
     for pick in current_picks:
         if isinstance(pick, dict) and pick.get("player_name") and pick["player_name"] not in existing_current:
             all_drafts.append({
@@ -559,22 +576,18 @@ def build_player_cards(
             })
 
     # Merge current-season trades into all_trades
+    from . import trade_picks as _tp
     if isinstance(current_trades, dict):
         for t in current_trades.get("trades", []):
-            # Collect pick info for display
-            picks_info = []
-            side_a = t.get("side_a", {})
-            side_b = t.get("side_b", {})
-            for pick_str in side_a.get("sent_picks", []):
-                picks_info.append({"pick": pick_str, "from_manager": side_a["manager"], "to_manager": side_b["manager"]})
-            for pick_str in side_b.get("sent_picks", []):
-                picks_info.append({"pick": pick_str, "from_manager": side_b["manager"], "to_manager": side_a["manager"]})
-
+            # E9: this season's picks in the past seasons' form, by History > Trades' own reader
+            a, b = t["side_a"], t["side_b"]
+            who = {"trader_manager": a["manager"], "tradee_manager": b["manager"], "date": t.get("date"),
+                   "picks": {a["manager"]: a.get("sent_picks") or [], b["manager"]: b.get("sent_picks") or []}}
             all_trades.append({
                 "season": current_season_key,
                 "date": t.get("date", ""),
                 "players": _flatten_trade_players(t),
-                "picks": picks_info,
+                "draft_picks": _tp.label_picks(who, current_season_key),
             })
 
     all_time = records.get("all_time", {})
@@ -595,7 +608,8 @@ def build_player_cards(
 
     print("  Indexing drafts and trades...")
     drafts_by_player = _index_drafts_by_player(all_drafts)
-    from . import draft_history as _dh, trade_picks as _tp   # H56 s.4.2: picks and what they became
+    draft_seasons = {d.get("season") for d in all_drafts}       # 2018-19 has no draft list
+    from . import draft_history as _dh                       # H56 s.4.2: picks and what they became
     _d = {}
     for _p in all_drafts:
         if _p.get("pick_number") and _dh.order_trusted(_p["season"]):
@@ -603,7 +617,7 @@ def build_player_cards(
     trades_by_player = _index_trades_by_player(all_trades, _tp.Became(_d))
 
     # --- Build season_performers lookup (all-games stats, not lineup-only) ---
-    sp_lookup = {}
+    sp_lookup = PlayerIndex()
     if season_performers:
         for key in ["best_fppg", "best_total_fp", "worst_fppg", "worst_total_fp"]:
             for p in season_performers.get(key, []):
@@ -621,6 +635,17 @@ def build_player_cards(
     def _nba_of(n):
         return nba["lines"][n], (nba.get("notes") or {}).get(n)
 
+    # the logs spell a name as the rosters do (no accents); a player may come
+    # in Yahoo's spelling (PLAYERLIST, this season's draft): matched by the
+    # PlayerIndex rules, for every card (E8: only the extra players' were)
+    idx = {k: PlayerIndex({n: n for n in d}) for k, d in
+           (("hist", hist_by_player), ("cur", current_by_player), ("draft", drafts_by_player),
+            ("trade", trades_by_player))}
+
+    def _rows(kind, d, name):
+        key = idx[kind].get(name)
+        return d.get(key, []) if key is not None else []
+
     # --- Build each card ---
     cards = []
     for kw_player in keeper_watch_players:
@@ -629,17 +654,18 @@ def build_player_cards(
         card = _build_single_card(
             name=name,
             kw_data=kw_player,
-            hist_games=hist_by_player.get(name, []),
-            current_games=current_by_player.get(name, []),
+            hist_games=_rows("hist", hist_by_player, name),
+            current_games=_rows("cur", current_by_player, name),
             playerlist=playerlist,
             all_time=all_time,
-            drafts=drafts_by_player.get(name, []),
-            trades=trades_by_player.get(name, []),
+            drafts=_rows("draft", drafts_by_player, name),
+            trades=_rows("trade", trades_by_player, name),
             pick_values=pick_values,
             current_season_key=current_season_key,
             sp_data=sp_lookup.get(name),
             nba_lines=lines, nba_note=note,
             roster_manager=roster_owner.get(name),
+            draft_seasons=draft_seasons,
         )
         cards.append(card)
 
@@ -673,16 +699,6 @@ def build_player_cards(
     # --- players outside Keeper Watch (the hub, task 40): no keep chance, no rank
     if extra_players:
         from .keepability_v3 import _pos_group
-        # the logs spell a name as the rosters do (no accents); an extra
-        # player may come in Yahoo's spelling (PLAYERLIST): matched by the
-        # PlayerIndex rules, as everywhere else
-        idx = {k: PlayerIndex({n: n for n in d}) for k, d in
-               (("hist", hist_by_player), ("cur", current_by_player), ("draft", drafts_by_player),
-                ("trade", trades_by_player))}
-
-        def _rows(kind, d, name):
-            key = idx[kind].get(name)
-            return d.get(key, []) if key is not None else []
         have = {c["player_name"] for c in cards}
         for x in extra_players:
             name = x["player_name"]
@@ -702,7 +718,7 @@ def build_player_cards(
                 playerlist=playerlist, all_time=all_time,
                 drafts=_rows("draft", drafts_by_player, name), trades=_rows("trade", trades_by_player, name),
                 pick_values=pick_values, current_season_key=current_season_key, sp_data=None,
-                roster_manager=roster_owner.get(name))
+                roster_manager=roster_owner.get(name), draft_seasons=draft_seasons)
             card["composite_rank_fppg"] = card["composite_rank_total"] = card["composite_rank"] = None
             card["overall_rank"] = None
             cards.append(card)
@@ -782,11 +798,12 @@ def _index_current_by_player(current_log: pd.DataFrame) -> dict[str, list[dict]]
 
 
 def _index_drafts_by_player(all_drafts: list[dict]) -> dict[str, list[dict]]:
-    """Group draft entries by player_name."""
-    by_player = defaultdict(list)
+    """Group draft entries by player_name, every spelling of a name together
+    (E8: this season's picks carry Yahoo's accents, past ones don't)."""
+    by_player = PlayerIndex()
     for d in all_drafts:
-        by_player[d.get("player_name", "")].append(d)
-    return dict(by_player)
+        by_player.setdefault(d.get("player_name", ""), []).append(d)
+    return by_player
 
 
 def _index_trades_by_player(all_trades: list[dict], became=None) -> dict[str, list[dict]]:
@@ -795,7 +812,7 @@ def _index_trades_by_player(all_trades: list[dict], became=None) -> dict[str, li
     (the label says what the pick became, from the 2024 draft on), and the
     picks coming back count in received_back."""
     from . import trade_picks as _tp
-    by_player = defaultdict(list)
+    by_player = PlayerIndex()
     for t in all_trades:
         season = t.get("season", "")
         date = t.get("date", "")
@@ -831,8 +848,8 @@ def _index_trades_by_player(all_trades: list[dict], became=None) -> dict[str, li
                 "received_back": other_received,
                 "picks": picks_info,
             }
-            by_player[entry["player_name"]].append(entry)
-    return dict(by_player)
+            by_player.setdefault(entry["player_name"], []).append(entry)
+    return by_player
 
 
 # =============================================================================
@@ -855,6 +872,7 @@ def _build_single_card(
     nba_lines: list | None,
     nba_note: str | None,
     roster_manager: str | None = None,
+    draft_seasons: set | None = None,
 ) -> dict:
     """Build a complete player card for one player. nba_lines: his NBA
     season, every day [[iso, points, games], ...] (player_actuals.card_lines),
@@ -1029,7 +1047,7 @@ def _build_single_card(
     # =========================================================================
     card["ownership_timeline"] = _build_ownership_timeline(
         name, hist_games, current_games, drafts, trades, current_season_key,
-        roster_manager=roster_manager,
+        roster_manager=roster_manager, draft_seasons=draft_seasons,
     )
 
     # =========================================================================
@@ -1274,6 +1292,7 @@ def _build_ownership_timeline(
     trades: list[dict],
     current_season_key: str,
     roster_manager: str | None = None,
+    draft_seasons: set | None = None,
 ) -> list[dict]:
     """
     Build a season-by-season ownership timeline showing ALL ownership events.
@@ -1295,7 +1314,11 @@ def _build_ownership_timeline(
             ]
         }
 
-    acquired_via options: "draft", "trade", "keeper", "waiver"
+    acquired_via options: "draft", "trade", "keeper", "waiver", or "" when
+    nothing on file says. A keeper is a keeper pick in that season's draft
+    (E8: every keeper has one, at the end of the draft), never a guess from an
+    early first game. draft_seasons: the seasons with a draft list (None: all).
+    Without one (2018-19), a player there early was drafted or added: "".
     """
     # --- Step 1: Determine ordered manager stints per season from game logs ---
     # Each stint is (season, manager, first_date, last_date)
@@ -1380,32 +1403,12 @@ def _build_ownership_timeline(
                             acquired_via = "draft"
                     else:
                         acquired_via = "draft"
-                elif prev_season_last_manager and prev_season_last_manager == mgr:
-                    # Same manager as end of last season -- could be:
-                    # 1. Keeper (if draft_info shows is_keeper=True)
-                    # 2. Re-drafted (if draft_info shows is_keeper=False)
-                    # 3. Mid-season waiver re-pickup (if no draft_info AND first game is late)
-                    # 4. True keeper via implicit carryover (if no draft_info AND first game is early)
-                    if draft_info and draft_info["manager"] == mgr:
-                        # Explicit draft/keeper record exists
-                        acquired_via = "keeper" if draft_info["is_keeper"] else "draft"
-                    else:
-                        # No draft record for this season -- was player dropped then re-picked?
-                        # Check if first game is well after season start (mid-season pickup).
-                        # No game yet (the current owner, S4): a keeper has a draft
-                        # record (keepers sit at the end of the draft), so a pickup.
-                        if first_date is None or _is_mid_season_pickup(first_date, sk):
-                            acquired_via = "waiver"
-                        else:
-                            acquired_via = "keeper"
                 else:
-                    # New manager, not drafted by them -- check trades or waiver
-                    traded_in = False
-                    for t in season_trades:
-                        if t.get("to_manager") == mgr:
-                            traded_in = True
-                            break
-                    acquired_via = "trade" if traded_in else "waiver"
+                    # Not in this season's draft for this manager -- a trade, or a pickup
+                    traded_in = any(t.get("to_manager") == mgr for t in season_trades)
+                    unlisted = draft_seasons is not None and sk not in draft_seasons
+                    early = first_date is not None and not _is_mid_season_pickup(first_date, sk)
+                    acquired_via = "trade" if traded_in else "" if unlisted and early else "waiver"
             else:
                 # Mid-season manager change -- was there a trade?
                 traded_in = False
@@ -1421,7 +1424,7 @@ def _build_ownership_timeline(
 
             events.append({
                 "manager": mgr,
-                "acquired_via": acquired_via or "waiver",
+                "acquired_via": "waiver" if acquired_via is None else acquired_via,
             })
 
         timeline.append({
@@ -1521,14 +1524,11 @@ def _find_record_book_appearances(name: str, all_time: dict) -> list[dict]:
                 label_key = key.replace("_top10", "")
                 label = RECORD_BOOK_LABELS.get(label_key, label_key.replace("_", " ").title())
 
-                # Extract the primary value
-                value = None
-                for vf in ["fantasy_points", "fppg", "total_fp", "count",
-                           "consecutive_seasons", "avg_fp", "std_dev",
-                           "delta", "under_20_count"]:
-                    if vf in entry:
-                        value = entry[vf]
-                        break
+                if label_key not in RECORD_BOOK_VALUES:
+                    raise KeyError(f"RECORDS' {key} names players and RECORD_BOOK_VALUES has no field for it")
+                fields = RECORD_BOOK_VALUES[label_key]
+                fields = (fields,) if isinstance(fields, str) else fields
+                value = entry[next((f for f in fields if f in entry), fields[0])]
 
                 appearances.append({
                     "record": label,

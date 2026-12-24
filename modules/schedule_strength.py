@@ -190,9 +190,10 @@ def build_player_team_map(playerlist: pd.DataFrame) -> dict[str, str]:
     Build a mapping from player name to their NBA team abbreviation.
 
     Kept for backward compatibility -- callers that only need the team
-    can still use this lighter-weight lookup.
+    can still use this lighter-weight lookup. Names through PlayerIndex (12-23): as a plain dict, rostered
+    players whose names Yahoo accents or shortens had no team, and their games were left out of the total.
     """
-    mapping = {}
+    mapping = PlayerIndex()
     for _, row in playerlist.iterrows():
         name = row.get("player_name")
         team = row.get("player_nba_team")

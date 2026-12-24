@@ -739,7 +739,8 @@ def test_the_estimate_is_the_state_repos_workflows_and_fits_the_free_minutes(tmp
     e = am.estimate(date(2026, 11, 16), ROOT, _log(tmp_path))
     for r in e["estimates"]:
         assert set(r["by_workflow"]) == {"nightly.yml", "pretip.yml", "afternoon.yml",
-                                         "entry.yml + overrides-push.yml"}
+                                         "entry.yml + overrides-push.yml", "ask.yml (GM pricings)",
+                                         "newsletter.yml"}                      # D7 (12-23)
         assert abs(r["total"] - sum(r["by_workflow"].values())) <= 2           # rounding only
     typ = e["estimates"][0]
     # WR1 (12-21): the window's refreshes with goals; past the free minutes it bills, and typical fits the budget

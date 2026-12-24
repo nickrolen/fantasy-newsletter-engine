@@ -559,13 +559,12 @@ def test_resolve_player_ids_matches_as_the_engine_does():
     assert "player_id" not in lines[0]                      # the input is not changed
 
 
-def test_two_players_with_one_name_or_none_raise_naming_every_line():
-    with pytest.raises(yb.PlayerIdError) as e:
-        yb.resolve_player_ids([L(1, "Nick", "drop", "Same Name"), L(2, "Nick", "add", "Not On File"),
-                               L(3, "Nick", "add", "Marcus Able")], PAIRS)
-    msg = str(e.value)
-    assert "line 1: Same Name matches 2 Yahoo ids (5001, 5002)" in msg
-    assert "line 2: Not On File has no Yahoo id on file" in msg and "line 3" not in msg
+def test_two_players_with_one_name_or_none_mark_those_lines_alone():
+    out = yb.resolve_player_ids([L(1, "Nick", "drop", "Same Name"), L(2, "Nick", "add", "Not On File"),
+                                 L(3, "Nick", "add", "Marcus Able")], PAIRS)
+    assert "Same Name matches 2 Yahoo ids (5001, 5002)" in out[0]["no_id"] and "player_id" not in out[0]
+    assert "Not On File has no Yahoo id on file" in out[1]["no_id"] and "player_id" not in out[1]
+    assert "no_id" not in out[2] and out[2]["player_id"] == "1001"
 
 
 def test_the_id_pairs_come_from_the_one_reader(tmp_path):

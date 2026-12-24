@@ -150,8 +150,9 @@ _PART_PATTERNS = {
     "add": re.compile(r"^(?:added|claimed) (?P<n>.+)$"),
     "drop": re.compile(r"^dropped (?P<n>.+)$"),
     "il": re.compile(r"^(?P<n>.+) (?:to|off) IL$"),
-    "trade": re.compile(r"^(?P<who>.+?) gets (?P<ns>.+)$"),
+    "trade": re.compile(r"^(?P<who>.+?) (?:gets|drops) (?P<ns>.+)$"),      # TR2: a drop riding with the trade
 }
+_PICK = re.compile(r"^(?:\d{4} )?\d+(?:st|nd|rd|th) \(.+\)$")          # "2027 4th (Garrett)": a pick, not a player
 
 
 def part_names(part: dict) -> List[str]:
@@ -163,7 +164,7 @@ def part_names(part: dict) -> List[str]:
     if m is None:
         raise CardsError(f"a moves-feed part this module cannot read: {part!r}")
     if part["kind"] == "trade":
-        return [n.strip() for n in m.group("ns").split(", ")]
+        return [n.strip() for n in m.group("ns").split(", ") if not _PICK.match(n.strip())]
     return [m.group("n")]
 
 

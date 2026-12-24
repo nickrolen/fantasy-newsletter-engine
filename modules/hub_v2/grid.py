@@ -137,13 +137,11 @@ def day_cell(x, today: date, dd: dict = None) -> dict:
     c["aria"] = aria
     lines = list((dd or {}).get("lines") or [])
     if x.nba:
-        q = [p for p in x.started if p not in set(x.sure_started)]
         plays = list(x.sure) + [f"{p} (Q)" for p in x.maybe]
         extra = [["Play", rng(*x.count), ", ".join(plays) or "—"]]
         if not dd:
-            extra.append(["Start", f"{len(x.sure_started)}" + (f"+{len(q)}" if q else ""),
-                          ", ".join(list(x.sure_started) + [f"{p} (Q)" for p in q]) or "—"])
-        sit = list(x.sitting)
+            extra += x.start_lines()
+        sit = list(x.benched)
         if sit:
             why = "no seat for his position" if x.lost else "over the 10"
             extra.append([f"Sit ({why})", str(len(sit)), ", ".join(sit)])
@@ -342,7 +340,7 @@ def moved_view(base: Sequence[dict], by_week: Dict[int, list], positions: Callab
         if base_day is not None and "lo" in wk and r0 != int(wk["lo"]):
             raise GridError(f"week {wk['w']}: the base days' starts {r0} are not the base grid's {wk['lo']}")
         ch = s0 - r0 if base_day is not None else net     # decision 1: against the grid shown
-        chg = f"{_signed(ch)} starts"
+        chg = f"{_signed(ch)} " + ("start" if abs(ch) == 1 else "starts")
         lab = earlier_label(int(wk["w"])) if callable(earlier_label) else earlier_label    # GD1: per week
         if base_day is not None and lab and ch != net:     # Nick 12-10: the split
             chg += f" ({lab} {_signed(ch - net)}, this move {_signed(net)})"

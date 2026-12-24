@@ -72,14 +72,14 @@ def test_the_week_cards_numbers_recount(built):
     for i, wk in enumerate(sched["weeks"]):
         days = [date.fromisoformat(d["iso"]) for d in wk["days"]]
         tr = {m: src.team(m, days) for m in W.MGRS}
-        order = sorted(W.MGRS, key=lambda m: (-tr[m].starts[0], -tr[m].starts[1], m))
         lo = statistics.mean(tr[m].starts[0] for m in W.MGRS)
         hi = statistics.mean(tr[m].starts[1] for m in W.MGRS)
         for m in W.MGRS:
             row = sched["teams"][m]["ov"][i]
             assert row["starts"] == R.rng(*tr[m].starts)
-            n = order.index(m) + 1
-            assert row["rk"] == {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}[n]
+            n = 1 + sum(tr[x].starts > tr[m].starts for x in W.MGRS)               # E17: the same starts, one place
+            tied = sum(tr[x].starts == tr[m].starts for x in W.MGRS) > 1
+            assert row["rk"] == ("T-" if tied else "") + {1: "1st", 2: "2nd", 3: "3rd", 4: "4th"}[n]
             assert row["rk_tone"] == ("top" if n == 1 else "bot" if n == 4 else "")      # rule A.8
             assert row["avg"] == R.rng(f"{lo:.1f}", f"{hi:.1f}")
             o = row["opp"]["m"]
@@ -111,9 +111,9 @@ def test_six_tiles_labels_only_and_their_numbers(built):
             tiles = re.findall(r'<span class="lh-kpi lh-kpi--nested"><span class="lh-label">([^<]+)</span>'
                                r'<span class="lh-kpi__value">(.*?)</span></span>', card)
             vals = {lab: re.sub(r"<[^>]+>|[▲▼]", "", v) for lab, v in tiles}
-            assert list(vals) == ["Empty slots", "Light days", "Overflow", "Total games", "Idle", "Proj. points"]
+            assert list(vals) == ["Empty slots", "Light days", "Overflow", "Total games", "Idle", "Pts if all play"]
             assert vals == {"Empty slots": tx["empty"], "Light days": tx["light"], "Overflow": tx["over"],
-                            "Total games": tx["games"], "Idle": tx["idle"], "Proj. points": tx["pts"]}
+                            "Total games": tx["games"], "Idle": tx["idle"], "Pts if all play": tx["pts"]}
             # labels only (rule A.6): the explanations are the InfoTip's, not standing text
             for gone in ("starting slots no one fills", "players who will play", "games by players who sit",
                          "your starters", "days (4 or fewer"):
@@ -326,7 +326,7 @@ def test_nothing_dropped(built):
             # the old overview table: starts, of N games, league avg, rank, opponent, his starts, the edge
             for v in (ov["starts"], tl["games"]["v"], ov["avg"], ov["rk"], ov["ostarts"], ov["edge"]):
                 assert v in x, (m, wk["w"], v)
-            assert ov["rank"] == "#" + ov["rk"][0] + " of 4"
+            assert ov["rank"] == "#" + ov["rk"].replace("T-", "")[0] + " of 4" + (", tied" if "T-" in ov["rk"] else "")
             # the old tiles (light / overflow as two)
             for k in ("starts", "games", "pts", "idle", "empty"):
                 assert re.search(r">(<span[^>]*>)?" + re.escape(tl[k]["v"]) + r"(<i|<)", x), (k, tl[k]["v"])

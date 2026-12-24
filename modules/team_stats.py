@@ -30,7 +30,10 @@ THE VOCABULARY (s.2a; one row = one player on one roster on one day)
     points lost    that best lineup's total minus the best lineup's without
                    the missed players
     IL games       games by players in IL slots, played or not
-    games out      missed games + IL games
+    games out      games his players sat out: missed games + the IL games the
+                   player didn't play. An IL game he did play (healthy, waiting
+                   for the next window) is an IL game and not a game out: it
+                   used to be counted as one (bug hunt B16)
     out rate       games out / (roster games + IL games)
     bench games    roster games played on the bench scoring > 0
     bench zero     bench games scoring 0 or less (reported; in no other count)
@@ -60,7 +63,7 @@ raises IdentityError naming the manager, week and day)
     missed games = dead starts + missed on the bench
     bench games  = blunders + overflow
     overflow     = overflow by count + starts lost to positions (PF1)
-    games out    = missed games + IL games
+    games out    = missed games + IL games - IL games played
     starts lost  <= missed games (each a missed game)
 
 SOURCES
@@ -261,6 +264,7 @@ class Counts:
     bench_games: int = 0
     bench_zero: int = 0
     il_games: int = 0
+    il_played: int = 0            # IL games he played (inside il_games; not games out)
     games_out: int = 0
     blunders: int = 0
     overflow: int = 0
@@ -329,8 +333,9 @@ def check_identities(c: Counts, where: str) -> None:
            and c.overflow == c.overflow_count + c.overflow_position,
            f"overflow {c.overflow} != by count {c.overflow_count} + lost to positions {c.overflow_position}",
            where)
-    _ident(c.games_out == c.missed_games + c.il_games,
-           f"games out {c.games_out} != missed {c.missed_games} + IL games {c.il_games}", where)
+    _ident(c.games_out == c.missed_games + c.il_games - c.il_played,
+           f"games out {c.games_out} != missed {c.missed_games} + IL games {c.il_games} - played {c.il_played}",
+           where)
     _ident(c.starts_lost <= c.missed_games, f"starts lost {c.starts_lost} > missed games {c.missed_games}", where)
     _ident(c.seats_filled == c.starts + c.dead_starts,
            f"seats filled {c.seats_filled} != starts {c.starts} + dead starts {c.dead_starts}", where)
@@ -363,7 +368,10 @@ def day(rows: list, *, nba_day: bool, value_of: Optional[ValueOf] = None, swap: 
         if r.il:
             if r.had_game:
                 c.il_games += 1
-                c.games_out += 1
+                if r.appeared:
+                    c.il_played += 1
+                else:
+                    c.games_out += 1
                 det["il"].append(r.player)
             continue
         if r.starter:
@@ -981,7 +989,9 @@ def luck(S: Season, close_margin: float) -> dict:
 def lines(S: Season, root=ROOT) -> dict:
     """This season: against the closing spread, expected wins from the lines,
     points vs the closing projection, biggest upsets; drama from the win-%
-    history. {"weeks": [weeks with a closing line], "drama_weeks": [...],
+    history. An upset won, or a comeback, needs a win chance under 50%; an
+    upset lost, or a collapse, one over 50%: a favorite who wins has upset
+    nobody (bug hunt E14). None when there is none. {"weeks": [weeks with a closing line], "drama_weeks": [...],
     "by": {manager: {...}}}. A past season returns None."""
     if not S.current:
         return None
@@ -1007,9 +1017,9 @@ def lines(S: Season, root=ROOT) -> dict:
                     wp = float(ln[f"win_prob_{side}"]) / 100.0
                     x["line_wins"] += wp
                     x["vs_closing"] += W.scores[m] - float(ln[f"projected_final_{side}"])
-                    if margin > 0 and (x["upset_won"] is None or wp < x["upset_won"][1]):
+                    if margin > 0 and wp < 0.5 and (x["upset_won"] is None or wp < x["upset_won"][1]):
                         x["upset_won"] = (w, wp, opp)
-                    if margin < 0 and (x["upset_lost"] is None or wp > x["upset_lost"][1]):
+                    if margin < 0 and wp > 0.5 and (x["upset_lost"] is None or wp > x["upset_lost"][1]):
                         x["upset_lost"] = (w, wp, opp)
         runs = WH.read(root, w) if WH.path_for(root, w).is_file() else []
         if runs:
@@ -1024,9 +1034,9 @@ def lines(S: Season, root=ROOT) -> dict:
                         x["ahead"] += int(wp > 0.5)
                         won = W.scores[m] > W.scores[mu[f"manager_{'b' if side == 'a' else 'a'}"]]
                         lost = W.scores[m] < W.scores[mu[f"manager_{'b' if side == 'a' else 'a'}"]]
-                        if won and (x["comeback"] is None or wp < x["comeback"][1]):
+                        if won and wp < 0.5 and (x["comeback"] is None or wp < x["comeback"][1]):
                             x["comeback"] = (w, wp, run.get("as_of"))
-                        if lost and (x["collapse"] is None or wp > x["collapse"][1]):
+                        if lost and wp > 0.5 and (x["collapse"] is None or wp > x["collapse"][1]):
                             x["collapse"] = (w, wp, run.get("as_of"))
     return {"weeks": lw, "drama_weeks": dw, "by": by}
 
@@ -1712,7 +1722,8 @@ def season_health(data) -> dict:
         for _d, _c, det in C[m]["days"]:
             il_names += det["il"]
             missed_names += det["missed"]
-        out[m] = {"missed_games": c.missed_games, "il_games": c.il_games, "games_out": c.games_out,
+        out[m] = {"missed_games": c.missed_games, "il_games": c.il_games, "il_played": c.il_played,
+                  "games_out": c.games_out,
                   "roster_games": c.roster_games, "all_games": c.roster_games + c.il_games,
                   "out_rate": c.out_rate, "missed_rate": (c.missed_games / c.roster_games if c.roster_games
                                                           else None),

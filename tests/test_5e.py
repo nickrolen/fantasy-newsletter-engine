@@ -399,7 +399,7 @@ def test_a_pending_claim_a_drop_and_a_blocked_team(syn):
     assert [x["text"] for x in w["moves"]] == ["Dana claimed Free Guy", "Dana dropped Dana Bench"]
     assert w["moves"][0]["sub"] == "joins Mon Dec 7 · used one of Week 9's adds"
     assert w["moves"][1]["sub"].startswith("free for Week 10 now")
-    assert w["blocked"][0]["player"] == "Tyler Hurt" and "can't make moves" in w["blocked"][0]["text"]
+    assert w["blocked"][0]["player"] == "Tyler Hurt" and "can only drop a player" in w["blocked"][0]["text"]
     assert [x["left"] for x in w["adds"]] == ["2", "3", "0", "1"]
     home = _home_of(h)
     assert 'href="#/market?seg=moves"' in home and 'href="#/market?seg=advice"' in home
@@ -449,31 +449,18 @@ def test_draft_of_the_year_alltime_list_is_the_keeper_era_only():
     assert "if s < KEEPER_ERA_START:" in src
 
 
-def test_the_sparkline_stops_at_the_run_the_power_rows_read(monkeypatch, tmp_path):
+def test_the_sparkline_stops_at_the_run_the_power_rows_read():
     """11-23: Monday's closing run appends a "closing" row to title_odds_history
     but does not write title_odds_latest, so the closing run's hub refused
-    (Nick's sparkline 31.3%, his power row 30.2%). The sparkline now leaves out
-    every history row after title_odds_latest's as_of."""
-    from modules import title_odds_history as toh, hub_charts as hc
+    (Nick's sparkline 31.3%, his power row 30.2%). The sparkline's last point is
+    title_odds_latest's own run, whatever the history holds after it."""
     from modules.hub_v2 import data as D
-    rows = [{"as_of": "2026-11-23T15:45:31-08:00", "title_odds": {"A": 30.2}},
-            {"as_of": "2026-11-23T18:55:00-08:00", "title_odds": {"A": 31.3}, "kind": "closing"}]
-    monkeypatch.setattr(toh, "read", lambda base: list(rows))
-    seen = {}
-
-    def fake_points(rs, reports, sched, key):
-        seen["rows"] = rs
-        return {r["as_of"][:10]: {"values": r[key]} for r in rs}
-    monkeypatch.setattr(hc, "title_points", fake_points)
-
-    class Data:
-        schedule = {"weeks": []}
-    D.odds_points(tmp_path, Data(), "title_odds", upto="2026-11-23T15:45:31-08:00")
-    assert [r["as_of"] for r in seen["rows"]] == ["2026-11-23T15:45:31-08:00"]
-    D.odds_points(tmp_path, Data(), "title_odds")
-    assert len(seen["rows"]) == 2                          # no cut-off: every row, as before
-    import inspect
-    assert 'upto=_tor.load_latest(base)["as_of"]' in inspect.getsource(D)
+    rows = [{"as_of": "2026-11-23T15:45:31-08:00", "week": 6, "title_odds": {"A": 30.2}},
+            {"as_of": "2026-11-23T18:55:00-08:00", "week": 6, "title_odds": {"A": 31.3}, "kind": "closing"}]
+    got = D.odds_by_week(rows, "title_odds", {"week": 6, "title_odds": {"A": 30.2}})
+    assert got == {6: {"A": 30.2}}
+    spark, _scale = D.sparks(got, ["A"], "Title odds")
+    assert spark["A"]["texts"] == ["30.2%"]
 
 
 def test_the_mvp_pass_starts_after_a_fully_banked_week_still_in_progress(monkeypatch):

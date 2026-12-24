@@ -61,7 +61,7 @@ button.v2-sday{all:unset;box-sizing:border-box;display:flex;flex-direction:colum
 .v2-sgrid td{text-align:center;padding:0;height:var(--tap-min);border-bottom:var(--hairline) solid var(--line-soft);font-size:var(--type-meta-size);min-width:var(--tap-min);position:relative}
 .v2-sgrid .v2-sticky{position:sticky;left:0;background:var(--surface);text-align:left;min-width:calc(var(--tap-min) * 3);max-width:calc(var(--tap-min) * 3);padding-right:var(--space-6);z-index:1}
 .v2-sgrid td.v2-sticky .lh-name,.v2-sgrid td.v2-sticky b{display:block;white-space:normal;overflow-wrap:anywhere}
-.v2-sgrid td.v2-sticky .lh-sub{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v2-sgrid td.v2-sticky .lh-sub{display:block;white-space:normal}
 .v2-sgrid tr.v2-sdim td{opacity:.55}
 .v2-sgrid tr.v2-sdim td.v2-sticky{opacity:1}
 .v2-sgrid tr.v2-sdim td.v2-sticky .lh-sub{color:var(--down)}
@@ -286,7 +286,7 @@ def _week_card(w: dict, p: dict, r: dict, t: dict, _i) -> str:
             '<span class="lh-tiles3">' + _kpi("Empty slots", _tile_one(tl["empty"]))
             + _kpi("Light days", _tile_one(tl["days"], 0)) + _kpi("Overflow", _tile_one(tl["days"], 1)) + "</span>"
             '<span class="lh-tiles3">' + _kpi("Total games", _tile_one(tl["games"]))
-            + _kpi("Idle", _tile_one(tl["idle"])) + _kpi("Proj. points", _tile_one(tl["pts"])) + "</span>"
+            + _kpi("Idle", _tile_one(tl["idle"])) + _kpi("Pts if all play", _tile_one(tl["pts"])) + "</span>"
             '<h3 class="lh-label">Day by day</h3>'
             + _strip(p["strip"], f'{t["slot"]}-{w["w"]}', dd=dd)
             + '<span class="lh-sub">Tap a day for its lineup.</span></section>')     # HC1 T8

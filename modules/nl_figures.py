@@ -290,8 +290,11 @@ def week_days(report: dict) -> list:
 
 
 def matchups(report: dict) -> list:
-    """[{a, b, score_a, score_b, winner, loser, margin, i}] in the report's order.
-    winner/loser None on a tie."""
+    """[{a, b, score_a, score_b, winner, loser, margin, margin_text, i}] in the
+    report's order. winner/loser None on a tie. margin decides; margin_text is
+    what is printed: the difference of the two printed scores, as on the hub
+    (B19: 43.7 here, 43.8 there, of 1,599.8 and 1,556.0)."""
+    from .hub_matchups import _margin
     out = []
     for i, m in enumerate(report.get("matchup_summaries") or []):
         a, b = m["manager_a"], m["manager_b"]
@@ -301,7 +304,7 @@ def matchups(report: dict) -> list:
             w = a if sa > sb else b if sb > sa else None
         lo = None if w is None else (b if w == a else a)
         out.append({"a": a, "b": b, "score_a": sa, "score_b": sb, "winner": w, "loser": lo,
-                    "margin": abs(sa - sb), "i": i, "raw": m})
+                    "margin": abs(sa - sb), "margin_text": _margin(sa, sb), "i": i, "raw": m})
     return out
 
 
@@ -436,7 +439,7 @@ def daily_margins(mu, cfg, days, series, team) -> dict:
     eligible = played > 0 and share >= cfg["loser_day_share_min"] - 1e-9
     winners = [(a if m > 1e-9 else b if m < -1e-9 else None) for m in margins]
     finding = (f"{team[lo]} won {lw} of the {played} days with games and still lost by "
-               f"{pts(mu['margin'])}.")
+               f"{mu['margin_text']}.")
     aria = (f"Each day's margin, {team[a]} minus {team[b]}: {team[lo]} won {lw} of {played} days; "
             f"the days add up to {signed(sum(margins))} for {team[a]}")
     return _cand(fid, mu, eligible=eligible, strength=round(strength, 4) if eligible else 0.0,
@@ -539,7 +542,7 @@ def starts_vs_rate(mu, cfg, report, team) -> dict:
     pps = {m: float(ts[m]["points_per_start"]) for m in (a, b)}
     gap = abs(st[a] - st[b])
     more = a if st[a] > st[b] else b if st[b] > st[a] else None
-    cond = w is not None and more == w and pps[lo] > pps[w]
+    cond = w is not None and more == w and pps[lo] > pps[w] and pts(pps[lo]) != pts(pps[w])    # C22: "36.2 to 36.2"
     eligible = cond and gap >= cfg["starts_gap_min"]
     strength = gap / cfg["starts_gap_min"]
     finding = (f"{team[w]} had {gap} more starts ({st[w]} to {st[lo]}); {team[lo]} scored more per start "
@@ -602,24 +605,24 @@ def injury_cost(mu, cfg, team, lost) -> dict:
     per = {t: {"total": lost[t]["points_lost"], "games": lost[t]["starts_lost"],
                "missed": lost[t]["missed"], "unvalued": lost[t]["unvalued"],
                "players": lost[t]["players"][:3]} for t in (a, b)}
-    margin = mu["margin"]
+    margin, printed = mu["margin"], mu["margin_text"]
     ratio = cfg["cost_to_margin_min"]
     est = per[lo]["total"]
     eligible = margin > 0 and est > margin * ratio
     strength = est / (margin * ratio) if margin > 0 else 0.0
-    finding = (f"{poss(team[lo])} injuries cost {pts(est)} points ({per[lo]['games']} starts lost), "
-               f"more than the {pts(margin)} margin.")
+    finding = (f"{poss(team[lo])} missed games cost {pts(est)} points ({per[lo]['games']} starts lost), "
+               f"more than the {printed} margin.")
     aria = (f"Points lost to missed games, the starts they would have filled: {team[a]} {pts(per[a]['total'])} "
             f"({per[a]['games']} starts), {team[b]} {pts(per[b]['total'])} ({per[b]['games']} starts); "
-            f"the margin was {pts(margin)}")
+            f"the margin was {printed}")
     return _cand(fid, mu, eligible=bool(eligible), strength=round(strength, 4) if eligible else 0.0,
                  tests=[("points_lost_to_margin", est / margin if margin > 0 else 0.0, strength)],
                  measure={"loser_points_lost": est, "margin": _r2(margin)},
-                 why=f"the loser's points lost {pts(est)} against a {pts(margin)} margin "
+                 why=f"the loser's points lost {pts(est)} against a {printed} margin "
                      f"(trigger: more than {p1(ratio)} times the margin)",
-                 caption=f"What the injuries cost {DOT} points lost: the starts missed players would have filled",
+                 caption=f"What the missed games cost {DOT} points lost: the starts missed players would have filled",
                  finding=finding if eligible else "", aria=aria,
-                 data={"managers": [a, b], "per": per, "margin": _r2(margin), "loser": lo})
+                 data={"managers": [a, b], "per": per, "margin": _r2(margin), "margin_text": printed, "loser": lo})
 
 
 # =============================================================================
@@ -631,21 +634,19 @@ def bench_points(cfg, report, team) -> dict:
     wi = ((report.get("what_if") or {}).get("manager_analysis") or {})
     if not wi:
         return _unavailable(fid, None, "the report has no what_if")
-    margin_of = {}
-    for mu in matchups(report):
-        for m in (mu["a"], mu["b"]):
-            margin_of[m] = mu["margin"]
+    margin_of = {m: (_r2(mu["margin"]), mu["margin_text"]) for mu in matchups(report) for m in (mu["a"], mu["b"])}
     rows = []
     for m, an in wi.items():
         if "total_potential_gain" not in an or "would_flip_matchup" not in an:
             return _unavailable(fid, None, "what_if lacks total_potential_gain / would_flip_matchup")
+        mg, printed = margin_of.get(m, (0.0, pts(0.0)))
         rows.append({"manager": m, "gain": _r2(an["total_potential_gain"]),
-                     "flips": bool(an["would_flip_matchup"]), "margin": _r2(margin_of.get(m, 0.0))})
+                     "flips": bool(an["would_flip_matchup"]), "margin": mg, "margin_text": printed})
     rows.sort(key=lambda r: (-r["gain"], r["manager"]))
     flips = [r for r in rows if r["flips"]]
     strength = max([1.0] + [r["gain"] / r["margin"] for r in flips if r["margin"] > 0]) if flips else 0.0
     finding = "; ".join(f"{poss(team[r['manager']])} best lineup would have scored {pts(r['gain'])} more, "
-                        f"enough to turn a {pts(r['margin'])} loss into a win" for r in flips)
+                        f"enough to turn a {r['margin_text']} loss into a win" for r in flips)
     aria = "Points left on the bench, best lineup minus the one started: " + ", ".join(
         f"{team[r['manager']]} {pts(r['gain'])}" for r in rows)
     return _cand(fid, None, eligible=bool(flips), strength=round(strength, 4) if flips else 0.0,
@@ -756,7 +757,9 @@ def title_points(base, report: dict) -> dict:
     """{"weeks": [w...], "series": {manager: [odds...]}}: each earlier week's
     weekly-build row (its published report's own odds; the last row of that
     week by as_of), and this report's power rankings. A week with no such
-    row is left out (no interpolation)."""
+    row is left out (no interpolation). From the final regular-season week on
+    the power rankings hold the playoffs' odds (is_playoff_week), another race:
+    no series (C3)."""
     from . import title_odds_history as toh
     week = int((report.get("metadata") or {})["week"])
     rows = toh.read(base)
@@ -767,7 +770,7 @@ def title_points(base, report: dict) -> dict:
             byw[int(r["week"])] = {m: float(v) for m, v in r["title_odds"].items()}
     now = {p["manager"]: float(p["title_odds"]) for p in report.get("power_rankings") or []
            if p.get("title_odds") is not None}
-    if not now:
+    if not now or report.get("is_playoff_week"):
         return {"weeks": [], "series": {}}
     byw[week] = now
     weeks = sorted(byw)
@@ -781,6 +784,8 @@ def title_odds_path(cfg, report, team, tp) -> dict:
     week = int((report.get("metadata") or {})["week"])
     if isinstance(tp, str):
         return _unavailable(fid, None, tp)
+    if report.get("is_playoff_week"):
+        return _unavailable(fid, None, "the League Champion is decided: the report's odds are the playoffs'")
     if tp is None or not tp["weeks"]:
         return _unavailable(fid, None, "no title odds in the report")
     if week - 1 not in tp["weeks"]:
@@ -901,14 +906,17 @@ def _and(names: list) -> str:
 # =============================================================================
 
 def hot_run(games: list, bar: float, since: str) -> int:
-    """The longest run of straight games over `bar` that ends on or after
-    `since`. games: [(iso, points)] in order."""
-    run = best = 0
-    for iso, p in games:
-        run = run + 1 if p > bar else 0
-        if iso >= since:
-            best = max(best, run)
-    return best
+    """The straight games over `bar` he is on: up to his last game, which is on
+    or after `since` (0 when it wasn't over the bar: a run it ended is not one
+    he "has gone", C15). games: [(iso, points)] in order."""
+    if not games or games[-1][0] < since:
+        return 0
+    run = 0
+    for _iso, p in reversed(games):
+        if p <= bar:
+            break
+        run += 1
+    return run
 
 
 def his_games(actuals: dict, name: str, first: date, last: date):
@@ -1087,13 +1095,13 @@ def one_swap(cfg, report, team) -> dict:
     day = WEEKDAYS[date.fromisoformat(str(sw["date"])[:10]).weekday()]
     finding = (f"Starting {sw['bench_player']} ({pts(sw['bench_player_fp'])}) over {sw['starter_replaced']} "
                f"({pts(sw['starter_fp'])}) on {day} would have won it for {team[lo]}: {pts(after)} to "
-               f"{pts(opp)} instead of a {pts(mu['margin'])} loss.")
+               f"{pts(opp)} instead of a {mu['margin_text']} loss.")
     aria = (f"{team[lo]} scored {pts(own)} as started and {pts(after)} with {sw['bench_player']} in for "
             f"{sw['starter_replaced']}; {team[w]} scored {pts(opp)}")
     return _cand(fid, None, eligible=bool(ok), strength=round(best["ratio"] / cfg["gain_to_margin_min"], 4) if ok else 0.0,
                  tests=[("gain_to_margin", best["ratio"], best["ratio"] / cfg["gain_to_margin_min"])],
                  measure={"gain_to_margin": round(best["ratio"], 4), "manager": lo},
-                 why=f"{poss(lo)} best swap gained {pts(sw['gain'])} against a {pts(mu['margin'])} loss (trigger: "
+                 why=f"{poss(lo)} best swap gained {pts(sw['gain'])} against a {mu['margin_text']} loss (trigger: "
                      f"more than {p1(cfg['gain_to_margin_min'])} times the margin)",
                  caption=f"One swap {DOT} {sw['bench_player']} for {sw['starter_replaced']}, {day}",
                  finding=finding if ok else "", aria=aria,
@@ -1219,35 +1227,45 @@ def _same_name(a: str, b: str) -> bool:
 
 def dropped_for(transactions: list, ledger: list, manager: str, player: str, day: str) -> Optional[str]:
     """Who `manager` dropped for `player` on `day` (the add's league day), or
-    None when no one player can be named:
+    None when no one player can be named. A voided add and the drop that it
+    undoes (or that undoes it) never happened: both come out, and the moves
+    they sat in are read as one (12-21: +Bridges -Randle, then +Randle [void]
+    -Murphy, is +Bridges -Murphy). Then:
       1. the drop in the same Yahoo add/drop;
       2. else the drop his chat claim named (the move ledger's one-for-one
          entry for that window), when Yahoo has that drop that day;
-      3. else, once those pairs and the voided adds are out, the one drop
-         left that day against the one add left, or a drop on its own followed
-         at once by this add on its own."""
-    singles, pairs = [], []
-    for t in transactions:
+      3. else, once those pairs are out, the one drop left that day against
+         the one add left, or a drop on its own followed at once by this add
+         on its own."""
+    moves, move = [], {}                    # [kind, name, transaction] in order; transaction -> its move
+    for i, t in enumerate(transactions):
         if t["league_day"] != day or t["type"] == "trade":
             continue
         void = {r["player"] for r in t.get("rulings") or [] if r["kind"] == "void"}
         adds = [p["name"] for p in t["players"] if p["action"] == "add" and p["to"].get("manager") == manager]
         drops = [p["name"] for p in t["players"] if p["action"] == "drop" and p["from"].get("manager") == manager]
-        voided = [a for a in adds if a in void]
-        adds = [a for a in adds if a not in void]
+        moves += [["void" if a in void else "add", a, i] for a in adds] + [["drop", d, i] for d in drops]
+        move[i] = i
+    for v in [x for x in moves if x[0] == "void"]:
+        at = moves.index(v)
+        moves.remove(v)
+        undone = ([x for x in reversed(moves[:at]) if x[0] == "drop" and _same_name(v[1], x[1])]
+                  + [x for x in moves[at:] if x[0] == "drop" and _same_name(v[1], x[1])])
+        if undone:                          # the drop it took back, else the drop that took it back
+            moves.remove(undone[0])
+            one, other = move[v[2]], move[undone[0][2]]
+            move = {k: one if g == other else g for k, g in move.items()}
+    pairs = []
+    for g in dict.fromkeys(move[x[2]] for x in moves):
+        adds = [x for x in moves if move[x[2]] == g and x[0] == "add"]
+        drops = [x for x in moves if move[x[2]] == g and x[0] == "drop"]
         if len(adds) == 1 and len(drops) == 1:
-            pairs.append((adds[0], drops[0]))
-        else:
-            singles += [("add", a) for a in adds] + [("drop", d) for d in drops]
-        singles += [("void", a) for a in voided]
+            pairs.append((adds[0][1], drops[0][1]))
+            moves = [x for x in moves if move[x[2]] != g]
+    singles = [(k, n) for k, n, _i in moves]
     for a, d in pairs:
         if _same_name(player, a):
             return d
-    for v in [n for k, n in singles if k == "void"]:             # a test add and its undoing: neither happened
-        singles.remove(("void", v))
-        hit = next((x for x in singles if x[0] == "drop" and _same_name(v, x[1])), None)
-        if hit:
-            singles.remove(hit)
     for e in ledger:
         p = e.get("parsed") or {}
         if (e.get("voided") or e.get("kind") != "move" or p.get("manager") != manager
@@ -1717,7 +1735,7 @@ def glance(report: dict, prev_report: Optional[dict] = None) -> dict:
     decided = [mu for mu in mus if mu["winner"]]
     if decided:
         c = min(decided, key=lambda mu: (mu["margin"], mu["i"]))
-        tiles.append({"label": "Closest game", "value": f"{pts(c['margin'])} pts",
+        tiles.append({"label": "Closest game", "value": f"{c['margin_text']} pts",
                       "ctx": f"{team[c['winner']]} over {team[c['loser']]}"})
     preds = predictions(prev_report)
     known = [(mu, preds[tuple(sorted([mu["a"], mu["b"]]))]) for mu in decided
@@ -1734,7 +1752,7 @@ def glance(report: dict, prev_report: Optional[dict] = None) -> dict:
                       "source": f"week {int(report['metadata']['week']) - 1}'s report (the lines that issue printed)"})
     elif decided:
         big = max(decided, key=lambda mu: (mu["margin"], -mu["i"]))
-        tiles.append({"label": "Biggest win", "value": f"{pts(big['margin'])} pts",
+        tiles.append({"label": "Biggest win", "value": f"{big['margin_text']} pts",
                       "ctx": f"{team[big['winner']]} over {team[big['loser']]}"})
     return {"days": len(days), "tiles": tiles}
 

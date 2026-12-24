@@ -9,6 +9,7 @@ Money here is made up.
 from __future__ import annotations
 
 import io
+import http.client
 import json
 import re
 import urllib.error
@@ -487,7 +488,7 @@ def test_the_ready_issue_carries_everything_nick_needs(tmp_path):
     assert plan == {"kind": "issue", "title": "Week 9 draft ready", "labels": [an.LABEL], "close": False,
                     "files": ["post_00.md"]}
     body = (tmp_path / "out/post_00.md").read_text(encoding="utf-8")
-    for want in ("**Dek:** Marcus beats Tyler", "**Claim check:** clean", "**Table check:** every checked table",
+    for want in ("**Dek:** Marcus beats Tyler", "**Claim check:** no findings", "**Table check:** every checked table",
                  "**Editor pass:** applied", "**Figures:**", "**Cost:** this run $", "of $50.00",
                  "`approve`", "`revise: <your instructions>`", "`stop`", "### **10. Rumor Mill**"):
         assert want in body, want
@@ -705,6 +706,49 @@ def test_the_guard(tmp_path):
     assert "no closing line" in guard_decide(st, after)["refuse"]
 
 
+def test_the_seasons_last_issue_waits_for_the_last_night_not_a_window(tmp_path):
+    """FX5 (A6): week 23 has no window after it, so its issue could never be drafted."""
+    weeks = json.loads((ROOT / "config/SCHEDULE.json").read_text(encoding="utf-8"))["weeks"]
+    last = max(weeks, key=lambda w: int(w["week"]))
+    n, over = int(last["week"]), datetime.fromisoformat(last["end_date"][:10] + "T00:00:00").date()
+    from datetime import timedelta
+    day = over + timedelta(days=1)
+
+    def at(h, d=0):
+        return datetime.combine(day + timedelta(days=d), datetime.min.time(), tzinfo=PT).replace(hour=h)
+
+    def night(d, ok=True):
+        (tmp_path / "output/nightly_last.json").write_text(json.dumps(
+            {"league_day": d.isoformat(), "attempts": 1, "ok": ok}))
+    (tmp_path / "output").mkdir()
+    assert "waits for" in guard_decide(tmp_path, at(20))["why"]                 # no night on file
+    night(over)
+    assert guard_decide(tmp_path, at(20))["go"] is False                        # Sunday night isn't banked yet
+    night(day, ok=False)
+    assert guard_decide(tmp_path, at(20))["go"] is False
+    night(day)
+    d = guard_decide(tmp_path, at(20))
+    assert (d["go"], d["week"], d["mode"], d["refuse"]) == (True, n, "draft", "")
+    assert guard_decide(tmp_path, at(9, 1))["go"] is True                       # the morning after
+    assert guard_decide(tmp_path, at(13, 1))["go"] is False                     # a firing later: no
+    assert guard_decide(tmp_path, at(13, 3), week=n)["go"] is True              # Nick asks for it: yes
+    assert guard_decide(tmp_path, at(13, 3), week=n - 1)["go"] is False
+    assert "normal way" in guard_decide(tmp_path, at(13, 3), week=n, missed_week=True)["refuse"]
+    (tmp_path / "output" / f"auto_newsletter_week{n}.json").write_text(json.dumps({"week": n, "state": "failed"}))
+    assert guard_decide(tmp_path, at(20))["go"] is False and guard_decide(tmp_path, at(20), retry=True)["go"] is True
+
+
+def test_the_last_issues_empty_projections_stop_nothing(tmp_path):
+    p, _ = pipeline(tmp_path)
+    (tmp_path / "base/config").mkdir(exist_ok=True)
+    (tmp_path / "base/config/SCHEDULE.json").write_text(json.dumps({"weeks": [{"week": 8}, {"week": 9}]}))
+    p.runner = lambda argv: (1, "below 5.0 FPPG") if argv[0] == "scripts/check_playerlist.py" else (0, "ok")
+    assert any("the season is over" in x for x in p.preconditions())
+    p.week = 8
+    with pytest.raises(an.Refused, match="check_playerlist failed"):
+        p.preconditions()
+
+
 def test_the_guard_preview_needs_no_window(tmp_path):
     d = guard_decide(tmp_path, NOW, preview_week=6)
     assert d["go"] and d["mode"] == "preview" and d["week"] == 6
@@ -862,6 +906,94 @@ def test_a_recap_that_fails_does_not_unpublish_the_issue(tmp_path, monkeypatch):
     said = json.dumps(json.loads((tmp_path / "out/plan.json").read_text())) + "".join(
         f.read_text(encoding="utf-8") for f in (tmp_path / "out").iterdir() if f.suffix == ".md")
     assert "Not published" not in said and "Published" in said and "ran out of room" in said
+
+
+# =============================================================================
+# FX5 (D4): after the archive the issue is published, whatever breaks next
+# =============================================================================
+
+def said(tmp_path):
+    return "".join(f.read_text(encoding="utf-8") for f in sorted((tmp_path / "out").iterdir()) if f.suffix == ".md")
+
+
+def test_any_failure_after_the_archive_says_published_and_whats_left(tmp_path, monkeypatch):
+    """A dropped connection in the recap raised past every handler: "Not done", on an archived issue."""
+    p, _ = pipeline(tmp_path, config=cfg(recap="api"))
+    p.run_draft()
+
+    def ask_(self, *a, **k):
+        raise TimeoutError("The read operation timed out")
+    monkeypatch.setattr(an.api.Conversation, "ask", ask_)
+    res = p.command("approve")
+    assert res["done"] is True and an.read_record(tmp_path / "base", 9)["state"] == "published"
+    text = said(tmp_path)
+    assert "**Published**" in text and "Not published" not in text and "Not done" not in text
+    todo = next(l for l in text.split("\n") if l.startswith("**Still to do:**"))
+    assert "LAST_WEEK_RECAP.md" in todo and "season log's week 9 entry" in todo and "TimeoutError" in text
+    assert p.command("approve")["done"] is False                # and it can't be approved twice
+
+
+def test_a_record_that_cant_be_written_after_the_archive_is_named(tmp_path, monkeypatch):
+    p, _ = pipeline(tmp_path)
+    p.run_draft()
+
+    def no(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(an, "write_record", no)
+    res = p.command("approve")
+    assert res["done"] is True and "disk full" in said(tmp_path) and "don't approve it again" in said(tmp_path)
+
+
+def test_a_publish_with_nothing_left_says_nothing_is(tmp_path):
+    p, _ = pipeline(tmp_path)
+    p.run_draft()
+    assert p.command("approve")["published"]["left"] == [] and "Still to do" not in said(tmp_path)
+
+
+class Breaks:
+    """An answer whose connection breaks after `events` (urlopen's object)."""
+
+    def __init__(self, exc, *events):
+        self.exc, self.events = exc, events
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def __iter__(self):
+        for e in self.events:
+            yield b"data: " + json.dumps(e).encode()
+        raise self.exc
+
+
+@pytest.mark.parametrize("exc", [TimeoutError("timed out"), ConnectionResetError("reset"),
+                                 http.client.IncompleteRead(b"")])
+def test_a_connection_that_breaks_mid_answer_is_an_api_error_and_its_cost_is_logged(tmp_path, exc):
+    start = {"type": "message_start", "message": {"usage": {"input_tokens": 150_000, "output_tokens": 1}}}
+    text = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "x" * 3300}}
+    sent = []
+    client = api.Client(KEY, opener=lambda r, timeout: sent.append(1) or Breaks(exc, start, text), sleep=lambda s: None)
+    log = api.UsageLog(tmp_path / "usage.jsonl")
+    conv = api.Conversation(client, api.newsletter_config(cfg()), system="s", uploads=[], usage_log=log,
+                            now=lambda: NOW, run="r", week=9, echo=lambda *a: None)
+    with pytest.raises(api.ApiError, match="part 1: the connection broke part way"):
+        conv.ask("hi", "part 1", "draft")
+    row, = log.rows()
+    assert (row["stop"], row["input_tokens"], row["output_tokens"], len(sent)) == ("broken", 150_000, 1000, 1)
+    assert row["usd"] == pytest.approx((150_000 * 8 + 1000 * 40) / 1e6) == pytest.approx(conv.usd)
+
+
+def test_a_connection_that_fails_before_the_answer_is_tried_again_and_named():
+    sent = []
+
+    def opener(r, timeout):
+        sent.append(1)
+        raise TimeoutError("timed out")
+    with pytest.raises(api.ApiError, match="could not be reached: TimeoutError"):
+        api.Client(KEY, opener=opener, sleep=lambda s: None).send({"model": "m"})
+    assert len(sent) == api.RETRIES
 
 
 def test_a_draft_keeps_one_dek():

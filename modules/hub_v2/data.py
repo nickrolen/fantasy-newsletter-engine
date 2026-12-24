@@ -382,36 +382,20 @@ def starters_on(av, m: str, d: date) -> tuple:
 # the title-odds sparkline
 # =============================================================================
 
-def odds_points(base: Path, data, key: str, upto: str = None) -> dict:
-    """{league day: {manager: odds}} the season chart's points (hub_charts.
-    title_points, the same inputs hub_state.title_chart gathers). upto: an
-    ISO time; history rows after it are left out (the sparkline stops at the
-    run the power rows read, title_odds_latest: Monday's closing run appends
-    a "closing" row to the history but does not write title_odds_latest, and
-    on 11-23 the closing run's hub refused on 31.3% vs 30.2%)."""
-    from .. import title_odds_history as toh, hub_charts as hc
-    rows = toh.read(base)
-    if upto is not None:
-        cut = datetime.fromisoformat(upto)
-        rows = [r for r in rows if datetime.fromisoformat(r["as_of"]) <= cut]
-    sched = data.schedule
-    starts = {int(w["week"]): date.fromisoformat(str(w["start_date"])[:10]) for w in sched["weeks"]}
-    first_hist = min((datetime.fromisoformat(r["as_of"]).date() for r in rows if r.get(key)), default=None)
-    reports = []
-    for p in sorted((Path(base) / "output").glob("stats_report_week*.json")):
-        try:
-            wk = int(p.stem.replace("stats_report_week", ""))
-        except ValueError:
-            continue
-        day = starts.get(wk + 1)
-        if first_hist is not None and day is not None and day >= first_hist:
-            continue
-        reports.append(json.loads(p.read_text(encoding="utf-8")))
-    try:
-        pts = hc.title_points(rows, reports, sched, key=key)
-    except hc.ChartError as e:
-        raise V2Error(f"the title-odds sparkline: {e}") from None
-    return {d: v["values"] for d, v in pts.items()}
+def odds_by_week(rows: list, key: str, latest: dict) -> dict:
+    """{week: {manager: odds}}: each week's odds are the LAST run made for that week (title_odds_history's own
+    "week", in file order: once the weekly build has run, the published number), as Front office
+    (gm_scout._odds), Team > Stats and League show them. E15: this chart took the last run DATED inside the
+    week, before its Sunday games. The week of the run the power rows read (title_odds_latest) is that run
+    itself: Monday's closing run appends a row and re-prices no power rows (11-23: 31.3% beside 30.2%)."""
+    out = {}
+    for r in rows:
+        if r.get(key) and r.get("week") is not None:
+            out[int(r["week"])] = r[key]
+    now = int(latest["week"])
+    out = {w: v for w, v in out.items() if w < now}
+    out[now] = latest[key]
+    return out
 
 
 def odds_view(shown: dict, before: Optional[dict]) -> dict:
@@ -442,19 +426,14 @@ def power_odds(base, data, managers, power: dict) -> dict:
     return odds_view(latest[key], (prev or {}).get(key))
 
 
-def sparks(points: dict, wk_dates: dict, today: date, managers, label: str) -> tuple:
+def sparks(points: dict, managers, label: str) -> tuple:
     """({manager: spark}, scale): each manager's odds at the end of each week
-    so far (the last point on or before that week's last day), the current
-    week's being its latest point; at most SPARK_MAX_POINTS, oldest first. One
-    shared y-scale: 0 to the next multiple of 25 above every value."""
-    by_week = []
-    for w in sorted(wk_dates):
-        days = [d for d in points if wk_dates[w][0] <= d <= wk_dates[w][-1] and d <= today]
-        if days:
-            by_week.append((w, points[max(days)]))
-    by_week = by_week[-SPARK_MAX_POINTS:]
+    so far (odds_by_week's), the current week's being the latest run; at most
+    SPARK_MAX_POINTS, oldest first. One shared y-scale: 0 to the next multiple
+    of 25 above every value."""
+    by_week = sorted(points.items())[-SPARK_MAX_POINTS:]
     if not by_week:
-        raise V2Error("no title-odds point in any week so far: no sparkline")
+        raise V2Error("no title-odds run in any week so far: no sparkline")
     out, top = {}, 0.0
     for m in managers:
         vals = []
@@ -518,7 +497,9 @@ def win_series(entry: dict, a: str, b: str, points: list, tz, team_of: dict, mon
     ticks = [{"x": (i + 0.5) / len(days), "t": day_tick(d, len(days))} for i, d in enumerate(days)]
     last = out[-1] if out else None
     aria = (f"{a}'s chance to beat {b} through the week: "
-            + (f"{last['ta']} now" if last else "no priced line yet")
+            + ("no priced line yet" if not last else
+               f"{'won' if last['a'] > 50 else 'lost' if last['a'] < 50 else 'tied'}, from {out[0]['ta']} at the first line"
+               if points[-1][3] == "final" else f"{last['ta']} now")
             + ".")
     return {"points": out, "ticks": ticks, "yticks": [{"v": 0.0, "t": share1(0)}, {"v": 50.0, "t": share1(50)},
                                                       {"v": 100.0, "t": share1(100)}],              # DEC1
@@ -636,7 +617,9 @@ def teams_soft(base, payload: dict, ctx: dict, echo=print) -> tuple:
                          active=active, pool=list(ctx["pool"]) + [n for n in fa if n not in set(ctx["pool"])],
                          tag_row=ctx["tag_row"], tags=ctx["tags"], fa=fa, ranges=rl,
                          mode=None if rl is None else ("price" if price else "reuse"),
-                         prior=prior, prior_note=prior_note, reprice=again)
+                         prior=prior, prior_note=prior_note, reprice=again,
+                         # B3: the rosters he will really have in those weeks (pending claims applied)
+                         coming=tvm.coming_rosters(base, ctx["now"], ctx["week"], ctx["wk_dates"], ctx["data"]))
         if rl is None:                           # Players keep Advice's two weeks; Market's ranges: dashes, said
             tv["fa_stale"] = {"all": NO_RANGE_LIST, "managers": {}, "ranges": {}}
         if fa_out is not None and tv.get("fa_record") is not None:
@@ -1277,8 +1260,9 @@ def build(base, ctx: dict) -> dict:
     # --- the sparkline: the odds the power rows show (title odds: weeks 1-15)
     key = ODDS_KEY[power["kind"]]
     from .. import title_odds_run as _tor
-    pts = odds_points(base, data, key, upto=_tor.load_latest(base)["as_of"])
-    spark, scale = sparks(pts, wk_dates, today, managers, power["label"])
+    from .. import title_odds_history as _toh
+    pts = odds_by_week(_toh.read(base), key, _tor.load_latest(base))
+    spark, scale = sparks(pts, managers, power["label"])
     for m in managers:
         if f"{spark[m]['values'][-1]:.1f}%" != by_rank[m]["odds"]:          # the rows' own print, one decimal
             raise V2Error(f"the sparkline's latest point for {m} is {spark[m]['values'][-1]:.1f}%, "
@@ -1466,7 +1450,7 @@ def build(base, ctx: dict) -> dict:
             cells = []
             for d, x in zip(this_days, r["cells"]):
                 st, maybe, nba = starters_on(av, m, d)
-                foot = [f"{x['starts']} starts"]
+                foot = [f"{x['starts']} " + ("start" if str(x["starts"]) == "1" else "starts")]
                 if maybe:
                     foot.append("if Q plays: " + ", ".join(maybe))
                 if nba:
@@ -1707,6 +1691,25 @@ def final_lines(close2: Optional[dict], close_ln: Optional[dict], a: str, b: str
     return {"rows": rows, "note": "The close is the official line."}     # HC1 M14
 
 
+def records_through(data, w: int, total: dict) -> dict:
+    """{manager: "3-2"}: the regular-season records after week `w` (after its last week once that is past), by
+    the league's one count (data_loader.results_from) on RECORDS' weekly scores. total: week w's own final
+    points, for a week banked overnight that RECORDS doesn't have yet. E22: a finished week's card showed
+    today's record."""
+    from ..data_loader import results_from, regular_season_weeks_for, CURRENT_SEASON, Record
+    last = min(int(w), int(regular_season_weeks_for(CURRENT_SEASON)))
+    scores: dict = {}
+    for m, es in (data.records.get("weekly_scores") or {}).items():
+        for e in es if isinstance(es, list) else []:
+            if e.get("week") is not None and int(e["week"]) <= last:
+                scores.setdefault(int(e["week"]), {})[m] = float(e.get("score") or 0.0)
+    if last == int(w):
+        scores.setdefault(last, {m: float(v) for m, v in total.items()})
+    pairs = {int(x["week"]): x.get("matchups") or [] for x in data.schedule["weeks"]}
+    recs = results_from(scores, pairs, last)[0]
+    return {m: str(recs.get(m, Record())) for m in total}
+
+
 def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
     """(cards, raw, entry): week `w`'s matchups as they ended -- final
     scores, the result line, the closing line and its verdict ("No closing
@@ -1727,6 +1730,7 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
     close2 = json.loads(cp.read_text(encoding="utf-8")) if cp.is_file() else None
     at = datetime.combine(end2 + timedelta(days=1), _time(0), tzinfo=tz)
     cards, raw = [], []
+    recs = records_through(data, w, flow["total"])
     for i, mu in enumerate(e2.get("matchups", [])):
         a, b = mu["manager_a"], mu["manager_b"]
         fa_, fb_ = float(flow["total"][a]), float(flow["total"][b])
@@ -1765,6 +1769,7 @@ def final_cards(base, data, w: int, team_of: dict, mono: dict, tz) -> tuple:
         margin = (f"{lead} +{hc.pts(abs(fa - fb))}" if lead else "Tied")
         days_ = [str(d)[:10] for d in sorted(set(flow["banked"][a]) | set(flow["banked"][b]))]
         cards.append({"id": f"w{w}-{i}", "a": a, "b": b, "score_a": hc.pts(fa_), "score_b": hc.pts(fb_),
+                      "recs": [recs[a], recs[b]],                                      # E22
                       "result": result, "line": ltext, "verdict": verdict,
                       "win_a": win_a, "win_b": win_b, "won": "a" if fa > fb else "b" if fb > fa else "",
                       "win": win, "win_note": "" if has_hist else NO_WIN_HISTORY, "flow": fl,

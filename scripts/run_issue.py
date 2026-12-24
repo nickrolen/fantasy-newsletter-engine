@@ -81,6 +81,8 @@ def failure(outcomes: list, rows: list, logs=None) -> tuple:
         r = refused_closing[-1]
         bad = next((s for s in r.get("steps", []) if s.get("outcome") == "refused"), {})
         return f"closing/{bad.get('step', '?')}", one_line(r.get("error") or bad.get("detail") or "refused")
+    if not failed and ("run", "success") in outcomes:       # 12-23 (A15): said as it is, not as a run that never ran
+        return "workflow", "a step after the run failed; the run itself was good and its state is saved. See the run log"
     if not failed:
         return "workflow", "a job failed before its steps ran; see the run log"
     step = failed[0]

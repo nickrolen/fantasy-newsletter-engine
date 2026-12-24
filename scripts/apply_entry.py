@@ -34,6 +34,10 @@ apply  reads the event (the issue that fired the workflow, its author, the
            labelled entry-refused (an edit re-parses it);
          - applied: the entry before and after (equal to the file's diff),
            the cause; closed.
+       A move or trade is dated by the issue's first time, except a claim first
+       posted while Monday's window was open and edited since: that counts from
+       the edit; and it is checked against the league as at its own time, so the
+       minutes after midnight lose nothing (modules/claim_time, 12-23).
        Writes DIR/actions.json, one DIR/<n>.md per comment, DIR/before.json
        (this week's win % and the title odds before anything was applied, for
        the effect), and under the workflow applied=true|false, cause=... and
@@ -229,11 +233,13 @@ def injury_change(base: Path, p: dict, *, created_at: datetime, now: datetime, b
     return ov.remove_change(base, p["name"], now=now, by=by, issue=issue)
 
 
-def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: datetime) -> dict:
+def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: datetime,
+              edited_at: datetime = None) -> dict:
     """{"verdict": "applied" | "refused", "comment": text, "cause": str or None,
     "facts_only": True for a trade-block entry (no price changes)}. Writes
-    state only when applied."""
+    state only when applied. edited_at: the title edit being applied, if any."""
     import overrides as ov
+    from modules import claim_time as ct
     from modules import gm_journal, injury_entries as ie, move_ledger as ml, phone_entries as pe
     from modules import trade_block as tb
     from modules.data_loader import MANAGERS
@@ -241,7 +247,8 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
     try:
         p = pe.parse_title(title, list(MANAGERS))
         if p["kind"] == "ledger":
-            row = ml.add(base, p["text"], now=now, claimed_at=min(created_at, now),
+            at = min(ct.counts_from(base, p["text"], created_at, edited_at), now)
+            row = ml.add(base, p["text"], now=now, claimed_at=at, world=ct.world_at(base, at, now),
                          entered_by=f"Nick (issue #{issue})", issue=issue)
             # saved: from here the entry stands, whatever its comment does
             try:
@@ -254,7 +261,7 @@ def apply_one(base: Path, title: str, issue: int, created_at: datetime, now: dat
                     "facts_only": False}
         if p["kind"] == "queue":                         # G3c: changes no price; never on the hub
             row = ml.add_queue(base, p["text"], now=now, queued_at=min(created_at, now),
-                               entered_by=f"Nick (issue #{issue})", issue=issue)
+                               world=ct.world_at(base, created_at, now), entered_by=f"Nick (issue #{issue})", issue=issue)
             try:
                 comment = queue_comment(row)
             except Exception as e:                       # noqa: BLE001 -- the row is saved
@@ -372,7 +379,8 @@ def ledger_comment(base: Path, row: dict, now: datetime) -> str:
                  f"budget and takes effect in the Mon {date.fromisoformat(row['window']):%m-%d} window "
                  f"(week {row['window_week']}).")
     if row["kind"] == "move" and ml.entry_adds(row["parsed"]):
-        world = ml.World.from_base(base, now=now)
+        from modules.claim_time import world_at
+        world = world_at(base, claimed, now)
         rows, states = ml.read_rows(base), ml.read_states(base)
         used = ml.adds_used(world, ml.entries(rows), states, row["claim_week"])
         m = row["parsed"]["manager"]
@@ -478,7 +486,7 @@ def queue(event: dict, open_issues: list) -> list:
     items = {} if not ev else {
         int(ev["number"]): ({"number": int(ev["number"]), "title": ev["title"],
                              "author": (ev.get("user") or {}).get("login"),
-                             "created_at": ev["created_at"],
+                             "created_at": ev["created_at"], "edited_at": ev.get("updated_at"),
                              "labels": [x["name"] for x in ev.get("labels") or []],
                              "state": ev.get("state")}, True)}
     for i in open_issues or []:
@@ -499,7 +507,8 @@ ERROR_TEXT = ("**Not applied** (nothing was saved): the engine failed while chec
               "the desk.")
 
 
-def apply_guarded(base: Path, title: str, issue: int, created_at: datetime, now: datetime) -> dict:
+def apply_guarded(base: Path, title: str, issue: int, created_at: datetime, now: datetime,
+                  edited_at: datetime = None) -> dict:
     """apply_one, never raising: anything but a refusal is an "error" verdict
     with a comment. Nothing is undone here, and nothing needs to be: every
     writer apply_one calls (move_ledger.add, overrides.apply,
@@ -507,7 +516,7 @@ def apply_guarded(base: Path, title: str, issue: int, created_at: datetime, now:
     does after a write is guarded (an "applied" with a short comment). So an
     exception that reaches this point was raised before anything was saved."""
     try:
-        return apply_one(base, title, issue, created_at, now)
+        return apply_one(base, title, issue, created_at, now, edited_at)
     except Exception as e:                               # noqa: BLE001 -- answered, never silent
         return {"verdict": "error", "cause": None, "facts_only": False,
                 "comment": ERROR_TEXT.format(err=f"{type(e).__name__}: {e}")}
@@ -626,7 +635,8 @@ def cmd_apply(a) -> int:
                        comment=(f"Already applied as {done}; open a new issue to change it."
                                 if is_event and action == "edited" else None))
         else:
-            res = apply_guarded(base, item["title"], n, _league_time(item["created_at"]), now)
+            edited = _league_time(item["edited_at"]) if action == "edited" and item.get("edited_at") else None
+            res = apply_guarded(base, item["title"], n, _league_time(item["created_at"]), now, edited)
             act["verdict"] = res["verdict"]
             act["comment"] = res["comment"]
             if res["verdict"] == "applied":

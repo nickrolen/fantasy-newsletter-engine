@@ -44,7 +44,12 @@ minute (a guard job that exits in seconds bills one):
     jobs -- one when it prices, two when it refuses and is retried. Its
     seconds are the closing step (11-10, 11-17: 32-41 s) plus actuals and the
     hub. The 12:05 AM nightly no longer prices it, a saving inside the
-    nightly's own range, not modelled.
+    nightly's own range, not modelled;
+  - D7 (12-23): the hub GMs' pricings (ask.yml, one job each,
+    GM_PRICINGS_PER_DAY) and the newsletter (newsletter.yml: its firings'
+    guards, one draft a window Monday, Nick's approve and the hub's refresh
+    after it). Left out: a GM's move checks, trade offers and team statuses
+    (moves are off; nothing counts them yet: BUG_HUNT_D's D2).
 worst = every run twice as slow, the advice step at its 90th percentile, the
 long polls, the busy entry weeks.
 --usage-csv calibrates it: the report's state-repo minutes by workflow and
@@ -74,7 +79,7 @@ DAYS_PER_MONTH = 30.4
 DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 FREE_MINUTES = 2000
 DOLLARS_PER_MINUTE = 0.006               # past the free minutes, a Linux minute (Nick's billing page, 12-21)
-BUDGET_DOLLARS = 10.0                    # his Actions budget: GitHub stops the runs past it
+BUDGET_DOLLARS = 15.0                    # his Actions budget (12-22; was $10): GitHub stops the runs past it
 
 # (typical, worst). Calibrated on the 11-01..11-13 usage report (40b): a
 # nightly of 100-115 s billed 3 minutes, an afternoon run of 57-62 s 2, so the
@@ -113,6 +118,11 @@ SHARE_PRICED_AFTERNOON = (0.7, 1.0)      # afternoons whose line changed (tags m
 POLL_REFRESHES_PER_MONDAY = (15, 22)
 CHECK_REFRESH_SHARE = (0.75, 1.0)        # WR1: 2-5 hours apart: 33 of 41 pairs had a change
 ENTRIES_PER_WEEK = (16, 30)              # 12-01..12-11: 25 entry runs in 11 days (phone + GM); worst once every GM saves
+GM_PRICINGS_PER_DAY = (4, 12)            # worst: every manager's three (deploy/gm-worker DAILY_PRICINGS), every day
+GM_PRICING_MIN = (1, 3)                  # 12-01..12-11: 1 billed minute each; worst, a plan of several weeks
+NEWSLETTER_FIRINGS_PER_WEEK = 6          # cron-job.org's "Newsletter Mon": 18:20 to 20:50 (AN1_RESULT s.4)
+NEWSLETTER_DRAFT_MIN = (20, 35)          # newsletter.yml's own note: a draft is 20-35 minutes
+NEWSLETTER_COMMAND_MIN = (3, 6)          # Nick's approve (the recap and the log), and a revise at worst
 PLAN_SINCE = date(2026, 11, 11)          # task 6f: cron-job.org's plan; before it, GitHub's own crons
 
 
@@ -309,6 +319,10 @@ def estimate(start: date, base=ROOT, log=None) -> dict:
                               + aft_runs * (share * run_job_minutes("afternoon", i, advice)
                                             + (1 - share) * run_job_minutes("afternoon_unchanged", i, advice))),
             "entry.yml + overrides-push.yml": month(ENTRIES_PER_WEEK[i]) * run_job_minutes("refresh", i, advice),
+            "ask.yml (GM pricings)": DAYS_PER_MONTH * GM_PRICINGS_PER_DAY[i] * GM_PRICING_MIN[i],
+            "newsletter.yml": (month(NEWSLETTER_FIRINGS_PER_WEEK) * GUARD_MIN[i]
+                               + mondays * (NEWSLETTER_DRAFT_MIN[i] + NEWSLETTER_COMMAND_MIN[i]
+                                            + run_job_minutes("refresh", i, advice))),
         }
         total = sum(r.values())
         rows.append({"case": case, "by_workflow": {k: round(v) for k, v in r.items()}, "total": round(total),
@@ -524,7 +538,8 @@ def main(argv=None) -> int:
         for k, v in r["by_workflow"].items():
             print(f"  {k:34s} {v:6d}")
         print(f"  {'TOTAL':34s} {r['total']:6d}   ({r['share_of_free']:.0%} of the free {FREE_MINUTES}; "
-              f"${r['dollars']:.2f} of the ${BUDGET_DOLLARS:.0f} budget)")
+              f"${r['dollars']:.2f} of the ${BUDGET_DOLLARS:.0f} budget"
+              + (": OVER IT, and GitHub would stop every run" if r["dollars"] > BUDGET_DOLLARS else "") + ")")
     return 0
 
 

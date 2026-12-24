@@ -52,7 +52,7 @@ def test_tau_follows_the_scale_and_k0(monkeypatch):
     _cfg(monkeypatch, scale=2.0)
     assert pj.projection_error_sd(0) == pytest.approx(2 * TAU0)
     monkeypatch.setattr(dl, "_LEAGUE_CONFIG", dict(dl._LEAGUE_CONFIG,
-                                                    projection_shrinkage={"k0_games": 13}))
+                                                    projection_shrinkage={"all_nba_games": "off", "k0_games": 13}))
     assert pj.projection_error_sd(0) == pytest.approx(2 * 0.35 / math.sqrt(13))
 
 

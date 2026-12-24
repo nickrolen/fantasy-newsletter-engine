@@ -394,6 +394,7 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
     the trade block (trade_block.apply). {"verdict": "applied" | "already" | "needs_nick", "job", "code",
     "manager", "kind", "at", "post", "entry_id", "reason", ...}. Writes only when applied. Never raises."""
     from . import move_ledger as ml, trade_block as tb
+    from .claim_time import world_at                 # 12-23: a receipt from before midnight, applied after it
     from .data_loader import MANAGERS
     from .league_clock import league_now
     base = Path(base_path)
@@ -430,7 +431,8 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
         done = next((e for e in ml.entries(ml.read_rows(base)) if e.get("gm") == code), None)
         if done is not None:
             return {**out, "verdict": "already", "entry_id": done["id"]}
-        row = ml.add(base, text, now=now, claimed_at=at, entered_by=f"GM #{code} ({m})", gm=code)
+        row = ml.add(base, text, now=now, claimed_at=at, world=world_at(base, at, now),
+                     entered_by=f"GM #{code} ({m})", gm=code)
     except (GmMoveRefused, ml.EntryRefused, tb.BlockRefused) as e:
         return {**out, "verdict": "needs_nick", "reason": _strip_forms(e)}
     except Exception as e:                           # noqa: BLE001 -- Nick rules; never silent
@@ -440,7 +442,7 @@ def apply_receipt(base_path, receipt: dict, now: datetime = None) -> dict:
     left = None
     try:
         if ml.entry_adds(row["parsed"]):
-            world = ml.World.from_base(base, now=now)
+            world = world_at(base, at, now)
             rows, states = ml.read_rows(base), ml.read_states(base)
             used = ml.adds_used(world, ml.entries(rows), states, row["claim_week"]).get(m, [])
             left = world.budget - len(used)
@@ -691,8 +693,9 @@ def issue_payload(act: dict) -> dict:
             "",
             "The move still binds from its receipt (rule 17): something outside the GM (your own phone entry, "
             "or a change since the check) got there first, or the engine failed. Rule on it as commissioner "
-            "(a phone entry, `ledger.py add --at` with the receipt's time, or a ruling), then post the move in "
-            "the group chat and close this issue."]
+            "(a phone entry, `ledger.py add --at` with the receipt's time, or a ruling), then tap your ruling on the "
+            "card at the top of your GM: \"It counts\" once it's entered, or \"It doesn't count\". Until you do, the "
+            "player stays off limits to everyone. If it counts, post the move in the group chat; then close this issue."]
     return {"title": title, "body": "\n".join(body), "labels": [LABEL, NEEDS_LABEL]}
 
 

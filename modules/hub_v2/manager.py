@@ -79,10 +79,6 @@ def _signed1(x: float) -> str:
     return signed1(x)
 
 
-def _pts(x: float) -> str:
-    """A margin on a card: DEC1's one decimal (text.num1)."""
-    return num1(x)
-
 
 def _short(season: str) -> str:
     return season[2:]                               # 2018-19 -> 18-19
@@ -793,6 +789,27 @@ def _career(m, inp, extra, tab, mine, past, keepers, ages, trades) -> dict:
             "rows": rows, "note": note, "style": style}
 
 
+def _meets(gs: List[dict], m: str, cur: str) -> dict:
+    """One phase's meetings with one opponent: his biggest win, his worst loss, the last one. Each gap is the
+    difference of the two printed scores, as the matchup's own page prints it (E13; hub_matchups._margin)."""
+    from ..hub_matchups import _margin
+    rows = [(g, *((g["sa"], g["sb"]) if g["a"] == m else (g["sb"], g["sa"]))) for g in gs]
+    bw = max(rows, key=lambda x: x[1] - x[2], default=None)
+    wl = min(rows, key=lambda x: x[1] - x[2], default=None)
+    won, lost = bw is not None and bw[1] > bw[2], wl is not None and wl[1] < wl[2]
+    if rows:
+        g, x, y = rows[-1]
+        last = (f"Won by {_margin(x, y)}" if x > y else f"Lost by {_margin(x, y)}" if y > x else "Tied") \
+            + f"{DOT}{_when(g, cur)}"
+    else:
+        last = "none"
+    return {"big_win": {"v": "+" + _margin(bw[1], bw[2]) if won else DASH,
+                        "e": _when(bw[0], cur) if won else "no win yet"},
+            "worst_loss": {"v": MINUS + _margin(wl[1], wl[2]) if lost else DASH,
+                           "e": _when(wl[0], cur) if lost else "no loss yet"},
+            "last": f"Last meeting: {last}"}
+
+
 def _rivals(m, inp, games, cls) -> dict:
     cur = inp["season"]
     ms = inp["managers"]
@@ -815,7 +832,8 @@ def _rivals(m, inp, games, cls) -> dict:
                          "bar": f"{100 * pct:.1f}%" if n else "50%",
                          "pre": any(g["pre"] for g in gs)})
         phases.append({"k": k, "t": lab, "rows": rows})
-    # each opponent's shared lines: runs, biggest win, worst loss, last meeting, playoffs
+    # each opponent's shared lines (runs, playoffs), and each phase's own: biggest win, worst loss, last
+    # meeting (E19: they were every meeting's on every tab)
     info = {}
     for o in opps:
         gs = [g for g in games if {g["a"], g["b"]} == {m, o}]
@@ -827,24 +845,12 @@ def _rivals(m, inp, games, cls) -> dict:
                 return {"v": DASH, "e": "never"}
             span = _short_when(a) if a is b else f"{_short_when(a)} → {_short_when(b)}"
             return {"v": f"W{n}", "e": span}
-        wins = [(g, (g["sa"] - g["sb"]) if g["a"] == m else (g["sb"] - g["sa"])) for g in gs]
-        bw = max(wins, key=lambda x: x[1], default=None)
-        wl = min(wins, key=lambda x: x[1], default=None)
-        last = gs[-1] if gs else None
         post = phases[1]["rows"][opps.index(o)]
-        if last is not None:
-            d = (last["sa"] - last["sb"]) if last["a"] == m else (last["sb"] - last["sa"])
-            last_t = (("Won by " if d > 0 else "Lost by " if d < 0 else "Tied") + (_pts(abs(d)) if d else "")
-                      + f"{DOT}{_when(last, cur)}")
-        else:
-            last_t = "They have not met."
         info[o] = {"his_run": run_v(m), "their_run": run_v(o),
-                   "big_win": {"v": "+" + _pts(bw[1]) if bw and bw[1] > 0 else DASH,
-                               "e": _when(bw[0], cur) if bw and bw[1] > 0 else "never beaten him"},
-                   "worst_loss": {"v": MINUS + _pts(-wl[1]) if wl and wl[1] < 0 else DASH,
-                                  "e": _when(wl[0], cur) if wl and wl[1] < 0 else "never lost to him"},
-                   "last": f"Last meeting: {last_t}", "post": f"playoffs {post['rec']}" if post["g"] else "no playoff meeting",
+                   "post": f"playoffs {post['rec']}" if post["g"] else "no playoff meeting",
                    "team": inp["teams"][o]["team"], "cls": cls[o]}
+        for ph in phases:
+            ph["rows"][opps.index(o)].update(_meets([g for g in gs if g["phase"] == ph["k"]], m, cur))
     for ph in phases:
         for r in ph["rows"]:
             r.update(info[r["o"]])

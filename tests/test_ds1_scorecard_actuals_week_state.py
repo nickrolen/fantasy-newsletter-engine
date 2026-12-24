@@ -319,7 +319,7 @@ def test_the_week_state_loop_lives_once_in_season_sim():
     assert "as_of = _as_of_for(data, w)" in one and "week_rosters(plan, team_projections, w)" in one
     assert "week_state(data, w, as_of, tp_w)" in one
     run = _fn(s, "run_season")
-    assert "states = in_progress_states(data, plan, team_projections, pending)" in run
+    assert "states = in_progress_states(data, plan, team_projections, pending + post_pending)" in run      # FX3: a bracket or Cup week too
     for gone in ("_as_of_for(", "week_rosters(", "week_state(data"):
         assert gone not in run, gone
     lc = _fn(a, "line_chain")

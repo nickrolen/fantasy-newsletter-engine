@@ -220,6 +220,8 @@ def test_a_refused_night_retried_ok_then_the_rest_are_green_no_ops(tmp_path):
     nightly.record_night(tmp_path, {"run_id": "r2", "finished_at": at(0, 44).isoformat(timespec="seconds")},
                          ok=True, now=at(0, 44))
     mk = rg.read_marker(tmp_path)
+    # FX1 (12-23): published is part of a night being done (scripts/night_state.py writes it)
+    mk["published"] = {"run_id": "r2", "mode": "nightly", "at": at(0, 46).isoformat(timespec="seconds")}
     assert mk["ok"] is True and mk["error"] is None
     for t in ("01:01", "01:35"):
         v = rg.nightly_verdict(_fire(day, t), LA, mk)

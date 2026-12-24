@@ -110,6 +110,28 @@ def test_a_plays_entry_ends_the_tag_at_its_date():
     assert "plays from" not in by_player(health(world(slots={}), t), "Hayden")["Chet Holmgren"]["why"]
 
 
+def test_a_week_in_progress_counts_the_games_he_has_left():
+    """FX5 (E5): the hub, Wednesday: "expected to miss ~0.6 of 4 games" for a player with 3 left,
+    and "~1.6 of 4" for one with a single game left."""
+    d = world(slots={})
+    d.playerlog = pd.DataFrame([{"date": "2026-10-30"}, {"date": "2026-11-02"}, {"date": "2026-11-03"}])
+    h = health(d, Tags({"Chet Holmgren": "Q", "Jaylen Brown": "O", "Garrett Guy": "Q", "Alex Sarr": "Q"}))
+    chet = by_player(h, "Hayden")["Chet Holmgren"]                    # 11-02 played; 11-04, 11-06, 11-08 left
+    q = absence.expected_missed("Q")
+    assert chet["week_games"] == 3 and chet["expected_missed"] == round(q, 2)
+    assert chet["why"] == f"Q tag, expected to miss ~{q:.1f} of 3 games left"
+    assert h["teams"]["Hayden"]["injured_fppg"] == round(40.2 * q / 3, 1)
+    brown = by_player(h, "Garrett")["Jaylen Brown"]                   # one left, and an O misses it
+    assert (brown["expected_missed"], brown["week_games"], brown["availability_pct"]) == (1.0, 1, 0)
+    assert brown["why"] == "O tag, expected to miss ~1 of 1 game left"
+    # no game left: still tagged, so still listed, and he costs nothing
+    d.playerlog = pd.DataFrame([{"date": "2026-11-05"}])
+    h = health(d, Tags({"Garrett Guy": "Q"}))
+    g = by_player(h, "Garrett")["Garrett Guy"]
+    assert (g["why"], g["week_games"], g["availability_pct"]) == ("Q tag, no games left this week", 0, 100)
+    assert h["teams"]["Garrett"]["health_pct"] == 100.0
+
+
 def test_the_hub_passes_the_tag_records_plays_entries():
     import inspect
     from modules import hub_state

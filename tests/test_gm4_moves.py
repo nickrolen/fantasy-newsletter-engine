@@ -515,7 +515,7 @@ def test_the_move_job_runs_the_one_entry_definition_with_its_scopes():
     assert on["issues"]["types"] == ["opened", "edited"] and set(on["workflow_dispatch"]["inputs"]) == {"move"}
     job = entry["jobs"]["gm-move"]
     assert job["if"] == "github.event_name == 'workflow_dispatch'"
-    assert job["permissions"] == {"contents": "write", "issues": "write"}
+    assert job["permissions"] == {"actions": "read", "contents": "write", "issues": "write"}   # FX1: run-cancelled reads its job
     assert job["uses"] == "./.github/workflows/run.yml"
     assert job["with"] == {"mode": "refresh", "entry": True, "gm_move": "${{ inputs.move }}"}
     for j in ("refuse", "entry"):                                              # the issue jobs never on a dispatch

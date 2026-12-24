@@ -147,6 +147,36 @@ class Day:
         return tuple(self.open_s[0]) if self.lost else ()
 
     @property
+    def q_started(self) -> Tuple[str, ...]:
+        """The hi fill's starters who are questionable: each starts if he plays."""
+        s = set(self.maybe)
+        return tuple(n for n in self.started if n in s)
+
+    @property
+    def covers(self) -> Tuple[str, ...]:
+        """E23: sure players who start only when a questionable one doesn't play (in the lo fill, not in
+        the hi fill). They are neither starters nor sitters: they have a line of their own."""
+        on = set(self.started)
+        return tuple(n for n in self.sure_started if n not in on)
+
+    @property
+    def benched(self) -> Tuple[str, ...]:
+        """Who sits whether or not the questionable ones play: `sitting` without the covers."""
+        c = set(self.covers)
+        return tuple(n for n in self.sitting if n not in c)
+
+    def start_lines(self) -> List[list]:
+        """The day sheet's Start lines, one source for Team > Schedule and the Advice grid: who starts (the
+        questionable ones marked, "8+2"), then who starts if one of them sits."""
+        q = set(self.q_started)
+        sure = [n for n in self.started if n not in q]
+        out = [["Start", f"{len(sure)}" + (f"+{len(q)}" if q else ""),
+                ", ".join(sure + [f"{n} (Q)" for n in self.started if n in q]) or "\u2014"]]
+        if self.covers:
+            out.append(["Start if a Q sits", str(len(self.covers)), ", ".join(self.covers)])
+        return out
+
+    @property
     def sitting(self) -> Tuple[str, ...]:
         on = set(self.started)
         return tuple(n for n in self.sure + self.maybe if n not in on)

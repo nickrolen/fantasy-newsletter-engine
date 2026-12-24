@@ -188,12 +188,13 @@ def entries_of(rows: Sequence[dict]) -> List[dict]:
 # the Keeper tab: the team's keeper race, keepers like him
 # =============================================================================
 
-def _pct_num(s) -> Optional[int]:
+def _pct_num(s) -> Optional[float]:
+    """A printed keep chance as a number, to order by: "4.3%", and share1's "<0.1%" and ">99.9%"."""
     s = str(s or "").strip()
     if not s.endswith("%"):
         return None
     try:
-        return int(s[:-1])
+        return float(s[:-1].lstrip("<>"))
     except ValueError:
         return None
 

@@ -207,7 +207,7 @@ assert.equal(cjob.kind, "trade_check"); assert.equal(cjob.manager, "Dana");
 assert.ok(!cards().some((c) => /Pricing the trade/.test(c.textContent) && cards().indexOf(c) > cards().indexOf(rc)), "never a pricing card");
 await runner("/price_result", { job: cj, verdict: "answered", summary: "The trade still passes every rule.", result: { kind: "trade_check", ok: true } });
 await seenUntil(() => /^Accepted \d\d-\d\d/.test(oc().textContent), "Accepted");
-assert.match(oc().textContent, /Do it on Yahoo and post it in the group chat; it takes effect the Monday after \(rule 13\)\./);
+assert.match(oc().textContent, /Do it on Yahoo and post it in the group chat; it takes effect the Monday after\./);
 assert.equal(oc().querySelectorAll("button").length, 0);
 assert.equal($("pleftT").textContent, "Pricings left today: 3 of 3");
 ok("Accept: Accepting (the re-check, never a pricing card), then Accepted: do it on Yahoo");

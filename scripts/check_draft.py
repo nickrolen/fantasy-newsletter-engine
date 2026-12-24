@@ -8,7 +8,10 @@ Step 8 and before the HTML generator:
 Every number must trace to stats_report_weekN (json or md), last week's
 report, or an approved lore entry; every superlative to a ranking in the
 sources; every claim about history ("again", "always", "first time
-since") to a lore tag <!--lore:id--> or a supported number.
+since") to a lore tag <!--lore:id--> or a supported number. A sentence whose
+winner, score, streak, place, player's points or owner the report contradicts
+is a finding (modules/claim_facts). What it can't settle it lists for Nick.
+A draft with no finding is not a draft with no mistake.
 
 Writes output/claim_check_weekN.md. Exit 0 = clean, 1 = findings,
 2 = could not run (missing report).
@@ -27,15 +30,17 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from modules import claim_check as cc  # noqa: E402
+from modules import claim_facts as cf  # noqa: E402
 from modules.data_loader import magic_number_from_week as _magic_from  # noqa: E402
 
 LORE_FILE = "config/LEAGUE_LORE.json"
-KIND_ORDER = ["unsupported_number", "unsupported_superlative",
+KIND_ORDER = [cf.KIND, "unsupported_number", "unsupported_superlative",
               "unsourced_history", "fact_as_tendency", "approximate_number",
               "bad_lore_ref", "money_without_event", "report_card_order",
               "magic_number_early", "adds_over_card", "money_unqualified",
               "betting_line_mismatch"]
 KIND_LABEL = {
+    cf.KIND: "Sentences the report contradicts",
     "unsupported_number": "Numbers with no source",
     "unsupported_superlative": "Rankings with no source",
     "unsourced_history": "History claims with no lore tag",
@@ -81,6 +86,10 @@ def run(draft_text: str, week: int, out_dirs: list[Path], config: dict,
     pool, vocab, lore, meta = prepare(week, out_dirs, config, lore_entries,
                                       roster_players, bases, include_recap)
     findings = cc.check(draft_text, pool, vocab, lore)
+    # C8: what the sentence says about its numbers, not only the numbers
+    wrong, meta["unchecked"] = cf.check(draft_text, pool, vocab, meta.get("current_report") or {},
+                                        meta.get("previous_report"))
+    findings += wrong
     cards = (meta.get("current_report") or {}).get("report_cards")
     if cards:
         findings += cc.report_card_findings(draft_text, cards)
@@ -144,7 +153,7 @@ def prepare(week: int, out_dirs: list[Path], config: dict,
     LAST_WEEK_RECAP -- the files the drafting chat was given."""
     bases = [Path(b) for b in bases]
     reports, mds, players = [], [], set(roster_players)
-    found_current = False
+    found_current, previous = False, None
     for w in (week, week - 1):
         for d in out_dirs:
             j = d / f"stats_report_week{w}.json"
@@ -156,6 +165,8 @@ def prepare(week: int, out_dirs: list[Path], config: dict,
                 if w == week:
                     found_current = True
                     current = obj
+                else:
+                    previous = obj
             if m.exists():
                 mds.append((m.name, m.read_text(encoding="utf-8")))
             if j.exists() or m.exists():
@@ -199,7 +210,19 @@ def prepare(week: int, out_dirs: list[Path], config: dict,
     lore = {e.get("id"): e for e in lore_entries}
     return pool, vocab, lore, {
         "sources": [n for n, _ in reports] + [n for n, _ in mds],
-        "records": len(pool.records), "current_report": current}
+        "records": len(pool.records), "current_report": current, "previous_report": previous}
+
+
+# what a check with no finding does and doesn't say (C8: it said "every claim traces to a source")
+NO_FINDING = ("Every number is in a source that names someone its sentence is about, and no winner, margin, score, "
+              "streak, place, record, owner or player's points that the check could read disagrees with the report. "
+              "It can't tell whether the rest of a sentence is true.")
+
+
+def unchecked_lines(meta: dict) -> list:
+    """The sentences this check couldn't settle, for Nick to read ([] when there are none)."""
+    un = meta.get("unchecked") or []
+    return [f"S{f.section} L{f.line}: {f.sentence}" for f in un]
 
 
 def render(findings: list, week: int, meta: dict) -> str:
@@ -216,10 +239,13 @@ def render(findings: list, week: int, meta: dict) -> str:
         lines += [f"**Warning:** output/{name} changed after this week's "
                   "point-in-time capture (a re-run?). Checked against the "
                   "live file.", ""]
+    un = unchecked_lines(meta)
+    tail = ["", f"## Not checked, for you to read ({len(un)})", "",
+            "Another week, another season, an injury's timetable, a title, or words the check couldn't pin on "
+            "anyone. Not findings.", ""] + [f"- {x}" for x in un] if un else []
     if not findings:
-        lines.append("**Clean.** Every number, ranking and history claim "
-                      "traces to a source.")
-        return "\n".join(lines) + "\n"
+        lines.append(f"**No findings.** {NO_FINDING}")
+        return "\n".join(lines + tail) + "\n"
     lines.append(f"**{len(findings)} finding(s).** Fix each, or give it a "
                  "source: a lore entry for knowledge the numbers can't "
                  "prove. Step 8 still runs after this.")
@@ -231,7 +257,7 @@ def render(findings: list, week: int, meta: dict) -> str:
         for f in fs:
             lines.append(f"- S{f.section} L{f.line} `{f.token}` -- "
                          f"{f.sentence}")
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + tail) + "\n"
 
 
 def check_week(base: Path, week: int, draft_text: str, *, dirs=None,
@@ -310,7 +336,8 @@ def main(argv=None) -> int:
     out = Path(meta["report_path"])
     c = Counter(f.kind for f in findings)
     print(f"claim check week {args.week}: {len(findings)} finding(s) "
-          + ", ".join(f"{k}={v}" for k, v in c.items()) + f" -> {out}")
+          + ", ".join(f"{k}={v}" for k, v in c.items())
+          + f"; {len(meta.get('unchecked') or [])} sentence(s) it couldn't check, listed for you -> {out}")
     return 1 if findings else 0
 
 

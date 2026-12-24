@@ -66,7 +66,7 @@ CSS = """
 .v2-bx-luh .v2-bx-x{font-weight:800;white-space:nowrap}
 .v2-bx-luh .v2-bx-a{font-size:var(--type-small-size);color:var(--ink-3);white-space:nowrap}
 .v2-bx-bls{margin:var(--space-4) 0 0;padding:0 0 0 var(--space-16);font-size:var(--type-small-size);color:var(--ink-2);line-height:1.45}
-.lh-seg[data-seg="matchup"],.lh-seg[data-seg="lastmu"],.lh-seg[data-seg="pastmu"]{grid-auto-columns:auto}
+.lh-seg[data-seg="matchup"],.lh-seg[data-seg="lastmu"],.lh-seg[data-seg="pastmu"]{grid-auto-columns:auto;overflow-x:auto;scrollbar-width:none}
 .lh-seg[data-seg="matchup"] button,.lh-seg[data-seg="lastmu"] button,.lh-seg[data-seg="pastmu"] button{padding:0 var(--space-4);white-space:nowrap}
 .v2-bx-ls td b{font-weight:800;color:var(--ink-strong)}
 .v2-bx-ls .v2-bx-dim{color:var(--ink-3)}

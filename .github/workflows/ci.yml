@@ -9,6 +9,10 @@ on:
   push:
   pull_request:
 
+# 12-23 (bug hunt D20): the checks only read the code
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -59,7 +63,8 @@ jobs:
     # EP1 (12-07): lint the private state repo's workflows (deploy/state-repo/.github/workflows/,
     # installed there by `state.py install-workflows`) and this one, with shellcheck over every
     # run: block (shellcheck is on GitHub's Ubuntu runners). actionlint has no official
-    # `uses:` action; this is its documented download script (docs/usage.md). It runs from
+    # `uses:` action; this is its documented download script (docs/usage.md), taken from a
+    # release, with that release's version (12-23, D20: it was main's, whatever it held that day). It runs from
     # deploy/state-repo so a `uses: ./.github/workflows/run.yml` resolves to the state repo's own.
     runs-on: ubuntu-latest
     steps:
@@ -69,7 +74,7 @@ jobs:
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
-          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.7/scripts/download-actionlint.bash) 1.7.7
           echo "ACTIONLINT=$RUNNER_TEMP/actionlint" >> "$GITHUB_ENV"
 
       - name: actionlint over the state repo's workflows

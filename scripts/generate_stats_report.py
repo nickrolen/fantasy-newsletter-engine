@@ -40,6 +40,55 @@ def run_seed(requested=None) -> tuple[int, str]:
     return secrets.randbits(62), "chosen for this run"
 
 
+def closing_inputs(base_path: Path, line_source: dict, nba_schedule: dict) -> dict:
+    """Everything the closing run priced week N+1 on, for an issue that prints
+    its line: {"data", "tags", "seed", "tags_from"}.
+
+    The build used to fetch the live Yahoo tags and nothing else, so its title
+    odds and money left out the rest entries, the "plays" entries and the NBA
+    report the closing run had priced half an hour earlier, and the two
+    disagreed (issue 8: Garrett 57.5% against the closing run's 52.0%; bug hunt
+    B2). Now both read the same record, projections, injury entries, IL slots,
+    stakes, clock and seed, through modules/closing_line's own functions, as a
+    missed week's build always has (modules/missed_week). Raises what those
+    raise when one is missing."""
+    from datetime import date
+    from modules import closing_line as cl, price_lock, tag_records
+    nxt = int(line_source["week"])
+    close = datetime.fromisoformat(line_source["close"])
+    monday = date.fromisoformat(line_source["close"][:10])
+    first = price_lock.first_tip(monday, nba_schedule)
+    row = tag_records.for_close(base_path, monday, first)
+    rosters = json.loads((base_path / "config" / "ROSTERS.json").read_text(encoding="utf-8"))["rosters"]
+    tags, _left, _joined = cl.align_to_close(tag_records.as_tags(row), [n for v in rosters.values() for n in v])
+    pl = cl.playerlist_at_tip(base_path, nxt, first)
+    data = cl.pre_close_data(base_path, monday,
+                             load_all_data(base_path, current_week=None, paths={"playerlist": pl["rel"]}))
+    data.injury_overrides = cl.overrides_at(base_path, data, first)
+    data.plan_now = close
+    data.il_slots = json.loads(json.dumps(cl.il_at_close(base_path, nxt, close)["blob"]))
+    data.stakes_file = cl.stakes_at_tip(base_path, nxt, first)["path"]
+    return {"data": data, "tags": tags, "seed": int(line_source["payload"]["seed"]),
+            "tags_from": f"{row['run_id']}, taken {row['taken_at']}"}
+
+
+def carry_verdicts(base_path: Path, statuses, rostered) -> str:
+    """For a build that prices its own line on live Yahoo tags: the rest and
+    "plays" entries and the NBA report's verdicts of the cloud's latest tag
+    record, put on `statuses` (a live fetch has none of them; bug hunt B2).
+    Returns the line to print."""
+    from modules import closing_line as cl, tag_records
+    try:
+        row = tag_records.latest(base_path)
+    except tag_records.TagRecordError as e:
+        return f"WARNING: no rest entries, \"plays\" entries or NBA report in these odds: {e}"
+    tags, _left, _joined = cl.align_to_close(tag_records.as_tags(row), rostered)
+    statuses.decided, statuses.nba_outs = tags.decided, tags.nba_outs
+    n = sum(len(v) for v in (tags.decided or {}).values())
+    return (f"  Rest and \"plays\" entries and the NBA report: {n} from the run of {row['taken_at']} "
+            f"({row['run_id']})")
+
+
 def load_freshness(live_file: Path, pre_file: Path, week: int, *, repro: bool = False, echo=print):
     """The freshness tracker for this run, and the file it was read from.
 
@@ -223,6 +272,7 @@ def main():
     # priced in the betting lines and simulated in the bracket comes off the
     # same keyed draws (one week, one simulated truth). The simulators refuse
     # to pick their own. What is recorded below is the seed actually used.
+    own_seed = args.seed is None
     args.seed, seed_source = run_seed(args.seed)
     if args.title_sims is None:
         from modules.data_loader import SEASON_SIMS
@@ -324,6 +374,27 @@ def main():
     elif args.own_line:
         print("Note: --own-line has no effect with --fast or --repro")
 
+    # The issue prints the closing line: price everything else in it on what
+    # the closing run priced on (closing_inputs). A missed week's folder
+    # already holds those inputs.
+    at_close = None
+    if line_source is not None and line_source["kind"] == "closing" and not args.as_of_close:
+        try:
+            at_close = closing_inputs(base_path, line_source, data.nba_schedule)
+        except (RuntimeError, ValueError, KeyError, OSError) as e:
+            print(f"REFUSED: the closing line is on file but what it was priced on can't be read: "
+                  f"{type(e).__name__}: {e}")
+            print("  Run python scripts\\state.py pull and try again. Or pass --own-line to price this "
+                  "report's own line, on live tags.")
+            sys.exit(1)
+        data = at_close["data"]
+        if own_seed:
+            args.seed, seed_source = at_close["seed"], f"week {week + 1}'s, the closing line's"
+        print(f"Priced on the closing run's inputs: tags {at_close['tags_from']}; projections, injury "
+              f"entries and stakes as at Monday's first tip; IL slots as at the close; seed {args.seed} "
+              f"({seed_source})")
+        print()
+
     if data.durability_prior is not None:
         _dp = data.durability_prior.record()
         print(f"  Durability prior: {_dp['source']} ({_dp['players']} players, "
@@ -412,10 +483,11 @@ def main():
     from modules.absence import SeasonOutConflict, UnresolvedTagName
     from modules.projections import load_all_team_projections as _load_teams
     injuries_needed = not args.fast and not args.repro
-    if args.as_of_close:
-        print("Injury statuses: the closing line's tag record (a missed week: nothing is fetched)")
+    if args.as_of_close or at_close is not None:
+        print("Injury statuses: the closing line's tag record (nothing is fetched)")
         should_fetch = False
-        _fetch = lambda: missed_week.tags_at_close(base_path)      # noqa: E731
+        _fetch = ((lambda: at_close["tags"]) if at_close is not None
+                  else (lambda: missed_week.tags_at_close(base_path)))
         _why_not = None
     elif should_fetch:
         print("Fetching current injury statuses from Yahoo API...")
@@ -446,9 +518,11 @@ def main():
         print(f"REFUSED: {e}")
         sys.exit(1)
     injury_statuses = injury.statuses
-    if args.as_of_close:
-        # the record's NBA-report verdicts and rest entries too: injury_input keeps only the tags (a
-        # live fetch has nothing else), and the closing line's title odds were priced on all of it
+    if injury.available and should_fetch:
+        print(carry_verdicts(base_path, injury_statuses, _rostered))
+    if args.as_of_close or at_close is not None:
+        # the record's NBA-report verdicts and rest entries too: injury_input keeps only the tags,
+        # and the closing line's title odds were priced on all of it
         injury_statuses = _fetch()
         if dict(injury_statuses) != dict(injury.statuses):
             print("REFUSED: the tag record as at the close doesn't match the rosters as at the close")

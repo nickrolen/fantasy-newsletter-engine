@@ -41,7 +41,7 @@ from datetime import date
 from typing import Optional
 
 from .players import tiles
-from .text import day_text, hub_words, md_text, num1
+from .text import day_text, hub_words, md_text, num1, signed1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -67,7 +67,7 @@ def _f(x: float) -> str:
 
 
 def _signed1(x: float) -> str:
-    return f"+{x:.1f}" if x > 0 else (f"{MINUS}{abs(x):.1f}" if x < 0 else "0.0")
+    return signed1(x)
 
 
 def _day(iso: str) -> str:
@@ -345,8 +345,8 @@ def race_view(rc: dict, key: str, name: str, m: str) -> dict:
     rest = [r for r in order if r not in shown]
     more = ""
     if rest:
-        top = max((_pct_num(r["keep"]) or 0) for r in rest)
-        more = f"+{len(rest)} more, {top}% or less"
+        top = max(rest, key=lambda r: _pct_num(r["keep"]) or 0.0)["keep"]      # E7: as his own row prints it
+        more = f"+{len(rest)} more, {top} or less"
     if me is None:
         text = ""
     elif me["rank"] < line:
@@ -386,7 +386,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
         raise CardError(f"card {card.get('card')}: the card is {name}, the Players row {row['name']}")
     cs = card.get("current_season")
     fppg = None if cs is None else float(cs["fppg"])
-    fppg_t = DASH if fppg is None else f"{fppg:.1f}"
+    fppg_t = DASH if fppg is None else num1(fppg)
     if fppg_t != row["fppg"]:
         raise CardError(f"{name}: the card's FPPG is {fppg_t}, the Players row's {row['fppg']} (one FPPG everywhere)")
     gp_t = "0" if cs is None else str(int(cs["gp"]))

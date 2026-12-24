@@ -97,6 +97,8 @@ def current_season_matchups(schedule: dict, weekly_scores: dict,
     season end)."""
     score = {(m, int(r["week"])): float(r["score"])
              for m, rows in (weekly_scores or {}).items() for r in rows}
+    from .season_outcomes import paired                 # weeks 16-23 as the seeds pair them (12-23, bug hunt A3)
+    schedule = paired(season, {"weekly_scores": weekly_scores or {}}, schedule)
     out = []
     for w in schedule.get("weeks", []):
         for p in w.get("matchups", []):

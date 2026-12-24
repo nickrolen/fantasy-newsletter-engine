@@ -564,7 +564,7 @@ def claim_check_status(draft_path: str) -> str:
     with open(rep, encoding="utf-8") as f:
         text = f.read()
     m2 = re.search(r"\*\*(\d+) finding", text)
-    return ("claim check: clean" if "**Clean.**" in text else
+    return ("claim check: no findings" if "**No findings.**" in text else
             f"claim check: {m2.group(1) if m2 else '?'} finding(s) -- "
             f"see {rep}")
 

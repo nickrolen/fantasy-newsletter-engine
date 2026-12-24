@@ -953,7 +953,16 @@ week's stats report, the looking-ahead file, INJURY_OVERRIDES, last week's
 draft, or an approved lore entry; every ranking ("league's highest") to a
 ranking in the sources; every history claim ("again", "always", "first time
 since") to a `<!--lore:id-->` tag. Around the NBA is left to Step 8. Report:
-`output\claim_check_weekN.md`. Exit 0 clean, 1 findings, 2 no stats report.
+`output\claim_check_weekN.md`. Exit 0 no findings, 1 findings, 2 no stats report.
+
+It also reads what a sentence says and compares it with the report: who won and
+by how much, a team's score, a player's points and their day, whose player he
+is, a record, a place, a running streak, "the best of the four", above or below
+projection, a trade. A sentence the report contradicts is a finding.
+
+**No findings doesn't mean every sentence is true.** The report ends with "Not
+checked, for you to read": sentences about another week or season, an injury's
+timetable, a title, or words the check couldn't pin on anyone. Read those.
 
 Fix each finding or give it a source. The HTML generator prints whether the
 check ran after the draft's last edit. It never refuses to build.

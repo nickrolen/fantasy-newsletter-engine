@@ -21,6 +21,7 @@ on:
 permissions:
   contents: write
   issues: write
+  actions: read          # 12-23: run.yml's run-cancelled reads why the run job was cancelled
 
 jobs:
   refresh:

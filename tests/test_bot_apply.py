@@ -199,14 +199,14 @@ def test_the_started_result_is_on_disk_before_the_browser_opens(tmp_path):
     assert "stopped before it finished" in body.read_text(encoding="utf-8")
 
 
-def test_a_name_with_no_id_refuses_before_any_browser(tmp_path):
+def test_a_name_with_no_id_leaves_that_move_alone_and_the_rest_go_on(tmp_path):
     b = base(tmp_path, mode="on")
     rec, page, y, launched = go(b, pairs=[p for p in PAIRS if p[0] != "Free Agent One"])
-    assert launched == [] and page.navigations == [] and y.posts == [] and y.reads == []
-    assert "line 3: Free Agent One has no Yahoo id on file" in rec["aborted"]
-    assert rec["status"] == "done" and rec["lines"] == []
+    assert launched == [1] and rec["aborted"] == "" and rec["status"] == "done"
+    assert [x["status"] for x in rec["lines"]] == ["applied", "applied", "stopped", "applied"]
+    assert "Free Agent One has no Yahoo id on file" in rec["lines"][2]["reason"]
     _, body = _issue(tmp_path, b)
-    assert "**Stopped:** the bot refuses: line 3: Free Agent One" in body
+    assert "**STOPPED:** Nick: +Free Agent One -- Free Agent One has no Yahoo id on file" in body
 
 
 @pytest.mark.parametrize("mode", ["dry_run", "on"])

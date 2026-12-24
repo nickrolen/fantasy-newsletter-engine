@@ -666,6 +666,8 @@ test("S8 propose_price and the GM's instructions teach hold X week N", async () 
   assert.match(GENERAL, /put "hold X week N" first \(N the claim's week\); the engine refuses it when he is back by then/);
 });
 
+// FX7 (E16): with a grid, the row is the grid's own count, as drawn under it; without one it is the simulation's
+// average, and says so (one card had −0.3, +1.7 and −1.2 over a grid saying 0, +3 and −1)
 test("Nick 12-09: each week's net starts under its points, a signed number (shown even at 0.0)", () => {
   const W = { ...PUB, total: { ...PUB.total, weeks: [
     { week: 8, opponent: "Tyler", wp_before: 0.84, wp_after: 0.803, dwp: -0.037, dpts: -24.3, dstarts: -0.62 },
@@ -675,12 +677,15 @@ test("Nick 12-09: each week's net starts under its points, a signed number (show
   assert.deepEqual(rows.slice(0, 9), [
     ["Week 8 win chance vs Tyler", "84.0% → 80.3%", "−3.7%", "dn"],
     ["Week 8 points", "", "−24.3", "dn"],
-    ["Week 8 starts", "", "−0.6", "dn"],
+    ["Week 8 average starts", "", "−0.6", "dn"],
     ["Week 9 win chance vs Dana", "26.6% → 29.2%", "+2.6%", "up"],
     ["Week 9 points", "", "+17.6", "up"],
-    ["Week 9 starts", "", "+0.7", "up"],
+    ["Week 9 average starts", "", "+0.7", "up"],
     ["Week 10 win chance vs Jordan", "68.0% → 66.5%", "−1.5%", "dn"],
     ["Week 10 points", "", "−12.3", "dn"],
-    ["Week 10 starts", "", "0.0", ""]]);
+    ["Week 10 average starts", "", "0.0", ""]]);
+  const g = { ...W, grid: { weeks: [{ week: 8, starts: [36, 36] }, { week: 9, starts: [35, 38] }, { week: 10, starts: [40, 39] }] } };
+  assert.deepEqual(resultCard({ result: g }, "m").rows.filter((r) => /starts$/.test(r[0])),
+    [["Week 8 starts", "", "0", ""], ["Week 9 starts", "", "+3", "up"], ["Week 10 starts", "", "−1", "dn"]]);
   // an older result with no starts: no row (pinned by the card test above)
 });

@@ -65,14 +65,14 @@ def test_a_missing_k0_raises_rather_than_defaulting(monkeypatch):
 
 
 def test_k0_follows_the_config(monkeypatch):
-    cfg = dict(dl._LEAGUE_CONFIG, projection_shrinkage={"k0_games": 13})
+    cfg = dict(dl._LEAGUE_CONFIG, projection_shrinkage={"all_nba_games": "off", "k0_games": 13})
     monkeypatch.setattr(dl, "_LEAGUE_CONFIG", cfg)
     assert _p(10).effective_fppg == pytest.approx((10 / 23) * ACT + (13 / 23) * PROJ)
 
 
 def test_a_non_positive_k0_is_refused(monkeypatch):
     monkeypatch.setattr(dl, "_LEAGUE_CONFIG", dict(dl._LEAGUE_CONFIG,
-                                                    projection_shrinkage={"k0_games": 0}))
+                                                    projection_shrinkage={"all_nba_games": "off", "k0_games": 0}))
     with pytest.raises(ValueError, match="k0_games"):
         _ = _p(5).effective_fppg
 

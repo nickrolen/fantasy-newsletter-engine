@@ -36,7 +36,7 @@ DOT = " &middot; "
 
 CSS = """
 .v2-lg-pane{display:flex;flex-direction:column;gap:var(--space-20)}
-.lh-seg[data-seg="league"]{grid-auto-columns:auto}
+.lh-seg[data-seg="league"]{grid-auto-columns:auto;overflow-x:auto;scrollbar-width:none}
 .lh-seg[data-seg="league"] button{padding:0 var(--space-4)}
 .v2-lg-team{display:flex;align-items:center;gap:var(--space-8);min-width:0;text-decoration:none;color:var(--ink)}
 .v2-lg-team b{font-size:var(--type-row-size);font-weight:800;display:block;overflow-wrap:break-word}
@@ -590,6 +590,18 @@ def _charts(a: dict, chart) -> str:
             f'<div data-awview-of="{k}|odds" hidden>' + chart(og, "aw-" + a["key"] + "-odds") + "</div>")
 
 
+def _seasons_back(rows: list) -> str:
+    """"2025-26 back to 2017-18"; one season alone is itself (E28)."""
+    a, b = rows[0]["season"], rows[-1]["season"]
+    return clean(a) if a == b else f"{clean(a)} back to {clean(b)}"
+
+
+def _unit(r: dict) -> str:
+    """A row's unit, singular beside a 1: "1 loss" (E28)."""
+    one = {"losses": "loss", "wins": "win"}
+    return clean(one.get(r["unit"], r["unit"]) if str(r["value"]) == "1" else r["unit"])
+
+
 def _past(a: dict) -> str:
     """4c6: the award's Past winners, collapsed (a <details>): season,
     winner (his card), the manager and his team that season, the value and
@@ -598,7 +610,7 @@ def _past(a: dict) -> str:
     if not p or not p.get("rows"):
         return ""
     o = [f'<details class="v2-lg-group"><summary class="v2-lg-sum"><span>Past winners</span>'
-         f'<span>{clean(p["rows"][0]["season"])} back to {clean(p["rows"][-1]["season"])}</span></summary>']
+         f'<span>{_seasons_back(p["rows"])}</span></summary>']
     for r in p["rows"]:
         if r["none"]:
             o.append(f'<div class="v2-aw-past"><span class="v2-lg-wkn">{clean(r["season"])}</span>'
@@ -611,7 +623,7 @@ def _past(a: dict) -> str:
                  f'<span class="v2-aw-shown">{clean(r["shown"])}</span>'
                  + (f'<span class="lh-sub">{clean(r["sub"])}</span>' if r["sub"] else "") + "</span>"
                  f'<span class="v2-lg-right"><span class="v2-lg-val">{clean(r["value"])}</span>'
-                 f'<span class="lh-sub">{clean(r["unit"])}</span></span></div>')
+                 f'<span class="lh-sub">{_unit(r)}</span></span></div>')
     o.append("</details>")
     return "".join(o)
 
@@ -646,7 +658,7 @@ def _race(a: dict, mono, chart, icon: str, common: str = "") -> str:
                  + f'{sides}'
                  + (f'<span class="lh-sub">{clean(r["sub"])}</span>' if r["sub"] else "") + '</span>'
                  f'<span class="v2-lg-right"><span class="v2-lg-val">{clean(r["value"])}</span>'
-                 f'<span class="lh-sub">{clean(r["unit"])}</span>{move}</span></div>')
+                 f'<span class="lh-sub">{_unit(r)}</span>{move}</span></div>')
     o.append(_odds_block(a, icon))
     o.append(_charts(a, chart))
     o.append(_past(a))
@@ -677,7 +689,7 @@ def _mgr_award(a: dict, icon: str, common: str = "") -> str:
     p = a.get("past")
     if p and p.get("rows"):
         o.append(f'<details class="v2-lg-group"><summary class="v2-lg-sum"><span>Past winners</span>'
-                 f'<span>{clean(p["rows"][0]["season"])} back to {clean(p["rows"][-1]["season"])}</span></summary>')
+                 f'<span>{_seasons_back(p["rows"])}</span></summary>')
         for r in p["rows"]:
             if r["none"]:
                 o.append(f'<div class="v2-mg-past"><span class="v2-lg-wkn">{clean(r["season"])}</span>'
@@ -688,7 +700,7 @@ def _mgr_award(a: dict, icon: str, common: str = "") -> str:
                      f'<span class="v2-minw">{who}<span class="v2-aw-shown">{clean(r["shown"])}</span>'
                      + (f'<span class="lh-sub">{clean(r["sub"])}</span>' if r["sub"] else "") + '</span>'
                      f'<span class="v2-lg-right"><span class="v2-lg-val">{clean(r["value"])}</span>'
-                     f'<span class="lh-sub">{clean(r["unit"])}</span></span></div>')
+                     f'<span class="lh-sub">{_unit(r)}</span></span></div>')
         o.append("</details>")
     o.append("</section>")
     return "".join(o)
@@ -699,7 +711,7 @@ def _potw_past(rows: list) -> str:
     if not rows:
         return ""
     o = [f'<details class="v2-lg-group"><summary class="v2-lg-sum"><span>Past seasons</span>'
-         f'<span>{clean(rows[0]["season"])} back to {clean(rows[-1]["season"])}</span></summary>']
+         f'<span>{_seasons_back(rows)}</span></summary>']
     for x in rows:
         most = ", ".join(_name(w["player"], w["href"], True) + " " + " ".join(_chip(t) for t in w["teams"])
                          for w in x["most"])

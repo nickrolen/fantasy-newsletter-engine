@@ -225,6 +225,21 @@ def fantasy_week_on(schedule: dict, day: date) -> int:
     raise ILSlotsError(f"{day} is in no fantasy week; there is no IL state to record")
 
 
+def season_over(schedule: dict, day: date) -> bool:
+    """`day` is after the last fantasy week: the season's last night is banked
+    then, by a run whose own day is in no week (12-23, bug hunt A6)."""
+    ends = [date.fromisoformat(str(w["end_date"])[:10]) for w in schedule.get("weeks", [])]
+    return bool(ends) and day > max(ends)
+
+
+def roster_week_on(schedule: dict, day: date) -> int:
+    """fantasy_week_on, and the last week once the season is over: its rosters
+    and IL slots stand."""
+    if season_over(schedule, day):
+        return max(int(w["week"]) for w in schedule["weeks"])
+    return fantasy_week_on(schedule, day)
+
+
 def load_il_slots(base_path, data, today: date = None) -> dict:
     """The IL file, checked. Raises when it is missing, from an earlier
     fantasy week than today's, or names a player not on that manager's
@@ -238,7 +253,8 @@ def load_il_slots(base_path, data, today: date = None) -> dict:
                            "(py scripts\\sync_transactions.py --week N --apply, or --il-only)")
     blob = json.loads(path.read_text(encoding="utf-8"))
     today = today or _league_today()
-    now_week = week_for_date(data, today)
+    now_week = (roster_week_on(data.schedule, today) if season_over(data.schedule, today)
+                else week_for_date(data, today))
     if int(blob["fantasy_week"]) < now_week:
         raise ILSlotsError(f"{IL_FILE} is from fantasy week {blob['fantasy_week']} "
                            f"(fetched {blob.get('fetched_at')}) and today is in week {now_week}: "

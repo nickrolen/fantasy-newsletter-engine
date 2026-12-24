@@ -22,7 +22,9 @@ be priced. This is one pass over weeks 1-23:
        simulator_title_odds, which re-exports it) -> data_loader.standings_order.
     3. the bracket seeded from THAT iteration's standings, 1v4 and 2v3 per
        postseason_format, and played by simulator_playoff_odds'
-       simulate_playoff_bracket (weeks 16-21; a played week is never rolled).
+       simulate_playoff_bracket (weeks 16-21). A week is final only when its
+       LAST day is in the logs; one in progress is banked and its remainder
+       simulated, exactly as in step 1 (12-23; the Cup's weeks the same).
     4. the Cup seeded on THAT iteration's points over weeks 1-21, ties to the
        better regular-season finish (tiebreaker_rules.cup_seeding), played by
        simulator_cup_odds' simulate_cup (weeks 22-23).
@@ -173,6 +175,25 @@ def in_progress_weeks(data: FantasyData, last_week: int) -> list:
     done = recorded_weeks(data, last_week)
     upto = min(int(data.current_week or 0), last_week)
     return [w for w in range(1, upto + 1) if w not in done]
+
+
+def postseason_in_progress(data: FantasyData, weeks, decided) -> list:
+    """The bracket or Cup weeks among `weeks` the logs have reached and that
+    are not over (not in `decided`): in_progress_weeks' rule after week 15."""
+    return [w for w in weeks if w <= int(data.current_week or 0) and w not in decided]
+
+
+def weeks_in_progress(data: FantasyData) -> list:
+    """Every week the pass banks and finishes simulating: the regular season's
+    (in_progress_weeks) and a bracket or Cup week with days still to play. Its
+    states (in_progress_states) carry the mid-week tag chain, so advice_live.
+    line_chain reads this list too."""
+    from .simulator_playoff_odds import _decided_weeks, bracket_weeks, resolve_completed_week
+    from .simulator_cup_odds import cup_weeks
+    cup = [w for w in cup_weeks() if w <= int(data.current_week or 0)]
+    decided = {**_decided_weeks(data), **{w: s for w in cup if (s := resolve_completed_week(data, w))}}
+    return (in_progress_weeks(data, regular_season_weeks_for(CURRENT_SEASON))
+            + postseason_in_progress(data, bracket_weeks() + cup_weeks(), decided))
 
 
 def _as_of_for(data: FantasyData, week: int) -> date:
@@ -337,7 +358,7 @@ class TagAnchorsMissing(ValueError):
 def _tag_chain(states: dict, entries: dict, injury_statuses, team_projections, tag_anchors):
     """(TagChain or None, {player: anchor} for the week in progress or None).
 
-    MID-WEEK (a regular-season week in progress with days still to play) with
+    MID-WEEK (a week in progress with days still to play) with
     chain tags on rostered players: every such tag is anchored where the live
     line anchored it -- tag_anchors, {player: (tag, anchor date)} or a
     callable week -> that (title_odds_run.line_anchors reads the line's state
@@ -418,8 +439,10 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         SEMIFINAL_ROUND, _decided_weeks, _seeded_pairs, bracket_rounds, bracket_weeks,
         resolve_completed_week, simulate_playoff_bracket,
     )
-    from .simulator_cup_odds import CUP_FINAL_ROUND, CUP_SEMIFINAL_ROUND, cup_rounds, cup_weeks, simulate_cup
-    from .simulator_betting import simulate_week_remainder
+    from .simulator_cup_odds import (
+        CUP_FINAL_ROUND, CUP_SEMIFINAL_ROUND, cup_rounds, cup_weeks, rank_cup, simulate_cup,
+    )
+    from .simulator_betting import schedule_week, simulate_week_remainder
 
     if seed is None:
         raise ValueError("run_season needs an explicit seed: one seed per run, chosen by the "
@@ -457,13 +480,13 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         s = resolve_completed_week(data, w)
         if s:
             decided_cup[w] = s
+    post_weeks = (bracket_weeks(season) if play_bracket else []) + (cup_weeks(season) if play_cup else [])
+    post_decided = {**decided_bracket, **decided_cup}
+    post_pending = postseason_in_progress(data, post_weeks, post_decided)
 
     # --- the matrices: every unplayed week, one call -------------------------
     to_sim = list(future)
-    if play_bracket:
-        to_sim += [w for w in bracket_weeks(season) if w not in decided_bracket]
-    if play_cup:
-        to_sim += [w for w in cup_weeks(season) if w not in decided_cup]
+    to_sim += [w for w in post_weeks if w not in post_decided and w not in post_pending]
     # the league's IL rules (roster_plan): one plan for the run, shared by every
     # iteration and by the betting lines
     from .roster_plan import for_run
@@ -471,9 +494,9 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
     # replacement-level pickups"); the build's pass leaves it empty
     plan = for_run(data, team_projections, injury_statuses, no_standins=frozenset(no_standins))
 
-    # --- in-progress regular weeks: their played state first, so a mid-week
-    # pass's tags are one chain across the week boundary (s.3, _tag_chain)
-    states = in_progress_states(data, plan, team_projections, pending)
+    # --- in-progress weeks: their played state first, so a mid-week pass's
+    # tags are one chain across the week boundary (s.3, _tag_chain)
+    states = in_progress_states(data, plan, team_projections, pending + post_pending)
     chain, chain_anchors = _tag_chain(states, reg_entries, injury_statuses, team_projections,
                                       tag_anchors)
     started = {} if mvp else None
@@ -481,16 +504,16 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
     # progress's remainder does (the first day not banked), so that week and
     # every later week read one chain -- a long absence that starts tonight
     # is still there next week
-    chain_start = min(states[w][0] for w in pending) if pending else None
+    chain_start = min(st[0] for st in states.values()) if states else None
     mats = (week_score_matrices(data, team_projections, to_sim, injury_statuses, seed, n, plan=plan,
                                 **({"tag_chain": chain} if chain is not None else {}),
                                 **({"chain_start": chain_start} if chain_start is not None else {}),
                                 **({"started": started, "started_weeks": tuple(future)} if mvp else {}))
             if to_sim else {})
 
-    # --- in-progress regular weeks: B2, banked + the remainder ---------------
+    # --- in-progress weeks: B2, banked + the remainder -----------------------
     in_progress = {}
-    for w in pending:
+    for w in pending + post_pending:
         as_of, tp_w, mask_w, state = states[w]
         # step 3b: the NBA report's Outs (Tags.nba_outs) price the week in progress
         # exactly as the line does; passed only when there are any, so every
@@ -505,9 +528,11 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
             extra["decided"] = dec
         if chain is not None and w == chain.week_info[0]:
             extra["anchors"] = chain_anchors
-        if mvp:
+        if mvp and w <= last_reg:
             extra["started"] = started
-        rem = simulate_week_remainder(data, tp_w, reg_entries[w], state, seed, n,
+        # a bracket or Cup week's pairing differs per iteration: no matchups here
+        entry = reg_entries[w] if w <= last_reg else schedule_week(data, w)
+        rem = simulate_week_remainder(data, tp_w, entry, state, seed, n,
                                       injury_statuses, il_mask=mask_w, **extra)
         mats[w] = {m: float(state.banked.get(m, 0.0)) + np.asarray(rem.remaining[m]["score"], float)
                    for m in managers}
@@ -581,8 +606,7 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         # Cup seeding: points over weeks 1-21, ties to the better regular-season finish
         cpts = {m: reg.final_points[m] + sum(br.scores_by_week[w][m] for w in b_weeks)
                 for m in managers}
-        ranked = sorted(managers, key=lambda m: (-cpts[m], seeds[m]))
-        cseeds = {m: k + 1 for k, m in enumerate(ranked)}
+        cseeds = rank_cup(cpts, seeds)
         for m in managers:
             j = idx[m]
             out["cup_points"][i, j] = cpts[m]
@@ -667,7 +691,7 @@ def run_season(data: FantasyData, num_simulations: int = SEASON_SIMS, seed: int 
         week_results=week_results,
         week_margins=week_margins,
         mvp=({"players": started, "weeks": sorted(pending + future), "standins": sorted(plan.standins),
-              "as_of": _mvp_as_of(data, in_progress)}
+              "as_of": _mvp_as_of(data, {w: v for w, v in in_progress.items() if w <= last_reg})}
              if mvp else None),
     )
 
@@ -907,7 +931,7 @@ def races_exact(sp: SeasonPass) -> dict:
     their seeding is fixed -- before that every manager is alive in them.
     """
     from .simulator_playoff_odds import SEMIFINAL_ROUND, FINAL_ROUND, _seeded_pairs, bracket_rounds
-    from .simulator_cup_odds import CUP_SEMIFINAL_ROUND, CUP_FINAL_ROUND, cup_rounds
+    from .simulator_cup_odds import CUP_SEMIFINAL_ROUND, CUP_FINAL_ROUND, cup_rounds, rank_cup
     out = regular_season_exact(sp.current_records, sp.remaining_pairs)
     for m in out:
         out[m].update(playoff_champion="alive", playoff_pot="alive", cup_champion="alive")
@@ -936,8 +960,7 @@ def races_exact(sp: SeasonPass) -> dict:
         return out
     # Cup seeding is fixed: points over weeks 1-21, ties to the regular-season finish
     cpts = {m: sp.current_points[m] + sum(sp.decided_bracket[w][m] for w in b_weeks) for m in out}
-    ranked = sorted(out, key=lambda m: (-cpts[m], seeds[m]))
-    cseeds = {m: k + 1 for k, m in enumerate(ranked)}
+    cseeds = rank_cup(cpts, seeds)
     crounds = cup_rounds(season)
     crule = league_rule("tiebreaker_rules", "cup_game")
     csemis = [_series_state(p, crounds[CUP_SEMIFINAL_ROUND], sp.decided_cup, cseeds, crule)

@@ -39,6 +39,8 @@
 //   GET  /move_receipts     (upload token)               GM4: the confirmed receipts not yet applied (the catch-up)
 //   POST /move_applied      (upload token)               GM4: {move, verdict: applied | needs_nick, entry_id, issue, reason}
 //                                                        (GM5: a journal receipt's verdict may also be refused)
+//   POST /move_rule    {manager, token, move, ruling}    FX7: the commissioner rules on a move the ledger refused at the
+//                                                        apply (needs_nick): "stands" (he has entered it) or "out"
 //   POST /journal           (upload token)               GM5: the commissioner's journal {manager, lines, built_at}:
 //                                                        its own KV key, read only into HIS prompt
 //   POST /journal_save {manager, token, move}            GM5: his Save on a journal card: the receipt, the apply
@@ -94,7 +96,7 @@ import { GENERAL, managerBlock, snapshotBlock, movesRules } from "./prompt.js";
 import { toolDefs, runTool, lookupLabel, ToolError, MAX_LOOKUPS, fold, playerOf } from "./tools.js";
 import { MOVE, MOVE_DEF, MoveRefused, normMove, addsOf, newCode, CODE_RE, checkOf, claimedText, pendingText,
   checkDispatch, moveDispatch, CHECK_TIMEOUT_S, VALID_S, PENDING_DAYS, LIST_DAYS, REDISPATCH_S, MAX_DISPATCHES,
-  RECEIPT_STATES, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
+  RECEIPT_STATES, CLOSED_DAYS, WHY_CHARS as MOVE_WHY_CHARS } from "./moves.js";
 import { QUEUE, QUEUE_DEF, QueueRefused, normQueue, checkQueuePush, queueText, queueKey, QUEUE_RULES } from "./queue.js";
 import { JOURNAL, JOURNAL_DEF, JournalRefused, normJournal, checkPush, journalText, journalKey, JOURNAL_VALID_S,
   JOURNAL_BYTES } from "./journal.js";
@@ -107,7 +109,7 @@ import { PROPOSE, PROPOSE_DEF, JOB_ID_RE, PRICE_TIMEOUT_S, RESULT_TTL_S, WHY_CHA
   isTrade, timeoutFor } from "./pricing.js";
 import { BET_ID_RE, OPEN as BETS_OPEN, OPEN_STATES as BETS_OPEN_STATES, LIST_DAYS as BETS_LIST_DAYS, GM_DAYS as BET_GM_DAYS,
   OFF_TEXT as BETS_OFF_TEXT, BetRefused, betsLive, betView, visibleTo, hoursOf, checkProposal, expiryOf as betExpiry, marketOf, lineNow, moved,
-  kindOf, against, otherSide, netOf, clockText, BETS_RULES, marketsText, betsText, PROPOSE_BET, PROPOSE_BET_DEF, slipFromTool }
+  kindOf, against, otherSide, netOf, clockText, checkRisk, worseForAccepter, sameNumber, describe, oddsText, BETS_RULES, marketsText, betsText, PROPOSE_BET, PROPOSE_BET_DEF, slipFromTool }
   from "./bets.js";                                                            // BT1: bets on the lines
 import { RECHECK_KEY, takeRecheck, nextStored, rowsFor, recheckText } from "./recheck.js";      // GM6: a plan that stopped working
 import { NEWS, NEWS_DEF, MAX_NEWS, NEWS_LIMIT_TEXT, NewsFailed, newsRules, searchNews } from "./news.js";   // GM6: a player's news
@@ -221,6 +223,19 @@ export const PRICES = {
   "claude-sonnet-5-5": { input: 2.0, output: 10.0, cacheRead: 0.1, cacheWrite: 2.5 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
 };
+
+// FX7 (claude/HANDOFF_BUG_FIXES_2026-12-23.md): what the counters rest on.
+//   THE MONTH   a message holds HOLD_USD of his month before Anthropic is called, in one statement, and gives it back
+//               when its real cost is known: messages sent at once can't all pass the cap (D8). A model with no price
+//               here is refused, never counted as $0 (D10). An answer that stops before Anthropic says how long it was
+//               counts CHARS_PER_TOKEN of what arrived (D9).
+//   THE RUNS    every engine run a person starts (a pricing, a move's check and apply, a status or journal save, an
+//               offer's re-check or re-price) counts against DAILY_RUNS, whatever comes back (D2; D1 table "runs").
+//               His Confirm is counted, never refused (its check was); an injury card's Save isn't counted (one a card,
+//               and the engine makes the cards).
+export const HOLD_USD = 0.15;                  // about a first question (12-23: ~53,000 tokens written to the cache)
+export const CHARS_PER_TOKEN = 3;
+export const DAILY_RUNS = 25;                  // wrangler.toml DAILY_RUNS; this when it isn't set
 
 export const WEB_SEARCH_USD = 0.01;            // GM6: $10 per 1,000 searches (config newsletter.drafting's web_search_per_1000)
 
@@ -593,6 +608,7 @@ async function handleClaim(env, body) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(owner),
     env.DB.prepare("DELETE FROM chats WHERE manager = ?").bind(owner),
+    ...dropProposals(env, owner),
     env.DB.prepare("DELETE FROM auth_failures WHERE manager = ?").bind(owner),
     env.DB.prepare(
       "INSERT INTO accounts (manager, salt, verifier_hash, created_at, failures, locked_until) VALUES (?, ?, ?, ?, 0, 0) "
@@ -647,9 +663,20 @@ async function handleHistory(env, body, ip) {
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the page works without it */ }
   return { manager: m, chat_id: chatId, chat: chat || null, turns: (r.results || []).reverse(),
-    today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) },
+    today: { messages: u?.messages || 0, cap: intVar(env.DAILY_MESSAGES, 40) }, month: await monthOf(env, m),
     pricings: await pricingCounter(env, m),
     run: snap?.run?.label || null, starters: starters(snap, m), slots: snap?.league?.slots || null };
+}
+
+// D6: his cards that never became a receipt (a move or journal line he cancelled, let expire or had refused, or hasn't
+// answered) are his words, not the league's records: they go with his chats. A receipt stays (LEAGUE_RULES rule 17), and
+// an injury card is the engine's (the next night reads its state back).
+const PROPOSALS = "manager = ? AND code IS NULL AND kind != 'injury' AND state IN ('checked', 'refused', 'failed', 'expired', 'cancelled')";
+function dropProposals(env, m) {
+  return [
+    env.DB.prepare(`DELETE FROM move_players WHERE move_id IN (SELECT id FROM moves WHERE ${PROPOSALS})`).bind(m),
+    env.DB.prepare(`DELETE FROM moves WHERE ${PROPOSALS}`).bind(m),
+  ];
 }
 
 async function handleClear(env, body, ip) {
@@ -657,6 +684,8 @@ async function handleClear(env, body, ip) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM messages WHERE manager = ?").bind(m),
     env.DB.prepare("DELETE FROM chats WHERE manager = ?").bind(m),
+    ...dropProposals(env, m),
+    env.DB.prepare("DELETE FROM auth_failures WHERE manager = ? AND locked_until <= ?").bind(m, nowSec()),   // the addresses
   ]);
   return { cleared: true };
 }
@@ -744,6 +773,7 @@ export function cleanTurns(turns) {
 // One statement: counts the message only while under the cap, so parallel requests can't pass it
 // (review 12-01). A message counts even if Anthropic then fails: the cap is on asking.
 async function bumpMessages(env, m, day, cap) {
+  if (cap <= 0) return false;                              // D21: a first message has no row to compare with
   const r = await env.DB.prepare(
     "INSERT INTO usage (manager, day, messages, input_tokens, output_tokens, cache_read, cache_write, cost_usd) "
     + "VALUES (?, ?, 1, 0, 0, 0, 0, 0) ON CONFLICT(manager, day) DO UPDATE SET messages = messages + 1 "
@@ -751,17 +781,65 @@ async function bumpMessages(env, m, day, cap) {
   return !!r;
 }
 
+// A cap from wrangler.toml: "0" is off (D21), and only a missing or unreadable one is the default.
 export function intVar(v, dflt) {
+  if (v === undefined || v === null || String(v).trim() === "") return dflt;
   const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? n : dflt;
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
 }
 
-async function addUsage(env, m, day, u, usd, lookups = 0) {
+// held: what holdBudget took for this message, given back as its real cost goes on.
+async function addUsage(env, m, day, u, usd, lookups = 0, held = 0) {
   await env.DB.prepare(
     "UPDATE usage SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cache_read = cache_read + ?, "
-    + "cache_write = cache_write + ?, cost_usd = cost_usd + ?, lookups = lookups + ? WHERE manager = ? AND day = ?")
-    .bind(u.input_tokens || 0, u.output_tokens || 0, u.cache_read || 0, u.cache_write || 0, usd || 0, lookups || 0,
+    + "cache_write = cache_write + ?, cost_usd = MAX(0, ROUND(cost_usd + ?, 6)), lookups = lookups + ? WHERE manager = ? AND day = ?")
+    .bind(u.input_tokens || 0, u.output_tokens || 0, u.cache_read || 0, u.cache_write || 0, (usd || 0) - held, lookups || 0,
       m, day).run();
+}
+
+// ---------------------------------------------------------------- his month's budget and his day's runs (FX7)
+
+const monthCap = (env) => intVar(env.MONTHLY_USD_PER_MANAGER, 7);
+
+// {used, cap} in dollars: his month so far (Pacific), an answer still being written at HOLD_USD.
+export async function monthOf(env, m, day = leagueDay()) {
+  const r = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM usage WHERE manager = ? AND day LIKE ?")
+    .bind(m, day.slice(0, 7) + "-%").first();
+  return { used: Math.round((r?.usd || 0) * 1e6) / 1e6, cap: monthCap(env) };
+}
+
+// D8: takes HOLD_USD from his month only while the month is under its cap, in one statement. false: it's used up.
+async function holdBudget(env, m, day) {
+  await env.DB.prepare("INSERT OR IGNORE INTO usage (manager, day) VALUES (?, ?)").bind(m, day).run();
+  return !!(await env.DB.prepare("UPDATE usage SET cost_usd = cost_usd + ? WHERE manager = ? AND day = ? AND "
+    + "(SELECT COALESCE(SUM(u.cost_usd), 0) FROM usage u WHERE u.manager = ? AND u.day LIKE ?) < ? RETURNING day")
+    .bind(HOLD_USD, m, day, m, day.slice(0, 7) + "-%", monthCap(env)).first());
+}
+const releaseHold = (env, m, day) => env.DB.prepare("UPDATE usage SET cost_usd = MAX(0, ROUND(cost_usd - ?, 6)) WHERE manager = ? AND day = ?")
+  .bind(HOLD_USD, m, day).run();
+
+// D2: the engine runs he has started today, whatever came of them.
+export async function runsOf(env, m, day = leagueDay()) {
+  const cap = intVar(env.DAILY_RUNS, DAILY_RUNS);
+  const r = await env.DB.prepare("SELECT n FROM runs WHERE manager = ? AND day = ?").bind(m, day).first();
+  return { used: r?.n || 0, cap, left: Math.max(0, cap - (r?.n || 0)) };
+}
+const runsText = (cap) => (cap > 0 ? `you've started today's ${cap} engine runs: more after midnight Pacific`
+  : "engine runs are switched off right now: ask Nick");
+// Before anything is stored: refused once his day's runs are gone.
+async function needRun(env, m) {
+  const r = await runsOf(env, m);
+  if (r.left <= 0) throw new HttpError(429, runsText(r.cap));
+}
+// As a run is started: counted, never refused (needRun was asked first, or it's his Confirm, which binds).
+const countRun = (env, m) => env.DB.prepare("INSERT INTO runs (manager, day, n) VALUES (?, ?, 1) ON CONFLICT(manager, day) "
+  + "DO UPDATE SET n = n + 1").bind(m, leagueDay()).run();
+// Both in one statement, for a Save several cards can wait for at once.
+async function takeRun(env, m) {
+  const cap = intVar(env.DAILY_RUNS, DAILY_RUNS);
+  const r = cap > 0 && await env.DB.prepare("INSERT INTO runs (manager, day, n) VALUES (?, ?, 1) ON CONFLICT(manager, day) "
+    + "DO UPDATE SET n = n + 1 WHERE runs.n < ? RETURNING n").bind(m, leagueDay(), cap).first();
+  if (!r) throw new HttpError(429, runsText(cap));
 }
 
 export function buildRequest(env, m, snapshotText, messages, today, { toolChoice = null, pricingsLeft = null, pending = "",
@@ -828,7 +906,7 @@ async function failureKind(up) {
 export async function readRound(upstream, send, st) {
   const reader = upstream.body.getReader();
   const dec = new TextDecoder();
-  let buf = "", stop = null, failed = null, out = 0, roundText = false;
+  let buf = "", stop = null, failed = null, out = 0, roundText = false, chars = 0, counted = false;
   const blocks = [], partial = {};
   try {
     for (;;) {
@@ -862,6 +940,7 @@ export async function readRound(upstream, send, st) {
         } else if (ev.type === "content_block_delta" && ev.delta) {
           const d = ev.delta;
           let b = blocks[at];
+          chars += String(d.text || d.thinking || d.partial_json || "").length;
           if (d.type === "text_delta") {
             if (!b) b = blocks[at] = { type: "text", text: "" };
             b.text += d.text;
@@ -878,7 +957,7 @@ export async function readRound(upstream, send, st) {
             try { b.input = partial[at] ? JSON.parse(partial[at]) : {}; } catch { b.input = {}; }
           }
         } else if (ev.type === "message_delta") {
-          if (ev.usage) out = ev.usage.output_tokens ?? out;
+          if (Number.isFinite(ev.usage?.output_tokens)) { out = ev.usage.output_tokens; counted = true; }
           if (ev.delta?.stop_reason) stop = ev.delta.stop_reason;
         } else if (ev.type === "error") {
           failed = ev.error?.type || "error";
@@ -889,6 +968,8 @@ export async function readRound(upstream, send, st) {
     failed = failed || "stream_broken";               // the client left, or Anthropic's stream broke
     try { await reader.cancel(); } catch { /* already closed */ }   // stop generating (and billing)
   }
+  // D9: it stopped before Anthropic said how long it was (he closed the page, or the stream broke): what arrived
+  if (!counted) out = Math.max(out, Math.ceil(chars / CHARS_PER_TOKEN));
   st.usage.output_tokens += out;
   // an empty text block can't be sent back (the API refuses it); everything else goes back as it came
   return { blocks: blocks.filter((b) => b && !(b.type === "text" && !b.text)), stop, failed };
@@ -1102,7 +1183,7 @@ export function converse(env, ctx, first, onEnd) {
     }
     if (!failed && !st.wrote) failed = stop === "max_tokens" ? "it ran out of room before answering" : "no answer";
     let usd = null;
-    try { usd = await onEnd(st.usage, st.lookups); } catch { /* the usage row is best effort; the answer still ends */ }
+    try { usd = await onEnd(st.usage, st.lookups, !!failed && !st.wrote); } catch { /* the usage row is best effort; the answer still ends */ }
     try {
       if (failed) await send("error", { error: `the answer stopped early (${failed}): try again` });
       else await send("done", { usage: st.usage, cost_usd: usd, stop_reason: stop, lookups: st.lookups });
@@ -1126,8 +1207,16 @@ async function newsLookup(env, input, snap, st, send) {
   st.news++;
   st.thinkingShown = false;
   await send("status", { lookup: lookupLabel(NEWS, { player: p.hit }) });
-  const { reading, usage } = await searchNews(env, { player: p.hit, team: p.team, about }, rules);
-  for (const k of Object.keys(usage)) st.usage[k] = (st.usage[k] || 0) + usage[k];
+  const spent = (usage) => { for (const k of Object.keys(usage || {})) st.usage[k] = (st.usage[k] || 0) + usage[k]; };
+  let reading;
+  try {
+    const got = await searchNews(env, { player: p.hit, team: p.team, about }, rules);
+    spent(got.usage);
+    reading = got.reading;
+  } catch (e) {
+    if (e instanceof NewsFailed) spent(e.usage);           // D9: a search that broke after it was asked is still billed
+    throw e;
+  }
   return JSON.stringify({ lookup: NEWS, player: p.hit, about, ...reading, engine_has: p.engine,
     rule: "The engine's entry still rules every number. If this news disagrees with engine_has, say so." });
 }
@@ -1139,31 +1228,44 @@ async function handleChat(request, env, ctx, body, ip) {
   if (!read && !message) throw new HttpError(400, "an empty message");
   if (message.length > LIMITS.messageChars) throw new HttpError(400, `messages are limited to ${LIMITS.messageChars} characters`);
   const turns = cleanTurns(body.turns);
+  if (!PRICES[env.MODEL]) throw new HttpError(503, "your GM's model has no price on file, so its cost can't be counted: ask Nick");   // D10
   const snap = await env.KV.get("snapshot");
   if (!snap) throw new HttpError(503, "the league snapshot isn't there yet: it arrives after the next run");
   const day = leagueDay();
   const cap = intVar(env.DAILY_MESSAGES, 40);
-  const monthCap = intVar(env.MONTHLY_USD_PER_MANAGER, 7);
-  const spent = await env.DB.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS usd FROM usage WHERE manager = ? AND day LIKE ?")
-    .bind(m, day.slice(0, 7) + "-%").first();
-  if ((spent?.usd || 0) >= monthCap) {
+  if (cap <= 0 || monthCap(env) <= 0) throw new HttpError(503, "your GM is switched off right now: ask Nick");      // D21
+  if (!(await holdBudget(env, m, day))) {
     throw new HttpError(429, "you've used this month's GM budget: it resets on the 1st (Pacific)");
   }
-  if (read) {
-    // The page's automatic turn when a pricing comes back: built HERE from the stored result (never the
-    // page's text), once per job, and not one of the day's messages (the handoff: it doesn't count).
-    message = await priceReadMessage(env, m, body.price_read);
-    await env.DB.prepare("INSERT OR IGNORE INTO usage (manager, day) VALUES (?, ?)").bind(m, day).run();
-  } else if (!(await bumpMessages(env, m, day, cap))) {
-    throw new HttpError(429, `you've used today's ${cap} messages: they reset at midnight Pacific`);
+  let readJob = null;                                          // D12: the pricing whose read this call has claimed
+  try {
+    if (read) {
+      // The page's automatic turn when a pricing comes back: built HERE from the stored result (never the
+      // page's text), once per job, and not one of the day's messages (the handoff: it doesn't count).
+      message = await priceReadMessage(env, m, body.price_read);
+      readJob = body.price_read;
+    } else if (!(await bumpMessages(env, m, day, cap))) {
+      throw new HttpError(429, `you've used today's ${cap} messages: they reset at midnight Pacific`);
+    }
+    return await answerChat(env, ctx, body, { m, day, snap, turns, message, read, readJob });
+  } catch (e) {                                                // no answer started: the hold and the read go back
+    await releaseHold(env, m, day);
+    if (readJob) await unread(env, readJob);
+    throw e;
   }
+}
+
+// D12: a read that never came back can be asked for again.
+const unread = (env, id) => env.DB.prepare("UPDATE price_jobs SET read_at = NULL WHERE id = ? AND delivered IS NULL").bind(id).run();
+
+async function answerChat(env, ctx, body, { m, day, snap, turns, message, read, readJob }) {
   const counter = await pricingCounter(env, m);
   const chatId = chatIdOf(body.chat_id);                       // GM4: where a move's card belongs
   let pending = "";
   if (movesLive(env, m)) {                                     // GM4: every GM sees the binding receipts
     let snapObj = null;
     try { snapObj = JSON.parse(snap); } catch { /* no ledger mark: every recent receipt is listed */ }
-    pending = pendingText(await pendingReceipts(env, snapObj));
+    pending = pendingText(await pendingReceipts(env, snapObj), m);
   }
   const notes = await journalFor(env, m);                      // GM5: "" for everyone but the commissioner
   const q = await queueFor(env, m);                            // G3c: likewise
@@ -1173,16 +1275,19 @@ async function handleChat(request, env, ctx, body, ip) {
   // GM6: first, his own plans that stopped working (never another manager's)
   const offers = [await recheckFor(env, m), await offersFor(env, m), await betsFor(env, m)].filter(Boolean).join("\n\n");
   const messages = [...turns, { role: "user", content: message }];
-  const up = await callAnthropic(env, buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal, offers }));
+  const req = buildRequest(env, m, snap, messages, day, { pricingsLeft: counter.left, pending, journal, offers });
+  let up = null;
+  try { up = await callAnthropic(env, req); } catch { throw new HttpError(502, "the GM couldn't answer (no connection)"); }
   if (!up.ok || !up.body) {
     const kind = await failureKind(up);
     throw new HttpError(up.status === 429 || up.status === 529 ? 503 : 502,
       kind === "billing_error" || /credit/i.test(kind) ? "the GM is out of credit this month" : `the GM couldn't answer (${kind})`);
   }
   const { readable, done } = converse(env, { manager: m, day, snapshotText: snap, messages, allowPropose: !read,
-    pricingsLeft: counter.left, chatId, pending, journal, offers }, up, async (u, lookups) => {
+    pricingsLeft: counter.left, chatId, pending, journal, offers }, up, async (u, lookups, nothing) => {
     const usd = cost(env.MODEL, u);
-    await addUsage(env, m, day, u, usd, lookups);
+    await addUsage(env, m, day, u, usd, lookups, HOLD_USD);
+    if (nothing && readJob) await unread(env, readJob);
     return usd;
   });
   ctx.waitUntil(done);
@@ -1263,6 +1368,11 @@ async function proposal(env, m, input, snap, trade = false) {
     throw new ToolError(`Not proposed: he has used today's ${c.cap} pricings (they reset at midnight Pacific). Tell him so, `
       + "and reason only from the numbers you have, labelled as reasoning.");
   }
+  const rn = await runsOf(env, m);                          // D2
+  if (rn.left <= 0) {
+    throw new ToolError(`Not proposed: he has started today's ${rn.cap} engine runs (more after midnight Pacific). Tell him so, `
+      + "and reason only from the numbers you have, labelled as reasoning.");
+  }
   const run = await env.DB.prepare(`SELECT id FROM price_jobs WHERE manager = ? AND state IN ${LIVE}`).bind(m).first();
   if (run) throw new ToolError("Not proposed: a pricing is already running for him; its numbers land in this chat soon.");
   return { pid: newChatId(), moves, when: trade ? "" : whenLabel(snap, moves), left: c.left, cap: c.cap,
@@ -1284,6 +1394,7 @@ async function handlePrice(env, body, ip) {
   const pid = body.pid === undefined || body.pid === null ? null : jobIdOf(body.pid);
   await sweep(env);
   if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "pricing isn't set up yet: ask Nick");
+  await needRun(env, m);
   const day = leagueDay(), cap = intVar(env.DAILY_PRICINGS, 3), now = nowSec(), id = newChatId();
   try {
     await env.DB.prepare("INSERT INTO price_jobs (id, manager, chat_id, pid, moves, state, created, day, counted) "
@@ -1294,14 +1405,16 @@ async function handlePrice(env, body, ip) {
   }
   // Counted while under the cap, in one statement (as the messages are). Given back below if GitHub
   // doesn't accept the dispatch, so a pricing counts only once it's accepted.
-  const ok = await env.DB.prepare(
+  const ok = cap > 0 && await env.DB.prepare(
     "INSERT INTO usage (manager, day, pricings) VALUES (?, ?, 1) ON CONFLICT(manager, day) DO UPDATE SET "
     + "pricings = pricings + 1 WHERE usage.pricings < ? RETURNING pricings").bind(m, day, cap).first();
   if (!ok) {
     await env.DB.prepare("DELETE FROM price_jobs WHERE id = ?").bind(id).run();
-    throw new HttpError(429, `you've used today's ${cap} pricings: they reset at midnight Pacific`);
+    throw new HttpError(429, cap > 0 ? `you've used today's ${cap} pricings: they reset at midnight Pacific`
+      : "pricings are switched off right now: ask Nick");
   }
   await env.DB.prepare("UPDATE price_jobs SET counted = 1 WHERE id = ?").bind(id).run();
+  await countRun(env, m);                                 // D2: a refusal gives the pricing back, never the run
   const d = dispatchRequest(env, id);
   let r = null;
   try { r = await fetch(d.url, d.init); } catch { r = null; }
@@ -1458,6 +1571,9 @@ async function moveSweep(env) {
       .bind(now, "The check didn't come back.", now - CHECK_TIMEOUT_S),
     env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = COALESCE(reason, ?) WHERE state = 'checked' AND valid_until < ?")
       .bind(now, "This check has expired.", now),
+    // D6: a card that never became a receipt keeps its words only while his page can show it
+    env.DB.prepare("UPDATE moves SET text = '', check_json = NULL, reason = NULL WHERE code IS NULL AND kind != 'injury' "
+      + "AND state IN ('refused', 'failed', 'expired', 'cancelled') AND finished < ? AND text != ''").bind(now - CLOSED_DAYS * 86400),
   ]);
   if (!env.GITHUB_DISPATCH_TOKEN) return;
   const due = await env.DB.prepare("SELECT id FROM moves WHERE state = 'confirmed' AND dispatch_tries < ? AND "
@@ -1467,7 +1583,8 @@ async function moveSweep(env) {
 }
 
 // The receipts every GM sees (binding, rule 17): confirmed or needing Nick in the last week, and applied ones until a
-// snapshot carries them (a move: the snapshot's ledger has its entry id; a block: a snapshot built after it).
+// snapshot carries them (a move: the snapshot's ledger has its entry id; a block, or a move Nick ruled in and entered
+// himself: a snapshot built after it). One Nick ruled out is no receipt any more: nobody's list, nobody's conflict (D1).
 export async function pendingReceipts(env, snap) {
   const rows = (await env.DB.prepare(`SELECT * FROM moves WHERE state IN ${RECEIPTS} AND kind NOT IN ('journal', 'queue', 'injury', 'status') AND confirmed_ms > ? `
     + "ORDER BY confirmed_ms")
@@ -1476,8 +1593,8 @@ export async function pendingReceipts(env, snap) {
   const built = Date.parse(snap?.built_at || "") || 0;
   return rows.filter((r) => {
     if (r.state !== "applied") return true;
-    if (r.kind === "block") return !(built && r.applied_at && built > r.applied_at * 1000);
-    return !(Number.isFinite(last) && Number.isInteger(r.applied_entry_id) && r.applied_entry_id <= last);
+    if (r.kind === "block" || !Number.isInteger(r.applied_entry_id)) return !(built && r.applied_at && built > r.applied_at * 1000);
+    return !(Number.isFinite(last) && r.applied_entry_id <= last);
   });
 }
 
@@ -1495,6 +1612,7 @@ async function reservedHit(env, m, text, snap) {
 
 async function startCheck(env, m, chatId, norm, snap) {
   if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "moves aren't set up yet: ask Nick");
+  await needRun(env, m);                                    // D2
   await moveSweep(env);
   const hit = await reservedHit(env, m, norm.text, snap);
   if (hit) throw new HttpError(409, hit);
@@ -1506,6 +1624,7 @@ async function startCheck(env, m, chatId, norm, snap) {
     if (/UNIQUE|constraint/i.test(String(e?.message))) throw new HttpError(409, "a check is already running for you: its card lands here soon");
     throw e;
   }
+  await countRun(env, m);
   const r = await ghFetch(checkDispatch(env, id));
   if (!okDispatch(r)) {
     await env.DB.prepare("UPDATE moves SET state = 'failed', finished = ?, reason = ? WHERE id = ?")
@@ -1577,7 +1696,7 @@ function stateText(r) {
   return { checking: "it's still being checked", refused: "the engine refused it", failed: "its check didn't come back: check again",
     expired: `this check has expired${r.reason ? ` (${r.reason})` : ""}: check again`, cancelled: "you cancelled it",
     confirmed: `it's already confirmed (GM #${r.code})`, applied: `it's already confirmed (GM #${r.code})`,
-    needs_nick: `it's already confirmed (GM #${r.code})` }[r.state] || `it is ${r.state}`;
+    needs_nick: `it's already confirmed (GM #${r.code})`, ruled_out: `Nick ruled that it doesn't count (GM #${r.code})` }[r.state] || `it is ${r.state}`;
 }
 
 async function handleMoveStatus(env, body, ip) {
@@ -1585,8 +1704,11 @@ async function handleMoveStatus(env, body, ip) {
   const live = movesLive(env, m);
   const comm = commissioner(env);
   await moveSweep(env);                         // V5: every manager's status cards are live whatever MOVES_LIVE says
+  // D1: one the ledger refused stays until Nick rules, and how he ruled stays as long as any other ending
+  const since = nowSec() - CLOSED_DAYS * 86400;
   let rows = (await env.DB.prepare("SELECT * FROM moves WHERE manager = ? AND kind != 'injury' AND (created > ? OR state IN "
-    + "('checking', 'checked', 'confirmed')) ORDER BY created, id LIMIT 60").bind(m, nowSec() - 2 * 86400).all()).results || [];
+    + "('checking', 'checked', 'confirmed') OR (kind IN ('move', 'block') AND (state = 'needs_nick' OR (state IN ('applied', 'ruled_out') "
+    + "AND MAX(COALESCE(finished, 0), COALESCE(applied_at, 0)) > ?)))) ORDER BY created, id LIMIT 60").bind(m, since, since).all()).results || [];
   if (!live) rows = rows.filter((r) => r.kind === "status" || (comm && m === comm && (r.kind === "journal" || r.kind === "queue")));   // GM5, G3c
   for (const r of rows) {
     if (r.state !== "checked" || r.kind === "journal" || r.kind === "status") continue;
@@ -1595,7 +1717,35 @@ async function handleMoveStatus(env, body, ip) {
   }
   const drafts = comm && m === comm ? (await draftRows(env, m)).map((r) => draftView(r, checkOf(r))) : undefined;   // ID1
   const plans = rowsFor(await storedRecheck(env), m);                          // GM6: his own, whatever MOVES_LIVE says
-  return { live, moves: rows.map(moveView), ...(plans.length ? { plans } : {}), ...(drafts ? { drafts } : {}) };
+  const rulings = comm && m === comm ? await rulingRows(env) : [];             // D1: the moves waiting for his ruling
+  return { live, moves: rows.map(moveView), ...(plans.length ? { plans } : {}), ...(drafts ? { drafts } : {}),
+    ...(rulings.length ? { rulings } : {}) };
+}
+
+// D1: every move the ledger refused at the apply, for the commissioner's page: whose, the move, why, and when it was made.
+async function rulingRows(env) {
+  return ((await env.DB.prepare("SELECT * FROM moves WHERE state = 'needs_nick' AND kind IN ('move', 'block') ORDER BY confirmed_ms LIMIT 20")
+    .all()).results || []).map((r) => ({ id: r.id, manager: r.manager, kind: r.kind, text: r.text, code: r.code,
+    confirmed_ms: r.confirmed_ms, reason: r.reason || null }));
+}
+
+// D1: the commissioner's ruling. "stands": he has put it in the ledger himself (his phone entry, or ledger.py add --at): it
+// reads as applied, and leaves the pending lists with the next snapshot. "out": it doesn't count: the player is free for
+// everyone at once, and the manager's card says so. Only a move that is waiting for him, once.
+async function handleMoveRule(env, body, ip) {
+  const m = await authenticate(env, body, ip);
+  const comm = commissioner(env);
+  if (!comm || m !== comm) throw new HttpError(403, "only the commissioner rules on a move");
+  const id = jobIdOf(body.move);
+  if (body.ruling !== "stands" && body.ruling !== "out") throw new HttpError(400, "a ruling is stands or out");
+  const now = nowSec();
+  const r = body.ruling === "stands"
+    ? await env.DB.prepare("UPDATE moves SET state = 'applied', applied_at = ?, reason = NULL WHERE id = ? AND state = 'needs_nick' "
+      + "AND kind IN ('move', 'block') RETURNING id").bind(now, id).first()
+    : await env.DB.prepare("UPDATE moves SET state = 'ruled_out', finished = ? WHERE id = ? AND state = 'needs_nick' "
+      + "AND kind IN ('move', 'block') RETURNING id").bind(now, id).first();
+  if (!r) throw new HttpError(409, "that move isn't waiting for a ruling");
+  return { ruled: body.ruling, rulings: await rulingRows(env) };
 }
 
 async function handleMoveConfirm(env, body, ip) {
@@ -1638,7 +1788,7 @@ async function handleMoveConfirm(env, body, ip) {
     throw new HttpError(409, stateText(now || row));
   }
   // the player is reserved now (every GM's context, every check); the apply starts (the sweep retries a refusal)
-  if (env.GITHUB_DISPATCH_TOKEN) await dispatchMove(env, id);
+  if (env.GITHUB_DISPATCH_TOKEN) { await countRun(env, m); await dispatchMove(env, id); }
   return { move: moveView(await env.DB.prepare("SELECT * FROM moves WHERE id = ?").bind(id).first()) };
 }
 
@@ -1664,6 +1814,7 @@ async function handleMoveCheck(env, body, ip) {
   if (!queueLive(env, m, old)) needLive(env, m);
   if (!old || old.kind === "journal" || old.kind === "injury" || old.kind === "status") throw new HttpError(404, "no such move");
   if (!["expired", "failed"].includes(old.state)) throw new HttpError(409, stateText(old));
+  if (!old.text) throw new HttpError(409, "that one is too old to check again: ask your GM for the move");   // D6
   let snap = null;
   try { snap = JSON.parse((await env.KV.get("snapshot")) || "null"); } catch { /* the engine still checks */ }
   const row = await startCheck(env, m, chatIdOf(body.chat_id) ?? old.chat_id, { kind: old.kind, text: old.text }, snap);
@@ -1826,6 +1977,7 @@ async function handleJournalSave(env, body, ip) {
   const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'journal'").bind(id, m).first();
   if (!row) throw new HttpError(404, "no such journal card");
   if (row.state !== "checked") throw new HttpError(409, journalStateText(row));
+  await takeRun(env, m);                                  // D2
   const ms = Date.now();
   let got = null;
   for (let i = 0; i < 8 && !got; i++) {
@@ -1884,6 +2036,7 @@ async function handleStatusSave(env, body, ip) {
   const row = await env.DB.prepare("SELECT * FROM moves WHERE id = ? AND manager = ? AND kind = 'status'").bind(id, m).first();
   if (!row) throw new HttpError(404, "no such status card");
   if (row.state !== "checked") throw new HttpError(409, statusStateText(row));
+  await takeRun(env, m);                                  // D2
   const ms = Date.now();
   let got = null;
   for (let i = 0; i < 8 && !got; i++) {
@@ -1932,36 +2085,51 @@ async function handleInjuryDrafts(request, env) {
     throw e;
   }
   const now = nowSec();
-  let stored = 0, known = 0, superseded = 0, closedN = 0, renewed = 0;
+  // D19: one database call a step, however many cards the night has (the free plan allows 50 a request, and a night of 22
+  // took 76 one at a time). ?2 / ?1 below is the step's list as JSON.
+  const KEY = "json_extract(check_json, '$.key')";
+  const did = async (list, sql, ...args) => (list.length ? ((await env.DB.prepare(sql).bind(...args).all()).results || []).length : 0);
+  let known = 0, superseded = 0;
   // ID2: a card whose flag closed (answered, or no longer true) goes first: "No longer needed: ..."
-  for (const c of closed) {
-    const r = await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE manager = ? AND kind = 'injury' "
-      + "AND state = 'checked' AND json_extract(check_json, '$.key') = ? RETURNING id").bind(now, c.why, comm, c.key).all();
-    closedN += (r.results || []).length;
-  }
+  const closedN = await did(closed, "UPDATE moves SET state = 'expired', finished = ?1, reason = (SELECT json_extract(x.value, '$.why') "
+    + `FROM json_each(?2) x WHERE json_extract(x.value, '$.key') = ${KEY} LIMIT 1) WHERE manager = ?3 AND kind = 'injury' `
+    + `AND state = 'checked' AND ${KEY} IN (SELECT json_extract(x.value, '$.key') FROM json_each(?2) x) RETURNING id`,
+  now, JSON.stringify(closed), comm);
+  const have = new Set(ds.length ? ((await env.DB.prepare(`SELECT ${KEY} AS k FROM moves WHERE kind = 'injury' AND ${KEY} IN `
+    + "(SELECT value FROM json_each(?1))").bind(JSON.stringify(ds.map((d) => d.key))).all()).results || []).map((r) => r.k) : []);
+  const fresh = [], bySubject = new Map();
   for (const d of ds) {
-    const have = await env.DB.prepare("SELECT id FROM moves WHERE kind = 'injury' AND json_extract(check_json, '$.key') = ?")
-      .bind(d.key).first();
     const until = Math.min(Math.floor(d.valid_until_ms / 1000), now + DRAFT_MAX_DAYS * 86400);
-    if (have || until <= now) { known++; continue; }
-    // a newer card supersedes an open one of the same player and subject (ID2: a rest card never replaces an injury one)
-    const old = await env.DB.prepare("UPDATE moves SET state = 'expired', finished = ?, reason = ? WHERE manager = ? AND kind = 'injury' "
-      + "AND state = 'checked' AND json_extract(check_json, '$.player') = ? "
-      + "AND COALESCE(json_extract(check_json, '$.subject'), 'injury') = ? RETURNING id")
-      .bind(now, d.card === "flag" ? "A newer card replaced it." : "A newer draft replaced it.", comm, d.player, d.subject).all();
-    superseded += (old.results || []).length;
+    if (have.has(d.key) || until <= now) { known++; continue; }
+    have.add(d.key);
+    const why = d.card === "flag" ? "A newer card replaced it." : "A newer draft replaced it.";
     const { valid_until_ms: _u, line, ...keep } = d;
-    await env.DB.prepare("INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until, check_json) "
-      + "VALUES (?, ?, NULL, 'injury', ?, 'checked', ?, ?, ?, ?)").bind(newChatId(), comm, line || "", now, now, until, JSON.stringify(keep)).run();
-    stored++;
+    const row = { id: newChatId(), text: line || "", until, check: JSON.stringify(keep), state: "checked", finished: null, reason: null,
+      player: d.player, subject: d.subject, why };
+    // two of one player and subject in one push: the later one stands, as if they had come one after the other
+    const k = JSON.stringify([d.player, d.subject]), prev = bySubject.get(k);
+    if (prev) { Object.assign(prev, { state: "expired", finished: now, reason: why }); superseded++; row.why = prev.why; }
+    bySubject.set(k, row);
+    fresh.push(row);
   }
+  // a newer card supersedes an open one of the same player and subject (ID2: a rest card never replaces an injury one)
+  const over = [...bySubject.values()].map(({ player, subject, why }) => ({ player, subject, why }));
+  const same = "json_extract(x.value, '$.player') = json_extract(check_json, '$.player') AND json_extract(x.value, '$.subject') = "
+    + "COALESCE(json_extract(check_json, '$.subject'), 'injury')";
+  superseded += await did(over, "UPDATE moves SET state = 'expired', finished = ?1, reason = (SELECT json_extract(x.value, '$.why') "
+    + `FROM json_each(?2) x WHERE ${same} LIMIT 1) WHERE manager = ?3 AND kind = 'injury' AND state = 'checked' `
+    + `AND EXISTS (SELECT 1 FROM json_each(?2) x WHERE ${same}) RETURNING id`, now, JSON.stringify(over), comm);
+  const stored = await did(fresh, "INSERT INTO moves (id, manager, chat_id, kind, text, state, created, checked_at, valid_until, "
+    + "check_json, finished, reason) SELECT json_extract(x.value, '$.id'), ?3, NULL, 'injury', json_extract(x.value, '$.text'), "
+    + "json_extract(x.value, '$.state'), ?1, ?1, json_extract(x.value, '$.until'), json_extract(x.value, '$.check'), "
+    + "json_extract(x.value, '$.finished'), json_extract(x.value, '$.reason') FROM json_each(?2) x RETURNING id",
+  now, JSON.stringify(fresh), comm);
   // ID2: an open flag's card waits on (its valid_until moves on, at most DRAFT_MAX_DAYS from now)
-  for (const r of renew) {
-    const until = Math.min(Math.floor(r.until_ms / 1000), now + DRAFT_MAX_DAYS * 86400);
-    const u = await env.DB.prepare("UPDATE moves SET valid_until = ? WHERE manager = ? AND kind = 'injury' AND state = 'checked' "
-      + "AND json_extract(check_json, '$.key') = ? AND json_extract(check_json, '$.card') = 'flag' RETURNING id").bind(until, comm, r.key).all();
-    renewed += (u.results || []).length;
-  }
+  const on = renew.map((r) => ({ key: r.key, until: Math.min(Math.floor(r.until_ms / 1000), now + DRAFT_MAX_DAYS * 86400) }));
+  const renewed = await did(on, "UPDATE moves SET valid_until = (SELECT json_extract(x.value, '$.until') FROM json_each(?1) x "
+    + `WHERE json_extract(x.value, '$.key') = ${KEY} LIMIT 1) WHERE manager = ?2 AND kind = 'injury' AND state = 'checked' `
+    + `AND json_extract(check_json, '$.card') = 'flag' AND ${KEY} IN (SELECT json_extract(x.value, '$.key') FROM json_each(?1) x) RETURNING id`,
+  JSON.stringify(on), comm);
   return { stored, known, superseded, closed: closedN, renewed };
 }
 
@@ -2125,7 +2293,8 @@ async function handleOfferStatus(env, body, ip) {
 }
 
 // His tap on "Send to <B>": the offer is made from HIS OWN priced trade job (its text and its result), never from the
-// page or the model. B is the trade's other side. Sending to B while B's offer to him is open is his counter.
+// page or the model. B is the trade's other side. Sending to B while B's offer to him is open is his counter, and only
+// when his page said so (counter: that offer's id): one that crossed it is refused, so he sees B's offer first (D13).
 async function handleOfferSend(env, body, ip) {
   const m = await authenticate(env, body, ip);
   needTrades(env, m);
@@ -2159,6 +2328,9 @@ async function handleOfferSend(env, body, ip) {
   const open = await env.DB.prepare(`SELECT * FROM offers WHERE pair = ? AND state IN ${OPEN}`).bind(pair).first();
   if (open && open.sender === m) throw new HttpError(409, `your offer to ${to} is still open: withdraw it first`);
   if (open && open.state === "accepting") throw new HttpError(409, `you're accepting ${to}'s offer: wait for its check`);
+  if (open && body.counter !== open.id) {
+    throw new HttpError(409, `${to} sent you an offer first: look at it, then send yours as your counter`);
+  }
   const id = newChatId(), now = nowSec();
   const stmts = [];
   if (open) {                                           // his counter: the offer it answers closes, linked both ways
@@ -2198,6 +2370,7 @@ async function handleOfferClose(env, body, ip, state) {
 // A price job counted 0 for an offer (Accept's re-check, or the receiver's free re-price), dispatched with its id only.
 async function offerJob(env, m, offer, chatId, column) {
   if (!env.GITHUB_DISPATCH_TOKEN) throw new HttpError(503, "trade offers aren't set up yet: ask Nick");
+  await needRun(env, m);                                 // D2
   const jid = newChatId(), now = nowSec();
   try {
     await env.DB.prepare("INSERT INTO price_jobs (id, manager, chat_id, pid, moves, state, created, day, counted) "
@@ -2213,6 +2386,7 @@ async function offerJob(env, m, offer, chatId, column) {
     await env.DB.prepare("DELETE FROM price_jobs WHERE id = ?").bind(jid).run();
     throw new HttpError(409, offerStateText(await offerOf(env, m, offer.id)));
   }
+  await countRun(env, m);
   const d = dispatchRequest(env, jid);
   let r = null;
   try { r = await fetch(d.url, d.init); } catch { r = null; }
@@ -2318,8 +2492,12 @@ async function betMarkets(env) {
 }
 async function betSweep(env) {
   const now = nowSec();
-  await env.DB.prepare(`UPDATE bets SET state = 'expired', finished = ? WHERE state IN ${BETS_OPEN} AND expires <= ?`)
-    .bind(now, now).run();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE bets SET state = 'expired', finished = ? WHERE state IN ${BETS_OPEN} AND expires <= ?`).bind(now, now),
+    // D6: a proposal nobody took is no bet: it goes once no page lists it (a matched or settled bet stays: a record)
+    env.DB.prepare("DELETE FROM bets WHERE state IN ('declined', 'withdrawn', 'expired', 'countered') AND finished < ?")
+      .bind(now - BETS_LIST_DAYS * 86400),
+  ]);
 }
 // The rows he may see (src/bets visibleTo, in SQL first): his own, to him, taken by him, every matched or settled bet,
 // and every open proposal to anyone. Newest first.
@@ -2363,7 +2541,21 @@ function needOpenHours(bm) {
   if (!h.open) throw new HttpError(409, h.why);
 }
 
-// His tap on Send (the slip): every price from the snapshot's markets; the proposer is the session's.
+// D14: the number his page showed him ({odds, line}), when it sent one. undefined: it didn't.
+function sawOf(v) {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "object" || !Number.isInteger(v.odds) || (v.line !== null && v.line !== undefined && !Number.isFinite(v.line))) {
+    throw new HttpError(400, "bad saw");
+  }
+  return { odds: v.odds, line: v.line ?? null };
+}
+const numberOf = (mk, side, n) => {
+  const k = kindOf(mk);
+  return k === "spread" || k === "total" ? describe(mk, side, n.line) : oddsText(n.odds);
+};
+
+// His tap on Send (the slip): every price from the snapshot's markets; the proposer is the session's. The line moved
+// since his slip showed it (saw): nothing is sent, and he sees the new number first.
 async function handleBetPropose(env, body, ip, parent = null) {
   const m = await authenticate(env, body, ip);
   needBets(env, m);
@@ -2376,6 +2568,10 @@ async function handleBetPropose(env, body, ip, parent = null) {
       custom_odds: body.custom_odds, text: body.text });
     exp = betExpiry(bm, p.kind, marketOf(bm, p.mkey));
   } catch (e) { throw betRefused(e); }
+  const saw = sawOf(body.saw);
+  if (saw && !p.custom && !sameNumber(saw, p)) {
+    throw new HttpError(409, `the line moved to ${numberOf(p.market, p.side, p)} since you opened this: look again, then send it`);
+  }
   if (p.receiver && !betsLive(env, p.receiver)) throw new HttpError(403, `${p.receiver}'s GM doesn't take bets yet`);
   const id = newChatId();
   const now = nowSec();
@@ -2387,7 +2583,8 @@ async function handleBetPropose(env, body, ip, parent = null) {
   return { bet: viewOf(env, r, m, bm) };
 }
 
-// Accept: the accepter takes the other side. The line moved since it was sent: the proposer confirms first.
+// Accept: the accepter takes the other side. The line moved since it was sent: the proposer confirms first. He takes only
+// the number his page showed him (saw; D14): once the line has moved, an accept that doesn't say which number is refused.
 async function handleBetAccept(env, body, ip) {
   const m = await authenticate(env, body, ip);
   needBets(env, m);
@@ -2405,6 +2602,11 @@ async function handleBetAccept(env, body, ip) {
   const now = nowSec();
   const ln = lineNow(bm, r);
   if (!ln) throw new HttpError(409, "that market is closed now");
+  const saw = sawOf(body.saw);
+  if (saw ? !sameNumber(saw, ln) : moved(r, ln)) {
+    throw new HttpError(409, `the line is ${numberOf(mk, r.side, ln)} for ${r.proposer} now: look at it, then accept`);
+  }
+  try { checkRisk(r.stake_cents, ln.odds, bm?.cap_dollars); } catch (e) { throw betRefused(e); }     // D5: at the number he takes
   if (moved(r, ln)) {
     const u = await env.DB.prepare("UPDATE bets SET state = 'confirming', accepter = ?, new_line = ?, new_odds = ?, new_run = ?, "
       + "reason = NULL WHERE id = ? AND state = 'open' RETURNING *").bind(m, ln.line, ln.odds, ln.run, id).first();
@@ -2417,7 +2619,8 @@ async function handleBetAccept(env, body, ip) {
   return { bet: viewOf(env, u, m, bm) };
 }
 
-// The proposer confirms at the new number (the line moved before it was accepted). Moved again: he sees the newer one.
+// The proposer confirms at the new number (the line moved before it was accepted). Moved again: he sees the newer one; and
+// when it moved against the accepter, the bet is open again, for him to accept at that number or not (D14).
 async function handleBetConfirm(env, body, ip) {
   const m = await authenticate(env, body, ip);
   needBets(env, m);
@@ -2431,6 +2634,14 @@ async function handleBetConfirm(env, body, ip) {
   const ln = lineNow(bm, { ...r, line: r.new_line, odds: r.new_odds, custom_odds: 0 });
   if (!ln) throw new HttpError(409, "that market is closed now");
   const now = nowSec();
+  try { checkRisk(r.stake_cents, ln.odds, bm?.cap_dollars); } catch (e) { throw betRefused(e); }     // D5
+  if (moved({ line: r.new_line, odds: r.new_odds }, ln) && worseForAccepter(kindOf(JSON.parse(r.market)), r.side, r.stake_cents,
+    { line: r.new_line, odds: r.new_odds }, ln)) {
+    const u = await env.DB.prepare("UPDATE bets SET state = 'open', accepter = NULL, new_line = NULL, new_odds = NULL, new_run = NULL, "
+      + "reason = ? WHERE id = ? AND state = 'confirming' RETURNING *")
+      .bind(`The line moved again before ${r.proposer} confirmed: ${r.accepter} has to accept at the new number.`, id).first();
+    return { bet: viewOf(env, u || await betOf(env, m, id), m, bm) };
+  }
   if (moved({ line: r.new_line, odds: r.new_odds }, ln)) {
     const u = await env.DB.prepare("UPDATE bets SET new_line = ?, new_odds = ?, new_run = ?, reason = ? WHERE id = ? "
       + "AND state = 'confirming' RETURNING *").bind(ln.line, ln.odds, ln.run, "The line moved again: confirm at this number.", id).first();
@@ -2544,12 +2755,14 @@ async function handleBetsSettle(request, env) {
   const b = await readJson(request, LIMITS.bodyBytes);
   const list = Array.isArray(b.results) ? b.results : null;
   if (!list || list.length > 1000) throw new HttpError(400, "results is a list of at most 1000");
-  const stmts = [];
   const at = new Date().toISOString();
-  let changed = 0;
+  // D19: read together and written together, however many settle at once
+  const rows = new Map((list.length ? (await env.DB.prepare("SELECT * FROM bets WHERE id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(list.map((x) => betIdOf(x?.id)))).all()).results || [] : []).map((r) => [r.id, r]));
+  const settled = [], reworded = [];
   for (const x of list) {
-    const id = betIdOf(x?.id);
-    const r = await env.DB.prepare("SELECT * FROM bets WHERE id = ?").bind(id).first();
+    const id = x.id;
+    const r = rows.get(id);
     if (!r) throw new HttpError(404, `no bet ${id}`);
     if (r.state !== "matched" && r.state !== "settled") throw new HttpError(409, `bet ${id} isn't matched`);
     let net;
@@ -2558,20 +2771,25 @@ async function handleBetsSettle(request, env) {
     if (kindOf(JSON.parse(r.market)) === "custom" && x.result !== "void") throw new HttpError(409, `bet ${id} is a custom bet: the commissioner marks it`);
     const why = String(x.why || "").slice(0, 300);
     if (r.state === "settled" && r.result === x.result) {
-      if (why && why !== r.why) stmts.push(env.DB.prepare("UPDATE bets SET why = ? WHERE id = ?").bind(why, id));
+      if (why && why !== r.why) reworded.push({ id, why });
       continue;
     }
-    changed++;
-    if (r.state === "settled") {
-      stmts.push(env.DB.prepare("UPDATE bets SET prev_result = result, resettled_at = ?, result = ?, net_cents = ?, why = ? WHERE id = ?")
-        .bind(at, x.result, net, why, id));
-    } else {
-      stmts.push(env.DB.prepare("UPDATE bets SET state = 'settled', result = ?, net_cents = ?, why = ?, settled_at = ? WHERE id = ? "
-        + "AND state = 'matched'").bind(x.result, net, why, at, id));
-    }
+    settled.push({ id, result: x.result, net, why });
+  }
+  const from = (cols) => `(SELECT ${cols.map((c) => `json_extract(value, '$.${c}') AS x_${c}`).join(", ")} FROM json_each(?1)) x`;
+  const stmts = [];
+  if (settled.length) {                                  // every CASE reads the row as it was: a second result is a re-settle
+    stmts.push(env.DB.prepare("UPDATE bets SET prev_result = CASE WHEN bets.state = 'settled' THEN bets.result ELSE bets.prev_result END, "
+      + "resettled_at = CASE WHEN bets.state = 'settled' THEN ?2 ELSE bets.resettled_at END, "
+      + "settled_at = CASE WHEN bets.state = 'settled' THEN bets.settled_at ELSE ?2 END, "
+      + `state = 'settled', result = x.x_result, net_cents = x.x_net, why = x.x_why FROM ${from(["id", "result", "net", "why"])} `
+      + "WHERE bets.id = x.x_id AND bets.state IN ('matched', 'settled')").bind(JSON.stringify(settled), at));
+  }
+  if (reworded.length) {
+    stmts.push(env.DB.prepare(`UPDATE bets SET why = x.x_why FROM ${from(["id", "why"])} WHERE bets.id = x.x_id`).bind(JSON.stringify(reworded)));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  return { changed };
+  return { changed: settled.length };
 }
 
 // ---------------------------------------------------------------- the router
@@ -2657,6 +2875,7 @@ export default {
         case "/move_status": return json(200, await handleMoveStatus(env, body, ip));
         case "/move_confirm": return json(200, await handleMoveConfirm(env, body, ip));
         case "/move_cancel": return json(200, await handleMoveCancel(env, body, ip));
+        case "/move_rule": return json(200, await handleMoveRule(env, body, ip));             // FX7
         case "/move_check": return json(200, await handleMoveCheck(env, body, ip));
         case "/journal_save": return json(200, await handleJournalSave(env, body, ip));
         case "/draft_save": return json(200, await handleDraftSave(env, body, ip));          // ID1

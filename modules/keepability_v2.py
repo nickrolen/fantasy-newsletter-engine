@@ -59,7 +59,7 @@ from typing import Optional, Dict, List, Tuple
 
 import pandas as pd
 
-from .data_loader import PlayerIndex, CURRENT_SEASON, REGULAR_SEASON_WEEKS
+from .data_loader import PlayerIndex, known_age, CURRENT_SEASON, REGULAR_SEASON_WEEKS
 
 
 # =============================================================================
@@ -436,9 +436,10 @@ def _get_age_factor(age: int) -> float:
         24-29: 1.00 (prime)
         30-33: 0.95 (late prime / veteran)
         34+:   0.85 (aging)
+        None:  1.00 (no age known; none is assumed)
     """
-    if not age:
-        age = 27  # Default to prime
+    if age is None:
+        return 1.00  # nobody has his age: no adjustment
     
     if age <= 23:
         return 1.15
@@ -620,7 +621,8 @@ def assign_keeper_tiers(players: List[dict]) -> List[dict]:
     bubble_remaining = TIER_ON_THE_BUBBLE_COUNT
     
     for p in players:
-        age = p.get("age") or 27
+        age = p.get("age")
+        young, old = age is not None and age <= 23, age is not None and age >= 33     # no age: neither
         is_ofs = p.get("out_for_season", False)
         score = p.get("keepability_score", 0)
         
@@ -637,10 +639,10 @@ def assign_keeper_tiers(players: List[dict]) -> List[dict]:
         if is_ofs:
             p["keeper_tier"] = "Stash"
             continue
-        if age <= 23:
+        if young:
             p["keeper_tier"] = "Dynasty Stash"
             continue
-        if age >= 33 and (lock_remaining > 0 or strong_remaining > 0 or bubble_remaining > 0):
+        if old and (lock_remaining > 0 or strong_remaining > 0 or bubble_remaining > 0):
             p["keeper_tier"] = "Sell High"
             continue
         
@@ -654,7 +656,7 @@ def assign_keeper_tiers(players: List[dict]) -> List[dict]:
             p["keeper_tier"] = "On the Bubble"
             bubble_remaining -= 1
         else:
-            p["keeper_tier"] = "Sell High" if age >= 33 else "Waiver Wire"
+            p["keeper_tier"] = "Sell High" if old else "Waiver Wire"
     
     return players
 
@@ -754,7 +756,7 @@ def build_keepability_report(
     for _, row in playerlist.iterrows():
         pname = row["player_name"]
         player_info[pname] = {
-            "age": int(row["age"]) if pd.notna(row.get("age")) else 27,
+            "age": int(row["age"]) if pd.notna(row.get("age")) else known_age(pname)[0],
             "positions": row.get("player_position(s)", ""),
             "proj_fppg": round(float(row["projectedFPPG"]), 2) if pd.notna(row.get("projectedFPPG")) else 0.0,
         }
@@ -795,7 +797,7 @@ def build_keepability_report(
     for mgr, roster in rosters.items():
         for pname in roster:
             info = player_info.get(pname, {})
-            age = info.get("age", 27)
+            age = info.get("age")
             positions = info.get("positions", "")
             
             seasons = all_player_stats.get(pname, [])

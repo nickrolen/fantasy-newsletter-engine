@@ -29,6 +29,9 @@ THE ODDS ON A BET. American odds O on stake S (whole dollars, at most rules().ca
   the proposer's stake (-140 on $20: the proposer risks $20 to win $14.29; the accepter risks
   $14.29 to win $20).
 
+THE CAP (Nick 12-23): the most EITHER side can lose. rules().cap_dollars bounds the stake and what
+the stake would win (the accepter's risk): $50 at +9900 would have had the other side owing $4,950.
+
 THE ONE INTEGRITY RULE: no betting against your own team (Nick 12-11), futures included.
   against(m, market, side): his matchup's other side (moneyline, spread), the Under on his own
   matchup's total, and "no" on himself in a season market. Checked for the proposer's side and for
@@ -43,7 +46,7 @@ SETTLING (settle_all; scripts/bets.py settle, the nightly's step before the run)
   a season   when its stage's last week is in RECORDS for every manager: season_outcomes' League
   market     Champion, Playoff Champion and Cup winner.
   custom     the commissioner's tap in his GM (the Worker decides it; this module only checks it).
-  void       a bet that breaks a rule on the re-check (over the cap, against his own team, matched
+  void       a bet that breaks a rule on the re-check (either side over the cap, against his own team, matched
              after the first tip): void, with the reason, for Nick.
 
 THE SEASON (season_money, settle_up): each manager's pots (money.nets, once decided) plus his bets
@@ -60,7 +63,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 SCHEMA = 1
-LEDGER_FILE = Path("output") / "bets_ledger.json"
+BETS_JSON = Path("output") / "bets_ledger.json"
 KINDS = ("moneyline", "spread", "total")
 SEASON_MARKETS = (("title", "League Champion", "title_odds", "ros"),
                   ("playoff", "Playoff Champion", "playoff_odds", "finals"),
@@ -365,6 +368,8 @@ def recheck(bet: dict, r: dict, first_tip_of=None) -> Optional[str]:
         kind = kind_of(bet["market"])
     except BetsError as e:
         return str(e)
+    if to_win_cents(stake, bet["odds"]) > r["cap_dollars"] * 100:
+        return f"the other side could lose more than the ${r['cap_dollars']} cap"
     if bet.get("proposer") == bet.get("accepter"):
         return "a manager can't take both sides"
     if kind != "custom":
@@ -590,17 +595,17 @@ def ledger_doc(worker: dict, results: List[dict], managers: List[str], now: date
 
 
 def read_ledger(base) -> Optional[dict]:
-    p = Path(base) / LEDGER_FILE
+    p = Path(base) / BETS_JSON
     if not p.is_file():
         return None
     d = json.loads(p.read_text(encoding="utf-8"))
     if d.get("schema") != SCHEMA:
-        raise BetsError(f"{LEDGER_FILE.as_posix()} is schema {d.get('schema')}, not {SCHEMA}")
+        raise BetsError(f"{BETS_JSON.as_posix()} is schema {d.get('schema')}, not {SCHEMA}")
     return d
 
 
 def write_ledger(base, doc: dict) -> Path:
-    p = Path(base) / LEDGER_FILE
+    p = Path(base) / BETS_JSON
     p.parent.mkdir(parents=True, exist_ok=True)
     with open(p, "w", encoding="utf-8", newline="\n") as f:
         f.write(json.dumps(doc, ensure_ascii=False, indent=1) + "\n")

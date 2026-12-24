@@ -46,6 +46,7 @@ it came, as the GM Worker does (deploy/gm-worker/src/index.js readRound).
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import time
@@ -87,7 +88,13 @@ class CapRefused(RuntimeError):
 
 
 class ApiError(RuntimeError):
-    """The API refused, or the stream broke (status and type, never the body)."""
+    """The API refused, or the stream broke (status and type, never the body).
+    usage: what a stream that broke part way had already cost (None otherwise)."""
+    usage = None
+
+
+# a connection that times out, resets or ends early (urllib.error.URLError is an OSError too)
+NETWORK_ERRORS = (OSError, http.client.HTTPException)
 
 
 # =============================================================================
@@ -269,12 +276,30 @@ class Reply:
     usage: Usage = field(default_factory=Usage)
 
 
+EST_CHARS_PER_TOKEN = 3.3        # a broken answer's output tokens, from the text that arrived
+
+
 def read_stream(lines) -> Reply:
     """Assemble an SSE stream (an iterable of text lines) into whole content
-    blocks, the stop reason and the usage."""
-    blocks, partial = {}, {}
+    blocks, the stop reason and the usage. A stream that breaks part way raises
+    an ApiError that carries what it had cost by then (.usage)."""
+    blocks, start_u, delta_u = {}, {}, {}
+    try:
+        return _read_stream(lines, blocks, start_u, delta_u)
+    except (ApiError, *NETWORK_ERRORS) as e:
+        err = e if isinstance(e, ApiError) else ApiError(
+            f"the connection broke part way through the answer ({type(e).__name__}: {e})")
+        if start_u:                                # it had started: what it read and wrote is billed
+            u = {**start_u, **{k: v for k, v in delta_u.items() if v is not None}}
+            chars = sum(len(b.get("text") or "") + len(b.get("thinking") or "") for b in blocks.values())
+            u["output_tokens"] = max(int(u.get("output_tokens") or 0), int(chars / EST_CHARS_PER_TOKEN))
+            err.usage = Usage.from_api(u)
+        raise err from None
+
+
+def _read_stream(lines, blocks: dict, start_u: dict, delta_u: dict) -> Reply:
+    partial = {}
     stop = None
-    start_u, delta_u = {}, {}
     for raw in lines:
         line = raw.strip() if isinstance(raw, str) else raw.decode("utf-8").strip()
         if not line.startswith("data:"):
@@ -286,7 +311,7 @@ def read_stream(lines) -> Reply:
         t = ev.get("type")
         at = ev.get("index")
         if t == "message_start":
-            start_u = (ev.get("message") or {}).get("usage") or {}
+            start_u.update((ev.get("message") or {}).get("usage") or {})
         elif t == "content_block_start":
             b = dict(ev.get("content_block") or {})
             if b.get("type") == "text":
@@ -322,7 +347,8 @@ def read_stream(lines) -> Reply:
                     raise ApiError("a tool call's input arrived broken") from None
         elif t == "message_delta":
             if ev.get("usage"):
-                delta_u = ev["usage"]
+                delta_u.clear()
+                delta_u.update(ev["usage"])
             stop = (ev.get("delta") or {}).get("stop_reason") or stop
         elif t == "error":
             raise ApiError(f"the stream reported an error: {((ev.get('error') or {}).get('type')) or 'error'}")
@@ -380,7 +406,11 @@ class Client:
             except urllib.error.URLError as e:
                 last = ApiError(redact(f"the API could not be reached: {e.reason}", self._key))
             except ApiError as e:
-                raise ApiError(redact(str(e), self._key)) from None
+                err = ApiError(redact(str(e), self._key))
+                err.usage = e.usage
+                raise err from None
+            except NETWORK_ERRORS as e:            # before the answer began (read_stream names a later one)
+                last = ApiError(redact(f"the API could not be reached: {type(e).__name__}: {e}", self._key))
             self._sleep(10 * (attempt + 1))
         raise last
 
@@ -484,10 +514,14 @@ class Conversation:
                     f"${worst:.2f}, which would pass the ${self.nc['cap']:.2f} cap "
                     "(newsletter.drafting.monthly_cap_usd). Nothing was sent.")
             t0 = time.monotonic()
+            broke = None
             try:
                 rep = self.client.send(req)
             except ApiError as e:
-                raise ApiError(redact(f"{call}: {e}", self.key)) from None
+                broke = ApiError(redact(f"{call}: {e}", self.key))
+                if e.usage is None:
+                    raise broke from None
+                rep = Reply([], "broken", e.usage)      # billed all the same: it gets its row, then stops
             secs = round(time.monotonic() - t0, 1)
             usd = cost_usd(rep.usage, self.nc["prices"])
             row = {"at": self.now().isoformat(timespec="seconds"), "run": self.run, "week": self.week,
@@ -505,6 +539,8 @@ class Conversation:
                       f"{rep.usage.cache_write_1h + rep.usage.cache_write_5m:,} written to the cache, "
                       f"{rep.usage.output_tokens:,} out, {rep.usage.web_searches} searches, {secs} s, "
                       f"${usd:.4f}")
+            if broke is not None:
+                raise broke
             self.messages.append({"role": "assistant", "content": rep.blocks})
             if rep.stop == "pause_turn":
                 continue

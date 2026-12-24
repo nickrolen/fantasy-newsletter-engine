@@ -248,10 +248,10 @@ def test_il_slots_not_yet_synced_for_the_window_wait_pending_with_a_flag():
     assert new[0]["state"] == "missing" and "IL slots at the 11-09 window are not on file" in new[0]["why"]
 
 
-def test_part_of_it_in_yahoo_is_not_a_block():
+def test_an_add_in_yahoo_is_not_a_block():
     rows = []
     enter(make_world(), rows, "Nick move: +Wire One -Nick_3")
-    txs = [txn(1, "2026-11-09T10:00:00-08:00", [("drop", "Nick_3", "Nick", None)])]
+    txs = [txn(1, "2026-11-09T10:00:00-08:00", [("add", "Wire One", None, "Nick")])]
     new, _ = ml.verify(blocked_after4(txs=txs), rows, [], run_id="r")
     assert new[0]["state"] == "missing" and "part of it is in Yahoo" in new[0]["why"]
 

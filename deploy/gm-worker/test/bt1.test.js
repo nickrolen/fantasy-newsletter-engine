@@ -262,7 +262,8 @@ test("the line moved: the accept waits for the proposer to confirm at the new nu
   const dv = (await status("Dana")).bets.find((v) => v.id === id);
   assert.equal(dv.moved.line, 3455);
   assert.match(betCardView(dv).note, /moved from Over 3,410\.0 to Over 3,455\.0 since Jordan sent it/);
-  const [s, a] = await act("/bet_accept", "Dana", id);
+  assert.equal((await act("/bet_accept", "Dana", id))[0], 409);               // FX7 (D14): only at the number her card shows
+  const [s, a] = await act("/bet_accept", "Dana", id, { saw: { odds: 100, line: 3455 } });
   assert.equal(s, 200); assert.equal(a.bet.state, "confirming");
   assert.equal((await act("/bet_confirm", "Dana", id))[0], 404);            // only the proposer confirms
   const m3 = markets(); m3.matchups[0].total = 3470; m3.run = "gh-3-1";
@@ -399,7 +400,7 @@ test("the GM: propose_bet opens the slip (an event, nothing sent); the tool and 
 test("PRIVACY: an open proposal to Dana never reaches Tyler (routes, his prompt, the logs, the engine's ledger), declined too", async () => {
   await everyone(); await putSnap();
   const SENT = "Zed Sentinelle scores 73 on Sunday";
-  const [, b] = await propose("Marcus", { market: "c", stake: 17, custom_odds: 333, text: SENT, to: "Dana" });
+  const [, b] = await propose("Marcus", { market: "c", stake: 17, custom_odds: 290, text: SENT, to: "Dana" });
   const id = b.bet.id;
   const seen = { anthropic: [] };
   globalThis.fetch = async (url, init) => {

@@ -111,7 +111,10 @@ Run everything in Command Prompt. Where a step prints something to send the revi
 - **Caps:**
   - The model, the hub's address (the page's "‹ Hub" link), the daily message cap (40) and each manager's monthly budget ($7) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
   - A message counts toward the daily cap even if Anthropic then fails to answer.
-  - The monthly dollar cap is the Console's spend limit ($30).
+  - `DAILY_RUNS` (25): the engine runs one manager can start in a day, counted whatever comes back.
+  - A cap of `"0"` switches that thing off.
+  - The account's own monthly limit is set in the Anthropic Console, not here. The newsletter's count is $180 a month; the
+    four managers' $7 each are not in it.
 
 ## GT1: the data pack and the lookups (12-02)
 
@@ -391,3 +394,26 @@ Record keeping only: nothing is paid through the app, no cut, no money held. Bet
   from the snapshot (`player_news`: config `injury_drafts`); no list, no search. Its tokens and searches ($10 per 1,000) are
   added to the message's cost, so they count against `MONTHLY_USD_PER_MANAGER`.
 - **The offers chip**: "1 offer waiting" beside the day's messages, while `TRADES_LIVE` is on for him.
+
+## FX7: the bug hunt's fixes (`claude/HANDOFF_BUG_FIXES_2026-12-23.md`)
+
+**D1: `migrations/0008_runs.sql`, once, right before deploying** (a new table; idempotent):
+`npx wrangler d1 execute gm-chat --remote --file=migrations/0008_runs.sql --yes`.
+
+- **A move the ledger refused at the apply** (`needs_nick`): the manager's card says "It didn't go in" and why. The
+  commissioner's page shows it at the top with **It counts** and **It doesn't count** (`POST /move_rule`, his only). Ruled
+  out, it leaves every GM's list and the player is free at once. "It counts" is for after he has entered it himself.
+- **The day's runs** (`DAILY_RUNS`, table `runs`): a pricing, a move's check, its apply, a status or journal save, an offer's
+  re-check and re-price each count one, refused or not. A Confirm is counted but never refused. An injury card's Save isn't
+  counted.
+- **The month:** each message holds $0.15 until its real cost is known, so messages sent at once can't pass the cap. A model
+  that isn't in `PRICES` (`src/index.js`) is refused: add its prices when `MODEL` changes. The page says what is left of the
+  month once it's under half.
+- **Private words:** a card that never became a receipt loses its words after two days, or at once with "Clear my history"
+  or a new passphrase. A bet proposal nobody took is deleted after two weeks.
+- **Bets:** neither side can lose more than the cap. An accept takes the number on the card, never another one; if the line
+  then moves against the accepter before the proposer confirms, the bet is open again for him to accept or not.
+- **Trades:** a send that crosses the other manager's offer is refused until he has seen it.
+  `python scripts\gm_takeback.py Nick Garrett` takes back their last accepted trade (a test, or one that fell through):
+  every GM stops being told about it.
+- **Tests:** `test/fx7.test.js`, `test/fx7_page.test.js`.

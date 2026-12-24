@@ -83,13 +83,31 @@ def projection_error_sd(actual_games) -> float:
 
 
 def shrinkage_k0() -> float:
-    """league_config projection_shrinkage.k0_games, in games. Raises if the
-    key is missing (data_loader.UnspecifiedRule) -- no default in code."""
+    """league_config projection_shrinkage.k0_games, in games; with
+    all_nba_games "on" (B6), all_nba_k0_games, the weight refitted on every NBA
+    game. Raises if the key is missing (data_loader.UnspecifiedRule) -- no
+    default in code."""
     from .data_loader import league_rule
-    k0 = float(league_rule("projection_shrinkage", "k0_games"))
+    key = "all_nba_k0_games" if all_nba_games() else "k0_games"
+    k0 = float(league_rule("projection_shrinkage", key))
     if not k0 > 0:
-        raise ValueError(f"projection_shrinkage.k0_games must be > 0, not {k0}")
+        raise ValueError(f"projection_shrinkage.{key} must be > 0, not {k0}")
     return k0
+
+
+def all_nba_games(cfg: dict = None) -> bool:
+    """B6 (Nick, 12-23): projection_shrinkage.all_nba_games -- "on": a player's
+    season so far is every NBA game he played (nba_actual_stats), on a league
+    roster or not; "off": the games he started in a league lineup
+    (compute_actual_stats). Anything else, or no key, RAISES."""
+    if cfg is None:
+        from .data_loader import league_rule
+        v = league_rule("projection_shrinkage", "all_nba_games")
+    else:
+        v = (cfg.get("projection_shrinkage") or {}).get("all_nba_games")
+    if v not in ("on", "off"):
+        raise ValueError(f'projection_shrinkage.all_nba_games must be "on" or "off", not {v!r}')
+    return v == "on"
 
 # Path to editable rosters file
 from pathlib import Path
@@ -421,6 +439,36 @@ def compute_actual_stats(data: FantasyData) -> dict[str, dict]:
     return result
 
 
+def nba_actual_stats(data: FantasyData, league: PlayerIndex) -> PlayerIndex:
+    """B6: compute_actual_stats' shape from every NBA game a player played this
+    season (data/player_actuals.json), through the last day the league log holds
+    -- never past it, so a rebuild of an earlier day reads no later game. A
+    player whose daily lines are missing or don't cover every one of those days
+    keeps his league games (`league`, compute_actual_stats'), never a partial
+    average. No player_actuals file RAISES."""
+    from datetime import date as _date
+    from . import player_actuals as pa
+    blob = pa.load(getattr(data, "base_path", "."))
+    if data.playerlog.empty:
+        return league                   # nothing banked: every player is his projection
+    last = _date.fromisoformat(str(pd.to_datetime(data.playerlog["date"]).max())[:10])
+    want = [d.isoformat() for d in pa.days_between(_date.fromisoformat(blob["first_day"]), last)]
+    out = PlayerIndex(dict(league))
+    for rec in blob["players"].values():
+        days = rec["days"]
+        if any(d not in days for d in want):
+            continue
+        pts = [float(days[d][0]) for d in want if int(days[d][1]) >= 1]
+        name = out.canonical(rec["name"]) or rec["name"]
+        if not pts:
+            out.pop(name, None)
+            continue
+        s = pd.Series(pts)
+        out[name] = {"actual_fppg": float(s.mean()), "games": len(pts),
+                     "std": float(s.std()) if len(pts) > 1 else 0.0, "total_fp": float(s.sum())}
+    return out
+
+
 def populate_actual_stats(
     player_projections: dict[str, PlayerProjection],
     data: FantasyData,
@@ -433,6 +481,8 @@ def populate_actual_stats(
     # names through PlayerIndex (bug hunt B1, 12-23): the log writes "Luka Doncic" and Yahoo's list "Luka Don\u010di\u0107",
     # so an exact match priced five players all season as if they had played no game
     actual_stats = PlayerIndex(compute_actual_stats(data))
+    if all_nba_games():                 # B6: every NBA game, not only his league starts
+        actual_stats = nba_actual_stats(data, actual_stats)
 
     for name, proj in player_projections.items():
         stats = actual_stats.get(name)

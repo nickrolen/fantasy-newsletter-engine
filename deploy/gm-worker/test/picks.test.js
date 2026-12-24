@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { GENERAL } from "../src/prompt.js";
 
 test("GENERAL: picks are one for one, equal counts, players may ride along", () => {
-  assert.match(GENERAL, /a pick is traded only for a pick, in equal numbers each way \(two picks for one is never allowed\)/);
+  assert.match(GENERAL, /a pick is traded only for a pick, in equal numbers each way within each draft \(two picks for one is never allowed, and neither is a 2027 pick for a 2028 pick\)/);
   assert.match(GENERAL, /players can ride along with an equal pick swap/);
   assert.match(GENERAL, /keeper rounds can't be traded/);
 });

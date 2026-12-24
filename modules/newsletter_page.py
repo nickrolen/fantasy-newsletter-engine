@@ -591,8 +591,8 @@ def _rank_table(tlines: list, cx: Ctx) -> str:
         h.append('<tr>' + "".join(cells) + '</tr>')
     h.append('</tbody></table>')
     if itr is not None and pr:
-        h.append('<div class="lh-table-note">Title odds (League Champion) and the change since the last issue, '
-                 'in points.</div>')
+        race = "Playoff odds (Playoff Champion)" if cx.report.get("is_playoff_week") else "Title odds (League Champion)"
+        h.append(f'<div class="lh-table-note">{race} and the change since the last issue, in points.</div>')
     h.append('</div>')
     return "".join(h)
 

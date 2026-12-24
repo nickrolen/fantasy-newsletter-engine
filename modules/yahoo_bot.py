@@ -48,7 +48,7 @@ Nick's recon of the four Commissioner pages (_to_delete/g3/recon), and wired the
       touches anything, and REQUIRES the player's own control (the race: a player another
       team added is not in Add Player's list, so the line stops before any submit);
     - the ids come from move_ledger.yahoo_id_pairs (PLAYERLIST, then the transaction log):
-      a name with no id, or with two, RAISES (resolve_player_ids);
+      a name with no id, or with two, is never guessed: that move alone isn't made (resolve_player_ids);
     - read_roster through the read-only API (make_read_roster), with each player's id;
     - every wait while a page is open goes through the page (YahooBot.wait ->
       page.wait_for_timeout), never time.sleep: Playwright's sync API answers the guarded
@@ -75,9 +75,12 @@ import os
 import re
 import time
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Callable, Optional
 from urllib.parse import urlsplit
+
+from .move_ledger import CHECKLIST_ORDER, DROP_PHASES, STARTED_TEXT, TRADE_STARTED_TEXT, UNBLOCK_ORDER
 
 log = logging.getLogger(__name__)
 
@@ -99,12 +102,10 @@ SIGNIN_HOST = "login.yahoo.com"
 
 FRESH_SIGNIN_TEXT = "Bot session needs a fresh sign-in: run `python scripts\\bot_login.py`"
 
-# The checklist's phase order (modules/move_ledger.checklist; il_swap is the checklist's
-# own name for a swap). tests/test_yahoo_bot.py pins it against move_ledger.PHASES.
-CHECKLIST_PHASE_ORDER = ("il_place", "il_swap", "drop", "trade", "add", "drop_after_join",
-                         "il_activate", "add_il")
+# The checklist's phase order: move_ledger's own (the order is written once, there; FX2, 12-23).
+CHECKLIST_PHASE_ORDER = CHECKLIST_ORDER
 # The checklist phases the bot applies, and with which of its four actions.
-BOT_ACTION_FOR_PHASE = {"il_place": "il_place", "drop": "drop", "drop_after_join": "drop",
+BOT_ACTION_FOR_PHASE = {"il_place": "il_place", "drop": "drop", "drop_from_il": "drop", "drop_after_join": "drop",
                         "add": "add", "il_activate": "il_activate", "il_swap": "il_swap"}
 # Phases a person applies: a trade (two teams; TR1's trade phase approves one, see below) and an
 # add straight into an IL slot (two Yahoo actions). TR2 (12-21): the bot makes an IL swap itself
@@ -114,7 +115,7 @@ PERSON_PHASES = {"trade": "trades are not one of the bot's five actions",
 # TR2 (12-21): a team with a healthy player in an IL slot (rule 3) has its own clearing lines FIRST,
 # marked "unblock" by move_ledger.checklist: its drops (the one move Yahoo allows while he's there),
 # then the activation or the swap. Within that prefix, this order; after it, CHECKLIST_PHASE_ORDER.
-UNBLOCK_PHASE_ORDER = ("drop", "il_swap", "il_activate")
+UNBLOCK_PHASE_ORDER = UNBLOCK_ORDER
 
 # TR1 (2026-12-19): the bot approves a pending trade at the window, ONLY when it exactly
 # matches Nick's trade entry (roster_moves.approve_trades, required; see approve_trades_mode).
@@ -1107,6 +1108,7 @@ class YahooBot:
         self._raw = None
         self.page: Optional[GuardedPage] = None
         self.team: Optional[str] = None
+        self.unread_trades: dict = {}               # C19: pending trades whose page couldn't be read {id: why}
         self._shots = 0
 
     # --- session --------------------------------------------------------------
@@ -1351,8 +1353,10 @@ class YahooBot:
         the HTML). TR2: when the table's pending page is a trade's own page ({trade_id}: Yahoo's
         View Trade, the real table), each id in `trade_ids` (the read-only API's) is opened and read;
         else the one list page, as TR1 built it. A screenshot of each in dry_run. Raises
-        BotNotConfigured while the trade table is a placeholder."""
+        BotNotConfigured while the trade table is a placeholder. C19: a pending trade whose own page
+        can't be read is left out and named in self.unread_trades ({id: why}); the others are read."""
         gp = self._need_open()
+        self.unread_trades = {}
         if self.trade_mode == "off":
             raise BotError("the trade phase is off: no trade page is opened")
         t = self.pages.trades()
@@ -1364,9 +1368,14 @@ class YahooBot:
             for tid in trade_ids:
                 ff = {**f, "trade_id": str(tid)}
                 gp.goto(_fill(t["pending_page"], ff))
-                if not self._raw.has(_fill(t["pending_marker"], ff)):
-                    raise PageMismatch(f"the page is not pending trade {tid}'s (its marker is missing)")
-                one = t["reader"](self._raw.content(), dict(self.allow.team_keys))
+                try:                                 # C19: a trade whose page won't read is that trade's alone
+                    if not self._raw.has(_fill(t["pending_marker"], ff)):
+                        raise PageMismatch(f"the page is not pending trade {tid}'s (its marker is missing)")
+                    one = t["reader"](self._raw.content(), dict(self.allow.team_keys))
+                except PageMismatch as e:
+                    self.unread_trades[str(tid)] = str(e)
+                    log.warning("pending trade %s couldn't be read: %s", tid, e)
+                    continue
                 if not isinstance(one, list) or any(not isinstance(x, PendingTrade) for x in one) \
                         or any(str(x.trade_id) != str(tid) for x in one):
                     raise BotNotConfigured(f"TRADE_PAGES['reader'] must return trade {tid}'s PendingTrade")
@@ -1759,6 +1768,9 @@ class ApplyResult:
     trades: list = field(default_factory=list)      # {"entry", "status", "reason"[, "pending_id"]} per trade
     approved: list = field(default_factory=list)    # ledger entry ids approved AND confirmed
     pending: list = field(default_factory=list)     # Yahoo's pending trades matched to no entry, in words
+    # C1: a claim whose drop was made and whose add wasn't: {"team", "entry", "dropped", "adds", "reason"}
+    # each (not in to_dict when there is none)
+    short: list = field(default_factory=list)
 
     def by_status(self, status: str) -> list:
         return [x for x in self.lines if x.status == status]
@@ -1768,6 +1780,8 @@ class ApplyResult:
              "aborted": self.aborted, "lines": [x.to_dict() for x in self.lines]}
         if self.trades or self.approved or self.pending:
             d.update(trades=list(self.trades), approved=list(self.approved), pending=list(self.pending))
+        if self.short:
+            d["short"] = [dict(x) for x in self.short]
         return d
 
 
@@ -1856,8 +1870,9 @@ def _cannot_start(phase: str, player: str, roster: dict, player_id=None, other: 
 
 def check_lines(lines: list) -> list:
     """The checklist's lines, in its order (by n). Each team's lines must follow the
-    checklist's phase order (IL placements -> drops -> adds -> activations); a list out
-    of that order RAISES (the bot never reorders a team's moves)."""
+    checklist's phase order (IL placements -> drops -> adds -> activations), but for a line
+    that waited for another ("after": the lines it depends on, all before it; "late", the
+    checklist's own mark); a list out of that order RAISES (the bot never reorders a team's moves)."""
     need = ("n", "phase", "team", "player")
     for x in lines:
         if not isinstance(x, dict) or any(k not in x for k in need):
@@ -1881,6 +1896,9 @@ def check_lines(lines: list) -> list:
     for x in lines:                                  # TR2: a swap names the player brought up
         if x["phase"] == "il_swap" and not x.get("other"):
             raise ValueError(f"line {x['n']}: an IL swap names the player brought up from IL (other)")
+    for x in lines:                                  # C1, C9: it depends on lines before it
+        if any(d not in by_n or not d < x["n"] for d in x.get("after") or []):
+            raise ValueError(f"line {x['n']}: it depends on lines {x['after']!r}, which must all come before it")
     out = sorted(lines, key=lambda x: x["n"])
     last, last_u, rest = {}, {}, set()
     for x in out:
@@ -1896,7 +1914,7 @@ def check_lines(lines: list) -> list:
             continue
         rest.add(x["team"])
         i = CHECKLIST_PHASE_ORDER.index(x["phase"])
-        if i < last.get(x["team"], -1):
+        if i < last.get(x["team"], -1) and not (x.get("after") or x.get("late")):      # it waited
             raise ValueError(f"line {x['n']} ({x['team']}: {x['phase']}) comes after a later phase: "
                              "a team's lines run IL placements -> drops -> adds -> activations")
         last[x["team"]] = i
@@ -1918,7 +1936,7 @@ def il_slots_invalid(roster: dict, eligible_tags) -> str:
 def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[YahooBot], *,
                 sleep: Callable = None, confirm_reads: int = CONFIRM_READS,
                 confirm_wait_s: float = CONFIRM_WAIT_S, trades: Optional[TradeContext] = None,
-                il_eligible_tags=None) -> ApplyResult:
+                il_eligible_tags=None, started: Optional[Callable] = None) -> ApplyResult:
     """Apply validated checklist lines (modules/move_ledger.checklist's "lines") in the
     checklist's order.
 
@@ -1975,7 +1993,19 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     Before that team's next line, the bot confirms through the API that every player in its IL
     slots carries an IL-eligible tag (il_slots_invalid, il_eligible_tags: the config's; the read
     re-tried like a confirmation). Not valid: the team stops there, and the rest of its lines are
-    a person's. dry_run walks the lines and notes where the check would run."""
+    a person's. dry_run walks the lines and notes where the check would run.
+
+    FX2 (12-23; BUG_HUNT_C). AN ENTRY THAT CAN'T BE MADE IS LEFT ALONE, WHOLE (C1): none of its lines
+    are tried, its drop above all, each is `stopped` with the reason, and the rest of the team goes on:
+      - a line it depends on ("after") wasn't made: the drop that frees the player it adds;
+      - before the drop of a CHAT CLAIM, as before a queued one (G3d), its add is checked on Yahoo's
+        Add Player page. A blocked team's clearing drop ("unblock") is checked against every team's
+        roster through the API instead: his slots aren't valid yet, so that page may not list anyone;
+      - a player of it has no single Yahoo id on file ("no_id", resolve_player_ids; C20). A queued
+        add without one gives way to its backup;
+      - it drops a player whose game has started (C11; `started`: name -> his tip, or None): "tomorrow".
+    If the add fails after the drop all the same, the team stops (as any surprise) and res.short says
+    who was dropped for nobody, for the top of the issue."""
     check_mode(mode)
     lines = check_lines(lines)
     res = ApplyResult(mode=mode, lines=[])
@@ -2014,10 +2044,31 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     dry_dropped = {}                 # dry_run: player -> the line whose drop was only walked
     gone = {}                        # G3d: queue n -> the drop line whose add-before-drop check found both gone
     checked = {}                     # G3d: drop line n -> (what the check found, its screenshots)
-    drop_lines = [y for y in lines if y["phase"] in ("drop", "drop_after_join")]
+    drop_lines = [y for y in lines if y["phase"] in DROP_PHASES]
     trade_done = {}                  # TR1: entry id -> {"status", "reason"} once approved or seen done
     pend_cache = None                # TR1: Yahoo's pending trades, read once (again after an approval)
     matched_ids = set()              # TR1: the pending trades an entry matched exactly
+
+    held = {}                        # FX2: group -> why the rest of its lines aren't tried
+
+    def group(y):
+        """The lines made together or not at all: a chat entry's, a queued move's, of one team."""
+        if y.get("queue") is not None:
+            return ("Q", y["queue"], y["team"])
+        return ("entry", y["entry"], y["team"]) if y.get("entry") is not None else ("line", int(y["n"]))
+
+    members = {}
+    for y in lines:
+        members.setdefault(group(y), []).append(y)
+
+    def rosters_with(name, name_id, but):
+        """C1: the other team whose roster has him now, through the API, or None. Raises when a read fails."""
+        for m_ in sorted(driver.allow.team_keys):
+            if m_ != but:
+                r_ = _roster(read_roster, m_)
+                if _present(name, name_id, r_["players"], r_):
+                    return m_
+        return None
 
     def dropped_by_other(name, team_):
         """G3d: another team's drop line of this player in tonight's checklist, or None. A
@@ -2029,21 +2080,29 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         pid = x.get("player_id")
         if run_stop:
             line(x, NOT_REACHED, run_stop)
-            if phase in ("drop", "drop_after_join"):
+            if phase in DROP_PHASES:
                 unfreed.append(player)
             continue
         if team in stopped_teams:
             line(x, NOT_REACHED, stopped_teams[team])
-            if phase in ("drop", "drop_after_join"):
+            if phase in DROP_PHASES:
                 unfreed.append(player)
             continue
 
         def stop_team(reason, shots=()):
             line(x, STOPPED, reason, shots)
             stopped_teams[team] = f"{team} stopped at line {n}: {reason}"
-            if phase in ("drop", "drop_after_join"):
+            if phase in DROP_PHASES:
                 unfreed.append(player)
             log.warning("line %d stopped (%s): %s", n, team, reason)
+
+        def leave(reason, shots=()):
+            """FX2: this entry can't be made: none of it is tried, and the team goes on."""
+            line(x, STOPPED, reason, shots)
+            held[group(x)] = f"not tried: {reason} (line {n}, the same move)"
+            if phase in DROP_PHASES:
+                unfreed.append(player)
+            log.warning("line %d not made (%s): %s", n, team, reason)
 
         # TR2: after a blocked team's clearing lines, its IL slots must be valid before anything else
         if team in unblock_last and team not in il_checked and not x.get("unblock"):
@@ -2074,6 +2133,22 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 if ub is not None:
                     ub.reason += ("; " if ub.reason else "") + "then: his IL slots are valid (API)"
 
+        if group(x) in held:                             # FX2
+            line(x, STOPPED, held[group(x)])
+            if phase in DROP_PHASES:
+                unfreed.append(player)
+            continue
+        if x.get("queue") is None:                       # FX2: what this line needs first (C1, C9)
+            late = [by_n[d] for d in x.get("after") or [] if by_n[d].status not in (APPLIED, SKIPPED, DRY_RUN)]
+            if late:
+                leave(f"line {late[0].n} wasn't made ({late[0].team}: {late[0].phase.replace('_', ' ')} "
+                      f"{late[0].player}), and this move depends on it")
+                continue
+        lacks = next((y for y in members[group(x)] if y.get("no_id")
+                      and not (y.get("queue") is not None and y["phase"] == "add")), None)
+        if lacks is not None and phase in BOT_ACTION_FOR_PHASE:              # C20
+            leave(f"{lacks['no_id']}: a person makes this move")
+            continue
         if phase == "add" and x.get("queue") is not None and x["queue"] in gone:   # G3d
             line(x, STOPPED, f"gone before the queued drop (line {gone[x['queue']]}): not tried again; "
                              "the drop wasn't made")
@@ -2088,6 +2163,10 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 line(x, UNUSED, f"not needed: line {bf}'s add was "
                                 + {APPLIED: "made", SKIPPED: "already in Yahoo",
                                    DRY_RUN: "walked to the submit (dry run)"}.get(ps, "not lost before a submit"))
+            continue
+        if x.get("no_id") and phase == "add":            # C20: a queued add with no id: its backup, if any
+            lost.add(n)
+            line(x, STOPPED, x["no_id"] + ("; its backup runs in its place" if n in has_backup else ""))
             continue
         if phase == "trade" and trades is not None:      # TR1: the bot approves the trade
             eid = x.get("entry")
@@ -2111,8 +2190,10 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             if other_m in stopped_teams:
                 stop_trade(f"the trade's other side stopped first ({stopped_teams[other_m]}): it isn't approved")
                 continue
-            if trades.window_day > trades.deadline:
-                stop_trade(f"after the trade deadline ({trades.deadline}): the bot approves no trade (rule 13)")
+            agreed = date.fromisoformat(str(ent["claimed_at"])[:10])      # C2: the day it was agreed, not the window
+            if agreed > trades.deadline:
+                stop_trade(f"agreed {agreed}, after the trade deadline ({trades.deadline}): the bot approves no trade "
+                           "agreed after it (rule 13)")
                 continue
             exp, why = expected_trade(ent, driver.allow.team_keys, trades)
             if exp is None:
@@ -2133,6 +2214,11 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             if seen == "part":
                 stop_trade("Yahoo shows part of the trade already: a person checks it")
                 continue
+            tipped = next((n_ for s_ in ent["parsed"]["sides"] for n_ in list(s_["gets"]) + list(s_.get("drops") or [])
+                           if started is not None and started(n_) is not None), None)
+            if tipped is not None:                       # C11: Yahoo's own rule for a trade
+                stop_trade(TRADE_STARTED_TEXT.format(n=tipped))
+                continue
             tids = None                                  # TR2: Yahoo's pending trade ids (the API's)
             if pend_cache is None and trades.trade_ids is not None:
                 try:
@@ -2147,6 +2233,9 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 if pend_cache is None:
                     pend_cache = driver.pending_trades(tids)
                 match, mwhy = match_pending(exp, pend_cache)
+                if match is None and driver.unread_trades:       # C19
+                    mwhy += "; " + "; ".join(f"pending trade {i_} couldn't be read ({w_})"
+                                             for i_, w_ in sorted(driver.unread_trades.items()))
                 if match is not None:
                     matched_ids.add(match.trade_id)
                     outcome = driver.approve_trade(match)
@@ -2242,10 +2331,14 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
             stop_team(why)
             continue
 
-        # --- G3d: a queued drop waits on its add (or backup) still being there ---
-        if phase in ("drop", "drop_after_join") and x.get("queue") is not None:
-            qadds = [y for y in lines if y.get("queue") == x["queue"] and y["phase"] == "add"
-                     and y["team"] == team]
+        if phase in DROP_PHASES and started is not None and started(player) is not None:      # C11
+            leave(STARTED_TEXT.format(n=player))
+            continue
+
+        # --- G3d, C1: a drop waits on its add (or backup) still being there: a queued move's, a chat claim's
+        if phase in DROP_PHASES:
+            chat = x.get("queue") is None
+            qadds = [y for y in members[group(x)] if y["phase"] == "add"]
             if qadds:
                 found, tried, pshots, fail = "", [], [], None
                 for y in qadds:
@@ -2253,9 +2346,15 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                     if shows_done("add", y["player"], before, ypid):
                         found = f"+{y['player']} is already on his roster"
                         break
+                    if y.get("no_id"):                                   # C20 (a queued add)
+                        tried.append(f"+{y['player']}: {y['no_id']}")
+                        continue
                     od = dropped_by_other(y["player"], team)
                     if od is not None:
                         odr = by_n.get(int(od["n"]))
+                        if odr is None and chat:         # C1: the checklist never writes them this way round
+                            tried.append(f"+{y['player']}: {od['team']} drops him only later (line {od['n']})")
+                            continue
                         if odr is None:
                             found = (f"+{y['player']} is dropped by {od['team']} at line {od['n']}, "
                                      "later tonight (rule 11)")
@@ -2268,6 +2367,17 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                             tried.append(f"+{y['player']}: {od['team']}'s drop of him (line {od['n']}) "
                                          "wasn't made")
                             continue
+                    if chat and x.get("unblock"):        # C1: his slots aren't valid yet: ask the API, not the page
+                        try:
+                            has = rosters_with(y["player"], ypid, team)
+                        except Exception as e:
+                            fail = BotError(f"the teams' rosters could not be read through the API ({type(e).__name__})")
+                            break
+                        if has is None:
+                            found = f"+{y['player']} is on no other team's roster (API)"
+                            break
+                        tried.append(f"+{y['player']}: he is on {has}'s roster")
+                        continue
                     try:
                         driver.edit_rosters(team)
                         ok, ywhy, ys = driver.available(y["player"], ypid)
@@ -2297,6 +2407,9 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 if fail is not None:
                     stop_team(f"the add-before-drop check could not be made, so the drop wasn't: "
                               f"{type(fail).__name__}: {fail}", pshots)
+                    continue
+                if not found and chat:                   # C1: the claim can't be made: nobody is dropped for it
+                    leave("its add can't be made, so nobody was dropped for it (" + "; ".join(tried) + ")", pshots)
                     continue
                 if not found:
                     words = "both adds" if len(qadds) > 1 else "its add"
@@ -2346,7 +2459,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         if mode == "dry_run":
             if failure is None:
                 line(x, DRY_RUN, "walked to the submit; nothing submitted", shots)
-                if phase in ("drop", "drop_after_join"):
+                if phase in DROP_PHASES:
                     dry_dropped[player] = n
             else:
                 stop_team(f"{type(failure).__name__}: {failure}", shots)
@@ -2389,6 +2502,8 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 pend_cache = driver.pending_trades(trades.trade_ids() if trades.trade_ids is not None else None)
         except Exception as e:                       # a list for the issue: never a line's outcome
             res.pending.append(f"Yahoo's pending trades couldn't be read at the end ({type(e).__name__})")
+        for i_, w_ in sorted(driver.unread_trades.items()):      # C19
+            res.pending.append(f"pending trade {i_} couldn't be read ({w_}): a person looks at it in Yahoo")
         for p in pend_cache or []:
             if p.trade_id not in matched_ids:
                 res.pending.append(f"pending in Yahoo, matched to no entry: {_say(p, names)}")
@@ -2397,7 +2512,22 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         if r is not None:
             r.reason = (f"{r.reason}; " if r.reason else "") + f"checked first: {found}"
             r.screenshots = list(pshots) + list(r.screenshots)
+    if mode == "on":                                 # C1: dropped, and nobody added in his place
+        for g in members.values():
+            rs = [(y, by_n[int(y["n"])]) for y in g]
+            out_ = [r for y, r in rs if y["phase"] in DROP_PHASES and (
+                r.status == APPLIED or (r.status == SKIPPED and y["phase"] != "drop_after_join"))]
+            adds = [r for y, r in rs if y["phase"] == "add"]
+            if out_ and adds and not any(r.status in (APPLIED, SKIPPED) for r in adds):
+                res.short.append({"team": out_[0].team, "entry": out_[0].entry, "dropped": out_[0].player,
+                                  "adds": [r.player for r in adds], "reason": adds[-1].reason})
     return res
+
+
+def short_text(x: dict) -> str:
+    """C1: one claim whose drop was made and whose add wasn't, in words."""
+    return (f"{x['team']} is a player short: {x['dropped']} was dropped, and "
+            + " or ".join(x["adds"]) + f" was not added ({x['reason']})")
 
 
 def format_result(res: ApplyResult) -> list:
@@ -2407,6 +2537,7 @@ def format_result(res: ApplyResult) -> list:
         out.append("  " + res.session_expired)
     if res.aborted:
         out.append("  " + res.aborted)
+    out += ["  A PLAYER SHORT: " + short_text(x) for x in res.short]
     for x in res.lines:
         out.append(f"  {x.n:2d}. [{x.status}] {x.team}: {x.phase} {x.player}"
                    + (f" -- {x.reason}" if x.reason else ""))
@@ -2421,11 +2552,6 @@ def format_result(res: ApplyResult) -> list:
 # the wiring's inputs (G3b): player ids, the roster read, the team keys
 # =============================================================================
 
-class PlayerIdError(BotError):
-    """A checklist name with no Yahoo id on file, or with two: the run refuses before
-    any page opens (nothing is guessed)."""
-
-
 def resolve_player_ids(lines: list, pairs) -> list:
     """The checklist's lines, each line the bot applies given its "player_id".
 
@@ -2433,16 +2559,18 @@ def resolve_player_ids(lines: list, pairs) -> list:
     yahoo_id, then the transaction log's player keys), duplicates kept. A name is
     matched as the engine matches names (PlayerIndex: exact, accents and punctuation,
     then a suffix or an initial only when it lands on one player); every pair whose name
-    is that player's counts. No id, or two different ids, RAISES PlayerIdError naming
-    every such line. Lines a person applies (trades, swaps, stashes) need no id."""
+    is that player's counts. No id, or two different ids: the line gets "no_id", the reason,
+    instead (nothing is guessed), and apply_lines makes none of that move; every other move
+    goes on (C20, 12-23: it used to refuse the whole window). Lines a person applies (trades,
+    stashes) need no id."""
     # One PlayerIndex key per normalised spelling (nba_seasons_bbref's pattern):
     # every pair whose name spells alike lands under one key, so two ids for one
     # name stay together and come back ambiguous. The match itself is PlayerIndex's.
     # (_id_index: the one builder; TR1's resolve_trade_ids reads it too.)
     index = _id_index(pairs)
-    out, problems = [], []
+    out = []
     for x in lines:
-        x = dict(x)
+        x, problems = dict(x), []
         if x.get("phase") in BOT_ACTION_FOR_PHASE:
             for key, idkey in (("player", "player_id"), ("other", "other_id")):   # TR2: a swap's two
                 if key == "other" and x.get("phase") != "il_swap":
@@ -2450,16 +2578,15 @@ def resolve_player_ids(lines: list, pairs) -> list:
                 name = x.get(key)
                 ids = index.get(name) if name else None
                 if not ids:
-                    problems.append(f"line {x['n']}: {name} has no Yahoo id on file (PLAYERLIST, "
-                                    "the transaction log)")
+                    problems.append(f"{name} has no Yahoo id on file (PLAYERLIST, the transaction log)")
                 elif len(ids) > 1:
-                    problems.append(f"line {x['n']}: {name} matches {len(ids)} Yahoo ids "
+                    problems.append(f"{name} matches {len(ids)} Yahoo ids "
                                     f"({', '.join(sorted(ids))}): two players, one name")
                 else:
                     x[idkey] = next(iter(ids))
+        if problems:
+            x["no_id"] = "; ".join(problems)
         out.append(x)
-    if problems:
-        raise PlayerIdError("the bot refuses: " + "; ".join(problems))
     return out
 
 

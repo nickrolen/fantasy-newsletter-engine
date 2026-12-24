@@ -19,8 +19,10 @@ MANAGERS = "Nick,Hayden,Benton,Garrett"
 MODEL = "claude-sonnet-5-5"
 EFFORT = "medium"               # how much it thinks first: low | medium | high
 DAILY_MESSAGES = "40"
-MONTHLY_USD_PER_MANAGER = "7"   # each manager's share of the $30 Console limit
+MONTHLY_USD_PER_MANAGER = "7"   # each manager's month; the four together ($28) sit outside the newsletter's $180 count
 DAILY_PRICINGS = "3"            # GP1: engine pricings a manager a day (the league clock)
+DAILY_RUNS = "25"               # FX7: engine runs a manager can start a day, whatever comes back (a refused pricing counts)
+# A cap set to "0" switches that thing off (messages or the month: the whole chat).
 GITHUB_REPO = "nickrolen/newsletter-state"   # GP1: where ask.yml runs (workflow_dispatch)
 GITHUB_WORKFLOW = "ask.yml"
 GITHUB_REF = "main"

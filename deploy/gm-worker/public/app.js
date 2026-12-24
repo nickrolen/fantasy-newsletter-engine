@@ -44,13 +44,14 @@ import { fitTurns } from "./turns.js";
 import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
   failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES, offerTable } from "./pricing.js";
 import { gridEl } from "./grid.js";
-import { moveCardView, outcomeOf as moveOutcome, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
+import { pctOf } from "./numfmt.js";
+import { moveCardView, outcomeOf as moveOutcome, newOutcome, rulingCardView, moveBody, MPOLL_MS, MPOLL_IDLE_MS } from "./moves.js";
 import { askFromHash } from "./ask.js";                                         // R2a: the hub's #ask= link
 import { journalCardView, journalOutcome } from "./journal.js";
 import { statusCardView, statusOutcome } from "./status.js";                   // V5
 import { draftCardView, draftsSummary, draftsBusy, draftsWaiting, fileLineView, cardsOnly, ilLine } from "./drafts.js";
 import { planCardView } from "./plans.js";                                       // GM6: a plan that stopped working
-import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offersChip, offerCardView, sendView, offerCard, offersBusy, offersOpen }
+import { OPOLL_MS, OPOLL_IDLE_MS, offersSummary, offersChip, offerCardView, sendView, offerCard, offersBusy, offersOpen, openFrom, partnerOf }
   from "./offers.js";                                                          // T2
 import { initBets } from "./bets_ui.js";                                       // BT1: bets on the lines
 
@@ -63,6 +64,7 @@ let cfg = { managers: [], hub: null };
 let me = null;                // { manager, token, key }
 let turns = [];               // [{ role: "user" | "assistant", text }]
 let today = { messages: 0, cap: 40 };
+let month = null;             // FX7 (D3): {used, cap} dollars of his month, from /history and each answer's cost
 let starters = [];
 let slots = null;             // each manager's hub colour (the snapshot's league.slots): his chart series
 let busy = false;
@@ -72,12 +74,14 @@ let pricing = { left: null, cap: 3 };   // GP1: his pricings today (the Worker's
 let jobs = [];                // GP1: his pricings not yet delivered (running, or back and waiting)
 let pollT = null;
 const delivering = new Set();
+const READ_WAITS_MS = [3000, 10000];   // D12: between tries at a pricing's read
 const mviews = new Map();     // GM4: the Worker's view of each of his moves, by id
 const moveEls = new Map();    // GM4: mid -> [card, box] on screen
 const mstoring = new Set();   // GM4: outcomes being stored
 let mpollT = null;
 let drafts = [];              // ID1: his drafted injury entries (the Worker's views), newest first; ID2: his flag cards too
 let draftsDrawn = false;      // ID2: the hub's "In your GM" link (#cards) opens the cards on the first draw
+let rulings = [];             // FX7 (D1): the commissioner's: moves the ledger refused, waiting for his ruling
 let plans = [];               // GM6: his ledger entries that no longer hold (the engine's re-check; his own only)
 let offers = [];              // T2: his trade offers, sent and received (the Worker's views), newest first
 let offersLive = false;       // T2: TRADES_LIVE is on for him (/offer_status)
@@ -321,6 +325,36 @@ function scrollEnd(force = false) {
 
 function setUsed() {
   $("used").textContent = `${today.messages} of ${today.cap} today`;
+  // D3: the month's budget runs out first for someone who asks a lot: said once it's under half
+  const left = month && month.cap > 0 ? Math.max(0, 1 - month.used / month.cap) : null;
+  const e = $("mleft");
+  if (!e) return;
+  e.hidden = left === null || left >= 0.5;
+  e.textContent = e.hidden ? "" : left > 0 ? `${pctOf(left)} of this month's GM budget left` : "This month's GM budget is used up: back on the 1st";
+}
+
+// The day's count, the month and the run, as the Worker has them now.
+function takeDay(h) {
+  const n = (v, d) => (Number.isFinite(Number(v)) && v !== null && v !== undefined ? Number(v) : d);
+  today = { messages: n(h.today?.messages, 0), cap: n(h.today?.cap, 40) };
+  month = h.month && Number.isFinite(Number(h.month.cap)) ? { used: n(h.month.used, 0), cap: Number(h.month.cap) } : null;
+  if (h.pricings && Number.isFinite(Number(h.pricings.cap))) pricing = { left: Number(h.pricings.left), cap: Number(h.pricings.cap) };
+  $("run").textContent = h.run ? `As of ${h.run}` : "";
+}
+
+// E6: a page left open keeps yesterday's count and an old run: read again on coming back, and before saying "no more
+// today". Nothing changes when the Worker can't be reached.
+async function refreshDay() {
+  if (!me) return;
+  const who = me;
+  try {
+    const h = await api("/history", { manager: who.manager, token: who.token, limit: 1 });
+    if (me !== who) return;
+    takeDay(h);
+    if (Array.isArray(h.starters)) starters = h.starters.map(String).slice(0, 3);
+    setUsed();
+    setLeft();
+  } catch { /* the page keeps what it has */ }
 }
 
 function renderAll(lost = 0) {
@@ -368,11 +402,9 @@ async function loadChat(id, onOpen = false, noPoll = false) {
     note(e.message);
     return;
   }
-  today = { messages: Number(h.today?.messages) || 0, cap: Number(h.today?.cap) || 40 };
+  takeDay(h);
   starters = Array.isArray(h.starters) ? h.starters.map(String).slice(0, 3) : [];
   slots = h.slots && typeof h.slots === "object" && !Array.isArray(h.slots) ? h.slots : null;
-  if (h.pricings && Number.isFinite(Number(h.pricings.cap))) pricing = { left: Number(h.pricings.left), cap: Number(h.pricings.cap) };
-  $("run").textContent = h.run ? `As of ${h.run}` : "";
   const raw = (Array.isArray(h.turns) ? h.turns : []).filter((t) => t && (t.role === "user" || t.role === "assistant"));
   if (onOpen && raw.length && needsFresh(raw[raw.length - 1].ts, now())) return startNew(false);
   lastAt = raw.length ? raw[raw.length - 1].ts : null;
@@ -419,6 +451,7 @@ async function signOut(message = "") {
   me = null; turns = []; chat = { id: null, title: "", stored: false };
   clearTimeout(pollT); pollT = null; jobs = []; pricing = { left: null, cap: 3 };
   clearTimeout(mpollT); mpollT = null; mviews.clear(); plans = []; drawPlans();         // GM6
+  rulings = []; drawRulings(); month = null;
   clearTimeout(opollT); opollT = null; offers = []; offersLive = false; drawOffers();   // T2
   bets.clear();                                                                       // BT1
   if (!cfg.managers.length) {               // /config didn't answer at load: the names are needed now
@@ -511,7 +544,10 @@ async function stream(body, bubble, { onPropose = null, onMove = null, onJournal
           if (onStatus && d && isChatId(d.mid) && typeof d.text === "string" && typeof d.status === "string") onStatus(d);
         } else if (ev === "betslip") {        // BT1: his GM filled in a bet slip: it opens at the top; only his Send proposes
           if (d && typeof d.market === "string") bets.openSlip(d);
-        } else if (ev === "done") { stop = d.stop_reason || null; done = true; }
+        } else if (ev === "done") {
+          stop = d.stop_reason || null; done = true;
+          if (month && Number.isFinite(d.cost_usd)) { month.used += d.cost_usd; setUsed(); }     // D3
+        }
         else if (ev === "error") failed = sentence(d.error) || "The answer stopped early. Try again.";
       });
     } catch {
@@ -542,6 +578,8 @@ async function sealTurns(who, list) {
 async function ask(raw) {
   const text = String(raw || "").trim();
   if (!text || busy || !me) return;
+  if (today.messages >= today.cap) await refreshDay();      // E6: the count may be yesterday's
+  if (busy || !me) return;
   if (today.messages >= today.cap) { note(`That's today's ${today.cap} messages. More after midnight Pacific.`); return; }
   busy = true;
   $("ta").value = "";
@@ -630,11 +668,12 @@ async function ask(raw) {
 
 const live = (j) => j.state === "pending" || j.state === "running";
 
+const capOf = (v) => (Number.isFinite(Number(v)) && v !== null && v !== undefined ? Number(v) : 3);   // D21: 0 is 0
 function setLeft() {
   const box = $("pleft");
   if (!box) return;
   const known = pricing.left !== null && pricing.left !== undefined && Number.isFinite(Number(pricing.left));
-  const cap = Number(pricing.cap) || 3, left = known ? Math.max(0, Math.min(cap, Number(pricing.left))) : cap;
+  const cap = capOf(pricing.cap), left = known ? Math.max(0, Math.min(cap, Number(pricing.left))) : cap;
   box.hidden = !known;                  // until the Worker has said (a Worker before GP1 says nothing)
   $("pleftT").textContent = counterText(left, cap);
   const dots = $("pdots");
@@ -684,7 +723,7 @@ function footFor(card, box) {
   no.addEventListener("click", () => notNow(card, box));
   go.addEventListener("click", () => priceIt(card, box));
   row.append(no, go);
-  box.append(row, el("p", "psm", `Uses 1 of your ${Number(pricing.cap) || 3} today · ${card.trade ? `about ${TRADE_MINUTES}` : "about a minute"}`));
+  box.append(row, el("p", "psm", `Uses 1 of your ${capOf(pricing.cap)} today · ${card.trade ? `about ${TRADE_MINUTES}` : "about a minute"}`));
 }
 
 const proposeEls = new Map();   // pid -> [card, footer]
@@ -725,9 +764,9 @@ function cardEl(c) {
     for (const f of c.flags || []) box.append(el("span", "flag", f));
   } else if (c.kind === "refused") {
     box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", c.reason || ""),
-      el("p", "psm", refundText(Number(pricing.cap) || 3)));
+      el("p", "psm", refundText(capOf(pricing.cap))));
   } else if (c.kind === "failed") {
-    box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", failedText(Number(pricing.cap) || 3)));
+    box.append(el("p", "ph", "Not priced"), movesEl(c.moves), el("p", "preason", failedText(capOf(pricing.cap))));
   } else return document.createDocumentFragment();          // declined: shown on its proposal
   wrap.append(box);
   return wrap;
@@ -749,7 +788,7 @@ function tradeResultEl(c) {
   const f = document.createDocumentFragment();
   f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""), tradeTableEl(t));
   f.append(el("p", "psm", c.offer ? "Re-priced from your side · it didn't use one of your pricings"
-    : `1 of ${Number(pricing.cap) || 3} today`));
+    : `1 of ${capOf(pricing.cap)} today`));
   if (c.job && !c.offer) {                                   // T2: Send to <B>, then how the offer stands
     const foot = el("div", "ofoot");
     sendEls.set(c.job, [c, foot]);
@@ -896,12 +935,20 @@ async function deliver(j) {
       $("msgs").append(bubble);
       scrollEnd(true);
       const prior = fitTurns(turns.map(forModel), "", who.manager, who.token);
-      const r = await stream({ manager: who.manager, token: who.token, turns: prior, price_read: j.id }, bubble, { count: false });
+      let r = null;
+      for (let i = 0; ; i++) {                          // D12: Anthropic was busy: the Worker lets it be asked again
+        r = await stream({ manager: who.manager, token: who.token, turns: prior, price_read: j.id }, bubble, { count: false });
+        if (r.answer.trim() || r.errStatus === 401 || r.errStatus === 429 || i >= READ_WAITS_MS.length || me !== who) break;
+        await new Promise((ok) => setTimeout(ok, READ_WAITS_MS[i]));
+      }
       if (r.answer.trim()) {
         r.paint(true);
         if (r.failed) bubble.append(el("span", "note", `Cut off: ${r.failed}`));
         else { turns.push({ role: "assistant", text: r.answer }); add.push(["assistant", r.answer]); }
-      } else bubble.remove();
+      } else {
+        bubble.remove();
+        note("Your GM couldn't read this one just now. Ask about it when you like.");
+      }
     }
     if (me !== who) return;
     const body = { manager: who.manager, token: who.token, chat_id: target.id, turns: await sealTurns(who, add) };
@@ -1015,7 +1062,7 @@ function redrawMoves() { for (const [, [c, box]] of moveEls) drawMove(c, box); }
 // How a move ended, stored once in its chat (encrypted), so the card and the GM keep it.
 async function storeOutcome(c, v) {
   const out = c.kind === "journal" ? journalOutcome(c, v) : c.kind === "status" ? statusOutcome(c, v) : moveOutcome(c, v);
-  if (!out || !me || moveDone(c.mid) || mstoring.has(c.mid)) return;
+  if (!me || !newOutcome(moveDone(c.mid), out) || mstoring.has(c.mid)) return;
   if (!turns.some((t) => t.role === "assistant" && parseCard(t.text)?.mid === c.mid)) return;   // not this chat's
   mstoring.add(c.mid);
   const who = me, open0 = chat;
@@ -1037,7 +1084,8 @@ async function confirmMove(c, box) {
     if (r.move) mviews.set(c.mid, r.move);
     drawMove(c, box);
     await storeOutcome(c, r.move);
-    if (r.move?.kind === "queue") { clearTimeout(mpollT); mpollT = setTimeout(mpoll, MPOLL_MS); }   // G3c: until it's queued
+    clearTimeout(mpollT);                                    // G3c: until it's queued; D1: a move, until the ledger has it
+    mpollT = setTimeout(mpoll, r.move?.kind === "queue" ? MPOLL_MS : MPOLL_IDLE_MS);
   } catch (e) {
     if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
     await mpoll(true);
@@ -1274,6 +1322,8 @@ async function mpoll(once = false) {
   redrawMoves();
   plans = Array.isArray(r.plans) ? r.plans.filter((p) => p && typeof p.head === "string" && typeof p.why === "string") : [];
   drawPlans();                                                                                     // GM6
+  rulings = Array.isArray(r.rulings) ? r.rulings.filter((x) => x && isChatId(x.id) && typeof x.text === "string") : [];
+  drawRulings();                                                                                   // D1
   drafts = Array.isArray(r.drafts) ? r.drafts.filter((v) => v && isChatId(v.id) && typeof v.state === "string") : [];
   drawDrafts();                                                                                    // ID1
   for (const [, [c]] of moveEls) await storeOutcome(c, mviews.get(c.mid));
@@ -1281,7 +1331,7 @@ async function mpoll(once = false) {
   if (list.some((v) => v.state === "checking" || (v.kind === "journal" && v.state === "confirmed")
     || (v.kind === "queue" && v.state === "confirmed") || (v.kind === "status" && v.state === "confirmed"))
     || draftsBusy(cardsOnly(drafts))) mpollT = setTimeout(mpoll, MPOLL_MS);   // G3c, ID1, V5
-  else if (list.some((v) => v.state === "checked") || draftsWaiting(cardsOnly(drafts))) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);   // AF3: the line is no card
+  else if (list.some((v) => v.state === "checked" || v.state === "confirmed") || draftsWaiting(cardsOnly(drafts))) mpollT = setTimeout(mpoll, MPOLL_IDLE_MS);   // AF3: the line is no card
 }
 
 // ------------------------------------------------------------ trade offers (T2)
@@ -1317,13 +1367,54 @@ async function sendOffer(c, foot) {
   const who = me;
   for (const b of foot.querySelectorAll("button")) b.disabled = true;
   try {
-    const r = await api("/offer_send", { manager: who.manager, token: who.token, job: c.job });
+    const answers = openFrom(offers, partnerOf(c.moves, who.manager));      // D13: the offer his button said this counters
+    const r = await api("/offer_send", { manager: who.manager, token: who.token, job: c.job, ...(answers ? { counter: answers.id } : {}) });
     if (me !== who) return;
     if (r.offer) offers = [r.offer, ...offers.filter((v) => v.id !== r.offer.id)];
     await opoll(true);
   } catch (e) {
     if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    if (e.status === 409) await opoll(true);                 // an offer of his may have come first: the button says so now
     drawSend(c, foot, e.message);
+  }
+}
+
+// D1: the commissioner's: each move the ledger refused at the apply, until he rules on it. Empty: nothing.
+function drawRulings(err = {}) {
+  const box = $("rulings");
+  if (!box) return;
+  box.textContent = "";
+  box.hidden = !rulings.length;
+  for (const x of rulings) {
+    const v = rulingCardView(x);
+    const card = el("div", "pcard mcard plcard"), t = el("div");
+    t.append(el("p", "perr", v.head), /^Trade block:/.test(v.text) ? el("p", "mv", v.text) : partsEl(v.text), el("p", "preason", v.why), el("p", "psm", v.note));
+    const row = el("div", "pbtns");
+    for (const [ruling, label, cls] of [["out", "It doesn't count", "btn sec"], ["stands", "It counts", "btn"]]) {
+      const b = el("button", cls, label);
+      b.type = "button";
+      b.addEventListener("click", () => rule(x, ruling, card));
+      row.append(b);
+    }
+    t.append(row);
+    if (err[x.id]) t.append(el("p", "perr", err[x.id]));
+    card.append(t);
+    box.append(card);
+  }
+}
+
+async function rule(x, ruling, card) {
+  if (!me) return;
+  const who = me;
+  for (const b of card.querySelectorAll("button")) b.disabled = true;
+  try {
+    await api("/move_rule", { manager: who.manager, token: who.token, move: x.id, ruling });
+    if (me !== who) return;
+    await mpoll(true);                                       // his own card may be the one he ruled on
+  } catch (e) {
+    if (e.status === 401) return signOut("Your passphrase changed. Sign in again.");
+    await mpoll(true);
+    drawRulings({ [x.id]: e.message });
   }
 }
 
@@ -1662,6 +1753,7 @@ function askDelete(id) {
 // as opening it (reviewer, 12-02: GC1 decision 1).
 function onVisible() {
   if (document.visibilityState !== "visible" || !me || busy || !$("v-chat") || $("v-chat").hidden) return;
+  refreshDay();                 // E6: a new day's count, the newest run
   poll();                       // GP1: a pricing may have come back while he was away
   mpoll();                      // GM4: a move's check may have come back
   opoll();                      // T2: an offer may have come, or been answered

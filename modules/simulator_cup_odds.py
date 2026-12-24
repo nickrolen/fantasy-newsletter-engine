@@ -125,33 +125,36 @@ def cup_seeding_points(data: FantasyData, season: str = None) -> dict:
     return totals
 
 
-def get_cup_seeds(data: FantasyData, season: str = None) -> dict:
-    """{manager: seed} with 1 = most points over weeks 1..cup_start-1.
-
-    A tie on total points goes to the better regular-season finish
-    (tiebreaker_rules.cup_seeding). This used to break on best single week
-    and then on NAME -- a rule nobody made, invented so two runs agreed.
-    """
-    totals = cup_seeding_points(data, season)
-    first, last = cup_seeding_weeks(season)
-    best_week = {m: 0.0 for m in MANAGERS}
-    for manager, entries in data.records.get("weekly_scores", {}).items():
-        if manager not in best_week or not isinstance(entries, list):
-            continue
-        for entry in entries:
-            week = entry.get("week")
-            if week is not None and first <= week <= last:
-                best_week[manager] = max(best_week[manager], entry.get("score", 0.0) or 0.0)
+def rank_cup(points: dict, finish: dict) -> dict:
+    """{manager: Cup seed}: most points first; a tie on total points goes to
+    the better regular-season finish (tiebreaker_rules.cup_seeding)."""
     from modules.data_loader import league_rule
     rule = league_rule("tiebreaker_rules", "cup_seeding")
     if rule != "regular_season_finish":
         raise ValueError(f"unknown cup_seeding tiebreak {rule!r}")
+    return {m: i for i, m in enumerate(sorted(finish, key=lambda m: (-round(points[m], 2), finish[m])), 1)}
+
+
+def get_cup_seeds(data: FantasyData, season: str = None) -> dict:
+    """{manager: seed} with 1 = most points over weeks 1..cup_start-1.
+
+    A tie on total points goes to the better regular-season finish
+    (rank_cup). Once the weeks before the Cup are over these are the Cup's
+    real seeds, the last of them read from the logs until the weekly build
+    records it (season_outcomes.postseason_of).
+    """
+    if season in (None, CURRENT_SEASON):
+        from modules.season_outcomes import postseason_of
+        span = stage_weeks(CURRENT_SEASON, "cup")
+        got = postseason_of(data).get(span[0]) if span else None
+        if got:
+            return got["seeds"]
+    totals = cup_seeding_points(data, season)
     finish = {m: 0 for m in MANAGERS}
     if len(set(totals[m] for m in MANAGERS)) < len(MANAGERS):
         from modules.simulator_playoff_odds import rank_managers_by_standings
         finish = {m: i for i, m in enumerate(rank_managers_by_standings(data))}
-    ranked = sorted(MANAGERS, key=lambda m: (-totals[m], finish[m]))
-    return {m: i for i, m in enumerate(ranked, 1)}
+    return rank_cup(totals, finish)
 
 
 # =============================================================================

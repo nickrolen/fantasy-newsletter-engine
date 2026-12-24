@@ -43,7 +43,7 @@ from typing import Dict, List, Optional
 from .ranges import rng, SEATS
 from . import grid as gd
 from . import tones
-from .text import day_text, span_text, hub_words, chance1, num1, signed1, printed1 # R4, DEC1: the hub's formats
+from .text import day_text, span_text, hub_words, chance1, chance_pair, num1, signed1, printed1 # R4, DEC1: the hub's formats
 
 DASH = "\u2014"
 NDASH = "\u2013"
@@ -165,15 +165,13 @@ def strip_day(src, m: str, d: date, today: date, standins: dict) -> dict:
     outs = [n for n in names if n not in il and av.has_game(n, d) and not av.plays(n, d)
             and n not in x.nba_out and n not in rests]
     il_g = [n for n in names if n in il and av.has_game(n, d)]
-    q = [p for p in x.started if p not in set(x.sure_started)]
     head = f"{dmd(d)} {DOT} " + (_plural(x.nba, "NBA game") if x.nba else "no NBA games")
     kind = {"light": "Light day", "over": "Overflow day"}.get(x.kind, "")
     lines = []
     if x.nba:
-        lines.append(["Start", f"{len(x.sure_started)}" + (f"+{len(q)}" if q else ""),
-                      ", ".join(list(x.sure_started) + [f"{p} (Q)" for p in q]) or DASH])
-        if x.sitting:
-            lines.append(["Idle", str(len(x.sitting)), ", ".join(x.sitting)])
+        lines += x.start_lines()
+        if x.benched:
+            lines.append(["Idle", str(len(x.benched)), ", ".join(x.benched)])
         if x.empty[1]:
             lines.append(["Empty slots", rng(*x.empty), ""])
     if x.nba_out:
@@ -323,7 +321,9 @@ def build(ctx: dict) -> tuple:
                                        {m: rng(*tr[m].empty) for m in managers}),
               "light": tones.tone_week("light", {m: tr[m].light_days for m in managers}, managers, tc),
               "over": tones.tone_week("over", {m: tr[m].over_days for m in managers}, managers, tc)}
-        order = sorted(managers, key=lambda m: (-tr[m].starts[0], -tr[m].starts[1], m))
+        # E17: the same starts share a place ("T-1st"), as every other rank badge does
+        place = {m: 1 + sum(1 for o in managers if tuple(tr[o].starts) > tuple(tr[m].starts)) for m in managers}
+        tied = {m: sum(1 for o in managers if place[o] == place[m]) > 1 for m in managers}
         for m in managers:
             t, tx = tr[m], tr[m].texts()
             o = opp[x["w"]].get(m)
@@ -337,9 +337,9 @@ def build(ctx: dict) -> tuple:
                 edge = (f"+{e}" if e > 0 else f"{MINUS}{abs(e)}" if e < 0 else "even") + (" for you" if e else "")
                 edge_dir = "up" if e > 0 else "down" if e < 0 else ""
                 otxt = {"m": o, "text": o}                  # R2b (rule A.2): the manager's first name
-            rk = ordinal(order.index(m) + 1)                # R2b (rule A.8): the rank badge, "1st"
+            rk = ("T-" if tied[m] else "") + ordinal(place[m])   # R2b (rule A.8): the rank badge, "1st"
             row = {"label": x["label"], "sub": x["sub"], "starts": tx["starts"], "games": tx["games"],
-                   "avg": avg, "rank": f"#{order.index(m) + 1} of {len(managers)}", "opp": otxt,
+                   "avg": avg, "rank": f"#{place[m]} of {len(managers)}" + (", tied" if tied[m] else ""), "opp": otxt,
                    "ostarts": ostarts, "edge": edge, "edge_dir": edge_dir, "tone": wt["starts"][m],
                    "rk": rk, "rk_tone": rank_tone(rk, len(managers)), "chip": x["chip"]}
             teams[m]["ov"].append(row)
@@ -350,7 +350,7 @@ def build(ctx: dict) -> tuple:
                     {"k": "starts", "label": "Startable", "v": tx["starts"],
                      "ctx": f"{row['rank']} {DOT} avg {avg}", "tones": [wt["starts"][m]]},
                     {"k": "games", "label": "Total games", "v": tx["games"], "ctx": "players who will play"},
-                    {"k": "pts", "label": "Proj. points", "v": tx["pts"], "ctx": "your starters"},
+                    {"k": "pts", "label": "Pts if all play", "v": tx["pts"], "ctx": "your starters"},
                     {"k": "idle", "label": "Idle", "v": tx["idle"], "ctx": "games by players who sit"},
                     {"k": "empty", "label": "Empty slots", "v": tx["empty"], "ctx": "starting slots no one fills",
                      "tones": [wt["empty"][m]]},
@@ -553,12 +553,13 @@ def next_week(ctx, src, week, wk, managers, team_of, today, blocks, sched) -> Op
                 from ..simulator_betting import probability_to_american_odds as _ml
                 from ..hub_state import _odds
                 mg = printed1(abs(mm))                                 # DEC1: one decimal
-                look = {"win_a": chance1(pa), "win_b": chance1(pb_), "bar_a": f"{pa:.1f}%",
+                ta, tb = chance_pair(pa, pb_)                          # E28: they add to 100 as printed
+                look = {"win_a": ta, "win_b": tb, "bar_a": f"{pa:.1f}%",
                         "spread": f"{fav} {signed1(-mg)}" if mg else "Pick\u2019em",
                         "ml": f"{_odds(_ml(pa / 100.0))} / {_odds(_ml(pb_ / 100.0))}",
                         "margin": f"{fav} by {num1(abs(mm))}",
                         # 5e: the card's one line (manager names, as Last week's "Final: Marcus by 158")
-                        "line": f"Early look: {fav} by {num1(abs(mm))} {DOT} {chance1(pa if fav == m else pb_)}",
+                        "line": f"Early look: {fav} by {num1(abs(mm))} {DOT} {ta if fav == m else tb}",
                         "run": _clock(stakes["as_of"])}                 # HC1 M6: no method line
         cards.append({"id": f"n{w}-{len(cards)}", "route": f"matchups/next/{len(cards)}",
                       "a": sides[0], "b": sides[1], "look": look, "pane": pane_i})

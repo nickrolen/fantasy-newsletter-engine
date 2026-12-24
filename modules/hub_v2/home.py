@@ -433,8 +433,8 @@ def window(ctx: dict) -> dict:
         for n in ctx["il_slots"].get(m) or []:
             if not tag_il_eligible(ctx["tags"].get(n), elig):
                 blocked.append({"m": m, "player": n, "card": card_of(n),
-                                "text": (f"{m} can't make moves: {n} is in an IL slot "
-                                         "without an O, OFS, Q or D tag. Moves open again once he leaves it.")})
+                                "text": (f"{m} can only drop a player: {n} is in an IL slot "
+                                         "without an O, OFS, Q or D tag. Other moves open once he leaves it.")})   # E18
     out["blocked"] = blocked
     out["note"] = ("Moves happen once a fantasy week, on its Monday, until five minutes before the last game "
                    "starts. A claim in the group chat uses the week it's posted in and joins the next Monday; "
