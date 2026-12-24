@@ -407,7 +407,7 @@ def test_the_banners_and_the_header_reach_the_published_new_hub(tmp_path):
                         pc.THROWAWAY_PASSPHRASE)["page"]
     b = rep["banners"]
     assert b["stale_shown"] and b["engine_mismatch"] and b["closing_note"] is True
-    assert b["line_header"] == "Closing line priced Mon 7:02 PM"
+    assert b["line_header"].rstrip(".") == "Closing line priced Mon 7:02 PM"
     assert "NBA injury report filed Mon 3:15 PM Pacific." in page and "not matched: is it Some Bodie?" in page
     fresh = pc.check(tmp_path, _v2_world(tmp_path), None, tmp_path / "_to_delete" / "f" / "publish",
                      now=GEN + timedelta(hours=1), pictures=[], terms=T2.TERMS)
@@ -535,12 +535,10 @@ def test_real_payload_has_its_headroom_and_the_new_hub_publishes_whole(real, tmp
     out = tmp_path / "check" / "publish"
     rep = pc.check(ROOT, pub, cards, out, pictures=pics)
     assert rep["ok"], rep["problems"]
-    # 5b: + the title-odds chart and Moves' older weeks; the lazy screens and the team pictures
-    n_seasons = sum(1 for k in rep["build"]["league_parts"]["bytes"] if ":" in k)    # 5d1 s.8: past seasons
-    assert len(rep["opened"]["parts"]) == (7 + 1 + len(rep["build"]["market_parts"]) + n_seasons
-                                           + sum(k.startswith("odds-") for k in rep["build"]["league_parts"]["bytes"])   # HL1
-                                           + ("money" in rep["build"]["league_parts"]["bytes"])    # MV1: once a build carries it
-                                           + ("finish" in rep["build"]["league_parts"]["bytes"])   # 12-08: the finish card, with Money's finish
+    # every part the build wrote opened, by kind (12-24: League's were counted by hand, and RK1 added two)
+    assert len(rep["opened"]["parts"]) == (len(rep["build"]["league_parts"]["bytes"])      # History, Awards, odds, Money
+                                           + len(rep["build"]["compare_parts"]) + 1       # HUB-C5: + the column definitions
+                                           + len(rep["build"]["market_parts"])            # Moves' older weeks
                                            + len(rep["build"]["players_parts"]) + len(rep["build"]["market_range_parts"])
                                            + len(rep["build"].get("advice_team_parts") or {})   # AR1: Advice, a part per team
                                            + rep["build"]["box_parts"]["files"]                 # BX1: box, weeks

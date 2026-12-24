@@ -43,7 +43,7 @@ SECTIONS = {
                                      "lineup_cost_losses")),
                 ("The bench", ("bench_games", "overflow", "lost_to_positions", "bench_points"))),   # PF1
     "health": (("What absences cost", ("points_lost", "starts_lost")),
-               ("How banged up", ("missed_games", "il_games", "games_out", "out_rate")),
+               ("How banged up", ("missed_games", "il_games", "il_played", "games_out", "out_rate")),
                ("IL slots", ("il_slot_days", "il_slot_share"))),
     "roster": (("How the points arrived", ("share_keepers", "share_draft", "share_pickups", "share_trades")),
                ("Moves", ("pickups", "points_per_pickup", "pickups_stuck", "players_used", "players_rostered")),

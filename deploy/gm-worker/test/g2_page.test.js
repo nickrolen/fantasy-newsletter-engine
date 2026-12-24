@@ -144,7 +144,7 @@ assert.match(res.textContent, /vs Tyler/); assert.match(res.textContent, /Keep c
 assert.equal(res.querySelectorAll("div.tbar").length, 4);
 assert.match(res.textContent, /Pick 122%1\.01: Ann Ray 44\.1 \(24-25\) · 1 draft: rough/);
 assert.ok(res.textContent.includes("<b>not html</b>"), "the engine's strings are text, never HTML");
-assert.match(res.textContent, /Picks aren't in the odds above\.1 of 3 today$/);
+assert.match(res.textContent, /Picks aren't in the odds above\.Pricing 1 of 3 on (?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d-\d\d$/);
 assert.match(cards()[0].textContent, /Priced below\./);
 assert.match(anthropic.at(-1).messages.at(-1).content, /Trade: Marcus trade Dana/);
 ok("the result card: the table (Marcus | Dana), the picks' bars with their history, the footer; the GM's read");

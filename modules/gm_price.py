@@ -1417,8 +1417,9 @@ def _week_lines(xs: list) -> list:
         if x["dwp"] is None:
             wp = "no matchup"
         else:
+            from .gm_trade import printed_change             # the change as printed (Nick 12-24)
             wp = (f"vs {x['opponent']} {_pct(x['wp_before'], False)} \u2192 {_pct(x['wp_after'], False)} "
-                  f"({_pct(x['dwp'])})")
+                  f"({_pct(printed_change(x['wp_before'], x['wp_after'], True))})")
         long = f" ({x['days']} days)" if x["days"] > 7 else ""
         tail = "" if x.get("changes", True) else " (before the claim joins: unchanged)"
         # E16: the simulation's average (a player may miss a game), named so: the grid below counts the plan's own starts

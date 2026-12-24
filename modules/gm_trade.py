@@ -1088,6 +1088,14 @@ def slot_pct(p) -> str:
     return pct(float(p))
 
 
+def printed_change(before, after, chance: bool) -> float:
+    """The change beside a before and an after is the difference of the two PRINTED numbers (Nick 12-16 for the hub,
+    12-24 for the GM's cards: 53.5% -> 61.3% said +7.7%). chance: 0-1, printed to a tenth of a percent; else dollars."""
+    if chance:
+        return round(round(100.0 * float(after), 1) - round(100.0 * float(before), 1), 1) / 100.0
+    return float(int(round(float(after))) - int(round(float(before))))
+
+
 def _dir(x) -> str:
     return "" if x is None or abs(float(x)) < 1e-12 else ("up" if x > 0 else "down")
 
@@ -1171,7 +1179,8 @@ def card(res: dict, first: str = None) -> dict:
     def cell(x, fmt, chg, chance=False):
         if x is None or x.get("before") is None:
             return {"v": "—", "d": "", "dir": "", "noise": ""}
-        c = {"v": f"{fmt(x['before'])} {ARROW} {fmt(x['after'])}", "d": chg(x["change"]), "dir": _dir(x["change"]),
+        change = printed_change(x["before"], x["after"], chance)
+        c = {"v": f"{fmt(x['before'])} {ARROW} {fmt(x['after'])}", "d": chg(change), "dir": _dir(change),
              "noise": "within" if x.get("within") else ""}
         if chance:                       # R4a: the hub rounds a chance once, from the engine's own number
             c["raw"] = [round(float(x[k]), 6) for k in ("before", "after", "change")]

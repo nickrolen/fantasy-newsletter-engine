@@ -280,6 +280,20 @@ test("/price: the daily cap (3), and no setup means no pricing", async () => {
   assert.equal(s, 503); assert.match(b.error, /isn't set up/);
 });
 
+test("/price: the job says which of the day's pricings it is; a refund gives his second back whole", async () => {
+  const token = await signUp();
+  env.DB.raw.prepare("INSERT INTO usage (manager, day, pricings) VALUES ('Marcus', ?, 1)").run(leagueDay());
+  fakeNet();
+  let [, b] = await startPricing(token);
+  assert.equal(b.job.n, 2); assert.equal(b.job.day, leagueDay());
+  [, b] = await jsonOf(await call("/price_status", { manager: "Marcus", token }));
+  assert.equal(b.jobs[0].n, 2); assert.equal(b.jobs[0].day, leagueDay());
+  env.DB.raw.prepare("UPDATE price_jobs SET created = created - 3600").run();         // it never came back
+  [, b] = await jsonOf(await call("/price_status", { manager: "Marcus", token }));
+  assert.equal(b.jobs[0].state, "failed"); assert.equal(b.jobs[0].n, undefined);
+  assert.equal(usage().pricings, 1);
+});
+
 test("/price: a dispatch GitHub refuses or rate-limits is given back, and its body never echoed", async () => {
   const token = await signUp();
   fakeNet({ github: 500 });

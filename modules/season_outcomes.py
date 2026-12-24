@@ -227,6 +227,8 @@ def paired(season, records, schedule):
 # compares and says so. It changes no score and no result: that is Nick's.
 
 SCORE_TOL = 0.005           # both sides carry two decimals
+SCORE_NOTE_MAX = 1.0        # 12-24: under a point and no result changed: a stat correction, noted in the night's
+                            # record and never an issue (week 8: Benton 0.45, one missed shot)
 
 
 def yahoo_week_scores(raw):
@@ -265,16 +267,18 @@ def score_differences(ours, yahoo, pairs):
 def check_yahoo_scores(data, league, weeks=None):
     """[{"week", "differences", "result_changes", "text"}] for `weeks` (default:
     the last week that is over), one Yahoo call each. text: one line, starting
-    YAHOO SCORE CHECK FAILED when a score differs (the words nightly.
-    soft_failures reads). [] when no week is over."""
+    YAHOO SCORE CHECK FAILED (the words nightly.soft_failures reads) when a result
+    changes or a score differs by SCORE_NOTE_MAX or more; a smaller difference is
+    said in plain words, and opens no issue. [] when no week is over."""
     over = final_scores(data)
     out = []
     for w in (sorted(over)[-1:] if weeks is None else weeks):
         ours = over[int(w)]
         pairs = [(m["manager_a"], m["manager_b"]) for m in data.get_week_matchups(int(w))]
         diffs, flips = score_differences(ours, yahoo_week_scores(league.matchups(int(w))), pairs)
+        small = not flips and all(abs(a - b) < SCORE_NOTE_MAX for _m, a, b in diffs)
         text = (f"week {w}: every score matches Yahoo's" if not diffs else
-                f"YAHOO SCORE CHECK FAILED: week {w}: "
+                (f"week {w}, a small correction in Yahoo: " if small else f"YAHOO SCORE CHECK FAILED: week {w}: ")
                 + ", ".join(f"{m} {a:,.2f} here and {b:,.2f} in Yahoo" for m, a, b in diffs)
                 + (". A RESULT CHANGES" if flips else ". No result changes") + " (nothing was changed here)")
         out.append({"week": int(w), "differences": diffs, "result_changes": flips, "text": text})

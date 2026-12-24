@@ -880,6 +880,7 @@ STATS = (
     Stat("starts_lost", "health", "Starts lost", "n", "lower"),
     Stat("missed_games", "health", "Missed games", "n", "lower"),
     Stat("il_games", "health", "IL games", "n", "lower"),
+    Stat("il_played", "health", "IL games played", "n", None),        # Nick 12-23: played while in the slot
     Stat("games_out", "health", "Games out", "n", "lower"),
     Stat("out_rate", "health", "Out rate", "rate", "lower"),
     Stat("il_slot_days", "health", "IL slot-days used", "n", None),
@@ -1315,6 +1316,7 @@ def season_stats(S: Season, root=ROOT, *, projection: Optional[Callable] = None)
         x["points_lost"] = round(c.points_lost, 2)
         x["missed_games"] = c.missed_games
         x["il_games"] = c.il_games
+        x["il_played"] = c.il_played
         x["games_out"] = c.games_out
         x["out_rate"] = c.out_rate
         ild = sum(1 for (mm, _d), rows in D["by"].items() if mm == m for r in rows if r.il)

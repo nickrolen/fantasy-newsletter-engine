@@ -397,14 +397,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/venv
-          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt') }}
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt', 'engine/deploy/state-repo/constraints.txt') }}
 
       - name: Requirements
         id: install
         run: |
           {
             if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
-            "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt || exit 1
+            "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt -c engine/deploy/state-repo/constraints.txt || exit 1
             echo "$HOME/venv/bin" >> "$GITHUB_PATH"
           } 2>&1 | tee "$RUNNER_TEMP/install.log"
           exit "${PIPESTATUS[0]}"

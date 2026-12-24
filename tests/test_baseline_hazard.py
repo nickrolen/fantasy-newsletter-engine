@@ -753,7 +753,8 @@ def test_marginal_value_and_the_week_engine_agree_on_live_data(live):
     ctx = mv.build_context(load_player_projections(data), rosters, data.nba_schedule,
                            data.schedule["weeks"], "regular_season", data.current_week,
                            injury_statuses=tags, sims=300, seed=SEED,
-                           durability_prior=data.durability_prior)
+                           durability_prior=data.durability_prior,
+                           as_line=True)     # 12-24: priced as the line is (return ramps, minutes limits: B11)
     draws = sb.KeyedDraws(SEED, 300)
     checked = unprojected = 0
     for week in (1, 2, 9):

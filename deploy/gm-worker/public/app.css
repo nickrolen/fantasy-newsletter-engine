@@ -173,6 +173,7 @@ input.code{font:700 20px var(--disp);letter-spacing:.08em;text-transform:upperca
 .tsides .mv{margin:2px 0!important}
 .tres .ttab th,.ocard .ttab th{font-size:12px;color:var(--ink3);font-weight:800;text-align:right;padding:4px 2px}
 .tres .ttab td.n,.ocard .ttab td.n{white-space:normal}
+.ttab td.n span:not(.tsub){white-space:nowrap}
 .tres .tsub,.ocard .tsub{display:block;font-size:11px;color:var(--ink3)}
 .tres .tnz,.ocard .tnz{color:var(--ink3)}
 .tpick{margin-top:10px;border-top:1px solid var(--sunken);padding-top:8px}

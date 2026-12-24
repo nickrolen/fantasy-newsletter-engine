@@ -1333,13 +1333,13 @@ def format_section_1_matchup_summaries(data: dict, lookups: dict) -> str:
         
         # Season health context
         lines.append("**Season Health Context:**")
-        lines.append(f"- {mgr_a}: {ib_a.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_a.get('games_out', 0)} | Missed games: {ib_a.get('missed_games', 0)} | IL games: {ib_a.get('il_games', 0)}")
+        lines.append(f"- {mgr_a}: {ib_a.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_a.get('games_out', 0)} | Missed games: {ib_a.get('missed_games', 0)} | IL games: {ib_a.get('il_games', 0)} | IL games played: {ib_a.get('il_played', 0)}")
         if ib_a.get("il_players"):
             top_il = ib_a["il_players"][0]
             lines.append(f"  - Top IL player: {top_il['player']} ({top_il['games']} games)")
         lines.append(f"  - NOTE: games out = missed games (non-IL slots, bench included: hurt, resting or otherwise out) + the IL games he didn't play.")
         
-        lines.append(f"- {mgr_b}: {ib_b.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_b.get('games_out', 0)} | Missed games: {ib_b.get('missed_games', 0)} | IL games: {ib_b.get('il_games', 0)}")
+        lines.append(f"- {mgr_b}: {ib_b.get('out_rate_pct', 0):.1f}% out rate | Games out: {ib_b.get('games_out', 0)} | Missed games: {ib_b.get('missed_games', 0)} | IL games: {ib_b.get('il_games', 0)} | IL games played: {ib_b.get('il_played', 0)}")
         if ib_b.get("il_players"):
             top_il = ib_b["il_players"][0]
             lines.append(f"  - Top IL player: {top_il['player']} ({top_il['games']} games)")
@@ -1453,7 +1453,7 @@ def format_section_2_report_cards(data: dict, lookups: dict, prev_grades: Option
         non_il_games = ib.get("missed_games", 0)
         il_games = ib.get("il_games", 0)
         
-        lines.append(f"- {burden:.1f}% out rate | Games out: {total_games} | Missed games: {non_il_games} | IL games: {il_games}")
+        lines.append(f"- {burden:.1f}% out rate | Games out: {total_games} | Missed games: {non_il_games} | IL games: {il_games} | IL games played: {ib.get('il_played', 0)}")
         
         # IL breakdown
         if ib.get("il_players"):
@@ -2217,8 +2217,8 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
     
     # Season health (same as regular season)
     lines.append("**Season Health:**")
-    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
-    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | IL Games Played | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|-----------------|---------------|")
     
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
@@ -2231,8 +2231,8 @@ def _format_section_7_playoff(data: dict, lookups: dict, playoff_odds: dict, pre
         non_il = ib.get("missed_games", 0)
         il_games = ib.get("il_games", 0)
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
-        lines.append(f"| {mgr} | {total_pct:.1f}% | {total_games} | {non_il} | {il_games} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
+        lines.append(f"| {mgr} | {total_pct:.1f}% | {total_games} | {non_il} | {il_games} | {ib.get('il_played', 0)} | {top_il['player']} ({top_il['games']}) |")
+    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had. IL Games Played: the ones he did play, in the slot: points that didn't count.)*")
     lines.append("")
     
     # Current team health (critical for playoff context)
@@ -2377,8 +2377,8 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
     
     # Season health
     lines.append("**Season Health:**")
-    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
-    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | IL Games Played | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|-----------------|---------------|")
     
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
@@ -2387,8 +2387,8 @@ def format_section_7_power_rankings(data: dict, lookups: dict, prev_title_odds: 
     )
     for mgr, ib in sorted_ib:
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
-        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {top_il['player']} ({top_il['games']}) |")
-    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had.)*")
+        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {ib.get('il_played', 0)} | {top_il['player']} ({top_il['games']}) |")
+    lines.append("*(Note: Games Out = Missed Games + the IL games he didn't play. Missed games: non-IL slots, bench included -- hurt, resting or otherwise out. IL games: every game a player in an IL slot had. IL Games Played: the ones he did play, in the slot: points that didn't count.)*")
     lines.append("")
     
     # Current team health
@@ -2851,8 +2851,8 @@ def format_section_10_rumor_mill(data: dict, lookups: dict, trades_context: Opti
     
     # Season health for trade context
     lines.append("**Season Health (for trade context):**")
-    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | Top IL Player |")
-    lines.append("|---------|------------|-----------|--------------|----------|---------------|")
+    lines.append("| Manager | Out Rate % | Games Out | Missed Games | IL Games | IL Games Played | Top IL Player |")
+    lines.append("|---------|------------|-----------|--------------|----------|-----------------|---------------|")
     sorted_ib = sorted(
         lookups["injury_burden"].items(),
         key=lambda x: x[1].get("out_rate_pct", 0),
@@ -2860,7 +2860,7 @@ def format_section_10_rumor_mill(data: dict, lookups: dict, trades_context: Opti
     )
     for mgr, ib in sorted_ib:
         top_il = ib["il_players"][0] if ib.get("il_players") else {"player": "None", "games": 0}
-        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {top_il['player']} ({top_il['games']}) |")
+        lines.append(f"| {mgr} | {ib.get('out_rate_pct', 0):.1f}% | {ib.get('games_out', 0)} | {ib.get('missed_games', 0)} | {ib.get('il_games', 0)} | {ib.get('il_played', 0)} | {top_il['player']} ({top_il['games']}) |")
     lines.append("")
     
     # Trade history -- build_all_time_records() can return None.

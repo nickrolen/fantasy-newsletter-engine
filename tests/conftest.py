@@ -41,9 +41,10 @@ def _prices_unlocked_unless_marked(request, monkeypatch):
 # Two tiers (task 50, 11-16; pytest.ini). A builder runs the fast tier,
 #     python -m pytest -m "not slow" -n 3 -q -p no:cacheprovider
 # and it has to stay fast: tests drift. In a run that deselects "slow", any
-# test NOT marked slow whose setup + call takes over FAST_TIER_LIMIT_S fails
-# with the time and what to do. The full suite (no -m) is never failed for
-# time. tests/test_tiers.py tests this guard.
+# test NOT marked slow whose setup + call takes over FAST_TIER_LIMIT_S is named
+# at the end of the run, with its time. A WARNING, not a failure (Nick, 12-24:
+# a slow laptop turned 11 to 14 good tests red, twice in two days, beside the
+# one real failure). tests/test_tiers.py tests this guard.
 # ---------------------------------------------------------------------------
 # 8 s, not 3 (11-17): under -n 3 on the VM's 2 cores a 0.1 s test took 5.2 s and a
 # first git status 4-7 s. The guard is for a test that really belongs in the slow tier
@@ -57,7 +58,7 @@ def fast_tier_run(markexpr):
 
 
 def tier_overrun(is_slow, markexpr, seconds, limit=FAST_TIER_LIMIT_S):
-    """The failure text for a fast-tier test over the limit, else None."""
+    """The warning for a fast-tier test over the limit, else None."""
     if is_slow or not fast_tier_run(markexpr) or seconds <= limit:
         return None
     return (f"this test is not marked slow but took {seconds:.1f} s (setup + call) in the fast "
@@ -79,8 +80,19 @@ def pytest_runtest_makereport(item, call):
     msg = tier_overrun(item.get_closest_marker("slow") is not None,
                        item.config.option.markexpr, item._tier_setup_s + rep.duration - shared)
     if msg:
-        rep.outcome = "failed"
-        rep.longrepr = msg
+        rep.user_properties.append((OVERRUN, f"{item._tier_setup_s + rep.duration - shared:.1f} s  {rep.nodeid}"))
+
+
+OVERRUN = "over the fast tier's limit"          # user_properties reach the terminal through xdist
+
+
+def pytest_terminal_summary(terminalreporter):
+    slow = sorted({v for rep in terminalreporter.stats.get("passed", []) for k, v in rep.user_properties if k == OVERRUN},
+                  key=lambda x: -float(x.split(" ")[0]))
+    if slow:
+        terminalreporter.section(f"{len(slow)} test(s) over {FAST_TIER_LIMIT_S:.0f} s: passed, only slow", sep="-")
+        for x in slow:
+            terminalreporter.line(x)
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +232,26 @@ HUB_HEAVY_FILES = (
 )
 
 
+# 12-24: the tests of the league's REAL state that had no skip of their own, so a clean checkout (the public CI)
+# failed on every push and a real failure there could not be seen. tests/needs_league_state.txt lists them.
+NEEDS_STATE_LIST = Path(__file__).resolve().parent / "needs_league_state.txt"
+
+
+def needs_state_ids(path=NEEDS_STATE_LIST) -> frozenset:
+    return frozenset(x.strip() for x in path.read_text(encoding="utf-8").splitlines()
+                     if x.strip() and not x.startswith("#"))
+
+
+def league_state_absent(root=PROJECT_ROOT) -> bool:
+    """A checkout with no league in it at all. One file missing beside the other is a broken pull: the tests run."""
+    return not any((Path(root) / r).exists() for r in ("config/RECORDS.json", "data/PLAYERLOG.xlsx"))
+
+
 def pytest_collection_modifyitems(config, items):
+    absent = needs_state_ids() if league_state_absent() else frozenset()
+    for item in items:
+        if item.nodeid.split("[")[0] in absent:
+            item.add_marker(pytest.mark.skip(reason=f"{STATE_SKIP_REASON}: listed in tests/needs_league_state.txt"))
     keep, out = [], []
     for item in items:
         if Path(str(item.fspath)).name in HUB_HEAVY_FILES:

@@ -308,7 +308,8 @@ test("the prompt: the rule, the league's rules, and the tool are the same for ev
 
 test("the switches ship off", () => {
   const t = rd("../wrangler.toml");
-  for (const k of ["MOVES_LIVE", "TRADES_LIVE", "BETS_LIVE"]) assert.match(t, new RegExp(`^${k} = "false"$`, "m"));
+  for (const k of ["TRADES_LIVE", "BETS_LIVE"]) assert.match(t, new RegExp(`^${k} = "false"$`, "m"));
+  assert.match(t, /^MOVES_LIVE = "Nick"$/m);                 // 12-24: on for the commissioner alone
 });
 
 // ================================================================== s.3 the chip, and T2's two sides again

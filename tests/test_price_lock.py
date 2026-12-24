@@ -323,7 +323,8 @@ def test_only_the_lock_and_the_fetch_read_a_tip_time():
     # import price_lock (modules/ pulls in pandas). It decides only whether a
     # firing runs, never a price; tests/test_cloud_run.py pins that its first
     # tip equals price_lock.first_tip on every window day of the season.
-    assert readers == ["fetch_nba_schedule.py", "price_lock.py", "run_guard.py"], readers
+    # il_watch.py (IW1, 12-18) reads tips to say when the day's games began, for its mid-week IL note: no price.
+    assert readers == ["fetch_nba_schedule.py", "il_watch.py", "price_lock.py", "run_guard.py"], readers
 
 
 # ============================== 4. tip times change no price (readers date-only)

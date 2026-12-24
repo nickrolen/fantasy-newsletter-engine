@@ -179,7 +179,11 @@ def test_a_correction_that_flips_a_result_is_named_and_nothing_is_changed(finish
     assert r["differences"] == [(a, 1500.25, 1499.25)] and r["result_changes"] is True
     assert SOFT_RE.match(r["text"]) and "A RESULT CHANGES" in r["text"] and "; " not in r["text"]
     [r] = so.check_yahoo_scores(data, OneCall(_board({**ours, a: 1501.25}, pairs)))
-    assert r["result_changes"] is False and "No result changes" in r["text"]
+    assert r["result_changes"] is False and "No result changes" in r["text"] and SOFT_RE.match(r["text"])
+    # 12-24: under a point and nothing flipped: said, never an issue
+    [r] = so.check_yahoo_scores(data, OneCall(_board({**ours, a: 1500.70}, pairs)))
+    assert r["result_changes"] is False and not SOFT_RE.match(r["text"])
+    assert f"{a} 1,500.25 here and 1,500.70 in Yahoo" in r["text"] and "; " not in r["text"]
     assert ours == before
 
 

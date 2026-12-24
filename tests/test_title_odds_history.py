@@ -111,8 +111,10 @@ def test_nothing_that_scores_probabilities_reaches_the_history():
     # title-odds figure: display only, like hub_charts.
     # gm_scout (G1) reads the rows for a manager's odds trend in the GM's
     # scout: display only (the reviewer, 12-07: the pin predated G1).
+    # missed_week (AN3) cuts its as-of folder's copy at the close, and start_new_season moves the file: neither scores.
     assert users == ["closing_line.py", "generate_stats_report.py", "gm_scout.py", "hub_charts.py",
-                     "hub_state.py", "nl_figures.py", "title_odds_history.py", "title_odds_run.py"], users
+                     "hub_state.py", "missed_week.py", "nl_figures.py", "start_new_season.py",
+                     "title_odds_history.py", "title_odds_run.py"], users
     for scorer in ("calibration_log.py", "backtest_metrics.py"):
         src = (ROOT / "modules" / scorer).read_text(encoding="utf-8")
         assert "title_odds_history" not in src, scorer
@@ -146,7 +148,9 @@ def test_nothing_that_scores_reads_the_latest_file_or_the_stakes():
     assert {n for n, s in srcs.items() if "stakes.json" in s} <= {"title_odds_run.py",
                                                                   "generate_stats_report.py",
                                                                   "drop_inputs.py", "closing_line.py",
-                                                                  "gm_snapshot.py"}
+                                                                  "gm_snapshot.py",
+                                                                  # they move or copy the file, as above
+                                                                  "missed_week.py", "start_new_season.py"}
     assert "read_stakes" not in srcs["closing_line.py"]
     assert {n for n, s in srcs.items() if "STAKES_FILE" in s} <= {"title_odds_run.py",
                                                                   "generate_stats_report.py",

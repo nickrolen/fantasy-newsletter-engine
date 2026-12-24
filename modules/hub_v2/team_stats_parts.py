@@ -112,22 +112,17 @@ def _status(st: dict) -> str:
 
 def title_odds(root=ts.ROOT) -> Optional[dict]:
     """This season's title odds per manager: the latest run's and a sparkline
-    of each week's last run (output/title_odds_history.jsonl, read only)."""
+    of each week's end (output/title_odds_history.jsonl, read only; its week_rows, the one rule)."""
+    from ..title_odds_history import week_end_days, week_rows
     p = Path(root) / "output" / "title_odds_history.jsonl"
     if not p.is_file():
         return None
-    by_week: dict = {}
-    last = None
-    for line in p.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        r = json.loads(line)
-        if "title_odds" not in r:
-            continue
-        by_week[int(r["week"])] = r["title_odds"]
-        last = r["title_odds"]
-    if last is None:
+    rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = [r for r in rows if "title_odds" in r]
+    if not rows:
         return None
+    last = rows[-1]["title_odds"]
+    by_week = {w: r["title_odds"] for w, r in week_rows(rows, ends=week_end_days(root)).items()}
     return {m: {"pct": chance1(v), "v": float(v),
                 "spark": [round(by_week[w].get(m, 0.0), 1) for w in sorted(by_week)],
                 "spark_t": [chance1(by_week[w].get(m, 0.0)) for w in sorted(by_week)]}

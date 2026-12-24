@@ -36,7 +36,8 @@ from modules.data_loader import load_nba_schedule, _LEAGUE_CONFIG  # noqa: E402
 
 LA = ZoneInfo("America/Los_Angeles")
 TODAY = date(2026, 11, 5)
-ENGINE = ROOT / _LEAGUE_CONFIG["season"]["nba_schedule_file"]
+# the real schedule as fetched 11-02, 80 games a team: the engine's own file has had all 82 since 12-24
+ENGINE = ROOT / "tests" / "fixtures" / "nba_schedule_2026-11-02.json"
 WINDOW = ns.window_config()
 WEEKS = json.loads((ROOT / "config" / "SCHEDULE.json").read_text(encoding="utf-8"))
 

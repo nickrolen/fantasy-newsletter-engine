@@ -168,7 +168,8 @@ def _strip(players):
 
 @pytest.mark.slow
 def test_switch_off_is_byte_identical_and_on_adds_only_the_tag(history):
-    off_cfg = ratings.config()
+    off_cfg = copy.deepcopy(ratings.config())
+    off_cfg["minutes_tags"]["enabled"] = False             # on in the config since 12-09
     a = _actuals()
     plain = _rate(history, off_cfg, False, actuals=a)
     off = _rate(history, off_cfg, True, actuals=a)         # the live call with the switch off

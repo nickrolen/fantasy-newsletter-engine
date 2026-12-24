@@ -2,8 +2,8 @@
 
 The fast tier, `python -m pytest -m "not slow" -n 3 -q -p no:cacheprovider`,
 is what a builder runs in one tool call; the full suite is Nick's before a
-push. These pin: the marker is registered; the conftest guard fails an
-unmarked test over the limit in the fast tier and never in the full suite;
+push. These pin: the marker is registered; the conftest guard names an
+unmarked test over the limit in the fast tier (12-24: a warning, never a failure);
 and the heaviest tests on record (Nick's 11-16 timing) stay marked slow, so
 the fast tier cannot quietly grow back to minutes.
 """
@@ -63,7 +63,7 @@ def test_the_guard_knows_the_fast_tier(markexpr, fast):
     assert conftest.fast_tier_run(markexpr) is fast
 
 
-def test_an_unmarked_test_over_the_limit_fails_the_fast_tier_only():
+def test_an_unmarked_test_over_the_limit_is_named_in_the_fast_tier_only():
     msg = conftest.tier_overrun(False, "not slow", conftest.FAST_TIER_LIMIT_S + 0.1)
     assert msg and "mark it @pytest.mark.slow" in msg
     assert conftest.tier_overrun(False, "", 120.0) is None                 # the full suite
@@ -71,9 +71,9 @@ def test_an_unmarked_test_over_the_limit_fails_the_fast_tier_only():
     assert conftest.tier_overrun(False, "not slow", conftest.FAST_TIER_LIMIT_S) is None
 
 
-def test_the_guard_turns_an_overrun_into_a_failure(monkeypatch):
+def test_the_guard_names_an_overrun_and_never_fails_it(monkeypatch):
     """The hook itself, on a fake item and report: an unmarked fast-tier test
-    whose setup + call is over the limit is reported failed, with the text."""
+    whose setup + call is over the limit still passes, and is named with its time."""
     class Opt:
         markexpr = "not slow"
 
@@ -89,6 +89,7 @@ def test_the_guard_turns_an_overrun_into_a_failure(monkeypatch):
 
     class Rep:
         when, passed, duration, outcome, longrepr = "call", True, 1.5, "passed", None
+        nodeid, user_properties = "tests/test_x.py::test_y", []
 
     class Outcome:
         def get_result(self):
@@ -101,4 +102,19 @@ def test_the_guard_turns_an_overrun_into_a_failure(monkeypatch):
     next(gen)
     with pytest.raises(StopIteration):
         gen.send(Outcome())
-    assert rep.outcome == "failed" and f"{conftest.FAST_TIER_LIMIT_S + 1.0:.1f} s" in rep.longrepr
+    want = f"{conftest.FAST_TIER_LIMIT_S + 1.0:.1f} s  tests/test_x.py::test_y"
+    assert rep.outcome == "passed" and rep.longrepr is None
+    assert rep.user_properties == [(conftest.OVERRUN, want)]
+
+    lines = []
+
+    class Terminal:
+        stats = {"passed": [rep]}
+
+        def section(self, title, sep="="):
+            lines.append(title)
+
+        def line(self, x):
+            lines.append(x)
+    conftest.pytest_terminal_summary(Terminal())
+    assert lines == ["1 test(s) over 8 s: passed, only slow", want]

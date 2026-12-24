@@ -41,7 +41,7 @@ import { newChatId, isChatId, needsFresh, titleOf, chatName, chatDate, sealTitle
 import { render, chartBlocks } from "./render.js";
 import { validate, svg as chartSvg, tableOf, MAX_CHARTS } from "./charts.js";
 import { fitTurns } from "./turns.js";
-import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, clean, POLL_MS,
+import { cardTurn, parseCard, cardText, partsLayout, resultCard, refusalReason, counterText, nthText, clean, POLL_MS,
   failedText, refundText, isTradeText, tradeSides, tradeResultCard, TRADE_MINUTES, offerTable } from "./pricing.js";
 import { gridEl } from "./grid.js";
 import { pctOf } from "./numfmt.js";
@@ -787,8 +787,8 @@ function tradeResultEl(c) {
   const t = c.trade || {};
   const f = document.createDocumentFragment();
   f.append(el("p", "ph", t.head || "Trade priced"), el("p", "pwhen", c.sub || t.from || ""), tradeTableEl(t));
-  f.append(el("p", "psm", c.offer ? "Re-priced from your side · it didn't use one of your pricings"
-    : `1 of ${capOf(pricing.cap)} today`));
+  const used = c.offer ? "Re-priced from your side · it didn't use one of your pricings" : nthText(c, capOf(pricing.cap));
+  if (used) f.append(el("p", "psm", used));                  // a card from before 12-24 doesn't know which it was
   if (c.job && !c.offer) {                                   // T2: Send to <B>, then how the offer stands
     const foot = el("div", "ofoot");
     sendEls.set(c.job, [c, foot]);
@@ -812,7 +812,8 @@ function tradeTableEl(t) {
     const tr = el("tr");
     tr.append(el("td", null, r.label));
     for (const x of r.cells || []) {
-      const td = el("td", "n", x.v ? `${x.v} ` : "");
+      const td = el("td", "n");
+      if (x.v) td.append(el("span", "tv", x.v), " ");       // each number whole: "−$26" broke after its minus
       if (x.d) td.append(el("span", x.dir === "up" ? "up" : x.dir === "down" ? "dn" : null, x.d));
       if (x.noise) td.append(el("span", "tnz", " ~"));
       if (x.sub) td.append(el("span", "tsub", x.sub));
@@ -919,7 +920,7 @@ async function deliver(j) {
     removePending(j.id);
     const moves = String(j.moves || "");
     const trade = j.kind === "trade" || isTradeText(moves);        // G2
-    const card = j.state === "done" ? (trade ? tradeResultCard(j.result, moves, j.pid, j.id, j.offer || null)
+    const card = j.state === "done" ? (trade ? tradeResultCard(j.result, moves, j.pid, j.id, j.offer || null, j)
       : resultCard(j.result, moves, j.pid, j.id))
       : j.state === "refused" ? { kind: "refused", pid: j.pid, job: j.id, moves, reason: refusalReason(j.result?.summary) }
         : { kind: "failed", pid: j.pid, job: j.id, moves };

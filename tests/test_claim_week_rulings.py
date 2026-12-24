@@ -493,7 +493,10 @@ WAIVER_LINE_PARSERS = {"split_claim_mark", "_parse_line", "parse_add_line", "loa
                        "adds_by_budget_week"}
 # write or copy the files whole; they never read a line's player name
 WAIVER_FILE_MOVERS = {"backfill_waivers.py", "build_dryrun_packet.py", "start_new_season.py",
-                      "sync_transactions.py"}
+                      "sync_transactions.py",
+                      # 12-24: AN3's as-of folder leaves later weeks' files out, and the season reset clears them;
+                      # neither reads a line of one
+                      "missed_week.py", "season_reset.py"}
 
 
 @pytest.mark.slow

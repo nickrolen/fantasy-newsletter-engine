@@ -28,8 +28,9 @@ GITHUB_WORKFLOW = "ask.yml"
 GITHUB_REF = "main"
 # GM4 (LEAGUE_RULES rule 17): moves through the GM. "false" until Nick announces rule 17; then "true" and
 # `npx wrangler deploy` (the GM offers propose_move, the move routes open). entry.yml applies a confirmed move.
-# A comma list of managers turns it on for them only (a test: `npx wrangler deploy --var MOVES_LIVE:Nick`).
-MOVES_LIVE = "false"
+# A comma list of managers turns it on for them only: Nick alone since 12-24 (the trade test passed), the others when he
+# has set them up.
+MOVES_LIVE = "Nick"
 GITHUB_MOVE_WORKFLOW = "entry.yml"
 # T2: trade offers between managers through their GMs (Send / Accept / Decline / Counter; private until accepted). "false"
 # until Nick turns it on; "true" for everyone; a comma list for a test (both sides of an offer must be on it):

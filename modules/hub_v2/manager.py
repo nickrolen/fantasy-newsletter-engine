@@ -282,12 +282,14 @@ def _spread(ys: List[float], gap: float, lo: float, hi: float) -> List[float]:
 
 
 def odds_chart(inp: dict, me: str, cls: dict) -> dict:
-    """This season's title odds: one point per finished week (the first run
-    after the week ended: its result priced) plus today's (the latest run);
-    his line bold, the others faint, end labels. page._chart's shape."""
-    from datetime import date, timedelta
+    """This season's title odds: one point per finished week (title_odds_history.week_rows, the rule Home, Stats
+    and Front office read: once the Monday build has run, the published number; Nick 12-23) plus today's (the
+    latest run); his line bold, the others faint, end labels. page._chart's shape."""
+    from ..title_odds_history import week_rows
     H_, X0, X1, Y0, Y1 = 170, 36, 286, 12, 132
     rows = [r for r in inp["history_rows"] if r.get("title_odds")]
+    ends = {int(w["week"]): str(w["end_date"])[:10] for w in inp["weeks"]}
+    at_end = week_rows(rows, ends=ends)                     # in file order: a week's build is its last row
     rows.sort(key=lambda r: r["as_of"])
     # the chart ends on the power rows' run, the run the Overview tile reads (S2 job 4, the reviewer's call 11-27):
     # Monday's closing line appends a history row and re-prices no power rows, so until the 12:05 AM
@@ -302,13 +304,11 @@ def odds_chart(inp: dict, me: str, cls: dict) -> dict:
     for wk in sorted(inp["weeks"], key=lambda w: int(w["week"])):
         if int(wk["week"]) > inp["reg_weeks"]:
             break
-        end = date.fromisoformat(str(wk["end_date"])[:10])
-        nxt = [r for r in rows if r["as_of"][:10] > end.isoformat()]
-        # the week's end point is the first run after it, in the week that follows (a week the history
-        # had not begun for has no point); never a run after today
-        if not nxt or nxt[0]["as_of"][:10] > min(inp["now"].date(), end + timedelta(days=7)).isoformat():
+        r = at_end.get(int(wk["week"]))
+        # a finished week's point has its last games in it: a run after its last day, never one after today
+        # (a week the history had not begun for has no point)
+        if r is None or not ends[int(wk["week"])] < r["as_of"][:10] <= inp["now"].date().isoformat():
             continue
-        r = nxt[0]
         if r["run_id"] in seen:
             continue
         seen.add(r["run_id"])

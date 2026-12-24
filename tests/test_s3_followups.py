@@ -514,7 +514,10 @@ def _makereport(setup_s, call_s, shared0):
 
     class Rep:
         when, passed, outcome, longrepr = "call", True, "passed", None
-        duration = call_s
+        duration, nodeid = call_s, "tests/test_x.py::test_y"
+
+        def __init__(self):
+            self.user_properties = []
 
     class Outcome:
         def get_result(self):
@@ -534,9 +537,9 @@ def test_a_shared_build_is_not_the_tests_cost(monkeypatch):
     import conftest
     monkeypatch.setattr(shared_build, "SPENT", [6.0])
     limit = conftest.FAST_TIER_LIMIT_S
-    assert _makereport(2.0, limit - 1.0, 0.0).outcome == "passed"          # 6 s of it was the shared build
-    assert _makereport(2.0, limit - 1.0, 6.0).outcome == "failed"          # the build came before: all its own
-    assert _makereport(1.0, 1.0, None).outcome == "passed"
+    assert not _makereport(2.0, limit - 1.0, 0.0).user_properties          # 6 s of it was the shared build
+    assert _makereport(2.0, limit - 1.0, 6.0).user_properties              # the build came before: all its own
+    assert not _makereport(1.0, 1.0, None).user_properties
 
 
 def test_the_payload_build_is_timed_as_shared():

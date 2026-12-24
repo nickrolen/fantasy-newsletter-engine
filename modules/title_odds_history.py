@@ -25,6 +25,7 @@ it is never truncated or repaired here.
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 HISTORY_FILE = Path("output") / "title_odds_history.jsonl"
@@ -74,6 +75,37 @@ def read(base_path=".") -> list:
         _check(row, f"{HISTORY_FILE} line {i}")
         rows.append(row)
     return rows
+
+
+def week_end_days(base_path=".") -> dict:
+    """{week: its last day, "YYYY-MM-DD"} from config/SCHEDULE.json; {} without the file."""
+    path = Path(base_path) / "config" / "SCHEDULE.json"
+    if not path.is_file():
+        return {}
+    return {int(w["week"]): str(w["end_date"])[:10]
+            for w in json.loads(path.read_text(encoding="utf-8")).get("weeks", [])}
+
+
+def week_rows(rows: list, key: str = "title_odds", ends: dict = None) -> dict:
+    """{week: the row that stands for it}: THE ONE RULE for "the odds at the end of a week", which Home's
+    sparkline, Team > Stats, Front office and the manager card all show (12-23, 12-24: they were two rules, and
+    Garrett's week 8 read 57.5 and 64.1).
+
+    The last run made for the week (its own "week", in file order: once the Monday build has run, the published
+    number). Until that build the last such run is Sunday's, from before the week's last games: then the first run
+    after the week's end stands in, which has them (at most 7 days on; ends: week_end_days)."""
+    rows = [r for r in rows if r.get(key) and r.get("week") is not None]
+    out = {int(r["week"]): r for r in rows}
+    for w, r in out.items():
+        end = (ends or {}).get(w)
+        if end is None or str(r["as_of"])[:10] > end:
+            continue
+        after = [x for x in rows if str(x["as_of"])[:10] > end]
+        if after:
+            first = min(after, key=lambda x: str(x["as_of"]))
+            if (date.fromisoformat(str(first["as_of"])[:10]) - date.fromisoformat(end)).days <= 7:
+                out[w] = first
+    return out
 
 
 def append(base_path, row: dict) -> dict:

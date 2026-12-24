@@ -170,11 +170,11 @@ def _capture(monkeypatch):
                           list(o_act(a[0], a[1], copy.deepcopy(a[2]), a[3], a[4], a[5], d, a[6])[0])))
         return r
 
-    def mid(m, week, s, n, P, drops, managers, day_of, rules):
+    def mid(m, week, s, n, P, drops, managers, day_of, rules, **kw):          # kw: force (a claim's own move)
         snap = copy.deepcopy(s)
         depth[0] += 1
         try:
-            r = o_mid(m, week, s, n, P, drops, managers, day_of, rules)
+            r = o_mid(m, week, s, n, P, drops, managers, day_of, rules, **kw)
         finally:
             depth[0] -= 1
         calls.append(dict(kind="mid-week", m=m, week=week, who=[n], answer=bool(r[0]), rule=None,

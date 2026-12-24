@@ -1734,7 +1734,7 @@ def page_time(text, now: datetime):
         try:
             return datetime.strptime(s, fmt).date()
         except ValueError:
-            pass
+            continue                                     # the next form; none: None, no date
     return None
 
 

@@ -643,7 +643,7 @@ def test_only_ledger_py_writes_the_ledger_and_only_the_nightly_writes_its_states
     assert states == ["nightly.py:step_ledger"]
     # nothing but move_ledger.py names the ledger's files for writing
     for p in files:
-        if p.name in ("move_ledger.py",):
+        if p.name in ("move_ledger.py", "missed_week.py"):     # AN3 cuts the as-of folder's own copy, never the league's
             continue
         src = p.read_text(encoding="utf-8")
         assert "LEDGER_FILE" not in src.replace("ml.LEDGER_FILE.as_posix()", ""), p.name

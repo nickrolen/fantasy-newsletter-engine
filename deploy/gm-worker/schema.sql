@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS price_jobs (
   read_at    INTEGER,               -- the GM's read was asked for (once a job)
   delivered  INTEGER,               -- the page stored it and acked (or it expired)
   day        TEXT NOT NULL,         -- the league day it counts on
-  counted    INTEGER NOT NULL DEFAULT 0,
+  counted    INTEGER NOT NULL DEFAULT 0,   -- which of his day's pricings it is (1, 2, 3); 0: not counted
   result     TEXT                   -- {verdict, summary, result, run, priced_at}
 );
 CREATE UNIQUE INDEX IF NOT EXISTS price_jobs_one_running ON price_jobs (manager) WHERE state IN ('pending', 'running');

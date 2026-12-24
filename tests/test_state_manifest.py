@@ -220,6 +220,8 @@ NEITHER_ON_PURPOSE = {
     "data/waivers_week": "a name prefix of the waivers pattern (state)",
     "output/stats_report_week": "a name prefix of the stats-report pattern (state)",
     "output/*": "a generic glob: code that scans output/",
+    "data/*": "a generic glob: season_reset copies data/*.json into a rehearsal's folder",
+    "output/live_lines_week": "a name prefix of output/live_lines_week*.json (state)",
     "output/*.html": "a generic glob: code that scans output/ for pages",
     "data/nba_schedule.json": "the schedule's fallback default name; the configured "
                               "data/nba_schedule_2026-27.json is tracked and public",
@@ -254,7 +256,10 @@ def test_no_path_the_engine_names_would_be_committed_by_accident():
     (state or excluded, checked above), or listed in NEITHER_ON_PURPOSE."""
     paths = engine_paths()
     sample = {p: p.replace("*", "7") for p in paths}
-    ign = ignored(list(sample.values()))
+    # a folder ignored as "x/" matches only where it exists: ask about a file inside it too (a clean checkout)
+    inside = {s: s.rstrip("/") + "/x" for s in sample.values()}
+    ign = ignored([*sample.values(), *inside.values()])
+    ign = set(ign) | {s for s, x in inside.items() if x in ign}
     tracked = set(git("ls-files", "-z").split("\0"))
     stray = []
     for p, s in sample.items():

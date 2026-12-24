@@ -382,18 +382,15 @@ def starters_on(av, m: str, d: date) -> tuple:
 # the title-odds sparkline
 # =============================================================================
 
-def odds_by_week(rows: list, key: str, latest: dict) -> dict:
+def odds_by_week(rows: list, key: str, latest: dict, ends: dict = None) -> dict:
     """{week: {manager: odds}}: each week's odds are the LAST run made for that week (title_odds_history's own
     "week", in file order: once the weekly build has run, the published number), as Front office
     (gm_scout._odds), Team > Stats and League show them. E15: this chart took the last run DATED inside the
-    week, before its Sunday games. The week of the run the power rows read (title_odds_latest) is that run
-    itself: Monday's closing run appends a row and re-prices no power rows (11-23: 31.3% beside 30.2%)."""
-    out = {}
-    for r in rows:
-        if r.get(key) and r.get("week") is not None:
-            out[int(r["week"])] = r[key]
+    week, before its Sunday games. title_odds_history.week_rows is the rule (12-24; ends: its week_end_days).
+    The week of the run the power rows read (title_odds_latest) is that run itself: Monday's closing run appends a row and re-prices no power rows (11-23: 31.3% beside 30.2%)."""
+    from ..title_odds_history import week_rows
     now = int(latest["week"])
-    out = {w: v for w, v in out.items() if w < now}
+    out = {w: r[key] for w, r in week_rows(rows, key, ends).items() if w < now}
     out[now] = latest[key]
     return out
 
@@ -1261,7 +1258,7 @@ def build(base, ctx: dict) -> dict:
     key = ODDS_KEY[power["kind"]]
     from .. import title_odds_run as _tor
     from .. import title_odds_history as _toh
-    pts = odds_by_week(_toh.read(base), key, _tor.load_latest(base))
+    pts = odds_by_week(_toh.read(base), key, _tor.load_latest(base), _toh.week_end_days(base))
     spark, scale = sparks(pts, managers, power["label"])
     for m in managers:
         if f"{spark[m]['values'][-1]:.1f}%" != by_rank[m]["odds"]:          # the rows' own print, one decimal

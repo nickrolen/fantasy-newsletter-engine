@@ -69,6 +69,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
    - **Blunders** = bench games you could have started: an open seat, reached directly or by a reshuffle of starters (modules/blunders). Blunder points = what those bench players scored: pure points left behind. Fields: `blunders` / `blunder_points`
    - **Overflow** = bench games no seat could take without benching a starter who played (bench games minus blunders). Unavoidable, not a mistake
    - **IL games** = games by players in IL slots, played or not. Field: `il_games`
+   - **IL games played** = the IL games the player did play while in the slot: points that didn't count. In IL games, never in games out. Field: `il_played`
    - **Games out** = missed games + the IL games the player didn't play: everything a team's players sat out. Field: `games_out`
    - **Out rate** = games out / (roster games + IL games). Field: `out_rate_pct`
    - **Start rate** = starts / roster games: how many of your players' games you started
@@ -84,6 +85,7 @@ Remove all `[from extraction: ...]` citations to produce the final version.
    |------|-----------|-------------|---------|
    | **Missed games** | Roster games a player didn't play (hurt, resting or otherwise out), every non-IL slot, bench included | `missed_games` | "Hayden's players have missed 41 games this season" |
    | **IL games** | Every game a player in an IL slot had, played or not (the slot itself) | `il_games` | "plus 30 IL games, with Haliburton's 15 leading the way" |
+   | **IL games played** | The IL games he did play, from the slot: points that didn't count | `il_played` | "Garrett has had 13 games played from an IL slot this season" |
    | **Games out** | Missed games + the IL games the player didn't play: everything a team's players sat out | `games_out` | "Hayden has had 71 games out this season -- 41 missed and 30 sat out in IL slots" |
    | **Out rate** | Games out / all games (roster games + IL games), as a % | `out_rate_pct` | "a league-high 22.5% out rate" |
    | **Bench games** | Roster games played on the bench that scored (production that didn't count) | `bench_games` | "left 5 bench games this week" |

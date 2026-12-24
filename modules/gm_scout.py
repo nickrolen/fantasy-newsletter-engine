@@ -85,9 +85,8 @@ def _odds(base: Path, manager: str, week_start: datetime = None) -> dict:
                          "cup": _r((row.get("cup_odds") or {}).get(manager), 3)})
     hist = [h for h in hist if h["title"] is not None]
     out["trend"] = hist[-8:]
-    by_week = {}
-    for h in hist:
-        by_week[h["week"]] = h                       # each week's last row
+    from .title_odds_history import week_end_days, week_rows
+    by_week = {w: dict(h, week=w) for w, h in week_rows(hist, "title", week_end_days(base)).items()}   # the one rule
     out["by_week"] = [by_week[w] for w in sorted(by_week)][-6:]
     if week_start is not None:                   # FO1: the change this week
         since = [h for h in hist if h["as_of"] and datetime.fromisoformat(h["as_of"]) >= week_start]

@@ -1211,13 +1211,14 @@ def build_season_health(data: FantasyData) -> dict:
     - missed games: roster games a player didn't play (is_injured: hurt,
       resting or otherwise out), any non-IL slot, bench included
     - IL games: every game a player in an IL slot had, played or not
+    - IL games played: the IL games he did play (in il_games, never in games out)
     - games out = missed games + the IL games he didn't play
     - out rate = games out / all games (roster games + IL games)
     - missed rate = missed games / roster games
 
     Returns {manager: {"missed_games", "missed_rate_pct", "roster_games",
     "top_missed", "out_rate_pct", "games_out", "all_games", "il_games",
-    "il_players"}}.
+    "il_played", "il_players"}}.
     """
     from . import team_stats as ts
     health = ts.season_health(data)
@@ -1237,6 +1238,7 @@ def build_season_health(data: FantasyData) -> dict:
             "games_out": h["games_out"],
             "all_games": h["all_games"],
             "il_games": h["il_games"],
+            "il_played": h["il_played"],
             "il_players": h["il_players"],
         }
     return out

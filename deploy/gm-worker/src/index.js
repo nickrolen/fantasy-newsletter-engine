@@ -1321,7 +1321,7 @@ async function settle(env, id, state, resultText = null, delivered = false) {
   const stmts = [];
   if (state !== "done") {
     stmts.push(env.DB.prepare("UPDATE usage SET pricings = pricings - 1 WHERE pricings > 0 AND EXISTS (SELECT 1 FROM "
-      + `price_jobs j WHERE j.id = ? AND j.counted = 1 AND j.state IN ${LIVE} AND j.manager = usage.manager AND j.day = usage.day)`)
+      + `price_jobs j WHERE j.id = ? AND j.counted > 0 AND j.state IN ${LIVE} AND j.manager = usage.manager AND j.day = usage.day)`)
       .bind(id));
   }
   stmts.push(env.DB.prepare("UPDATE price_jobs SET state = ?, finished = ?, result = ?, "
@@ -1350,6 +1350,7 @@ function jobView(r) {
   if (r.result) { try { result = JSON.parse(r.result); } catch { result = null; } }
   return { id: r.id, chat_id: r.chat_id || null, pid: r.pid || null, moves: r.moves || null, state: r.state,
     created: r.created, finished: r.finished || null, result, kind: isTrade(r.moves) ? "trade" : "moves",
+    ...(r.counted > 0 ? { n: r.counted, day: r.day } : {}),
     ...(r.offer ? { offer: r.offer } : {}) };                // T2: a free re-price of that offer (no Send on its card)
 }
 
@@ -1413,7 +1414,8 @@ async function handlePrice(env, body, ip) {
     throw new HttpError(429, cap > 0 ? `you've used today's ${cap} pricings: they reset at midnight Pacific`
       : "pricings are switched off right now: ask Nick");
   }
-  await env.DB.prepare("UPDATE price_jobs SET counted = 1 WHERE id = ?").bind(id).run();
+  // counted: which of his day's pricings this is (1, 2, 3), for its card; 0 = not counted
+  await env.DB.prepare("UPDATE price_jobs SET counted = ? WHERE id = ?").bind(Number(ok.pricings), id).run();
   await countRun(env, m);                                 // D2: a refusal gives the pricing back, never the run
   const d = dispatchRequest(env, id);
   let r = null;
@@ -1432,7 +1434,7 @@ async function handlePriceStatus(env, body, ip) {
   const m = await authenticate(env, body, ip);
   await sweep(env);
   // T2: an offer's Accept re-check is never a pricing on his page; a free re-price says which offer it is
-  const r = await env.DB.prepare("SELECT id, chat_id, pid, moves, state, created, finished, result, "
+  const r = await env.DB.prepare("SELECT id, chat_id, pid, moves, state, created, finished, result, counted, day, "
     + "(SELECT o.id FROM offers o WHERE o.reprice_job = price_jobs.id) AS offer FROM price_jobs "
     + "WHERE manager = ? AND delivered IS NULL AND NOT EXISTS (SELECT 1 FROM offers o WHERE o.check_job = price_jobs.id) "
     + "ORDER BY created, id").bind(m).all();

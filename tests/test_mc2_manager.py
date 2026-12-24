@@ -96,7 +96,14 @@ def test_one_source_of_titles_and_the_money_on_the_real_league():
     from modules.data_loader import load_all_data
     from modules import hub_state
     from modules.hub_v2 import data as v2data
-    p = v2data.attach_players(hub_state.load(ROOT), hub_state.load_players(ROOT / hub_state.PAYLOAD_RELPATH))
+    if not (ROOT / hub_state.PAYLOAD_RELPATH).is_file():
+        pytest.skip("league state not in this checkout (output/hub_state.json): the real card's titles and money")
+    try:
+        p = v2data.attach_players(hub_state.load(ROOT), hub_state.load_players(ROOT / hub_state.PAYLOAD_RELPATH))
+    except v2data.V2Error as e:
+        if "the Players file was built for" not in str(e):
+            raise
+        pytest.skip("the Players file here is an older build's (it isn't state: only build_hub_state.py writes it)")
     data = load_all_data(ROOT, current_week=None)
     inp = L.gather(ROOT, data=data, power=p["power"], managers=list(p["v2"]["team_order"]), teams=p["v2"]["teams"],
                    newsletter=p["newsletter"], now=datetime.fromisoformat(p["generated_at"]), live=None)
@@ -386,8 +393,8 @@ def test_the_overview_tile_is_the_charts_latest_point_on_the_synthetic_league():
     cards = MG.build(old, L.week_results(old), LF.manager_extra())["cards"]
     with pytest.raises(AssertionError):
         _tile_is_the_charts_latest_point(old, cards)
-    assert cards["Marcus"]["overview"]["season"]["kpis"][0]["v"] == "40%"
-    assert "Marcus 70%" in cards["Marcus"]["overview"]["season"]["chart"]["hits"][-1]["body"]
+    assert cards["Marcus"]["overview"]["season"]["kpis"][0]["v"] == "40.0%"
+    assert "Marcus 70.0%" in cards["Marcus"]["overview"]["season"]["chart"]["hits"][-1]["body"]
 
 
 @pytest.mark.slow

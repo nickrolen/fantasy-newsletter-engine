@@ -20,7 +20,7 @@
 // hub's own cells), and a trade's card grids (both teams', his first: gm_trade.card's "grids"); public/grid.js.
 
 import { moveCardText } from "./moves.js";
-import { pctOf, signedPctOf, signed1, MINUS } from "./numfmt.js";
+import { pctOf, signedPctOf, signed1, tenths, MINUS } from "./numfmt.js";
 import { journalCardText } from "./journal.js";
 import { statusCardText } from "./status.js";
 import { offerCardText } from "./offers.js";
@@ -174,8 +174,10 @@ export function resultCard(res, moves, pid = null, job = null) {
       rows.push([`Week ${w.week}`, "no matchup", ""]);
       continue;
     }
+    // the change beside two numbers is the difference of the two as printed (Nick 12-24)
+    const d = (tenths(100 * w.wp_after) - tenths(100 * w.wp_before)) / 1000;
     rows.push([`Week ${w.week} win chance${w.opponent ? ` vs ${w.opponent}` : ""}`,
-      `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(w.dwp), cls(w.dwp)]);
+      `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(d), cls(d)]);
     if (typeof w.dpts === "number" && Math.abs(w.dpts) >= 0.05) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
     // Nick 12-09: the week's net starts gained or lost, under its points (the engine's number)
     const n = counted.get(Number(w.week));
@@ -235,6 +237,9 @@ export function refusalReason(summary) {
   const s = String(summary || "").split(/\n\s*\nAccepted forms:/)[0].trim();
   return s.replace(/`/g, "").slice(0, 600) || "The engine refused it.";
 }
+
+// "Pricing 2 of 3 on Thu 12-24": a card stays in the chat, so it names its day ("1 of 3 today" was on every one)
+export const nthText = (c, cap) => (Number.isInteger(c?.n) ? `Pricing ${c.n} of ${Math.max(cap, c.n)}${md(c.day) ? ` on ${md(c.day)}` : ""}` : "");
 
 export function counterText(left, cap) { return `Pricings left today: ${left} of ${cap}`; }
 
@@ -297,11 +302,13 @@ export function fitGrids(gs) {
 
 // The trade's result card, from gm_trade.public's JSON: the engine's own card strings (nothing formatted here),
 // the priced-at clock, and the summary the GM reads.
-export function tradeResultCard(res, moves, pid = null, job = null, offer = null) {
+// nth: which of his day's pricings it was, and the day (the Worker's jobView), for the card's last line.
+export function tradeResultCard(res, moves, pid = null, job = null, offer = null, nth = null) {
   const t = tradeCardOf(res?.result?.card) || tradeCardOf({});
   const at = clock(res?.priced_at);
   return { kind: "result", trade: t, pid, job, moves, head: t.head, sub: `${t.from}${at ? ` · priced ${at}` : ""}`,
-    summary: String(res?.summary || ""), ...(offer ? { offer } : {}) };      // T2: his free re-price of that offer
+    summary: String(res?.summary || ""), ...(offer ? { offer } : {}),
+    ...(Number.isInteger(nth?.n) && nth.n > 0 ? { n: nth.n, day: str(nth.day, 10) } : {}) };      // T2: his free re-price of that offer
 }
 
 // T2: an offer's card strings (the Worker's view carries the engine's card: card_partner or his re-price), kept to
