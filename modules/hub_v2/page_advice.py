@@ -378,7 +378,9 @@ def team_html(tv: dict, mark_of) -> str:
         if pk:
             o.append("</div>")
             for k, rows in sorted(pk["lists"].items(), key=lambda kv: int(kv[0])):
+                note = (pk.get("notes") or {}).get(k)              # Nick 12-25: a smaller plan ranks higher
                 o.append(f'<div data-ar-kl="{int(k)}" hidden>'
+                         + (f'<p class="ar-line">{clean(note)}</p>' if note else "")
                          + ('<div class="ar-list">' + "".join(_pack_row(r) for r in rows) + "</div>" if rows else
                             f'<p class="ar-stop">{clean(pk["empty"].get(k, ""))}</p>') + "</div>")
         if p["asof"]:

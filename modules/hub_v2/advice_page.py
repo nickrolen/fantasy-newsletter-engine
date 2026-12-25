@@ -146,6 +146,17 @@ def cap_empty(k: int, act: Optional[dict]) -> str:
     return CAP_NONE_ACT.format(who=" and ".join(who), n=n) if who else CAP_NONE.format(n=n)
 
 
+def exact_empty(k: int) -> str:
+    """Nick 12-25: "2" and "3" list plans of exactly that many adds; none beats the roster as it is."""
+    return f"No {_word(k)}-add plan beats your roster as it is."
+
+
+def fewer_line(n: int) -> str:
+    """Nick 12-25: a smaller plan ranks above everything under this count: said once, not listed again."""
+    uses = "no add" if n == 0 else f"{n} add{'' if n == 1 else 's'}"
+    return f"The best plan with {uses} ranks higher: tap {max(1, n)}."
+
+
 def _nth(k: int) -> str:
     return _NTH.get(int(k), f"{int(k)}th")
 
@@ -952,8 +963,9 @@ class Builder:
         if budget_n < 2:
             return
         top = min(int(left), int(pk.get("k_max", left)), budget_n)
-        lists, empty = {}, {}
-        cap = bool(pk.get("cap"))                      # AP1: each list is the best plans of AT MOST k adds
+        lists, empty, notes = {}, {}, {}
+        cap = bool(pk.get("cap"))                      # AP1: whole plans, "1" included; 2 and 3 exactly that many
+        fewer = pk.get("fewer")                        # None: a file from before 12-25, whose lists were caps
         for k in range(1 if cap else 2, top + 1):
             rows = []
             for i, d in enumerate(((pk.get("by_k") or {}).get(str(k))) or [], 1):
@@ -961,7 +973,10 @@ class Builder:
                                            budget=budget, left=left, plan=plan, act=act))
             lists[str(k)] = rows
             if not rows:
-                empty[str(k)] = cap_empty(k, step) if cap else PACK_NONE.format(n=_word(k))
+                empty[str(k)] = (exact_empty(k) if cap and k > 1 and fewer is not None else
+                                 cap_empty(k, step) if cap else PACK_NONE.format(n=_word(k)))
+            if str(k) in (fewer or {}):
+                notes[str(k)] = fewer_line(int(fewer[str(k)]))
         if cap:                                        # "1" is the capped list itself (a held start with no add included)
             p["rows"] = lists.pop("1", [])
             if not p["rows"]:
@@ -969,7 +984,7 @@ class Builder:
         p["packs"] = {"left": top, "buttons": [{"k": k, "on": k <= top, "off": "" if k <= top else
                                                 PACK_NEED.format(k=k, nth=_nth(k), left=top)}
                                                for k in range(1, budget_n + 1)],
-                      "lists": lists, "empty": empty}
+                      "lists": lists, "empty": empty, "notes": notes}
 
     def _pack_row(self, m: str, goal: dict, d: dict, i: int, k: int, earlier: list, *, joins: date, roster: str,
                   moves: dict, budget: int, left: int, plan: bool = False, act: Optional[dict] = None) -> dict:

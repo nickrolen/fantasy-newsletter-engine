@@ -234,17 +234,50 @@ def test_the_best_plan_wins_whichever_start_it_came_from(priced):
 
 
 # =============================================================================
-# rule 6: "adds to use" is the cap
+# "adds to use": 1 at most one add, 2 and 3 exactly that many (Nick 12-25; a cap until then, rule 6)
 # =============================================================================
 
-def test_every_list_keeps_within_its_adds_and_a_hold_costs_none(priced):
+def test_each_count_lists_its_own_plans_and_names_a_smaller_one_that_ranks_higher(priced):
+    """Nick 12-25: "No point in repeating the same suggestions" (2 repeated 1's single adds)."""
     _inp, _adv, res = priced
     for key in ("balanced", "next", "next2"):
         pk = res[ME][key]["packages"]
         assert pk["cap"] and pk["k_max"] == 2 and sorted(pk["by_k"]) == ["1", "2"]
         for k, ds in pk["by_k"].items():
-            assert ds and all(len(d["moves"]) <= int(k) for d in ds)
-        assert pk["by_k"]["2"][0]["target"] >= pk["by_k"]["1"][0]["target"]     # a bigger cap is never worse
+            assert ds and all(len(d["moves"]) == 2 if k == "2" else len(d["moves"]) <= 1 for d in ds)
+        one, two = pk["by_k"]["1"][0], pk["by_k"]["2"][0]
+        assert set(pk["fewer"]) == ({"2"} if one["target"] > two["target"] else set())
+        if pk["fewer"]:
+            assert pk["fewer"]["2"] == len(one["moves"])
+
+
+def test_fewer_names_the_smaller_plan_only_where_it_ranks_first(monkeypatch):
+    """Three adds left: two best, then one, then three; and nothing at three at all."""
+    def plan(n, target):
+        mv = tuple(av.Move(ME, "add_drop", f"Add {i}", f"Drop {i}") for i in range(n))
+        return ag.Package(moves=mv, followups=(None,) * n, target=target, pts=0.0, key=(target, 0.0))
+    goal = SimpleNamespace(target="rs_title", key="x", weeks=(1,))
+    st = SimpleNamespace(last_add_bar=0.01, hold_bar=0.01)
+
+    def run(ones, packs):
+        monkeypatch.setattr(ag, "package_chain", lambda *a: (None,))
+        monkeypatch.setattr(ag, "price_package", lambda inp, m, g, mvs, *a, **k: ones)
+        monkeypatch.setattr(ag, "search_packages", lambda *a, **k: packs)
+        monkeypatch.setattr(ag, "package_dict", lambda p, i, **k: (len(p.moves), p.target))
+        return ag.capped_entry({"now": None}, ME, goal, st, None, None, None, k_max=3,
+                               seeds={"now": [av.Move(ME, "add_drop", "Add 0", "Drop 0")]})
+    e = run(plan(1, .10), {2: [plan(2, .15), plan(2, .08)], 3: [plan(3, .12)]})
+    assert e["by_k"] == {"1": [(1, .10)], "2": [(2, .15), (2, .08)], "3": [(3, .12)]} and e["fewer"] == {"3": 2}
+    e = run(plan(1, .20), {2: [plan(2, .15)], 3: []})
+    assert e["by_k"]["3"] == [] and e["fewer"] == {"2": 1, "3": 1}
+
+
+def test_the_page_says_once_that_fewer_adds_rank_higher():
+    from modules.hub_v2 import advice_page as ap
+    assert ap.fewer_line(1) == "The best plan with 1 add ranks higher: tap 1."
+    assert ap.fewer_line(2) == "The best plan with 2 adds ranks higher: tap 2."
+    assert ap.fewer_line(0) == "The best plan with no add ranks higher: tap 1."      # a held start alone, under 1
+    assert ap.exact_empty(2) == "No two-add plan beats your roster as it is."
 
 
 def test_the_open_spot_is_shown_and_the_next_tap_fills_it():
@@ -540,7 +573,7 @@ def test_the_built_page_takes_whole_plans_in_the_first_list():
                          "noise": False, "near_top": False, "dwp_grid": first["dwp_grid"], "title_odds": 0.01,
                          "weak": None, **now}
     b["packages"] = {"k_max": 2, "cap": True, "by_k": {"1": [row(1, [first]), row(2, [second]), row(3, [])],
-                                                       "2": [row(1, [first, second]), row(2, [first])]}}
+                                                       "2": [row(1, [first, second])]}, "fewer": {"2": 1}}
     p = T.synth_payload()
     F.build_view(p, today=F.TODAY, adv=adv)
     vm = view.build(p, mode="preview", now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles")))
@@ -552,7 +585,16 @@ def test_the_built_page_takes_whole_plans_in_the_first_list():
     assert all("href" in x["add"] for r in rows for x in r["moves"])          # every name to his card
     assert [x["name"] for x in tv["moves"][rows[0]["id"]]["players"]][0] == first["add"]
     h = page_advice.team_html(tv, lambda t: "")
-    assert h.count(f"+ {first['add']}") >= 3
+    assert h.count(f"+ {first['add']}") >= 2
+    assert h.count("The best plan with 1 add ranks higher: tap 1.") == 1
+    assert h.index('data-ar-kl="2"') < h.index("ranks higher: tap 1.")                 # under 2, not under 1
+    b["packages"]["by_k"]["2"] = []
+    p = T.synth_payload()
+    F.build_view(p, today=F.TODAY, adv=adv)
+    tv = view.build(p, mode="preview", now=datetime(2026, 12, 2, 9, 0, tzinfo=ZoneInfo("America/Los_Angeles"))
+                    )["market"]["advice"]["teams"]["Marcus"]
+    h = page_advice.team_html(tv, lambda t: "")
+    assert "No two-add plan beats your roster as it is." in h and "ranks higher: tap 1." in h
 
 
 def test_the_front_office_reads_a_plan_row():

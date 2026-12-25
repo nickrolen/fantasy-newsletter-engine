@@ -1946,8 +1946,10 @@ def _packages_pass(inputs: av.MondayInputs, m: str, goals: Sequence[Goal], adv, 
 # so the two compare directly, and the best wins, whichever start it came from.
 #   options   the goal's single moves, both starts' in one ranking; when a start that has a qualifying move
 #             is not in the top options_n, its best is listed after them (he sees both compared);
-#   "adds to use" is THE CAP (rule 6): the list under k holds the best plans of AT MOST k adds: the held
-#             start with no add, the single moves and the packages. Holds, activations, IL placements and
+#   "adds to use": the list under 1 holds the held start with no add and the single moves; under 2 or 3 the
+#             plans of EXACTLY that many (Nick 12-25: "No point in repeating the same suggestions"; until
+#             then a cap, so 2 repeated 1's). A smaller plan that ranks above the list's best is named in
+#             "fewer", never listed again. Holds, activations, IL placements and
 #             swaps cost no add. A plan says how many active spots it leaves open (advice_v2.plan_facts).
 # THE TIME: a goal prices one step per start (its second step fed nothing the page shows), and the hidden
 # far weeks price the first start only; a manager with nobody to hold pays for one start.
@@ -1999,9 +2001,10 @@ def capped_entry(starts: Mapping[str, av.MondayInputs], manager: str, goal: "Goa
                  opponents, ties, rules: PackageRules, *, k_max: int, seeds: Mapping[str, Sequence[av.Move]],
                  anchors: Mapping[str, Sequence] = None, grid: Sequence[int] = (), n: int = 3,
                  z: Optional[float] = None, memo: Optional[dict] = None, title_odds=None) -> dict:
-    """packages_entry with "adds to use" as the cap: by_k["1"] .. by_k[k_max], each list the best plans of
-    at most k adds from every start (cap_list). A plan of k adds that beats the best smaller one by less
-    than the last add's bar is flagged as before."""
+    """packages_entry from every start (cap_list): by_k["1"] the best plans of at most one add, by_k["2"] ..
+    by_k[k_max] the best of exactly k (Nick 12-25). "fewer": {k: the adds of the best smaller plan} where
+    that plan ranks above everything listed under k, or nothing is. A plan of k adds that beats the best
+    smaller one by less than the last add's bar is flagged as before."""
     import time as _time
     t0 = _time.perf_counter()
     stats, memo = {}, {} if memo is None else memo
@@ -2026,9 +2029,15 @@ def capped_entry(starts: Mapping[str, av.MondayInputs], manager: str, goal: "Goa
                                 seeds=seeds.get(s_) or (), anchors=(anchors or {}).get(s_) or (), grid=grid,
                                 n=max(1, int(n)), memo=memo, stats=stats)
         found += [(s_, p) for ps in packs.values() for p in ps]
-    by_k = {}
+    by_k, fewer = {}, {}
     for k in range(1, int(k_max) + 1):
-        rows = [(s_, p, p.key, p.ids) for s_, p in found if len(p.moves) <= k]
+        rows = [(s_, p, p.key, p.ids) for s_, p in found
+                if (len(p.moves) == k if k > 1 else len(p.moves) <= 1)]
+        if k > 1:
+            small = [(s_, p, p.key, p.ids) for s_, p in found if len(p.moves) < k]
+            top = _start_ranks(rows + small)[:1]
+            if top and len(top[0][1].moves) < k:
+                fewer[str(k)] = len(top[0][1].moves)
         shown = cap_list(rows, n, also=(lambda t: nobody_dropped(t[0], t[1].moves),))
         ps = [p for _s, p in shown]
         # the last add's worth is against the best smaller plan of the SAME start
@@ -2039,7 +2048,7 @@ def capped_entry(starts: Mapping[str, av.MondayInputs], manager: str, goal: "Goa
             weak = (float(p.target - less[s_]) if len(p.moves) == k and k > 1 and less[s_] is not None
                     and (p.target - less[s_]) < bar else None)
             by_k[str(k)].append(package_dict(p, i, near=mk, weak=weak, bar=bar, title_odds=title_odds))
-    return {"k_max": int(max(0, k_max)), "by_k": by_k, "stats": stats, "cap": True,
+    return {"k_max": int(max(0, k_max)), "by_k": by_k, "fewer": fewer, "stats": stats, "cap": True,
             "starts": list(starts), "seconds": round(_time.perf_counter() - t0, 2)}
 
 

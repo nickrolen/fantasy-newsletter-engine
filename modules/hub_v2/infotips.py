@@ -222,10 +222,10 @@ TIPS = {
                      "within the noise."),                                      # HC1 s.7 (Nick 12-01)
     # AR4 (12-08): the "adds to use" selector on Balanced and the near weeks
     "advice_packages": ("Adds to use",
-                        "The most adds a plan may spend. Each option is a whole plan of real players, its moves "
+                        "How many adds each plan spends. Each option is a whole plan of real players, its moves "
                         "priced together, so two pickups who fill the same open day count once, and its grid shows "
-                        "them all from the day they join. A plan can use fewer adds when a smaller one is worth "
-                        "more, and it says so when it leaves a spot open. Bringing a player back from IL, or keeping "
+                        "them all from the day they join. A line says so when a plan with fewer adds ranks "
+                        "higher, and a plan says so when it leaves a spot open. Bringing a player back from IL, or keeping "
                         "him there another week, costs no add; both are compared when you can still choose. The "
                         "buttons stop at your adds left this week. An IL line says which IL change the plan needs. "
                         "A last add worth less than 1% (the bar a last add must clear) is flagged. Plans are built "
