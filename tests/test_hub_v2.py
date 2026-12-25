@@ -616,14 +616,25 @@ def test_every_number_on_the_page_is_a_payload_string():
 def test_a_payload_string_is_printed_as_is():
     p = synth_payload()
     p["matchups"]["cards"][0]["total"] = "987,654.3"
-    p["v2"]["teams"]["Marcus"]["kpi"]["pf"]["ctx"] = "#9 of 9 \u00b7 +12,345 vs league avg"
     h = render(p)
-    assert "987,654.3" in h and "+12,345 vs league avg" in h
+    assert "987,654.3" in h
+
+
+def test_roster_is_the_roster_alone():
+    """Nick, 12-24: no tiles and no Likely keepers above the table; the Keepers tab keeps its full list."""
+    h = render(synth_payload())
+    panes = re.findall(r'<div class="v2-pane" data-pane-of="roster" hidden>(.*?)<div class="v2-pane" data-pane-of="schedule"',
+                       h, re.S)
+    assert len(panes) == 4
+    for x in panes:
+        assert x.startswith('<section class="lh-card lh-card--flush v2-rtwrap" data-section="roster"')
+        assert x.count("<section") == 1 and "lh-kpis" not in x and "v2-keep" not in x
+    assert "Likely keepers" not in h and h.count('data-section="keep-all"') == 4
 
 
 def test_the_renderer_does_no_arithmetic():
     src = "".join(inspect.getsource(f) for f in (page.render, page._matchup_card, page._team_card, page._ranking,
-                                                 page._nightly, page._window, page._kpi, page._roster, page._keepers, page._team_page,
+                                                 page._nightly, page._window, page._roster, page._keep_bars, page._team_page,
                                                  page._matchup_page, page._chart, page._heat, page._spark))
     for banned in ("round", "float", "sum", "sorted", "max", "min", "int"):
         assert not re.search(rf"\b{banned}\(", src), f"the renderer calls {banned}("
@@ -1012,7 +1023,7 @@ def test_the_preview_path_is_classified_and_ignored():
 
 def test_every_infotip_is_written_once():
     h = render()
-    for k in ("title_odds", "win", "keep", "proj", "lines"):
+    for k in ("title_odds", "win", "keep_all", "proj", "lines"):
         title, body = infotips.tip(k)
         assert _html.escape(body) in h, k
     with pytest.raises(KeyError):

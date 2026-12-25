@@ -458,10 +458,6 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             r["dcells"] = cells
         active = [rows[i] for i in orders[default] if not rows[i]["in_il"]]
         il = [rows[i] for i in orders[default] if rows[i]["in_il"]]
-        keepers = [{"rank": tv["roster"]["keep_rank"][i], "name": rows[i]["name"], "card": rows[i]["card"],
-                    "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i], "meta": rows[i]["meta"],
-                    "out": False, "cut": n == len(tv["roster"]["keepers"])}
-                   for n, i in enumerate(tv["roster"]["keepers"], 1)]
         n_keep = int(tv["roster"]["keep_line"])
         keep_all = [{"rank": tv["roster"]["keep_rank"][i], "name": rows[i]["name"], "card": rows[i]["card"],
                      "keep": rows[i]["cells"]["keep"], "w": tv["roster"]["keep_w"][i],
@@ -476,9 +472,8 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
             moves.append({"week": w["label"], "when": hub_words(f"{it['day']} {it['date']}"), "time": it["time"],
                           "who": it["who"], "parts": [dict(p, marker=part_marker(p), segs=part_segs(p)) for p in it["parts"]], "state": it["state"],
                           "note": hub_words(it["note"] or "")})
-        kpi = tv["kpi"]
         team_pages.append({
-            "m": m, "team": t, "route": f"teams/{m}", "sub": tv["sub"], "kpi": kpi, "spark": sp,
+            "m": m, "team": t, "route": f"teams/{m}", "sub": tv["sub"], "spark": sp,
             # MC2: the header's manager name opens his card: the line after his name
             "msub": (tv["sub"][len(m) + 3:] if t.get("mhref") and tv["sub"].startswith(m + " \u00b7 ") else None),
             "spark_aria": tv["spark"]["aria"], "record": tv["record"], "odds": tv["odds"],
@@ -487,7 +482,7 @@ def build(payload: dict, *, mode: str, now: datetime, archive_href: str = "hub_a
                        "groups": rc["groups"], "cols": rc["cols"], "keys": rc["keys"],
                        "gs": {k: [g["key"] for g in rc["groups"] if k in g["cols"]] for k in rc["keys"]},
                        "why": rc["why"], "notes": rc["notes"]},
-            "keepers": keepers, "keep_line": tv["roster"]["keep_line"],
+            "keep_line": tv["roster"]["keep_line"],
             "keep_cut": f"{tv['roster']['keep_line']} keep next season", "keep_all": keep_all,
             "moves": moves, "note": rb["note"], "size": rb["size"], "stats": dict(ts_meta),
             "front": {"error": fo_meta["error"], "on": m in fo_meta["teams"]},        # FO1

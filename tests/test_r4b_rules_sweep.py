@@ -327,15 +327,14 @@ def _vm():
     return view.build(T2.synth_payload(), mode="preview", now=T2.GEN)
 
 
-def test_keepers_are_bars_with_the_cut_line_in_both_places(syn):
+def test_keepers_are_bars_with_the_cut_line(syn):
     p, h = syn
     t = _screen(h, "teams/Marcus")
     n = int(p["v2"]["teams"]["Marcus"]["roster"]["keep_line"])
-    for sec in ("keepers", "keep-all"):
-        c = _card(t, sec)
-        before = c[:c.index("v2-keep-cut")]
-        assert before.count('class="v2-keep ') == n and "v2-keep--out" not in before
-        assert f"{n} keep next season" in c and 'class="lh-bar-h"' in c
+    c = _card(t, "keep-all")
+    before = c[:c.index("v2-keep-cut")]
+    assert before.count('class="v2-keep ') == n and "v2-keep--out" not in before
+    assert f"{n} keep next season" in c and 'class="lh-bar-h"' in c
     after = _card(t, "keep-all").split("v2-keep-cut", 1)[1]
     assert after.count("v2-keep--out") == len(p["rosters"]["Marcus"]["players"]) - n and "IL slot" in after
 

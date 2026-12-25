@@ -240,7 +240,6 @@ button.v2-from{border:0;background:none;padding:0;font-family:inherit;cursor:poi
 .v2-rankrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;column-gap:var(--space-8);border-top:var(--hairline) solid var(--line-soft)}
 .v2-rank-team{display:grid;grid-template-columns:var(--space-20) calc(2 * var(--space-14)) minmax(0,1fr);align-items:center;column-gap:var(--space-8);min-height:var(--row-min);text-decoration:none;color:var(--ink)}
 .v2-rank-odds{display:grid;grid-template-columns:calc(4 * var(--space-16)) calc(5 * var(--space-10));align-items:center;column-gap:var(--space-8);min-height:var(--row-min)}
-.v2-kpi-odds{display:block;min-height:var(--tap-min);padding:var(--space-6) 0;margin:calc(-1 * var(--space-6)) 0}
 .lh-chart.v2-hl [data-m]{opacity:.22;transition:opacity .15s}
 .lh-chart.v2-hl [data-m].v2-hl-on{opacity:1}
 .lh-chart.v2-hl [data-m].v2-hl-on .lh-c-line{stroke-width:3.5}
@@ -372,7 +371,6 @@ button.v2-dchip[aria-selected="true"]{background:var(--dark);color:var(--ink-on-
  .lh-tabbar{order:-1;position:sticky;top:0;bottom:auto;height:auto;border-top:0;border-bottom:var(--hairline) solid var(--line);display:flex;justify-content:center;gap:var(--space-24);padding:var(--space-4) var(--space-16)}
  .lh-tabbar a{flex-direction:row;gap:var(--space-6);font-size:var(--type-body-size);padding:0 var(--space-8)}
  .v2-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
- .v2-cols .lh-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 """
 # HF1: Home's flags line (shown only to the commissioner's "I'm...": flags_css)
@@ -1241,21 +1239,6 @@ def _window(vm: dict, ids: _Ids) -> str:
     return "".join(o)
 
 
-def _kpi(k: dict, team: dict, ids: _Ids, key: str, spark_html: str = "") -> str:
-    cls = {"up": "lh-delta lh-delta--up", "down": "lh-delta lh-delta--down"}.get(k["dir"], "lh-kpi__ctx")
-    value_cls = "lh-kpi__value lh-team-text" if key == "win" else "lh-kpi__value"
-    tipkey = {"odds": "title_odds", "win": "win"}.get(key)
-    head = f'<span class="lh-label">{clean(k["label"])}</span>'
-    if tipkey:
-        head = f'<span class="v2-kpi-head">{head}{_info(ids, tipkey)}</span>'
-    body = (f'<span class="lh-kpi__row"><span class="{value_cls}">{clean(k["value"])}</span>{spark_html}</span>'
-            if spark_html else f'<span class="{value_cls}">{clean(k["value"])}</span>')
-    if key == "odds" and team.get("odds_href"):      # 5d1 s.4: the number and its sparkline open the chart
-        body = (f'<a class="v2-oddslink v2-kpi-odds" href="{team["odds_href"]}" '
-                f'aria-label="{clean(k["label"])} {clean(k["value"])}, on the chart">{body}</a>')
-    return f'<div class="lh-kpi {team["cls"]}">{head}{body}<span class="{cls}">{clean(k["ctx"])}</span></div>'
-
-
 SIMPLE_COLS = [("name", "Player", False), ("fppg", "FPPG", False), ("gp", "GP", False), ("proj", "Proj", False),
                ("next", "Next", False)]
 
@@ -1343,14 +1326,6 @@ def _roster(tp: dict, ids: _Ids) -> str:
     return "".join(o)
 
 
-def _keepers(tp: dict, ids: _Ids) -> str:
-    t = tp["team"]
-    o = ['<section class="lh-card v2-gap8" data-section="keepers"><div class="lh-sechead">'
-         f'<h2 class="lh-eyebrow">Likely keepers</h2>{_info(ids, "keep", "Top " + tp["keep_line"] + " by keep chance")}</div>']
-    o.append(_keep_bars(tp["keepers"], tp) + "</section>")
-    return "".join(o)
-
-
 def _keep_bars(rows: list, tp: dict) -> str:
     """Keepers are bars with the cut line everywhere (rule A.13; Front
     office's drawing): each player's keep chance in keep order, the line after
@@ -1390,7 +1365,6 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
     """R2a: My team's page. A tab root (the hub's header shows, no back bar): it opens on Front office; the
     other teams are the header's monograms."""
     t = tp["team"]
-    k = tp["kpi"]
     o = [f'<section class="v2-screen" data-route="{clean(tp["route"])}" hidden>',
          f'<div class="v2-hdr-team">{_mono(t, "72")}<div class="v2-minw"><h1 class="v2-hdr-name">{clean(t["team"])}</h1>'
          + (f'<span class="lh-meta">{pmg.mlink(tp["m"])} &middot; {clean(tp["msub"])}</span>' if tp.get("msub") is not None
@@ -1401,11 +1375,9 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
          _seg("team", TEAM_TABS)]
     # front office (FO1; R2a: the first tab): the part's ref (published) or template (preview)
     o.append(pfo.pane(tp, vm["mode"], first=True))
-    # roster
-    o.append('<div class="v2-pane" data-pane-of="roster" hidden><div class="v2-cols"><div class="v2-col"><div class="lh-kpis">'
-             + _kpi(k["odds"], t, ids, "odds", _spark(tp["spark"], tp["spark_aria"]))
-             + _kpi(k["win"], t, ids, "win") + _kpi(k["pf"], t, ids, "pf") + _kpi(k["adds"], t, ids, "adds")
-             + "</div>" + _keepers(tp, ids) + '</div><div class="v2-col">' + _roster(tp, ids) + "</div></div></div>")
+    # roster: the table alone (Nick, 12-24: the four tiles and Likely keepers are on Front office, Stats,
+    # Schedule, Keepers, Home and Matchups)
+    o.append('<div class="v2-pane" data-pane-of="roster" hidden>' + _roster(tp, ids) + "</div>")
     # schedule (5d2 s.1: the redesign, modules/hub_v2/page_sched.py)
     o.append('<div class="v2-pane" data-pane-of="schedule" hidden>'
              + ps.schedule_pane(tp["sched2"], t, lambda n, c: _pl(n, c, "lh-name v2-tap"),
@@ -1425,7 +1397,7 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
                  + f'</div><span class="lh-status lh-status--neutral">{clean(mv["state"])}</span></div>')
     o.append("</section></div>")
     # keepers
-    # R4 (rule A.13): bars with the cut line, the drawing Roster's Likely keepers and Front office use;
+    # R4 (rule A.13): bars with the cut line, the drawing Front office uses;
     # the old table's column definitions are in the InfoTip
     o.append('<div class="v2-pane" data-pane-of="keepers" hidden><section class="lh-card v2-gap8" data-section="keep-all">'
              f'<div class="lh-sechead"><h2 class="lh-eyebrow">Keep chance</h2>{_info(ids, "keep_all")}</div>'
