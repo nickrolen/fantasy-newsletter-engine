@@ -100,15 +100,25 @@ def roll(tmp_path, monkeypatch):
         for w, l in result:
             weekly_scores[w].append({"week": wk, "score": 200.0})
             weekly_scores[l].append({"week": wk, "score": 100.0})
+    now = {m: sum(x["score"] for x in v) for m, v in weekly_scores.items()}
+    past = {"Nick": 300000.0, "Hayden": 290000.0, "Benton": 280000.0, "Garrett": 270000.0}
+    td = {m: past[m] + now[m] for m in past}               # the weekly update has added this season already
+    matchups = tmp_path / "all_matchups.json"
+    matchups.write_text(json.dumps([
+        {"season": "2025-26", "week": 1, "manager_a": a, "manager_b": b, "score_a": past[a], "score_b": past[b]}
+        for a, b in (("Nick", "Hayden"), ("Benton", "Garrett"))]
+        # the history rollup runs first and writes this season in too
+        + [{"season": mod.CURRENT_SEASON, "week": 1, "manager_a": "Nick", "manager_b": "Hayden",
+            "score_a": 200.0, "score_b": 100.0}]), encoding="utf-8")
 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.append(HEADERS)
     # name, seasons, reg, po, titles, champs, pts_td, pts_cur, mv_td, mv_cur, rec_cur, blunders
-    ws.append(["Nick",    10, "(100-60)", "(5-5)", 3, 2, 300000.0, 40000.0, 400, 50, "(17-6)",  10])
-    ws.append(["Hayden",  10, "(80-80)",  "(6-4)", 2, 3, 290000.0, 38000.0, 300, 20, "(9-14)",  19])
-    ws.append(["Benton",  10, "(75-85)",  "(4-6)", 1, 1, 280000.0, 37000.0, 350, 15, "(12-11)", 25])
-    ws.append(["Garrett", 10, "(70-90)",  "(5-5)", 0, 2, 270000.0, 37500.0, 200, 30, "(8-15)",  12])
+    ws.append(["Nick",    10, "(100-60)", "(5-5)", 3, 2, td["Nick"], now["Nick"], 400, 50, "(17-6)",  10])
+    ws.append(["Hayden",  10, "(80-80)",  "(6-4)", 2, 3, td["Hayden"], now["Hayden"], 300, 20, "(9-14)",  19])
+    ws.append(["Benton",  10, "(75-85)",  "(4-6)", 1, 1, td["Benton"], now["Benton"], 350, 15, "(12-11)", 25])
+    ws.append(["Garrett", 10, "(70-90)",  "(5-5)", 0, 2, td["Garrett"], now["Garrett"], 200, 30, "(8-15)",  12])
     lh = tmp_path / "LEAGUEHISTORY.xlsx"
     wb.save(lh)
 
@@ -130,6 +140,7 @@ def roll(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "LEAGUEHISTORY", lh)
     monkeypatch.setattr(mod, "RECORDS", records)
     monkeypatch.setattr(mod, "SCHEDULE", schedule)
+    monkeypatch.setattr(mod, "MATCHUPS", matchups)
     return mod
 
 
@@ -202,7 +213,9 @@ def test_totals_and_counters_accumulate(roll, tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["r", "--execute"])
     assert roll.main() == 0
     rows = _rows(tmp_path / "LEAGUEHISTORY.xlsx")
-    assert rows["Nick"]["total_points_scored_to_date"] == 340000.0
+    # 17 wins at 200 and 6 losses at 100: in the total once, from the weekly update (12-25: it was added again)
+    assert rows["Nick"]["total_points_scored_to_date"] == 304000.0
+    assert rows["Nick"]["total_points_current_season"] == 0
     assert rows["Nick"]["total_moves_made_to_date"] == 450
     assert rows["Nick"]["seasons_completed"] == 11
     assert rows["Garrett"]["seasons_completed"] == 11
@@ -337,3 +350,31 @@ def test_accumulate_path_warns_about_double_counting(roll, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "ADDS to the to-date columns" in out
     assert "--zero-only" in out
+
+
+# ---------------------------------------------------------------------------
+# The points: checked against the scores, never added (12-25)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("column, off", [("total_points_scored_to_date", 28468.05),
+                                         ("total_points_scored_to_date", -4000.0),
+                                         ("total_points_current_season", 100.0)])
+def test_refuses_when_the_points_are_not_the_matchup_scores(roll, tmp_path, monkeypatch, capsys, column, off):
+    """The hand-kept total was 28,000 too high for months and nothing said so."""
+    lh = tmp_path / "LEAGUEHISTORY.xlsx"
+    wb = openpyxl.load_workbook(lh)
+    ws = wb.active
+    ws.cell(row=2, column=HEADERS.index(column) + 1).value += off
+    wb.save(lh)
+    before = lh.read_bytes()
+    monkeypatch.setattr("sys.argv", ["r", "--execute"])
+    assert roll.main() == 1
+    out = capsys.readouterr().out
+    assert "REFUSED" in out and column in out and "Nick" in out
+    assert lh.read_bytes() == before
+
+
+def test_the_weekly_update_still_puts_each_week_in_the_all_time_points():
+    """The rollover leaves the points alone because this line adds them; if it goes, the rollover must add again."""
+    src = (PROJECT_ROOT / "scripts" / "update_leaguehistory.py").read_text(encoding="utf-8")
+    assert 'column=col_idx["total_points_scored_to_date"], value=cur_total_pts + add_fp)' in src

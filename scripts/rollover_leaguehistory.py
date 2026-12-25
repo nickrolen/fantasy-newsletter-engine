@@ -12,8 +12,9 @@ has two kinds of column:
     *_current_season / record_current_season
         this season only, accumulated weekly by update_leaguehistory.py
 
-update_leaguehistory.py only ever ADDS to the current-season columns. Nothing
-folds them into the to-date totals at season end -- there is no rollover mode,
+update_leaguehistory.py only ever ADDS to the current-season columns, and to
+total_points_scored_to_date (the one to-date column it writes). Nothing
+folds the rest into the to-date totals at season end -- there is no rollover mode,
 and start_new_season.py deliberately never touches this file.
 
 So without this step, week 1 of the new season starts adding on top of last
@@ -40,7 +41,11 @@ WHAT IT DOES
 For each manager:
     regular_season_record       += regular-season W-L (weeks 1..N)
     playoff_record              += post-season W-L (the remainder)
-    total_points_scored_to_date += total_points_current_season
+    total_points_scored_to_date    CHECKED, never added to (12-25): the weekly
+                                   update has put every week in already. It must
+                                   equal every season's matchup scores
+                                   (data/historical/all_matchups.json) plus this
+                                   season's (RECORDS.json), or this refuses.
     total_moves_made_to_date    += total_moves_current_season
     seasons_completed           += 1
     titles_won                  += 1 for the regular-season winner
@@ -87,6 +92,8 @@ from modules.season_outcomes import (  # noqa: E402
 LEAGUEHISTORY = PROJECT_ROOT / "data" / "LEAGUEHISTORY.xlsx"
 RECORDS = PROJECT_ROOT / "config" / "RECORDS.json"
 SCHEDULE = PROJECT_ROOT / "config" / "SCHEDULE.json"
+MATCHUPS = PROJECT_ROOT / "data" / "historical" / "all_matchups.json"
+POINTS_TOLERANCE = 0.05        # float sums of two-decimal scores
 
 CURRENT_SUFFIX = "_current_season"
 RECORD_RE = re.compile(r"\(?\s*(\d+)\s*-\s*(\d+)\s*\)?")
@@ -150,6 +157,24 @@ def derive_cup_champion(records, schedule):
     return cup_champion(CURRENT_SEASON, rows) if rows else None
 
 
+def points_through(matchups, records, season=CURRENT_SEASON):
+    """({manager: this season's points}, {manager: all-time points}) from the
+    scores themselves: past seasons from all_matchups.json, this one from
+    RECORDS.json's weekly scores. The history rollup runs before this step and
+    writes this season into all_matchups too, so its rows there are left out."""
+    now = {m: sum(float(w["score"]) for w in rows)
+           for m, rows in (records.get("weekly_scores") or {}).items()}
+    past = {}
+    for g in matchups:
+        if g["season"] == season:
+            continue
+        for side in "ab":
+            m = g[f"manager_{side}"]
+            past[m] = past.get(m, 0.0) + float(g[f"score_{side}"])
+    return ({m: round(v, 2) for m, v in now.items()},
+            {m: round(past.get(m, 0.0) + now.get(m, 0.0), 2) for m in set(past) | set(now)})
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fold a finished season into LEAGUEHISTORY.xlsx."
@@ -169,7 +194,7 @@ def main():
     args = parser.parse_args()
     season = args.season or CURRENT_SEASON
 
-    for p in (LEAGUEHISTORY, RECORDS, SCHEDULE):
+    for p in (LEAGUEHISTORY, RECORDS, SCHEDULE, MATCHUPS):
         if not p.exists():
             return fail(f"required file not found: {rel(p)}")
 
@@ -249,6 +274,7 @@ def main():
         champion = args.champion
 
     totals = records.get("manager_season_totals", {})
+    season_pts, all_pts = points_through(json.loads(MATCHUPS.read_text(encoding="utf-8")), records)
 
     print("=" * 66)
     print(f"  LEAGUEHISTORY ROLLOVER -- {season}")
@@ -316,6 +342,15 @@ def main():
         old_po = parse_record(ws.cell(row=r, column=col["playoff_record"]).value)
         old_pts = num(ws.cell(row=r, column=col["total_points_scored_to_date"]).value)
         cur_pts = num(ws.cell(row=r, column=col["total_points_current_season"]).value)
+        for label, got, want in (
+                ("total_points_current_season", cur_pts, season_pts.get(name)),
+                ("total_points_scored_to_date", old_pts, all_pts.get(name))):
+            if want is None or abs(got - want) > POINTS_TOLERANCE:
+                return fail(
+                    f"{name}: {label} is {got:,.2f}, but the matchup scores add up to "
+                    f"{'nothing' if want is None else format(want, ',.2f')}. The to-date points include this "
+                    "season already (the weekly update adds each week), so they are checked, not added to. "
+                    "Find which is wrong and correct it before this runs.")
         old_mv = num(ws.cell(row=r, column=col["total_moves_made_to_date"]).value)
         cur_mv = num(ws.cell(row=r, column=col["total_moves_current_season"]).value)
         old_sc = int(num(ws.cell(row=r, column=col["seasons_completed"]).value))
@@ -325,7 +360,7 @@ def main():
         new = {
             "regular_season_record": fmt_record(old_reg[0] + reg_w, old_reg[1] + reg_l),
             "playoff_record": fmt_record(old_po[0] + po_w, old_po[1] + po_l),
-            "total_points_scored_to_date": round(old_pts + cur_pts, 2),
+            "total_points_scored_to_date": round(old_pts, 2),      # this season is in it already
             "total_moves_made_to_date": int(old_mv + cur_mv),
             "seasons_completed": old_sc + 1,
             "titles_won": old_tw + (1 if name == reg_winner else 0),
@@ -338,7 +373,8 @@ def main():
               f"(from record_current_season {cur_w}-{cur_l})")
         print(f"      regular_season_record  {fmt_record(*old_reg)} -> {new['regular_season_record']}")
         print(f"      playoff_record         {fmt_record(*old_po)} -> {new['playoff_record']}")
-        print(f"      points_to_date         {old_pts:,.2f} -> {new['total_points_scored_to_date']:,.2f}")
+        print(f"      points_to_date         {old_pts:,.2f} (this season's {cur_pts:,.2f} already in it; "
+              "matches the matchup scores)")
         print(f"      moves_to_date          {int(old_mv)} -> {new['total_moves_made_to_date']}")
         print(f"      seasons_completed      {old_sc} -> {new['seasons_completed']}")
         if new["titles_won"] != old_tw:
@@ -348,7 +384,8 @@ def main():
         print()
 
     print("  " + "!" * 62)
-    print("  THIS ADDS to the to-date columns. Confirm they do NOT already")
+    print("  THIS ADDS to the to-date columns (all but the points, which the")
+    print("  weekly update keeps). Confirm the others do NOT already")
     print("  include this season. Populated current-season columns are NOT")
     print("  evidence of that -- the sheet is maintained by hand, and a season")
     print("  can be accumulated while those columns are left filled in.")

@@ -729,7 +729,8 @@ def _leaguehistory(ctx: Ctx):
     how = answer(ctx, "leaguehistory")
     if how not in ("add", "zero_only"):
         raise StepStopped(
-            "rollover_leaguehistory ADDS the season to the to-date columns; it can't tell whether they "
+            "rollover_leaguehistory ADDS the season to the to-date columns (not the points: the weekly update "
+            "keeps those, and they're checked against the matchup scores); it can't tell whether the others "
             "already include it (2025-26 was double-counted that way). Check the preview, then answer",
             commands=["python scripts\\rollover_leaguehistory.py",
                       "python scripts\\season_reset.py --real --confirm leaguehistory=add",
@@ -1581,7 +1582,10 @@ def synthesize_end(root: Path, *, seed: int = 2027, echo=print) -> dict:
         m = sh.cell(row=r, column=col["manager_name"]).value
         if m in managers:
             sh.cell(row=r, column=col["record_current_season"], value=f"({allrec[m].wins}-{allrec[m].losses})")
-            sh.cell(row=r, column=col["total_points_current_season"], value=round(sum(have[m].values()), 2))
+            cur, new = sh.cell(row=r, column=col["total_points_current_season"]), round(sum(have[m].values()), 2)
+            td = sh.cell(row=r, column=col["total_points_scored_to_date"])         # the weekly update adds to both
+            td.value = round(float(td.value or 0) + new - float(cur.value or 0), 2)
+            cur.value = new
     wb.save(lh)
     meta = {"seed": seed, "season": season, "weeks_synthesized": [played_before + 1, total_weeks],
             "playoff_seeds": order, "cup_seeds": cup_order, "at": datetime.now().astimezone().isoformat()}
