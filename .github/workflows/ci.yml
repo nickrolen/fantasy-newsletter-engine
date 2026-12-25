@@ -64,8 +64,7 @@ jobs:
     # installed there by `state.py install-workflows`) and this one, with shellcheck over every
     # run: block (shellcheck is on GitHub's Ubuntu runners). actionlint has no official
     # `uses:` action; this is its documented download script (docs/usage.md), taken from a
-    # release, with that release's version (12-23, D20: it was main's, whatever it held that day). It runs from
-    # deploy/state-repo so a `uses: ./.github/workflows/run.yml` resolves to the state repo's own.
+    # release, with that release's version (12-23, D20: it was main's, whatever it held that day).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -78,9 +77,15 @@ jobs:
           echo "ACTIONLINT=$RUNNER_TEMP/actionlint" >> "$GITHUB_ENV"
 
       - name: actionlint over the state repo's workflows
+        # actionlint finds `./.github/workflows/run.yml` from the nearest .git: here that is the engine's
+        # root, which has no run.yml, so the job failed on every push (12-24). A copy with its own .git
+        # is the state repo's shape.
         shell: bash
-        working-directory: deploy/state-repo
-        run: '"$ACTIONLINT" -color .github/workflows/*.yml'
+        run: |
+          cp -r deploy/state-repo "$RUNNER_TEMP/state-repo"
+          cd "$RUNNER_TEMP/state-repo"
+          git init -q
+          "$ACTIONLINT" -color .github/workflows/*.yml
 
       - name: actionlint over this repo's CI
         shell: bash

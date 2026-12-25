@@ -90,6 +90,7 @@ def _ctx(tmp_path, scout_fails=False):
 
 
 def test_a_failing_part_is_named_and_left_out(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)      # set in the public CI: the run is then "gh-..."
     from modules import gm_scout
     monkeypatch.setattr(gm_scout, "scout", lambda ctx, m: {"manager": m, "as_of": "x", "seconds": 1, "roster": {}})
     monkeypatch.setattr(gs, "_free_agents", lambda ctx, latest: (_ for _ in ()).throw(KeyError("pool")))

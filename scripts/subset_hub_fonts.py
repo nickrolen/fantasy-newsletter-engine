@@ -75,6 +75,24 @@ def brotli_ready() -> str:
     m.MODE_GENERIC, m.MODE_TEXT, m.MODE_FONT = 0, 1, 2
     m.__version__ = "node-zlib"
     m.decompress = lambda data: run(["d"], data)
+
+    class Decompressor:
+        """fontTools 4.6x opens a woff2 through this, not decompress() (12-24). It passes the whole stream once
+        with output_buffer_limit; the caller itself refuses a result over the size the font declares."""
+        def __init__(self):
+            self._done = False
+
+        def process(self, data, output_buffer_limit=None):
+            out = run(["d"], data)
+            self._done = True
+            return out
+
+        def is_finished(self):
+            return self._done
+
+        def can_accept_more_data(self):
+            return not self._done
+    m.Decompressor = Decompressor
     m.compress = lambda data, mode=0, quality=11, lgwin=22, lgblock=0: run(["c", mode, quality, lgwin], data)
     sys.modules["brotli"] = m
     return "Node's zlib (no brotli module)"
