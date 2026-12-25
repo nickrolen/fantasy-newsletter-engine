@@ -99,6 +99,7 @@ HOLD_TEXT = "Balanced keeps a returner in IL this week, which blocks every move.
 FAILED_TEXT = "Advice could not be updated. The last pick is not shown: it may no longer stand."
 # Nick, 11-30: after the window closes, the hub (the closing run's) reuses the
 # 4 PM pricing until the nightly; its Monday moves can't be made any more
+ON_TOP_TEXT = "The moves below are on top of this."
 CLOSED_TEXT = "This week’s window closed. New advice after tonight’s 12:01 AM run."
 # AR4: the "adds to use" selector (Nick's approved mock, 12-08)
 PACK_LABEL = "Adds to use"
@@ -688,8 +689,21 @@ class Builder:
                     "asof": updated_short(self.latest.get("updated_text")), "adds": "", "near": bool(x.get("near", True)),
                     "pre": "", "packs": None}
                 continue
-            view["panes"][x["key"]] = self.pane(m, x, e, g, earlier0, held, view["moves"])
+            p = self.pane(m, x, e, g, earlier0, held, view["moves"])
+            line = p.pop("act_line", None)
+            if line and p["rows"]:                       # Nick 12-24: which of the two the moves' numbers are
+                p["pre"] = p["pre"].replace(line, f"{line} {ON_TOP_TEXT}", 1)
+            view["panes"][x["key"]] = p
         return view
+
+    @staticmethod
+    def _act_line(act: dict) -> str:
+        """The activation's line with its own title odds, against leaving him in IL (Nick 12-24: the options'
+        numbers are the moves alone, priced after it, and nothing said so)."""
+        s = hub_words(act["text"])
+        tiles = ((act.get("texts") or {}).get("v2") or {}).get("tiles") or []
+        t = next((x["value"] for x in tiles if x.get("label") == "Title odds"), None)
+        return f"{s} {t} title odds." if t else s
 
     def _two_starts(self, m: str, key: str, g: dict) -> bool:
         """AP1: the chip's list compares activating the returner with keeping him in IL, so each row says which
@@ -770,7 +784,8 @@ class Builder:
             firsts.append(keep_line(e.get("keep") or {}))
         elif act and not held and act.get("text") and not self._two_starts(m, key, g):
             # 4c3: the plan's activation comes first; every move here is priced after it (44a)
-            firsts.append(hub_words(act["text"]))
+            p["act_line"] = self._act_line(act)
+            firsts.append(p["act_line"])
         if not held:
             # H55: a mid-week returner worth activating now rather than at the next window
             firsts += [early_line(d) for d in e.get("early") or [] if d.get("recommended")]

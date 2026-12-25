@@ -397,9 +397,25 @@ def test_a_hold_says_so_in_balanceds_place_and_an_activation_comes_first():
     def act(adv):
         adv["managers"]["Marcus"]["activation"] = {"back": [], "drops": [], "text": "Activate Some Returner from IL."}
     p = _view(act)["teams"]["Marcus"]["panes"]
-    assert p["balanced"]["pre"] == "First: Activate Some Returner from IL." and p["next"]["pre"]
+    assert p["balanced"]["pre"].startswith("First: Activate Some Returner from IL.") and p["next"]["pre"]
     # MN1: every chip is a move made now, after the same activation (no claim on Balanced's plan)
     assert p["week:9"]["pre"] == p["balanced"]["pre"]
+
+
+def test_the_activations_line_has_its_own_title_odds_and_says_the_moves_are_on_top():
+    """Nick 12-24: is the 6.0% with the activations or after them? After: the line says so where moves are listed."""
+    def act(adv, tiles=({"label": "Points", "value": "+9.0"}, {"label": "Title odds", "value": "+1.9%"})):
+        adv["managers"]["Marcus"]["activation"] = {
+            "back": [], "drops": [], "text": "Activate Some Returner from IL. It costs no add.",
+            "texts": {"v2": {"tiles": list(tiles)}}}
+    p = _view(act)["teams"]["Marcus"]["panes"]
+    assert p["balanced"]["rows"] and p["balanced"]["pre"] == (
+        "First: Activate Some Returner from IL. It costs no add. +1.9% title odds. The moves below are on top of this.")
+    assert all("act_line" not in x for x in p.values())
+    for x in p.values():                                                     # no move listed: nothing is on top
+        assert ("on top of this" in x["pre"]) == bool(x["rows"] and x["pre"])
+    q = _view(lambda adv: act(adv, ()))["teams"]["Marcus"]["panes"]["balanced"]
+    assert "title odds." not in q["pre"] and q["pre"].endswith("The moves below are on top of this.")
 
 
 def test_the_window_line_and_the_adds_line():
