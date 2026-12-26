@@ -97,6 +97,7 @@ CSS = """
 .v2-rb{display:flex;flex-direction:column;gap:var(--space-20);min-width:0}
 .lh-seg[data-seg="records"]{grid-auto-columns:auto;overflow-x:auto;scrollbar-width:none}
 .lh-seg[data-seg="records"]::-webkit-scrollbar{display:none}
+.v2-rb-hit{background:var(--surface-sunken);box-shadow:inset var(--space-4) 0 0 var(--accent)}
 .lh-seg[data-seg="records"] button{padding:0 var(--space-4)}
 .v2-rb-sum{cursor:pointer;min-height:var(--tap-min);display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;padding:var(--space-8) 0;list-style:none}
 .v2-rb-sum::-webkit-details-marker{display:none}
@@ -238,6 +239,14 @@ function rbSec(key){
   if(!seg.querySelector('button[data-pane="'+key+'"]')){return;}
   seen['records']=key;pick(seg,key);
 }
+// one record's top ten, opened and in view; n: a row to mark (a player card's record, Nick 12-26)
+function rbOpen(key,n){
+  var d=[].filter.call(document.querySelectorAll('details[data-rblist]'),function(x){return x.getAttribute('data-rblist')===key;})[0];
+  if(!d){return;}d.open=true;
+  document.querySelectorAll('.v2-rb-hit').forEach(function(x){x.classList.remove('v2-rb-hit');});
+  var r=n&&d.querySelectorAll('.v2-lg-rec')[n-1];if(r){r.classList.add('v2-rb-hit');}
+  if(d.scrollIntoView){(r||d).scrollIntoView({block:'center'});}
+}
 function rbRoute(key){try{history.replaceState(history.state,'','#/league/history/records/'+key);}catch(x){}}
 document.addEventListener('click',function(e){
   if(!e.target.closest){return;}
@@ -246,9 +255,7 @@ document.addEventListener('click',function(e){
   t=e.target.closest('[data-rbmore]');
   if(t){var rest=t.parentNode.querySelector('[data-rbrest]');if(rest){rest.hidden=false;}t.hidden=true;return;}
   t=e.target.closest('[data-rbgo]');
-  if(t){var go=t.getAttribute('data-rbgo').split('|');rbSec(go[0]);rbRoute(go[0]);
-    var d=document.querySelector('details[data-rblist="'+go[1]+'"]');
-    if(d){d.open=true;if(d.scrollIntoView){d.scrollIntoView({block:'center'});}}}
+  if(t){var go=t.getAttribute('data-rbgo').split('|');rbSec(go[0]);rbRoute(go[0]);rbOpen(go[1]);}
 });
 function lgDraft(season){spick('draft',season);}
 // 5b: the title-odds chart (an encrypted part when published), opened when
@@ -305,7 +312,7 @@ window.lgRoute=function(parts){
     if(c==='h2h'&&parts.length>3){lgPair(decodeURIComponent(parts[2])+'|'+decodeURIComponent(parts[3]));}
     if(c==='draft'){spick('draft',parts[2]?decodeURIComponent(parts[2]):(q.s||''));}
     if(c==='trades'){spick('trades',q.s||'');}
-    if(c==='records'){rbSec(parts[2]?decodeURIComponent(parts[2]):(seen['records']||''));}
+    if(c==='records'){rbSec(parts[2]?decodeURIComponent(parts[2]):(seen['records']||''));if(parts[3]){rbOpen(parts[3],parts[4]);}}
   });
 };
 document.addEventListener('click',function(e){

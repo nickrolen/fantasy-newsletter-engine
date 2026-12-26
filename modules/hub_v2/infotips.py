@@ -243,6 +243,7 @@ TIPS = {
                    "open seat he can fill). Slate: he plays, but starts only if you bench someone. A game before he "
                    "could join your roster stays dark: a pickup or trade now joins at the next Monday window. "
                    "For your own player, green is a day he starts and slate a day he sits. "
+                   "Outlined in red: he's expected to be out. "
                    "An orange line marks both nights of a back-to-back."),         # R4a: the grid's legend
     # the Stats and Career tabs (PC2, 12-09; NB2, 12-25)
     "card_why": ("Why he's up or down",

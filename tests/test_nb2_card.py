@@ -279,16 +279,35 @@ def test_history_is_careers_last_card_with_nothing_lost(syn, views, html):
         for r in views[k]["history"]["records"]:
             assert f"<b>{r['record']}</b>" in car and f"{r['rank']} &middot; {r['value']}" in car
         assert "drafted him (round 3, pick 12) \u00b7 Good Value (+3.3 FPPG vs the slot)" in car
-    q = copy.deepcopy(syn[1])                                              # a star's forty: the best five, the rest a tap away
-    for c in q["cards"].values():
-        c["record_book"] = [dict(c["record_book"][0], record=f"Record {i}", rank=i + 1) for i in range(42)]
-    h = _pane(next(iter(v2pub.card_html_all(syn[0], q).values())), "career")
-    a, b = h.split('<details class="pc-more"><summary>Show 37 more</summary>')
-    assert a.count('class="pc-rec"') == 5 and b.count('class="pc-rec"') == 37
-    for c in q["cards"].values():
-        c["record_book"] = []
-    h = v2pub.card_html_all(syn[0], q)
-    assert all("Record book" not in x for x in h.values())                # only when he has an entry
+    q = copy.deepcopy(syn[0])                                              # a star's forty: the best five, the rest a tap away
+    book = q["v2"]["league_history"]["records"]
+    row = lambda i: {"rank": str(i + 1), "value": "1.0", "who": "x", "ctx": "2024-25", "card": H.FA_KEY, "player": "x", "tip": None, "new": False}
+    book["groups"] = [{"section": "players", "title": "T", "label": "T", "info": "",
+                       "lists": [{"key": f"l{i}", "label": f"L{i}", "name": f"Record {i}", "rows": [row(i)]} for i in range(42)]}]
+    hh = v2pub.card_html_all(q, syn[1])
+    a, b = _pane(hh[H.FA_KEY], "career").split('<details class="pc-more"><summary>Show 37 more</summary>')
+    assert a.count('class="pc-rec v2-tap"') == 5 and b.count('class="pc-rec v2-tap"') == 37
+    assert all("Record book" not in x for k, x in hh.items() if k != H.FA_KEY)            # only when he has an entry
+
+
+def test_the_cards_records_are_the_record_books_and_open_there(syn, views, html):
+    """Nick, 12-26: "if I click on one of these records, it should take me to the entry in the record book". One
+    source: every line is a row League > History > Records shows, with its rank and its number."""
+    book = syn[0]["v2"]["league_history"]["records"]
+    rows = {(g["section"], x["key"], r["rank"]): (x["name"], r) for g in book["groups"] for x in g["lists"] for r in x["rows"]}
+    n = 0
+    for k, v in views.items():
+        mine = {t for t, (_n, r) in rows.items() if r["card"] == k}
+        got = v["history"]["records"]
+        assert {tuple(r["go"].split("/")) for r in got} == mine and len(got) == len(mine)
+        for r in got:
+            name, x = rows[tuple(r["go"].split("/"))]
+            assert (r["record"], r["rank"], r["value"]) == (name, f"#{x['rank']}", x["value"])
+            assert f'href="#/league/history/records/{r["go"]}"' in html[k]
+        assert [int(r["rank"][1:]) for r in got] == sorted(int(r["rank"][1:]) for r in got)
+        n += len(got)
+    assert n > 20
+    assert C.book_records(None) == {} == C.book_records({"groups": []})
 
 
 # =============================================================================

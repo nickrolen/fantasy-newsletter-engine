@@ -251,6 +251,24 @@ def sched_view(sc: Optional[dict], key: str, managers: list) -> dict:
     return {"error": "", "weeks": weeks, "fit_for": {m: f"{_own(m)} team" for m in managers}}
 
 
+def book_records(book: Optional[dict]) -> dict:
+    """{card key: his lines in the record book, best rank first} from League > History > Records' own lists
+    (Nick, 12-26: a record on the card opens its entry there). The card read RECORDS.json before, whose copies of
+    some lists are measured another way (league.COMPUTED), so a line could name a rank or a number the record book
+    doesn't show, or a list it doesn't have. "go" is its route: the section, the list, his row."""
+    out: dict = {}
+    for g in (book or {}).get("groups") or []:
+        for lst in g["lists"]:
+            for x in lst["rows"]:
+                if x.get("card"):
+                    out.setdefault(x["card"], []).append(
+                        {"record": lst["name"], "rank": f"#{x['rank']}", "value": x["value"], "detail": x["ctx"],
+                         "go": f"{g['section']}/{lst['key']}/{x['rank']}"})
+    for rows in out.values():
+        rows.sort(key=lambda r: int(r["rank"][1:]))   # stable: the record book's own order within a rank
+    return out
+
+
 def type_view(arch: Optional[dict], ovr: str, ovr_rank: Optional[int]) -> Optional[dict]:
     """The player type's pop-up (Nick, 12-25: "a description of the player's archetype... maybe it includes a few
     of the numbers that are used to calculate this, but mostly just words"): {"about", "nums": [(name, words, bold)],
@@ -580,14 +598,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     # ---------------------------------------------------------------- history
     # NB2 (12-25): one list, oldest first (glog.league_events), then the record book; both ride in Career
     events = G.league_events(card, (cl or {}).get("spans") or {}, (cl or {}).get("stints") or {})
-    records = []
-    for r in card.get("record_book") or []:
-        v = r.get("value")
-        # DEC1: a count (the record book's "count", "consecutive_seasons", "under_20_count": a JSON int)
-        # stays whole; a measured value (points, FPPG, a spread: a JSON float) has one decimal
-        vt = DASH if v is None else (f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else num1(v))
-        records.append({"record": r["record"], "rank": f"#{r['rank']}", "value": vt,
-                        "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
+    records = list((ctx.get("records") or {}).get(row["key"]) or [])
     more = len(records) - RECORDS_SHOW               # a star has forty: the best few, the rest a tap away
     history = {"events": events, "records": records, "show": RECORDS_SHOW if more > 1 else len(records),
                "more": f"Show {more} more" if more > 1 else ""}
@@ -628,6 +639,7 @@ def views(payload: dict, cards_obj: dict) -> dict:
            # NB2: the managers' colours (names.one / names.line), Value to you for all four, the OVR order
            "teams": {m: f"lh-t-{t['slot']}" for m, t in (v2.get("teams") or {}).items() if t.get("slot")},
            "worth": v2.get("worth"),
+           "records": book_records((v2.get("league_history") or {}).get("records")),
            "ovr_rank": {v2["players"]["rows"][i]["key"]: n + 1
                         for n, i in enumerate((v2["players"].get("orders") or {}).get("ovr", {}).get("d") or [])
                         if v2["players"]["rows"][i].get("ovr_k") is not None}}

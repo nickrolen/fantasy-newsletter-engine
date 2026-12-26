@@ -747,6 +747,10 @@ def _vu(texts: dict, teams: dict = None) -> str:
     return "".join(f'<span class="v2-vu-v" data-m="{clean(m)}">{_nm(t, teams or {})}</span>' for m, t in texts.items() if t)
 
 
+# the Schedule tab's key (Nick, 12-26): (the swatch's class, its words)
+SCHED_KEY = (("g", "He starts"), ("o", "Plays, but sits"), ("x", "Out"), ("", "Has a game"), ("b", "Back-to-back"))
+
+
 def _sched_html(sc: dict, ids, teams: dict = None) -> str:
     """NB2 (Nick, 12-25): every remaining fantasy week with its seven days always open, the opponent on his game
     days, a line under both nights of a back-to-back (a 14-day week has two rows of days). Over the next three
@@ -759,6 +763,10 @@ def _sched_html(sc: dict, ids, teams: dict = None) -> str:
         return "".join(o)
     if sc["error"]:
         o.append(f'<p class="v2-p">{clean(sc["error"])}</p>')
+    if not sc["error"]:                           # Nick, 12-26 ("What do the green ones mean?"): the key, first
+        o.append(f'<div class="pc-key pc-vonly"><span class="lh-sub">How he&rsquo;d fit <b>{_vu(sc["fit_for"], teams)}</b> '
+                 '(you), next three weeks</span><span class="pc-kks">'
+                 + "".join(f'<span><i class="pc-kk{k}"></i>{t}</span>' for k, t in SCHED_KEY) + "</span></div>")
     o.append('<div class="pc-wks" role="list">')
     for w in al["rows"]:
         lab = ('<em class="pc-wkl pc-now">now</em>' if w["now"] else "") \
@@ -776,9 +784,8 @@ def _sched_html(sc: dict, ids, teams: dict = None) -> str:
             o.append(f'<div class="{cls.strip()}"><span>{clean(c["dow"][:1])}</span><b>{clean(c["opp"])}</b></div>')
         o.append("</div></section>")
     o.append("</div>")
-    if not sc["error"]:                           # the card's last line (rule A.6); the colours are the InfoTip's
-        o.append(f'<p class="lh-sub pc-vonly">How he&rsquo;d fit <b>{_vu(sc["fit_for"], teams)}</b> (you).</p>'
-                 '<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>')
+    if not sc["error"]:                           # the card's last line (rule A.6)
+        o.append('<p class="lh-sub pc-noview">Pick &ldquo;I&rsquo;m&hellip;&rdquo; to see how he&rsquo;d fit your team.</p>')
     o.append("</section></div>")
     return "".join(o)
 
@@ -849,9 +856,9 @@ def _league_html(hs: dict, ids, teams: dict) -> str:
         o.append('<p class="v2-p">He&rsquo;s never been on a roster here.</p>')
     if hs["records"]:
         o.append('<h2 class="lh-eyebrow pc-rb2">Record book</h2>')
-        rs = [f'<div class="pc-rec"><span class="v2-minw"><b>{clean(r["record"])}</b>'
+        rs = [f'<a class="pc-rec v2-tap" href="#/league/history/records/{clean(r["go"])}"><span class="v2-minw"><b>{clean(r["record"])}</b>'
               f'<span class="lh-sub">{_nm(r["detail"], teams)}</span></span>'
-              f'<span class="pc-rkp">{clean(r["rank"])} &middot; {clean(r["value"])}</span></div>' for r in hs["records"]]
+              f'<span class="pc-rkp">{clean(r["rank"])} &middot; {clean(r["value"])}</span></a>' for r in hs["records"]]
         o += rs[:hs["show"]]
         if hs["more"]:
             o += [f'<details class="pc-more"><summary>{clean(hs["more"])}</summary>', *rs[hs["show"]:], "</details>"]
@@ -1351,7 +1358,7 @@ CARD_CSS = """
 .pc-like tr.pc-me td{background:var(--team-tint,var(--surface-subtle));font-weight:800}
 .pc-ev{display:grid;grid-template-columns:minmax(0,4.6em) minmax(0,1fr);gap:var(--space-10);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft);font-size:var(--type-body-size)}
 .pc-ev b{font-family:var(--font-display);color:var(--ink-2)}
-.pc-rec{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-8);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft)}
+.pc-rec{color:inherit;text-decoration:none;min-height:var(--tap-min);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--space-8);padding:var(--space-8) 0;border-top:var(--hairline) solid var(--line-soft)}
 .pc-rec .lh-sub{display:block}
 .pc-rkp{align-self:start;font-size:var(--type-meta-size);font-weight:700;background:var(--team-tint,var(--surface-sunken));color:var(--team-ink,var(--ink-2));border-radius:var(--radius-pill);padding:var(--space-2) var(--space-8);white-space:nowrap}
 .pc .v2-bar>span.v2-inj{background:var(--status-out);height:var(--space-6)}
@@ -1401,6 +1408,14 @@ CARD_CSS = """
 .pc-d b{font-size:var(--type-meta-size);line-height:1.2;min-height:1.2em}
 .pc-d.pc-g{background:var(--seq-4);color:var(--surface)}
 .pc-d.pc-past{opacity:0.35}
+.pc-key{display:flex;flex-direction:column;gap:var(--space-6)}
+.pc-kks{display:flex;flex-wrap:wrap;gap:var(--space-4) var(--space-12);font-size:var(--type-meta-size);font-weight:600;color:var(--ink-2)}
+.pc-kks span{display:inline-flex;align-items:center;gap:var(--space-6)}
+.pc-kks i{width:var(--space-16);height:var(--space-16);border-radius:var(--space-4);background:var(--seq-4)}
+.pc-kks i.pc-kkg{background:var(--grade-a-tint);box-shadow:inset 0 0 0 var(--hairline) var(--grade-a)}
+.pc-kks i.pc-kko{background:var(--seq-2)}
+.pc-kks i.pc-kkx{background:var(--surface);box-shadow:inset 0 0 0 var(--hairline) var(--status-out)}
+.pc-kks i.pc-kkb{background:linear-gradient(var(--surface-sunken) 65%,color-mix(in srgb,var(--status-q) 62%,var(--surface)) 65%)}
 .pc-d.pc-b2b{box-shadow:inset 0 calc(var(--space-4) * -1) 0 color-mix(in srgb,var(--status-q) 62%,var(--surface))}
 .pc-ut{display:flex;gap:var(--space-14);align-items:center;font-size:var(--type-row-size);line-height:1.35}
 .pc-ut>b{font-family:var(--font-display);font-size:var(--type-display-xl-size);line-height:1;flex:none}
@@ -1490,5 +1505,7 @@ def card_css(managers) -> str:
     for i, m in enumerate(managers):
         v = f'#hub[data-viewer="{m}"]'
         rules.append(f"{v} .pc-d.f{i}s{{background:var(--grade-a-tint);color:var(--grade-a)}}"
-                     f"{v} .pc-d.f{i}o{{background:var(--seq-2);color:var(--ink-strong)}}")
+                     f"{v} .pc-d.f{i}o{{background:var(--seq-2);color:var(--ink-strong)}}"
+                     f"{v} .pc-d:is(.f{i}x,.f{i}i){{background:var(--surface);color:var(--status-out);"
+                     "border:var(--hairline) solid var(--status-out)}")
     return CARD_CSS + "".join(rules) + "\n/*js" + CARD_JS + "*/"

@@ -380,12 +380,16 @@ def test_the_tab_without_im_set_the_legend_b2b_and_the_past_days(syn):
     # R4a (rules A.6): the colours' words are the card's InfoTip
     tip = infotips.TIPS["card_sched"][1]
     assert "open seat" in tip and "bench someone" in tip and "back-to-back" in tip
-    assert 'class="pc-key' not in tab
+    # Nick, 12-26 ("What do the green ones mean?"): the key is at the top of the tab, before the first week
+    assert tab.index('class="pc-key pc-vonly"') < tab.index('class="pc-wks"')
+    assert all(f'class="pc-kk{x}"' in tab for x, _t in PP.SCHED_KEY)
     css = v2pub.card_css(p)
+    assert css.count('.pc-kks i.pc-kk') == 4
     assert "#hub[data-viewer] .pc-noview{display:none}" in css and ".pc-vonly{display:none}" in css
     for i, m in enumerate(p["v2"]["team_order"]):
         assert f'#hub[data-viewer="{m}"] .pc-d.f{i}s{{background:var(--grade-a-tint)' in css
         assert f'#hub[data-viewer="{m}"] .pc-d.f{i}o{{background:' in css and "status-q-tint" not in css
+        assert f'#hub[data-viewer="{m}"] .pc-d:is(.f{i}x,.f{i}i){{' in css          # 12-26: a game he's out for
     cells = [c for w in sc["weeks"] for c in w["cells"]]
     assert [c["past"] for c in cells[:2]] == [True, True] and not any(c["past"] for c in cells[2:])
     # PC2 (12-09, on purpose): the tab lists every remaining week, each week's grid the 3-week grid's own
