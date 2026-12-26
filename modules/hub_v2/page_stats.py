@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 
+from . import names
 from .text import clean, colh_btn
 
 CHIP_LABELS = (("summary", "Summary"), ("scoring", "Scoring"), ("lineups", "Lineups"), ("health", "Health"),
@@ -389,7 +390,7 @@ def frame_html(m: str, team: dict, meta: dict, ref_of) -> str:
     o.append(f"<div class=\"v2-ts-body\" data-ts-refs='{clean(json.dumps(refs, separators=(',', ':')))}'>"
              '<p class="v2-ts-load">Opening&hellip;</p></div>'
              '<p class="lh-sub">Stats start in 2017-18.</p>')                # HC1 T19
-    return "".join(o)
+    return names.paint("".join(o), names.of([team]))                         # NB3: his name on the switch
 
 
 def pane(tp: dict, mode: str) -> str:
@@ -426,7 +427,8 @@ def parts_html(vm: dict) -> dict:
             out[f"teams:{pid}|{c}"] = team_chip_html(part, c, team, _idp(f"{pid}|{c}"))
     for pid, part in ((tsd.get("parts") or {}).get("all") or {}).items():
         out[f"all:{pid}"] = all_chip_html(part, teams)
-    return out
+    mgrs = names.of(vm["teams"])                    # NB3: the managers' names in their colors
+    return {pid: names.paint(h, mgrs) for pid, h in out.items()}
 
 
 def templates(vm: dict) -> str:

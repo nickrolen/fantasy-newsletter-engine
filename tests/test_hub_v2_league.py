@@ -46,6 +46,7 @@ from test_hub_v2 import (synth_payload, render, visible_text, strings, tap_viola
 import hub_v2_league_fixture as LF
 from modules.hub_v2 import league as L, view, page, page_league as PL, publish as v2pub, tokens
 from modules import team_pictures as tp
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 
 def _league_html(h: str) -> str:
@@ -151,7 +152,7 @@ def test_the_order_is_standings_order_with_ties_as_t_and_the_tie_said():
     assert rows["Tyler"]["tie"] and rows["Jordan"]["tie"] and not rows["Marcus"]["tie"]
     assert lg["standings"]["ties"] == ["Tyler and Jordan are level at 4-3-1: ordered on total points "
                                        "(head-to-head could not separate them)."]
-    assert "* " + lg["standings"]["ties"][0] in visible_text(_league_html(render()))
+    assert "* " + lg["standings"]["ties"][0] in visible_text(plain(_league_html(render())))
 
 
 def test_a_tie_head_to_head_breaks_is_said_so():

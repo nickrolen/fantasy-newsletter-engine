@@ -16,6 +16,7 @@ import test_hub_v2 as H
 from modules import hub_matchups as hm
 from modules.hub_v2 import data as v2data, page, schedule, view, week_ahead as wa
 from modules.hub_v2.ranges import rng
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 TZ = timezone(timedelta(hours=-8))
 MON, WED, SUN = date(2026, 11, 23), date(2026, 11, 25), date(2026, 11, 29)      # week 6, seven days
@@ -283,7 +284,7 @@ def test_attach_and_the_page(tmp_path):
     json.dumps(p["v2"]["matchups"])
     h = page.render(view.build(copy.deepcopy(p), mode="preview", now=H.GEN + timedelta(hours=2)))
     i = h.index('data-route="matchups/w9-0"')
-    s = h[i:h.index('data-pane-of="win"', i)]
+    s = plain(h[i:h.index('data-pane-of="win"', i)])
     assert re.findall(r'data-section="(\w+)"', s)[:2] == ["ahead", "nights"]
     card = s[s.index('data-section="ahead"'):s.index('data-section="nights"')]
     assert re.findall(r'<th scope="row">([^<]+)</th>', card) == \

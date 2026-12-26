@@ -38,6 +38,7 @@ from modules import trade_ideas as ti                    # noqa: E402
 from modules.hub_v2.text import hub_words                # noqa: E402
 from modules.hub_v2 import (data as v2data, fonts, front_office as fo, ideas_card as ic, page,  # noqa: E402
                             page_advice as pa, publish, publish_check as PC, trade_center as tc, view)
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 LA = ZoneInfo("America/Los_Angeles")
 NOW = datetime(2026, 12, 14, 10, 0, tzinfo=LA)
@@ -98,7 +99,7 @@ def test_teams_is_my_team_and_nobody_picked_lists_every_team(syn):
     assert rows == [tp["m"] for tp in vm["team_pages"]] and sorted(rows) == sorted(FF.MGRS)
     for tp in vm["team_pages"]:                         # each row: his team, his name and record (the list's words)
         assert (f'<span class="lh-mrow__name">{_html.escape(tp["team"]["team"], quote=False)}</span>'
-                f'<span class="lh-sub">{tp["m"]} &middot; {tp["record"]}</span>') in scr
+                f'<span class="lh-sub">{tp["m"]} &middot; {tp["record"]}</span>') in plain(scr)
     assert 'aria-controls' in scr and "Pick yours once" in scr
 
 
@@ -218,7 +219,7 @@ def test_the_scouting_numbers_are_their_sources(syn):
             fit = (p["v2"]["sched"]["teams"].get(o) or {}).get("fit")
             assert s["short"] == ("No position" if not fit else
                                   f'{", ".join(x for x, _n in fit["seats"])} ({fit["lost"]} start{"s" if fit["lost"] != 1 else ""})')
-            c = _card(parts[m], "trade")
+            c = plain(_card(parts[m], "trade"))
             assert f'data-tc-scout="{o}"' in c and _html.escape(s["picks"], quote=False).replace("'", "&#x27;") in c
     dana = next(s for s in p["v2"]["front"]["teams"]["Marcus"]["tc"]["scout"] if s["m"] == "Dana")
     jordan = next(s for s in p["v2"]["front"]["teams"]["Marcus"]["tc"]["scout"] if s["m"] == "Jordan")
@@ -230,7 +231,7 @@ def test_the_idea_rows_are_the_ideas_file(syn):
     p, vm, parts, _h = syn
     cur = FF.ideas_cur()
     for m in FF.MGRS:
-        c = _card(parts[m], "trade")
+        c = plain(_card(parts[m], "trade"))
         rows = re.findall(r'<details class="tc-idea" data-ti-idea="([^"]+)">', c)
         assert rows == [x["id"] for x in cur["teams"][m]["ideas"]]
         for x in cur["teams"][m]["ideas"]:
@@ -392,7 +393,7 @@ def test_advice_keeps_one_line_where_the_ideas_card_was(syn):
 
 def test_the_idea_card_is_the_swap_the_helps_lines_the_numbers_and_the_gm_link(syn):
     p, vm, parts, _h = syn
-    c = _card(parts["Marcus"], "trade")
+    c = plain(_card(parts["Marcus"], "trade"))
     one = c[c.index('data-ti-idea="t1"'):c.index("</details></details>") if "</details></details>" in c else None]
     idea = ti.team_view(FF.ideas_cur(), "Marcus")["ideas"][0]
     assert one.index("ti-swap") < one.index("ti-help") < one.index('class="ti-nums"') < one.index("ti-gm")

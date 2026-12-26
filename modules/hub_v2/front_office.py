@@ -108,6 +108,7 @@ from datetime import date, datetime
 from typing import Optional
 from urllib.parse import quote
 
+from . import names
 from .text import clean, chance1, pct_move1, num1
 
 DOT = " · "
@@ -1070,7 +1071,8 @@ def parts_html(vm: dict) -> dict:
     """{manager: his part's HTML} from vm["front"] (the view's copy)."""
     fo = vm.get("front") or {}
     teams = {t["manager"]: t for t in vm["teams"]}
-    return {m: part_html(model, teams[m], vm.get("gm_url"), list(vm["teams"]))
+    mgrs = names.of(vm["teams"])                    # NB3: the managers' names in their colors
+    return {m: names.paint(part_html(model, teams[m], vm.get("gm_url"), list(vm["teams"])), mgrs)
             for m, model in (fo.get("teams") or {}).items() if m in teams}
 
 

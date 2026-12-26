@@ -19,6 +19,7 @@ import hub_v2_front_fixture as FF
 import test_hub_v2 as H
 
 from modules.hub_v2 import advice_page, fonts, front_office as fo, page, publish, publish_check as PC, tones, view
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 
 @pytest.fixture(scope="module")
@@ -59,7 +60,7 @@ def test_the_pills_are_the_old_status_sentences_parts(syn):
         sp = fo.status_parts(inp, m)
         want = [sp["rank"]] + [x[:1].upper() + x[1:] for x in (sp["gb"], sp["series"]) if x]
         assert [x["t"] for x in _model(p, m)["pills"]] == want
-        pills = re.findall(r'<span class="v2-fo-pill[^"]*">([^<]*)</span>', _card(parts[m], "stand"))
+        pills = re.findall(r'<span class="v2-fo-pill[^"]*">([^<]*)</span>', plain(_card(parts[m], "stand")))
         assert [_html.unescape(x) for x in pills] == want
         assert 'class="v2-fo-pill v2-fo-pill--rank">' + sp["rank"] in parts[m]
 

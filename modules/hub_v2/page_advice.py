@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 
+from . import names
 from .text import clean
 from .infotips import tip
 from .page_grid import grid_html
@@ -343,7 +344,11 @@ def _packs_html(p: dict, m: str) -> str:
 
 
 def team_html(tv: dict, mark_of) -> str:
-    """One team's Advice page (lazy part when published)."""
+    """One team's Advice page (lazy part when published), the managers' names in their colors (NB3)."""
+    return names.paint(_team_html(tv, mark_of), tv.get("mgrs") or {})
+
+
+def _team_html(tv: dict, mark_of) -> str:
     t = tv["teamd"]
     o = ['<div class="ar-top"><span class="ar-who">' + mark_of(t) + f'<span class="v2-minw"><b>{clean(t["team"])}</b><span class="lh-sub">'
          f'{clean(t["manager"])}</span></span></span>'

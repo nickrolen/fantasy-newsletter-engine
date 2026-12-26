@@ -702,9 +702,8 @@ def test_the_new_pieces_obey_the_4b_4c_rules(synm):
     body = inspect.getsource(PP._season_html)                               # PC1: the Season tab's own
     for frag in ('clean(s["minutes"])', '_info(ids, "min")'):
         assert frag in body
-    log = inspect.getsource(PP._log_html)                                   # PC2: the game log's MIN column
-    assert 'clean(r["min"])' in log and ("min", "MIN") in PP.LOG_COLS
-    for seg in (body, log):
+    assert "['MIN','PTS','REB'" in PP.CARD_JS                              # NB2: the game log's MIN column
+    for seg in (body, inspect.getsource(PP._stats_html)):
         for banned in ("round(", "float(", "sum(", "sorted(", "max(", "min(", "int("):
             assert banned not in seg, banned                                 # display only
     # every number on a card is an engine string (the minutes included)

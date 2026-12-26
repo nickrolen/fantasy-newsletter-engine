@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from . import names
 from .text import hub_words
 
 TABS = [("home", "Home"), ("matchups", "Matchups"), ("teams", "My team"), ("players", "Players"),   # R2a: My team
@@ -698,7 +699,7 @@ def market(payload: dict, teams: dict) -> dict:
               items=[dict(it, teams=[teams[m] for m in it["ms"]],
                           parts=[dict(p, segs=[dict(x, href=href(x.get("card"))) for x in p["segs"]])
                                  for p in it["parts"]]) for it in mk["moves"]["items"]])
-    adv = None
+    adv, mgrs = None, names.of(teams)               # NB3: the part's own names and colors (names.paint)
     if mk["advice"] is not None:
         # AR1: one team per screen (hub_v2/advice_page.py): each team's view joined to its
         # team (class, colour, route), the other teams for its switch, and every name to his card
@@ -735,7 +736,7 @@ def market(payload: dict, teams: dict) -> dict:
                 for rs in ((p.get("packs") or {}).get("lists") or {}).values():
                     for r in rs:
                         moves[r["id"]]["players"] = named(r)
-            tvs[m] = dict(tv, panes=panes, moves=moves, teamd=teams[m],
+            tvs[m] = dict(tv, panes=panes, moves=moves, teamd=teams[m], mgrs=mgrs,
                           others=[{"m": o, "team": teams[o]["team"]} for o in a2["order"] if o != m])
         adv = dict(a2, teams=tvs)
     return {"segs": mk["segs"], "available": av, "stash": st, "advice": adv, "block": bl, "moves": mv}
@@ -1037,7 +1038,7 @@ def awards_view(aw: dict, teams: dict, href, past: Optional[dict] = None) -> dic
                   best=None if x["best"] is None else dict(x["best"], href=href(x["best"]["card"]),
                                                           team=teams.get(x["best"]["m"])))
              for x in (past or {}).get("potw") or []]
-    return dict(aw, races=races, potw=potw, past=past or {}, managers=mgr, potw_past=ppast)
+    return dict(aw, races=races, potw=potw, past=past or {}, managers=mgr, potw_past=ppast, mgrs=names.of(teams))
 
 
 def _with_pic(card: dict, teams: dict) -> dict:
@@ -1103,7 +1104,7 @@ def money(mv: Optional[dict], teams: dict) -> Optional[dict]:
     if mv is None:
         return None
     fin = mv.get("finish")
-    out = dict(mv, cards=[dict(c, team=teams[c["m"]]) for c in mv.get("cards") or []],
+    out = dict(mv, mgrs=names.of(teams), cards=[dict(c, team=teams[c["m"]]) for c in mv.get("cards") or []],
                finish=None if fin is None else dict(fin, rows=[dict(r, team=teams[r["m"]]) for r in fin["rows"]]))
     bv = mv.get("bets")                              # BT1: League > Money's bets, each manager joined to his mark
     if bv is not None:
@@ -1150,5 +1151,7 @@ def league_history(payload: dict, teams: dict) -> dict:
                                        sides=[dict(sd, team=teams[sd["m"]],
                                                    gets=[dict(g, href=href(g["card"])) for g in sd["gets"]])
                                               for sd in it["sides"]]) for it in h["trades"]["items"]])
-    return {"chips": h["chips"], "champions": ch, "alltime": at, "h2h": h2, "records": rc, "draft": dr,
-            "trades": tr}
+    # NB3: each chip is a part of its own, so it carries the names and colors it paints (names.paint)
+    mg = names.of(teams)
+    return {"chips": h["chips"], "champions": dict(ch, mgrs=mg), "alltime": dict(at, mgrs=mg), "h2h": dict(h2, mgrs=mg),
+            "records": dict(rc, mgrs=mg), "draft": dict(dr, mgrs=mg), "trades": dict(tr, mgrs=mg)}

@@ -1,7 +1,7 @@
 """
 hub_v2/glog.py -- PC2 (claude/HANDOFF_PC2_PLAYER_CARD_REWORK_2026-12-09.md):
-the player card's game log, its seasons (the points-by-game dropdown and the
-career calendar), the career table and every remaining week of the schedule.
+the player card's game log, its seasons (the Stats tab's chart, log and averages, and
+the career calendar), the career table and every remaining week of the schedule.
 ENGINE SIDE: build() makes the data with the payload (hub_state, where the
 inputs live; it rides in the side file under v2.players); the *_view
 functions make the card's strings (card.view calls them); page_players
@@ -37,8 +37,26 @@ game ("day": the night's; "week": that week's capture); none recorded, a dash.
 THE SEASONS (s.4, s.5): this season from the game log's rows; each past season
 from data/historical/NBA_GAMELOGS.json (nba_gamelogs), scored at TODAY's
 league values. A season: its games in order [iso, opp, FP or None (missed),
-reason], his team(s), and this season's remaining team games (the calendar's
-grey). The chart and the calendar read the same list, so they always agree.
+reason, minutes, counts ("8.15.4...", in the actuals' order)], his team(s), and
+this season's remaining team games (the calendar's grey). card_blob puts them on
+the card once: the Stats tab and the calendar both read that one list, so they
+always agree.
+
+BEFORE THE GAME LOGS (NB2, 12-25): NBA_SEASONS.json's totals for a season with no game log
+(2014-15 to 2016-17): games and the eleven counts, no minutes. "All seasons" lists them;
+the calendar can't. Nothing before 2014-15 is on file, so a career figure says where it starts.
+
+WHY HE'S UP / DOWN (NB2; why_raw): the last L14_DAYS days against his whole season, in fantasy
+points a game, in four parts that add to the change exactly (a: the season, b: the 14 days):
+  minutes   (MIN_b - MIN_a) x FP_a / MIN_a
+  shots     (FGA_b - MIN_b x FGA_a / MIN_a) x v + (FTA_b - MIN_b x FTA_a / MIN_a) x w
+  shooting  what his shots made in b, less FGA_b x v + FTA_b x w
+  the rest  the remainder: rebounds, assists, steals, blocks and turnovers a minute (and a stat
+            correction's points, on the days that have one)
+  v: what one field goal attempt of his is worth at his season's rates, w: one free throw attempt.
+  WHERE THE SHOOTING VALUES BELONG: the league scores FGM, FGA, FTM, FTA and 3PTM as well as PTS, so a
+  shot's worth has them all: v = (FGM + FGA + 3PTM values + the points of the makes) / FGA, w = (FTM +
+  FTA values + the made free throws' points) / FTA. A miss costs him in "shots", never in "the rest".
 
 THE CAREER TABLE (s.5): per season Team (TOT and the teams when traded), GP,
 MIN a game, FPPG (the season's list), NBA rank (his FPPG among every NBA
@@ -54,6 +72,7 @@ from config postseason_format (Semis, Final, Cup).
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import date, datetime, timedelta
 from typing import Callable, Dict, List, Optional
@@ -282,9 +301,19 @@ def game_log(rec: dict, name: str, *, first: date, through: date, team_now: Opti
 # the seasons, the table, the league's stints
 # =============================================================================
 
-def past_seasons(blob: Optional[dict], name: str, values: Dict[str, float]) -> List[dict]:
-    """[{"s", "teams", "g": [[iso, opp, fp|None, reason or ""]], "min": [minutes played]}]
-    oldest first, from NBA_GAMELOGS.json (scored at today's values)."""
+def _counts(c, src: List[str], order: List[str]) -> Optional[str]:
+    """A game's counts as "8.15.4..." in the card's order (None: none on file)."""
+    if c is None:
+        return None
+    by = dict(zip(src, c))
+    return None if any(by[k] is None for k in order) else ".".join(str(int(by[k])) for k in order)
+
+
+def past_seasons(blob: Optional[dict], name: str, values: Dict[str, float],
+                 order: Optional[List[str]] = None) -> List[dict]:
+    """[{"s", "teams", "g": [[iso, opp, fp|None, reason or "", minutes|None, counts|None]], "min": [minutes
+    played]}] oldest first, from NBA_GAMELOGS.json (scored at today's values). order: the counts' order
+    (the actuals'; None: the file's own)."""
     from .. import nba_gamelogs as G
     if not blob:
         return []
@@ -297,8 +326,8 @@ def past_seasons(blob: Optional[dict], name: str, values: Dict[str, float]) -> L
         games = blob["players"][bid]["seasons"][s]
         teams = list(dict.fromkeys(g[1] for g in games))
         out.append({"s": s, "teams": teams,
-                    "g": [[g[0], g[2], None if g[3] is None else G.game_fp(g[3], stats, values), g[5] or ""]
-                          for g in games],
+                    "g": [[g[0], g[2], None if g[3] is None else G.game_fp(g[3], stats, values), g[5] or "",
+                           None if g[3] is None else g[4], _counts(g[3], stats, order or stats)] for g in games],
                     "min": [g[4] for g in games if g[3] is not None and g[4] is not None]})
     return out
 
@@ -307,8 +336,82 @@ def this_season(season: str, log: List[list], future: List[list]) -> dict:
     """The season's entry from his game log (oldest first) and his team's
     remaining games ([[iso, opp]]: the calendar's grey)."""
     return {"s": season, "teams": list(dict.fromkeys(r[1] for r in log if r[1])),
-            "g": [[r[0], r[2], r[3], r[9]] for r in log], "min": [r[6] for r in log if r[3] is not None and r[6] is not None],
+            "g": [[r[0], r[2], r[3], r[9], None if r[3] is None or r[6] is None else int(r[6]),
+                   None if r[3] is None or r[7] is None or None in r[7] else ".".join(str(int(x)) for x in r[7])]
+                  for r in log], "min": [r[6] for r in log if r[3] is not None and r[6] is not None],
             "future": [[iso, opp] for iso, opp in future]}
+
+
+def past_totals(blob: Optional[dict], ix, name: str, have, before: str, order: List[str],
+                values: Dict[str, float]) -> List[dict]:
+    """[{"s", "gp", "f": his fantasy points in hundredths at today's values, "c": his counts in order}], oldest
+    first: the seasons on file as totals alone (NBA_SEASONS.json), i.e. not in have (the game logs') and before
+    this one. ix: totals_index(blob)."""
+    pid = ix.get(name)
+    if pid is None:
+        return []
+    out = []
+    for s, e in sorted(blob["players"][pid]["seasons"].items()):
+        gp = int(e.get("gp") or 0)
+        if gp and s < before and s not in have:
+            out.append({"s": s, "gp": gp, "f": int(round(100 * sum(e["stats"][k] * values[k] for k in values))),
+                        "c": [int(e["stats"][k]) for k in order]})
+    return out
+
+
+def totals_index(blob: Optional[dict]):
+    """{name: player id} of NBA_SEASONS.json (PlayerIndex); a name two players share is nobody's (never guessed)."""
+    from ..data_loader import PlayerIndex
+    ix, twice = PlayerIndex(), PlayerIndex()
+    for pid, p in ((blob or {}).get("players") or {}).items():
+        if ix.canonical(p["name"]) is None:
+            ix[p["name"]] = pid
+        else:
+            twice[p["name"]] = pid
+
+    class _One:
+        @staticmethod
+        def get(name):
+            return None if twice.canonical(name) is not None else ix.get(name)
+    return _One
+
+
+def why_raw(log: Optional[List[list]], order: List[str], values: Dict[str, float], through: date) -> Optional[dict]:
+    """The numbers behind "Why he's up" (the module docstring): {"n": games in the last 14 days, "gp", "fp":
+    [season, 14 days] a game, "min", "fga", "fg" (FG%), "parts": [minutes, shots, shooting, the rest]}, from his
+    game log's rows. None when a played game has no minutes or counts on file, or he hasn't played."""
+    from ..player_actuals import L14_DAYS
+    played = [r for r in log or [] if r[3] is not None]
+    if not played:
+        return None
+    lo = (through - timedelta(days=L14_DAYS - 1)).isoformat()
+    now = [r for r in played if r[0] >= lo]
+    out = {"n": len(now), "gp": len(played)}
+    if any(r[6] is None or r[7] is None or None in r[7] for r in played):
+        return dict(out, parts=None)
+    v = [float(values[k]) for k in order]
+    ix = {k: i for i, k in enumerate(order)}
+
+    def tot(rows):
+        n = len(rows)
+        c = [sum(r[7][i] for r in rows) / n for i in range(len(order))]
+        pts = values["PTS"]
+        fgm, tpm, ftm, fta, fga = (c[ix[k]] for k in ("FGM", "3PTM", "FTM", "FTA", "FGA"))
+        return {"fp": sum(r[3] for r in rows) / n, "min": sum(r[6] for r in rows) / n, "fga": fga, "fta": fta, "fgm": fgm,
+                "field": fgm * v[ix["FGM"]] + fga * v[ix["FGA"]] + tpm * v[ix["3PTM"]] + (2 * fgm + tpm) * pts,
+                "line": ftm * v[ix["FTM"]] + fta * v[ix["FTA"]] + ftm * pts}
+    a = tot(played)
+    if not now or a["min"] <= 0:
+        return dict(out, parts=None)
+    b = tot(now)
+    shot = a["field"] / a["fga"] if a["fga"] else 0.0
+    ft = a["line"] / a["fta"] if a["fta"] else 0.0
+    mins = (b["min"] - a["min"]) * a["fp"] / a["min"]
+    shots = (b["fga"] - b["min"] * a["fga"] / a["min"]) * shot + (b["fta"] - b["min"] * a["fta"] / a["min"]) * ft
+    shooting = b["field"] + b["line"] - b["fga"] * shot - b["fta"] * ft
+    return dict(out, fp=[a["fp"], b["fp"]], min=[a["min"], b["min"]], fga=[a["fga"], b["fga"]],
+                fg=[None if not x["fga"] else 100 * x["fgm"] / x["fga"] for x in (a, b)],
+                parts=[mins, shots, shooting, b["fp"] - a["fp"] - mins - shots - shooting])
 
 
 def nba_ranks(blob: dict, values: Dict[str, float], min_gp: int = RANK_MIN_GP) -> Dict[str, dict]:
@@ -343,6 +446,24 @@ def stints(hist_rows: List[dict], cur_rows: List[dict], season_now: str, rostere
     stint is not the season's last (the view checks the next stint's way in),
     or it is the last and ended before the season's last logged day (this
     season: when he is on no roster now)."""
+    out = {}
+    for sk, st in stint_spans(hist_rows, cur_rows, season_now, rostered_now).items():
+        rows = []
+        for i, (m, _a, b) in enumerate(st):
+            if i < len(st) - 1:
+                rows.append([m, "next"])                    # the view: dropped unless the next came by trade
+            elif sk == season_now:
+                rows.append([m, not rostered_now])
+            else:
+                rows.append([m, bool(b and season_last.get(sk) and b < season_last[sk])])
+        out[sk] = rows
+    return out
+
+
+def stint_spans(hist_rows: List[dict], cur_rows: List[dict], season_now: str,
+                rostered_now: Optional[str]) -> Dict[str, list]:
+    """{season: [[manager, first day, last day]]}: each run of days on one manager's roster, from the logs (a
+    current owner with no logged day yet: no days)."""
     by: Dict[str, list] = {}
     for g in sorted(hist_rows, key=lambda r: str(r["date"])):
         sk, m = str(g.get("season_key") or ""), g.get("manager") or ""
@@ -366,18 +487,7 @@ def stints(hist_rows: List[dict], cur_rows: List[dict], season_now: str, rostere
         st = by.setdefault(season_now, [])
         if not st or st[-1][0] != rostered_now:
             st.append([rostered_now, None, None])
-    out = {}
-    for sk, st in by.items():
-        rows = []
-        for i, (m, _a, b) in enumerate(st):
-            if i < len(st) - 1:
-                rows.append([m, "next"])                    # the view: dropped unless the next came by trade
-            elif sk == season_now:
-                rows.append([m, not rostered_now])
-            else:
-                rows.append([m, bool(b and season_last.get(sk) and b < season_last[sk])])
-        out[sk] = rows
-    return out
+    return by
 
 
 def owner_days(hist_rows: List[dict], cur_rows: List[dict]) -> Dict[str, str]:
@@ -447,6 +557,8 @@ def build(entries: List[dict], *, actuals: dict, through: date, season: str, tea
     from ..data_loader import PlayerIndex
     first = date.fromisoformat(actuals["first_day"])
     ranks = nba_ranks(nba_seasons or {}, values)
+    order = list(actuals["cats"]["order"])
+    tix = totals_index(nba_seasons)
     hist_by = PlayerIndex()
     for r in hist_rows:
         k = hist_by.canonical(r["player_name"])
@@ -482,7 +594,8 @@ def build(entries: List[dict], *, actuals: dict, through: date, season: str, tea
                 iso = _iso(d)
                 if iso > through.isoformat():
                     future.append([iso, (opp_of.get(team_now) or {}).get(iso) or "TBD"])
-        seasons = past_seasons(gamelogs, name, values)
+        seasons = past_seasons(gamelogs, name, values, order)
+        totals = past_totals(nba_seasons, tix, name, {x["s"] for x in seasons}, season, order, values)
         if log is not None:
             seasons.append(this_season(season, log, future))
         tr = {}
@@ -490,13 +603,15 @@ def build(entries: List[dict], *, actuals: dict, through: date, season: str, tea
             rk = ranks.get(s)
             got = None if rk is None else rk["rank"].get(name)
             tr[s] = None if got is None else [int(got), int(rk["of"])]
-        st = stints(hist_by.get(name) or [], cur_by.get(name) or [], season,
-                    e.get("m") if e.get("kind") == "rostered" else None, season_last)
+        who = e.get("m") if e.get("kind") == "rostered" else None
+        st = stints(hist_by.get(name) or [], cur_by.get(name) or [], season, who, season_last)
         cards[key] = {"log": None if log is None else list(reversed(log)), "lag": lag, "seasons": seasons,
-                      "ranks": tr, "stints": st, "team": team_now or "",
+                      "ranks": tr, "stints": st, "team": team_now or "", "totals": totals,
+                      "spans": stint_spans(hist_by.get(name) or [], cur_by.get(name) or [], season, who),
+                      "why": why_raw(log, order, values, through),
                       "owners": owner_days(hist_by.get(name) or [], cur_by.get(name) or [])}
     return {"cards": cards, "through": through.isoformat(), "season": season, "bands": list(BANDS),
-            "rank_min_gp": RANK_MIN_GP, "order": list(actuals["cats"]["order"]), "error": None}
+            "rank_min_gp": RANK_MIN_GP, "order": order, "error": None}
 
 
 def soft(base, payload: dict, ctx: dict, echo=print) -> None:
@@ -644,81 +759,67 @@ def _band(fp: float) -> str:
     return "l" if v < BANDS[0] else ("m" if v < BANDS[1] else "h")
 
 
-BAR_MIN = 1.5            # a played game at or under zero still shows (12-23: Knueppel's one game, -2.2)
-
-
-def season_chart(sea: dict, avg_text: Optional[str] = None) -> dict:
-    """One season's points-by-game: bars (played: height a share of the top),
-    a short mark for each missed game, the average line (none when his average
-    isn't over zero: there is no height to draw it at; the caption has it), the caption.
-    avg_text: this season's FPPG as the card prints it (one FPPG everywhere)."""
-    import math
-    played = [g for g in sea["g"] if g[2] is not None]
-    top = max([g[2] for g in played] + [1.0])
-    top = 10.0 * math.ceil(top / 10.0)
-    n = len(played)
-    avg = (sum(g[2] for g in played) / n) if n else None
-    if avg is not None and avg_text not in (None, DASH):
-        avg = float(avg_text.replace(MINUS, "-"))
-    bars = []
-    for iso, opp, fp, why in sea["g"]:
-        if fp is None:
-            bars.append({"h": "0%", "miss": True, "label": f"{_when(iso, opp)}: missed ({why})" if why
-                         else f"{_when(iso, opp)}: missed"})
-        else:
-            bars.append({"h": f"{max(100.0 * fp / top, BAR_MIN):.1f}%", "miss": False,
-                         "label": f"{_when(iso, opp)}: {num1(fp)}"})
-    best = max(played, key=lambda g: (g[2], g[0])) if played else None
-    axis = []
-    if sea["g"]:
-        axis = [_day(sea["g"][0][0])] + ([f"Best {num1(best[2])} ({_day(best[0])})"] if best else []) \
-            + [_day(sea["g"][-1][0])]
-    avg_t = None if avg is None else num1(avg)
-    return {"s": sea["s"], "bars": bars, "axis": axis,
-            "avg": None if avg is None or avg <= 0 else {"y": f"{100.0 * avg / top:.1f}%", "t": f"avg {avg_t}"},
-            "caption": f"{n} of {len(sea['g'])} games" + (f" {DOT} avg {avg_t}" if avg_t else ""),
-            "aria": (f"Fantasy points in each of his {len(sea['g'])} team games of {sea['s']}: "
-                     f"{n} played" + (f", averaging {avg_t}" if avg_t else "") + ".")}
-
-
 CAL_OUT_MIN = 10                            # CC1: a shortcut for an absence of this many team games or more
 CAL_OUT_SHOW = 4
-CAL_HI = str(int(BANDS[1]))                 # the top shade's floor, as the "35+ games" tile says it
 CAL_SIDE = 15                               # ... and the games he played before and after it
 
 
-def cal_summary(games: List[list], career: Optional[float] = None) -> dict:
-    """CC1: one stretch of the calendar in words -- games: [[iso, fp or None, owner or None]] in order.
-    The page's script (page_players.JS, calSum) makes the same six tiles for any stretch a person
-    picks; this one is the whole career, printed before he touches anything."""
-    fps = [g[1] for g in games if g[1] is not None]
+def _num(x, k: int = 1) -> str:
+    """A number of the career cards: num1 (one decimal), or k = 2 decimals (FP per min alone)."""
+    if k == 1:
+        return num1(x)
+    t = f"{abs(x):.2f}"
+    return (MINUS if x < 0 and float(t) else "") + t
+
+
+def _vs(now: str, career: str, k: int = 1) -> str:
+    """"+1.2 vs career": the difference of the two numbers as printed; "" when there is none."""
+    if DASH in (now, career):
+        return ""
+    e = 10 ** k
+    d = round(e * float(now.replace(MINUS, "-"))) - round(e * float(career.replace(MINUS, "-")))
+    return "" if not d else f"{'+' if d > 0 else MINUS}{abs(d) / e:.{k}f} vs career"
+
+
+def cal_summary(games: List[list], career: Optional[List[list]] = None, own: Optional[dict] = None) -> dict:
+    """A stretch of the calendar as its six cards (NB2): FPPG, MPG, FP per min, Played, Best game, Longest out.
+    games, career: [[iso, fp or None, owner or None, minutes or None]] in order; career: the games the first
+    three are set against (None: no comparison). own: {"fppg", "mpg"}, the card's own strings when the stretch
+    is exactly this season (one FPPG everywhere).
+    The page's script (page_players.CARD_JS, tiles) makes the same cards for any stretch a person picks; this
+    prints the whole career before he touches anything, and tests/test_nb2_card.py holds the two together.
+    Sums are in whole hundredths of a point, so both sides divide the same two integers.
+    FP per min: all his points over all his minutes, never an average of averages."""
+    def nums(gs):
+        fp = [round(100 * g[1]) for g in gs if g[1] is not None]
+        tm = [(round(100 * g[1]), g[3]) for g in gs if g[1] is not None and len(g) > 3 and g[3] is not None]
+        m = sum(x for _f, x in tm)
+        return [_num(sum(fp) / (100 * len(fp))) if fp else DASH, _num(m / len(tm)) if tm else DASH,
+                _num(sum(f for f, _x in tm) / (100 * m), 2) if m else DASH]
+    a = nums(games)
+    if own:
+        a[0], a[1] = own.get("fppg") or a[0], own.get("mpg") or a[1]
+    c = nums(career) if career is not None else [DASH] * 3
     run = longest = 0
+    best = None
+    owners: Dict[str, list] = {}
     for g in games:
         run = run + 1 if g[1] is None else 0
         longest = max(longest, run)
-    avg = sum(fps) / len(fps) if fps else None
-    best = None
-    for g in games:
-        if g[1] is not None and (best is None or g[1] > best[1]):
-            best = g
-    hi = sum(1 for f in fps if _band(f) == "h")
-    sub = ""
-    if avg is not None and career is not None:
-        d = f"{abs(avg - career):.1f}"                            # CV1: a gap that prints 0.0 has no sign
-        sub = f"{'' if d == '0.0' else '+' if avg > career else MINUS}{d} vs career"
-    own: Dict[str, list] = {}
-    for g in games:
-        if g[1] is not None and g[2]:
-            own.setdefault(g[2], []).append(g[1])
-    return {"tiles": [["FPPG", DASH if avg is None else f"{avg:.1f}", sub],
-                      ["Played", str(len(fps)), f"of {len(games)} games"],
-                      ["Missed", f"{100 * (len(games) - len(fps)) / len(games):.1f}%" if games else DASH, "of games"],
-                      ["Best game", DASH if best is None else f"{best[1]:.1f}",
-                       "" if best is None else _day_year(best[0])],
-                      [CAL_HI + "+ games", f"{100 * hi / len(fps):.1f}%" if fps else DASH, "of games played"],
+        if g[1] is not None:
+            if best is None or g[1] > best[1]:
+                best = g
+            if g[2]:
+                owners.setdefault(g[2], []).append(round(100 * g[1]))
+    n = sum(1 for g in games if g[1] is not None)
+    return {"tiles": [["FPPG", a[0], _vs(a[0], c[0])], ["MPG", a[1], _vs(a[1], c[1])],
+                      ["FP per min", a[2], _vs(a[2], c[2], 2)],
+                      ["Played", f"{n} of {len(games)}",
+                       f"{_num(100 * (len(games) - n) / len(games))}% missed" if games else ""],
+                      ["Best game", DASH if best is None else _num(best[1]), "" if best is None else _day_year(best[0])],
                       ["Longest out", str(longest), "game in a row" if longest == 1 else "games in a row"]],
-            "owners": [[m, f"{len(v)} game{'' if len(v) == 1 else 's'} {DOT} {sum(v) / len(v):.1f} FPPG"]
-                       for m, v in sorted(own.items(), key=lambda kv: (-len(kv[1]), kv[0]))]}
+            "owners": [[m, f"{len(v)} game{'' if len(v) == 1 else 's'} {DOT} {_num(sum(v) / (100 * len(v)))} FPPG"]
+                       for m, v in sorted(owners.items(), key=lambda kv: (-len(kv[1]), kv[0]))]}
 
 
 def _day_year(iso: str) -> str:
@@ -727,27 +828,20 @@ def _day_year(iso: str) -> str:
 
 
 def calendar_view(seasons: List[dict], owners: Optional[Dict[str, str]] = None,
-                  fppg: Optional[Dict[str, str]] = None) -> dict:
+                  own: Optional[Dict[str, dict]] = None) -> dict:
     """One row a season, oldest at top; one cell a team game: its band
     (l / m / h), "x" missed or "f" this season's games to come; each row's
-    aria text says the season in words (the cells are a picture: the season
-    chart's bars carry every game for the keyboard)."""
+    aria text says the season in words (the cells are a picture: the game
+    log carries every game for the keyboard). Under the cells, "line": whose roster he was on, day by day
+    ([manager, left %, width %]; a game on a day no roster had him: no line). own: {season: {"fppg",
+    "mpg"}}, this season's own strings. The games themselves are the card's blob (card_blob)."""
     rows, flat, outs = [], [], []
-    owners = owners or {}
+    owners, own = owners or {}, own or {}
     for sea in seasons:
-        cells = []
         n = sum(1 for g in sea["g"] if g[2] is not None)
-        for iso, opp, fp, why in sea["g"]:
-            if fp is None:
-                cells.append({"c": "x", "label": f"{_when(iso, opp)}: missed" + (f" ({why})" if why else "")})
-            else:
-                cells.append({"c": _band(fp), "label": f"{_when(iso, opp)}: {fp:.1f}"})
         fut = sea.get("future") or []
-        for iso, opp in fut:
-            cells.append({"c": "f", "label": f"{_when(iso, opp)}: to come"})
-        d0 = date.fromisoformat(sea["g"][0][0]) if sea["g"] else None
-        ms = sorted({owners[g[0]] for g in sea["g"] if g[0] in owners})
-        nxt = [[g[0], g[2], owners.get(g[0])] for g in sea["g"]]
+        width = len(sea["g"]) + len(fut)
+        nxt = [[g[0], g[2], owners.get(g[0]), g[4] if len(g) > 4 else None] for g in sea["g"]]
         i = 0
         while i < len(nxt):                       # CC1: the long absences, inside one season
             j = i
@@ -756,100 +850,233 @@ def calendar_view(seasons: List[dict], owners: Optional[Dict[str, str]] = None,
             if j - i >= CAL_OUT_MIN:
                 outs.append((j - i, len(flat) + i, len(flat) + j - 1, nxt[i][0]))
             i = max(j, i + 1)
-        flat += nxt
-        played = [g[2] for g in sea["g"] if g[2] is not None]
-        own_avg = (fppg or {}).get(sea["s"])
-        rows.append({"s": sea["s"], "cells": cells,
-                     # CC1: the season's own two numbers, and what the page's script reads a stretch from
-                     "fppg": (own_avg if own_avg not in (None, DASH) else
-                              f"{sum(played) / len(played):.1f}" if played else DASH),
-                     "miss": f"{100 * (len(sea['g']) - n) / len(sea['g']):.1f}%" if sea["g"] else DASH,
-                     "d0": sea["g"][0][0] if sea["g"] else "",
-                     "d": ",".join(str((date.fromisoformat(g[0]) - d0).days) for g in sea["g"]),
-                     "v": ",".join("" if g[2] is None else f"{g[2]:.2f}" for g in sea["g"]),
-                     "m": ",".join(ms),
-                     "o": "".join(str(ms.index(owners[g[0]])) if g[0] in owners else "-" for g in sea["g"]),
+        line = []
+        for i, g in enumerate(nxt):
+            if g[2] and line and line[-1][0] == g[2] and line[-1][2] == i:
+                line[-1][2] = i + 1
+            elif g[2]:
+                line.append([g[2], i, i + 1])
+        mine = cal_summary(nxt, own=own.get(sea["s"]))["tiles"]
+        rows.append({"s": sea["s"], "cells": "".join("x" if g[1] is None else _band(g[1]) for g in nxt) + "f" * len(fut),
+                     "line": [[m, f"{100 * a / width:.2f}%", f"{100 * (b - a) / width:.2f}%"] for m, a, b in line],
+                     "fppg": mine[0][1], "mpg": mine[1][1], "gp": str(n), "a": len(flat), "n": len(nxt),
+                     "miss": mine[3][2].split("%")[0] + "%" if nxt else DASH,
                      "aria": f"{sea['s']}: played {n} of {len(sea['g'])} team games"
                              + (f", {len(fut)} to come" if fut else "")})
-    lo, hi = (num1(b) for b in BANDS)                             # DEC1: one decimal
+        flat += nxt
     N = len(flat)
     quick = [("Career", 0, N - 1)] if N else []
-    if len(seasons) > 3:
-        quick.append(("Last 3 seasons", N - sum(len(s["g"]) for s in seasons[-3:]), N - 1))
+    if N and len(seasons) > 1 and rows[-1]["n"]:
+        if seasons[-1]["s"] in own:
+            quick.append(("This season", rows[-1]["a"], N - 1))
+        if len(seasons) > 3:
+            quick.append(("Last 3 seasons", rows[-3]["a"], N - 1))
     quick += [(f"Last {k} games", N - k, N - 1) for k in (82, CAL_SIDE) if N > k]
     # CV1: an absence with no game on either side (a rookie who hasn't played) has nothing to compare
     on = [i for i, g in enumerate(flat) if g[1] is not None]
     outs = [x for x in outs if on and (on[0] < x[1] or on[-1] > x[2])]
     longest = sorted(sorted(outs, reverse=True)[:CAL_OUT_SHOW], key=lambda x: -x[1])
-    return {"rows": rows, "quick": quick, "side": str(CAL_SIDE), "hi": CAL_HI, "sum": cal_summary(flat),
-            "outs": [(f"{date.fromisoformat(iso):%b %Y} {DOT} {k} games", a, b) for k, a, b, iso in longest],
-            "key": [("l", f"Under {lo}"), ("m", f"{lo}{NDASH}{hi}"), ("h", f"{hi}+"),
-                                  ("x", "Missed"), ("f", "To come")]}
+    return {"rows": rows, "quick": quick, "side": CAL_SIDE,
+            "sum": cal_summary(flat, own=own.get(seasons[0]["s"]) if len(seasons) == 1 else None),
+            "mgrs": sorted({g[2] for g in flat if g[2]}),
+            "outs": [(f"{date.fromisoformat(iso):%b %Y} {DOT} {k} games", a, b) for k, a, b, iso in longest]}
 
 
-_HOW = {"draft": "drafted", "keeper": "kept", "trade": "traded", "waiver": "added"}
+def card_blob(cl: dict, log: dict, order: List[str], season_now: str, own: dict, teams: Dict[str, str]) -> dict:
+    """The games the card's script reads (page_players.CARD_JS), once a card: the Stats tab's chart, log and
+    averages and the calendar all come from it. Every string in it is already escaped (clean), so the script
+    may put it on the page as it is.
+      {"now": this season, "side", "k": the counts' order, "cls": {manager: class}, "S": [season, oldest first:
+        "s", "tm", "d0" and "d" (its games' days: the first, then each one's days after it), "op", "v" (FP, two
+        decimals; "" missed), "mn", "c" (counts), "w" {reason: "3,7": the missed games it covers}, "m" and "o"
+        (the managers, and one index a game: whose roster; "-" nobody's); this season also "f" and "mp" (the
+        card's own FPPG and MIN), "vs" and "vw" (vs proj; 1: against the week's projection), "st" (Start) and
+        "fd" / "fo" (the games to come: days and opponents)],
+       "T": [the seasons with totals alone: "s", "gp", "f", "c"]}
+    log: log_view's rows (this season's, newest first)."""
+    from .text import clean
+    S = []
+    owners = cl.get("owners") or {}
+    for sea in cl.get("seasons") or []:
+        g, fut = sea["g"], sea.get("future") or []
+        d0 = date.fromisoformat((g or fut)[0][0]) if g or fut else None
+        ms = sorted({owners[x[0]] for x in g if x[0] in owners})
+        why: Dict[str, list] = {}
+        for i, x in enumerate(g):
+            if x[2] is None and x[3]:
+                why.setdefault(clean(x[3]), []).append(str(i))
+        r = {"s": sea["s"], "tm": clean(", ".join(sea.get("teams") or [])), "d0": d0.isoformat() if d0 else "",
+             "d": ",".join(str((date.fromisoformat(x[0]) - d0).days) for x in g), "op": ",".join(clean(x[1] or "") for x in g),
+             "v": ",".join("" if x[2] is None else f"{x[2]:.2f}" for x in g),
+             "mn": ",".join("" if x[4] is None else str(x[4]) for x in g), "c": ",".join(x[5] or "" for x in g),
+             "w": {k: ",".join(v) for k, v in why.items()}, "m": ms,
+             "o": "".join(str(ms.index(owners[x[0]])) if x[0] in owners else "-" for x in g)}
+        if sea["s"] == season_now:
+            rows = list(reversed(log["rows"]))
+            r.update(f=clean(own.get("fppg") or ""), mp=clean(own.get("mpg") or ""),
+                     vs=",".join("" if x["miss"] else x["vs"] for x in rows),
+                     vw="".join("1" if x.get("vw") else "0" for x in rows),
+                     st="".join({CHECK: "s", NDASH: "b"}.get(x["start"], "-") for x in rows),
+                     fd=",".join(str((date.fromisoformat(iso) - d0).days) for iso, _o in fut),
+                     fo=",".join(clean(o) for _i, o in fut))
+        S.append(r)
+    return {"now": season_now, "side": CAL_SIDE, "k": list(order), "cls": teams, "S": S,
+            "T": [{k: t[k] for k in ("s", "gp", "f", "c")} for t in cl.get("totals") or []]}
 
 
-def league_phrases(card: dict, st: Dict[str, list]) -> Dict[str, str]:
-    """{season: "In this league"} from the card's ownership timeline (how each
-    stint began: the card builder's one rule) and draft history (the round,
-    where the season's pick order is trusted), with each stint's drop from
-    the logs (stints()). A stint that wasn't the season's last ended in a drop
-    unless the next began by trade. When the logs' stints and the timeline
-    disagree on the managers, the drops are left out (never guessed)."""
-    drafts = {}
+_ROI = "{label} ({roi} FPPG vs the slot)"
+
+
+def league_events(card: dict, spans: Dict[str, list], st: Dict[str, list]) -> List[dict]:
+    """"In this league" (NB2, 12-25): kept, drafted, traded, added, dropped, OLDEST FIRST, in the order things
+    happened: [{"season", "text"}]. One list from what the
+    History tab showed as three (ownership, drafts, trades); nothing of theirs is dropped:
+      - how each stint began: the card builder's one rule (ownership_timeline), its day the stint's first in the
+        logs (spans, stint_spans);
+      - a draft or a keeper pick: its round and pick where the season's order is trusted, and how it turned out;
+        one the timeline doesn't show (he was moved before the first logged day) still has its line;
+      - every trade, with what came back; a trade is one line, not also "added";
+      - a drop: stints()'s own marks, on the stint's last day. When the logs and the timeline disagree on the
+        managers, a season's drops are left out (never guessed)."""
+    trades: Dict[str, list] = {}
+    for t in card.get("trade_history") or []:
+        trades.setdefault(t["season"], []).append(t)
+    drafts: Dict[str, list] = {}
     for d in card.get("draft_history") or []:
-        if d.get("pick_number") is not None and d.get("round"):
-            drafts[(d["season"], d["manager"])] = int(d["round"])
-    out = {}
-    tl = {t["season"] for t in card.get("ownership_timeline") or []}
-    for sk, mine in st.items():                  # a season the logs have and the card's timeline hasn't yet:
-        if sk not in tl:                         # who, without how (nothing to say how; never guessed)
-            out[sk] = " \u2192 ".join(m + (", dropped" if x is True else "") for m, x in mine)
-    for t in card.get("ownership_timeline") or []:
-        sk, evs = t["season"], t.get("events") or []
-        mine = st.get(sk) or []
-        aligned = [m for m, _x in mine] == [e["manager"] for e in evs]
-        bits = []
+        drafts.setdefault(d["season"], []).append(d)
+    line = {t["season"]: t.get("events") or [] for t in card.get("ownership_timeline") or []}
+    out = []
+    for sk in sorted(set(line) | set(trades) | set(drafts) | set(spans)):
+        evs = line.get(sk) or [{"manager": m, "acquired_via": ""} for m, _a, _b in spans.get(sk) or []]
+        sp, marks = spans.get(sk) or [], st.get(sk) or []
+        ok = [m for m, _a, _b in sp] == [e["manager"] for e in evs] and len(marks) == len(evs)
+        rows = []                                         # (day or "", order, text)
+        left = list(trades.get(sk) or [])
+        used = set()
+        for d in drafts.get(sk) or []:
+            verb, r = "kept" if d.get("is_keeper") else "drafted", d.get("round")
+            bits = [x for x in (f"round {r}" if r and d.get("pick_number") is not None else "",
+                                f"pick {d['pick_number']}" if d.get("pick_number") is not None else "") if x]
+            text = f"{d['manager']} {verb} him" + (f" ({', '.join(bits)})" if bits else "")
+            if d.get("roi_label"):
+                text += f" {DOT} " + _ROI.format(label=d["roi_label"], roi=_signed1(float(d["roi"])))
+            rows.append((f"{sk[:4]}-10-15", len(rows), text))      # before any logged day, after a summer trade
+            used.add(d["manager"])
         for i, e in enumerate(evs):
-            how = _HOW.get(e.get("acquired_via") or "", e.get("acquired_via") or "")
-            rd = drafts.get((sk, e["manager"])) if how in ("drafted", "kept") else None
-            b = e["manager"] + (f", {how}" if how else "") + (f" R{rd}" if rd else "")    # E8: "" = nothing says how
-            if aligned:
-                flag = mine[i][1]
+            m, how = e["manager"], e.get("acquired_via") or ""
+            first, last = (sp[i][1], sp[i][2]) if ok else (None, None)
+            if how == "trade" and any(t["to_manager"] == m for t in left):
+                t = next(t for t in left if t["to_manager"] == m)
+                left.remove(t)
+                rows.append(_trade(t, first, len(rows)))
+            elif how in ("draft", "keeper") and m in used:
+                pass                                                         # his draft line has it
+            else:
+                verb = {"draft": "drafted", "keeper": "kept", "trade": "traded for", "waiver": "added"}.get(how, "had")
+                day = first if how in ("waiver", "trade") else None
+                rows.append((day or "", len(rows), f"{m} {verb} him" + (f" {DOT} {_md(day)}" if day else "")))
+            if ok:
+                flag = marks[i][1]
                 if flag == "next":
                     flag = i + 1 < len(evs) and evs[i + 1].get("acquired_via") != "trade"
                 if flag:
-                    b += ", dropped"
-            bits.append(b)
-        out[sk] = " → ".join(bits)
+                    rows.append((last or "", len(rows), f"{m} dropped him" + (f" {DOT} {_md(last)}" if last else "")))
+        rows += [_trade(t, None, len(rows) + k) for k, t in enumerate(left)]
+        # in the order they happened: a line with no day of its own stays after the one above it
+        day, keyed = "", []
+        for d, k, text in rows:
+            day = d or day
+            keyed.append((day, k, text))
+        out += [{"season": sk, "text": text} for _d, _k, text in sorted(keyed)]
     return out
 
 
-def table_view(cl: dict, card: dict, season_now: str, gp_now: Optional[str], fppg_now: Optional[str],
-               min_now: Optional[str]) -> List[dict]:
-    """The career table's rows, oldest first. This season's GP, FPPG and MIN
-    are the card's own (the Players row's strings); past seasons' from the
-    game logs."""
-    phrases = league_phrases(card, cl.get("stints") or {})
-    rows = []
+def _md(iso: str) -> str:
+    d = date.fromisoformat(iso)
+    return f"{d:%b} {d.day}"
+
+
+_WEEK_OF = re.compile(r"([A-Z][a-z]{2}) (\d{1,2}) - ([A-Z][a-z]{2}) (\d{1,2})")
+
+
+def _trade_day(when: str) -> tuple:
+    """A past trade's (day, the day as shown): ("2024-01-27", "Jan 27"); its season's line has the year. Two old
+    trades are known only to their week, as the record gives it ("Feb 2 - Feb 8"): ("", "Feb 2\u20138"). Any
+    other shape raises."""
+    wk = _WEEK_OF.fullmatch(when)
+    if wk:
+        a, b, c, d = wk.groups()
+        return "", f"{a} {int(b)}{NDASH}" + (str(int(d)) if a == c else f"{c} {int(d)}")
+    return date.fromisoformat(when).isoformat(), _md(when)
+
+
+def _trade(t: dict, first: Optional[str], k: int) -> tuple:
+    """A trade's (day, order, line); a trade with no day of its own is placed by his first day on the new roster."""
+    back = ", ".join(t.get("received_back") or [])
+    day, shown = _trade_day(str(t["date"])) if t.get("date") else ("", "")
+    return (day or first or "", k, f"Traded: {t['from_manager']} to {t['to_manager']}" + (f", for {back}" if back else "")
+            + (f" {DOT} {shown}" if shown else ""))
+
+
+def table_view(cl: dict, season_now: str, gp_now: Optional[str]) -> Dict[str, dict]:
+    """{season: {"team", "gp", "rank"}}: the rest of a season's line in the calendar. This season's GP is the
+    card's own (the Players row's); its rank waits for the season's end."""
+    out = {}
     for sea in cl.get("seasons") or []:
         s = sea["s"]
-        teams = sea.get("teams") or []
-        team = teams[0] if len(teams) == 1 else (f"TOT ({', '.join(teams)})" if teams else DASH)
-        if s == season_now:
-            gp, fppg, mn = gp_now or DASH, fppg_now or DASH, min_now or DASH
-        else:
-            played = [g[2] for g in sea["g"] if g[2] is not None]
-            gp = str(len(played))
-            fppg = f"{sum(played) / len(played):.1f}" if played else DASH
-            mins = sea.get("min") or []
-            mn = f"{sum(mins) / len(mins):.1f}" if mins else DASH
         rk = (cl.get("ranks") or {}).get(s)
-        rows.append({"s": s, "team": team, "gp": gp, "min": mn, "fppg": fppg,
-                     "rank": DASH if (rk is None or s == season_now) else f"#{rk[0]}",
-                     "league": phrases.get(s) or "Not rostered"})
-    return rows
+        out[s] = {"team": ", ".join(sea.get("teams") or []) or DASH,
+                  "gp": gp_now if s == season_now and gp_now else str(sum(1 for g in sea["g"] if g[2] is not None)),
+                  "rank": "" if rk is None or s == season_now else f"#{rk[0]}"}
+    return out
+
+
+WHY_PARTS = (("More minutes", "Fewer minutes"), ("More shots", "Fewer shots"), ("Better shooting", "Worse shooting"),
+             ("Everything else", "Everything else"))
+
+
+def why_view(raw: Optional[dict], l14: str, fppg: str, cut: float, need: int) -> Optional[dict]:
+    """"Why he's up / down" (NB2, 12-25): {"title", "total", "dir", "say", "games", "rows": [{"name", "sub", "v",
+    "dir", "w"}]}. l14, fppg: the card's own printed numbers, so the total is the Last 14 tile's; the four parts
+    as printed add to it (the last is the remainder). cut: under it (either way) he's about the same, with no
+    breakdown (config hub.card_why_min_change); need: games in the 14 days (MIN's own rule).
+    THE SENTENCES were tested on 7,804 two-week stretches (12-25): of a change, about 33% of the minutes part was
+    still there over the next two weeks, 19% of the shots part, 7% of the shooting part. A smaller role did not
+    last, so that one says no more."""
+    if raw is None or fppg == DASH:
+        return None
+    n = raw["n"]
+    out = {"title": "His last 14 days", "total": "", "dir": "", "games": f"{n} game" + ("" if n == 1 else "s"), "rows": []}
+    if n < need:
+        return dict(out, say=f"Too few games to say why: it takes {need}.")
+    tot = round(float(l14.replace(MINUS, "-")) - float(fppg.replace(MINUS, "-")), 1)
+    out.update(total=_signed1(tot), dir="up" if tot > 0 else "down" if tot < 0 else "")
+    if abs(tot) < cut:
+        return dict(out, say="About the same as his season.")
+    if raw["parts"] is None:
+        return dict(out, say="The box scores behind it aren't all in yet.")
+    parts = [round(x, 1) + 0.0 for x in raw["parts"][:3]]
+    parts.append(round(tot - sum(parts), 1) + 0.0)
+    role, shoot, rest = parts[0] + parts[1], parts[2], parts[3]
+    up = tot > 0
+    if role * tot > 0 and abs(role) >= abs(shoot) and abs(role) >= abs(rest):
+        say = "Mostly a bigger role. That tends to last longer than hot shooting." if up else "Mostly a smaller role."
+    elif shoot * tot > 0 and abs(shoot) >= abs(rest):
+        say = ("Mostly hot shooting, which usually cools off." if up else
+               "Mostly cold shooting, which usually comes back.")
+    elif rest * tot > 0 and abs(rest) > abs(role) and abs(rest) > abs(shoot):
+        say = "Mostly the rest of his game, not his minutes or his shooting."
+    else:
+        say = "No one reason stands out."
+    subs = [f"{num1(raw['min'][1])} a game, {num1(raw['min'][0])} on the season",
+            f"{num1(raw['fga'][1])} a game, {num1(raw['fga'][0])} on the season",
+            f"{DASH if raw['fg'][1] is None else num1(raw['fg'][1]) + '%'} from the field, "
+            f"{DASH if raw['fg'][0] is None else num1(raw['fg'][0]) + '%'} on the season",
+            "rebounds, assists, steals, blocks, turnovers"]
+    top = max(abs(x) for x in parts) or 1.0
+    rows = [{"name": WHY_PARTS[i][0 if v >= 0 else 1], "sub": subs[i], "v": _signed1(v),
+             "dir": "up" if v > 0 else "down" if v < 0 else "", "w": f"{50 * abs(v) / top:.1f}%"} for i, v in enumerate(parts)]
+    return dict(out, title=f"Why he's {'up' if up else 'down'}", say=say, rows=rows)
 
 
 def _span(isos: List[str]) -> str:
@@ -857,9 +1084,10 @@ def _span(isos: List[str]) -> str:
 
 
 def weeks_view(cw: Optional[dict], team: str, fit_cells: Dict[str, str]) -> dict:
-    """Every remaining week's row and its day grid: {"error", "rows": [{"w",
+    """Every remaining week and its days: {"error", "rows": [{"w",
     "label", "now", "dates", "games", "b2b", "opps", "cells": [{"dow", "d", "opp",
-    "b2b", "past", "cls"}]}]} (a day pill: "Mon" over "14", rule A.10). fit_cells: {iso: the 3-week grid's fit classes}
+    "b2b", "bb", "past", "cls"}]}]}. b2b: a back-to-back's second night (what the week's count counts); bb: either of
+    its nights (what the line marks: the design, 12-25), over the week's edge too. fit_cells: {iso: the 3-week grid's fit classes}
     (card.sched_view's), so a week inside it colours as before."""
     if not cw or cw.get("error"):
         return {"error": WEEKS_ERR, "rows": []}
@@ -872,6 +1100,7 @@ def weeks_view(cw: Optional[dict], team: str, fit_cells: Dict[str, str]) -> dict
             opp = games.get(iso) or ""
             prev = (date.fromisoformat(iso) - timedelta(days=1)).isoformat()
             is_b2b = bool(opp and prev in games)
+            nxt = (date.fromisoformat(iso) + timedelta(days=1)).isoformat()
             past = iso < today
             if opp and not past:
                 n += 1
@@ -879,7 +1108,7 @@ def weeks_view(cw: Optional[dict], team: str, fit_cells: Dict[str, str]) -> dict
                 b2b += 1 if is_b2b else 0
             day = date.fromisoformat(iso)
             cells.append({"dow": f"{day:%a}", "d": str(day.day), "opp": opp,
-                          "b2b": is_b2b, "past": past, "cls": fit_cells.get(iso, "")})
+                          "b2b": is_b2b, "bb": bool(opp and (is_b2b or nxt in games)), "past": past, "cls": fit_cells.get(iso, "")})
         rows.append({"w": f"Wk {w['w']}", "label": w["label"] or "", "now": i == 0, "dates": _span(w["days"]),
                      "games": str(n), "b2b": str(b2b), "opps": " ".join(opps) or DASH, "cells": cells})
     return {"error": "", "rows": rows}

@@ -192,7 +192,7 @@ def test_published_the_default_range_is_a_part_too(tmp_path):
     keys = [x["key"] for x in p["v2"]["market"]["ranges"]["list"]]
     assert sorted(rep["market_range_parts"]) == sorted(keys)
     mk = PM.JS[PM.JS.index("function mkRoute("):PM.JS.index("function mkPos(")]
-    assert "mkRange(r,false)" in mk                       # Market shown: its range (the default too) opened
+    assert "if(q.r||MK.r){mkRange(q.r||MK.r,false);}" in mk                       # Market shown: its range (the default too) opened
 
 
 def test_the_players_tables_are_unchanged():
@@ -336,8 +336,10 @@ def test_value_to_you_rides_in_the_side_file_and_comes_back():
     assert "fa_value.values" in p["v2"]["players_file"]["moved"]
     assert set(p["v2"]["fa_value"]) == {"weeks", "seconds", "n", "error",  # the rest stays
                                         "stale", "source", "priced_at", "span", "managers", "priced_by"}   # (VTY1's, WR1's)
-    assert "fa_value.ranges" in p["v2"]["players_file"]["moved"]            # VTY1: by range, too
+    assert {"worth.values", "worth.owner"} <= set(p["v2"]["players_file"]["moved"])      # VTY2: every player, by range
+    assert set(p["v2"]["worth"]) == {"error", "ranges", "default", "noise", "stale", "price_note"}
     v2data.attach_players(p, obj)
+    assert p["v2"]["worth"]["values"] and p["v2"]["worth"]["owner"]
     assert p["v2"]["fa_value"]["values"] == want
 
 

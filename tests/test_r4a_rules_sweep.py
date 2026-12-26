@@ -245,8 +245,9 @@ def test_the_keeper_number_agrees_with_its_line_the_row_and_the_race():
 
 
 def test_a_past_trades_date_in_both_of_the_records_shapes():
-    assert C._date_y("2024-01-27") == "Jan 27, 2024"
-    assert C._date_y("Feb 2 - Feb 8") == "Feb 2–8" and C._date_y("Jan 30 - Feb 5") == "Jan 30–Feb 5"
+    from modules.hub_v2 import glog as G                 # NB2: the trade's line is Career's, under its season
+    assert G._trade_day("2024-01-27") == ("2024-01-27", "Jan 27")
+    assert G._trade_day("Feb 2 - Feb 8") == ("", "Feb 2–8") and G._trade_day("Jan 30 - Feb 5") == ("", "Jan 30–Feb 5")
     for bad in ("2/2/2021", "Feb 2", "", "2024-01-27 to 2024-01-30"):
         with pytest.raises(ValueError):
-            C._date_y(bad)
+            G._trade_day(bad)

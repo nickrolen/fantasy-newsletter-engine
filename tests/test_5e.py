@@ -15,6 +15,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from modules import hub_state as HS                                  # noqa: E402
 from modules.hub_v2 import data as D, market, pcols, page, team_value as TVM, infotips   # noqa: E402
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 
 # =============================================================================
@@ -62,29 +63,29 @@ def test_the_viewer_is_remembered_in_the_browser_and_a_storage_error_is_caught()
 
 def test_a_pick_turns_on_value_to_you_and_the_light_days_chip(syn):
     p, h = syn
-    fv = p["v2"]["fa_value"]["values"]["Free Guy"]
-    assert {m: x["tv"] for m, x in fv.items()} == {"Marcus": "+40.0", "Tyler": "+31.0", "Dana": "+22.0", "Jordan": "+13.0"}
-    for m, x in fv.items():                                              # one string per manager, each tagged
-        assert f'<span class="v2-vu-v" data-m="{m}">{x["tv"]}</span>' in h
+    fv = p["v2"]["worth"]["values"]["Free Guy"]["ros"]                   # VTY2: whole numbers, one string everywhere
+    assert {m: x["v"] for m, x in fv.items()} == {"Marcus": "+40", "Tyler": "+31", "Dana": "+22", "Jordan": "+13"}
+    assert "<td class=\"lh-num v2-vu\" data-wc=\"v\">&mdash;</td>" in h      # the page's script writes the viewer's
     assert 'class="v2-fchip v2-vu-chip" data-mklight' in h                # Market: plays on my light days
     assert "Games on your empty-slot days" in h                           # fit=, kept and named apart
-    assert '<th data-k="vtv" class="v2-vu">' in h                          # the columns, viewer-only
+    assert '<th data-k="vtv" data-wc="v" class="v2-vu">' in h              # the columns, viewer-only
     js = page.script()
-    assert "function vuKey(key){return (VIEWER&&(key==='vtv'||key==='vtd'))?key+'@'+VIEWER:key;}" in js
+    assert "function wMe(t,D){return D.m.indexOf(VIEWER||t.getAttribute('data-wm')||'');}" in js
     assert "MK.light&&VIEWER" in js
 
 
 def test_value_to_you_orders_per_manager(syn):
     p, _h = syn
     g = p["v2"]["players"]["groups"]
-    for m in ("Marcus", "Tyler", "Dana", "Jordan"):
-        assert f"vtv@{m}" in g["orders"] and f"vtd@{m}" in g["orders"]
     rows = p["v2"]["players"]["rows"]
-    i = next(k for k, z in enumerate(rows) if z["name"] == "Free Guy")
-    assert g["vu"]["vtv"][i]["Marcus"] == "+40.0"
-    j = next(k for k, z in enumerate(rows) if z["kind"] == "rostered")
-    assert g["vu"]["vtv"][j] is None and g["cells"]["vtv"][j] == "—"   # rostered: a dash, with its why
-    assert "vtv" in pcols.WHY and "vtd" in pcols.WHY
+    t = next(x for x in p["v2"]["market"]["ranges"]["list"] if x["key"] == "ros")["worth"]       # VTY2: the range's block
+    vals = p["v2"]["worth"]["values"]
+    for j, m in enumerate(t["m"]):
+        o = t["o"][f"v{j}"]
+        ks = [vals[rows[i]["name"]]["ros"][m]["k"] for i in o]
+        assert ks == sorted(ks, reverse=True) and len(ks) == len(rows)     # every player: rostered ones too
+    assert set(g["cells"]["vtv"]) == {"—"}                                 # the cells are the script's to write
+    assert all(k in pcols.WHY for k in pcols.WORTH_COLS)
 
 
 def test_fa_values_swap_the_cheapest_loss_and_use_an_open_spot():
@@ -205,7 +206,7 @@ def test_next_week_card_is_last_weeks_pattern_one_link_no_underline(syn):
     assert "Early look: the line is set at Monday" in sec               # HC1 M4
     assert all(c.count("startable games") == 2 for c in cards)                  # under each big number
     nw = p["v2"]["next_week"]
-    for c, html_ in zip(nw["cards"], cards):
+    for c, html_ in zip(nw["cards"], map(plain, cards)):
         assert f'>{c["a"]["starts"]}</span>' in html_ and f'>{c["b"]["starts"]}</span>' in html_
         assert f'{c["a"]["m"]} {c["look"]["win_a"]}' in html_ and '<span class="v2-mc-day">Early look</span>' in html_
         assert [x for x in re.findall(r'<span class="lh-label">([^<]+)</span>', html_)] == \

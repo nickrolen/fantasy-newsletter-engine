@@ -13,21 +13,25 @@ card["archetype"]) is NEVER read: only the ratings' archetype appears, and
 only when enabled (or in a --archetype-preview build, marked).
 
     view(card, row, ctx) -> {"key", "hero", "season", "sched", "career",
-                             "keeper", "history"}: strings, plus percentage
-                             strings for the bars (the engine scales them)
+                             "keeper", "history", "worth", "data", "teams"}:
+                             strings, plus percentage strings for the bars (the
+                             engine scales them)
 PC1 (12-02): the hero band's team slot, the Schedule tab (sched_view, from
 v2.players.card_sched: modules/hub_v2/pcard.schedule), the Keeper tab's
 number (R4, rule A.13: a tile, no ring), the team's keeper race and keepers like him (pcard.race / pcard.likes, from
 the payload's rosters and Players rows); the age curve is gone.
-4a3: the Season tab's minutes line (MIN and MIN delta, the Players row's
+4a3: the Stats tab's minutes line (MIN and MIN delta, the Players row's
 strings).
-PC2 (12-09, claude/HANDOFF_PC2_PLAYER_CARD_REWORK_2026-12-09.md): the game
-log replaces "Last 5 games" (every game of his team this season, 10 a page);
-"Fantasy points by game" picks a season (this one, and each past season on
-file); Career is the career calendar and the season table (the FPPG line
-chart and the old cards are gone); Schedule lists every remaining week, a
-tap opening its day grid. Their data and strings: modules/hub_v2/glog.py
+PC2 (12-09): the game log, the season picker, the career calendar and every
+remaining week. Their data and strings: modules/hub_v2/glog.py
 (v2.players.card_log and card_weeks).
+NB2 (12-25, claude/PLAYER_CARD_CAREER_AND_SCHEDULE_2026-12-25.md, Nick's design):
+four tabs, Stats / Schedule / Career / Keeper ("history" is Career's last card,
+"In this league"). Stats: Why he's up / down (glog.why_view), What he's worth to
+each team (worth_view, from v2.worth), and the chart, the log and the averages,
+which the card's script draws from one blob ("data", glog.card_blob). The hero's
+type opens what it means and the numbers behind it (type_view, the words in
+config ratings.archetype.about / tag_about).
 
 The page (page.card_html) prints it; the card's file is encrypted by its
 content (publish.py), as hub_cards' are, and fetched on the tap.
@@ -36,12 +40,11 @@ content (publish.py), as hub_cards' are, and fetched on the tap.
 from __future__ import annotations
 
 import math
-import re
 from datetime import date
 from typing import Optional
 
 from .players import tiles
-from .text import day_text, hub_words, md_text, num1, signed1
+from .text import clean, day_text, hub_words, num1, signed1
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -55,6 +58,7 @@ NDASH = "\u2013"
 # design's 4 px gaps, and its tap column about 9 px; past it the bars blur into
 # a comb and a line reads better (about mid-December for an everyday player)
 BAR_MAX_GAMES = 40
+RECORDS_SHOW = 5                  # NB2: the record book on Career is "a short list" (Nick, 12-25)
 
 
 class CardError(RuntimeError):
@@ -68,6 +72,10 @@ def _f(x: float) -> str:
 
 def _signed1(x: float) -> str:
     return signed1(x)
+
+
+def _printed(t: str) -> float:
+    return float(t.replace(MINUS, "-").replace(",", ""))
 
 
 def _day(iso: str) -> str:
@@ -190,21 +198,6 @@ def _dl(iso: str) -> str:
     return f"{d:%a} {d.day}"
 
 
-_WEEK_OF = re.compile(r"([A-Z][a-z]{2}) (\d{1,2}) - ([A-Z][a-z]{2}) (\d{1,2})")
-
-
-def _date_y(when: str) -> str:
-    """A past trade's date, with its year: "Jan 27, 2024". Two old trades are known only to
-    their week, as the record gives it ("Feb 2 - Feb 8", no year: the row names the season):
-    "Feb 2\u20138". Any other shape raises."""
-    wk = _WEEK_OF.fullmatch(str(when))
-    if wk:
-        a, b, c, d = wk.groups()
-        return f"{a} {int(b)}\u2013" + (str(int(d)) if a == c else f"{c} {int(d)}")
-    d = date.fromisoformat(str(when))
-    return f"{md_text(d)}, {d.year}"
-
-
 def _starts(n: int) -> str:
     return f"{n} start" + ("" if n == 1 else "s")
 
@@ -256,6 +249,86 @@ def sched_view(sc: Optional[dict], key: str, managers: list) -> dict:
         weeks.append({"label": f"Wk {wk['w']}" + (" \u00b7 rest" if rest else ""), "w": int(wk["w"]),
                       "games": f"{games} game" + ("" if games == 1 else "s"), "plus": plus, "cells": cells})
     return {"error": "", "weeks": weeks, "fit_for": {m: f"{_own(m)} team" for m in managers}}
+
+
+def type_view(arch: Optional[dict], ovr: str, ovr_rank: Optional[int]) -> Optional[dict]:
+    """The player type's pop-up (Nick, 12-25: "a description of the player's archetype... maybe it includes a few
+    of the numbers that are used to calculate this, but mostly just words"): {"about", "nums": [(name, words, bold)],
+    "tags": [(tag, words)], "foot"}. The words are config's, one for each label key and each tag
+    (archetypes.check raises on a missing one). The numbers are HIS: each skill that made the label, as his
+    percentile among the rostered players; a Franchise Star's OVR and rank; an All-Around's or a Role Player's
+    best skill, and the All-Around's OVR against the bar. A row with no percentiles (one from before 12-26) has
+    the words alone. RAISES on a label that isn't config's."""
+    if arch is None:
+        return None
+    from ..data_loader import league_rule
+    from .players import ordinal
+    ac, names = league_rule("ratings", "archetype"), league_rule("ratings", "grades", "labels")
+    key = {v: k for k, v in ac["labels"].items()}.get(arch["label"])
+    if key is None:
+        raise CardError(f"the type {arch['label']!r} is not one of config ratings.archetype.labels")
+    skills = {k: v for k, v in (arch.get("skills") or {}).items() if v is not None}
+
+    def better(x):                                    # a whole percentile, never rounded up to 100
+        return "better than ", f"{math.floor(x)}%"
+    nums = []
+    if key == "star":
+        nums.append(("OVR", f"{ovr}, {ordinal(ovr_rank)} of everyone, rostered or not" if ovr_rank else ovr, ""))
+    elif key in ("all_around", "role"):
+        if skills:
+            top = max(skills, key=lambda k: skills[k])
+            nums.append((f"Best skill: {names[top]}", *better(skills[top])))
+        if key == "all_around":
+            nums.append(("OVR", f"{ovr} ({ac['all_around_ovr']} or better makes him {ac['labels'][key]})", ""))
+    else:
+        nums += [(names[k], *better(skills[k])) for k in (arch.get("standouts") or [])[:2] if k in skills]
+    tag_key = {v: k for k, v in ac["tags"].items()}
+    by_label = {v: k for k, v in ac["labels"].items()}
+    tags = []
+    for t in [x for x in arch["kw"].split(" \u00b7 ") if x]:
+        if t in tag_key:
+            tags.append((t, f": {ac['tag_about'][tag_key[t]]}"))
+        elif t in by_label:                           # a star's style
+            tags.append((t, f": {ac['about'][by_label[t]]}"))
+        else:
+            tags.append((t, " is his third strength."))
+    rookie = ac["tags"]["rookie"] in arch["kw"]
+    return {"about": ac["about"][key], "nums": nums, "tags": tags,
+            "foot": "Compared with rostered players, " + ("this season." if rookie else
+                                                          "over his last three seasons and this one.")}
+
+
+def worth_view(worth: Optional[dict], name: str, owner: str, managers: list) -> Optional[dict]:
+    """What he's worth to each team, from v2.worth (NB1's: Value to you for all four, the strings the Players table
+    and My team print): {"ranges": [[key, label]], "default", "own": his manager or "", "v": {range: [[manager,
+    printed value, bar width], best first]}, "noise": {range: [a value's, an edge's]}: under them two teams'
+    values are about the same, or he helps neither}.
+    None, and no card, when there is none: an older payload, a run that couldn't price, or no number for him."""
+    if not worth or worth.get("error"):
+        return None
+    from ..data_loader import PlayerIndex
+    vals = worth.get("values") or {}
+    mine = vals.get(name)
+    if mine is None:
+        mine = PlayerIndex({k: k for k in vals}).get(name)
+        mine = vals.get(mine) if mine is not None else None
+    if not mine:
+        return None
+    out, noise = {}, {}
+    for r in worth["ranges"]:
+        got = {m: x for m, x in (mine.get(r["key"]) or {}).items() if m in managers and x and x.get("k") is not None}
+        if not got:
+            continue
+        top = max(max(float(x["k"]) for x in got.values()), 0.0)
+        out[r["key"]] = [[m, clean(got[m]["v"]), f"{max(100.0 * float(got[m]['k']) / top, 0.0):.1f}%" if top else "0%"]
+                         for m in sorted(got, key=lambda m: (-float(got[m]["k"]), managers.index(m)))]
+        nz = (worth.get("noise") or {}).get(r["key"]) or {}
+        noise[r["key"]] = [float(nz.get("value") or 0.0), float(nz.get("edge") or 0.0)]
+    if not out:
+        return None
+    rs = [[r["key"], r["label"]] for r in worth["ranges"] if r["key"] in out]
+    return {"ranges": rs, "default": worth["default"] if worth["default"] in out else rs[0][0], "own": owner,
+            "v": out, "noise": noise}
 
 
 def _own(m: str) -> str:
@@ -380,7 +453,7 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     (every season's games: the preview's, or the published card with its
     history re-joined); row: his v2 Players row; ctx: {"season": the current
     season key, "team_size": {manager: n}, PC1's "sched", "managers",
-    "race" and "rows": views() builds them}."""
+    "race" and "rows", NB2's "teams", "worth" and "ovr_rank": views() builds them}."""
     name = card["player_name"]
     if name != row["name"]:
         raise CardError(f"card {card.get('card')}: the card is {name}, the Players row {row['name']}")
@@ -413,7 +486,8 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
             "dur": row.get("dur", DASH), "dur_d": (row.get("dur_d") or {}).get("long", ""),
             "prov": bool(row.get("prov")),
             "dur_dir": (row.get("dur_d") or {}).get("dir", ""),
-            "ovr_note": row["ovr_note"], "arch": row.get("arch")}
+            "ovr_note": row["ovr_note"], "arch": row.get("arch"),
+            "type": type_view(row.get("arch"), row["ovr"], (ctx.get("ovr_rank") or {}).get(row["key"]))}
     if row.get("mtag"):                          # HUB-B (4a5 s.8): the minutes chip; off, no key
         hero["mtag"] = dict(row["mtag"])
 
@@ -434,18 +508,30 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
              "ctx": row["total_rank"] or "No games this season yet", "dir": ""}
     k_l14 = {"label": "Last 14", "value": row["l14"], "ctx": row.get("l14_ctx") or "No games in the last 14 days",
              "dir": row.get("l14_dir") or ""}
+    if row.get("l14_ctx") and DASH not in (row["l14"], row["fppg"]):
+        # NB2: the gap between the two numbers as this card prints them, the same one "Why he's up / down" splits
+        # (the row's own is rounded apart from them: 8.6 beside 41.0 and 49.7 on a real card, 12-25)
+        gap = round(_printed(row["l14"]) - _printed(row["fppg"]), 1)
+        k_l14.update(ctx=f"{UP if gap > 0 else DOWN} {abs(gap):.1f} vs season" if gap else "Level with his season",
+                     dir="up" if gap > 0 else "down" if gap < 0 else "")
     from . import glog as G
+    from .players import MIN_DELTA_GAMES
+    from ..data_loader import league_rule
     gl = ctx.get("glog") or {}
     gl_err = gl.get("error") or ("" if gl else G.LOG_ERR)
     cl = None if gl_err else (gl.get("cards") or {}).get(row["key"])
-    seasons = list((cl or {}).get("seasons") or [])
-    charts = [G.season_chart(s, row["fppg"] if s["s"] == ctx["season"] else None) for s in seasons]
-    if not charts:                                   # no season on file (or the log failed): this season's bars
+    # a payload stored before 12-26 has no minutes or counts on a past season's games: dashes, never a crash
+    seasons = [dict(x, g=[g if len(g) > 5 else [*g, None, None] for g in x["g"]]) for x in (cl or {}).get("seasons") or []]
+    log = G.log_view(cl, gl.get("order") or [], gl_err)
+    own = {} if cs is None else {ctx["season"]: {"fppg": row["fppg"], "mpg": row["min"] if row["min_k"] is not None else ""}}
+    teams = dict(ctx.get("teams") or {})
+    bar = data = None
+    if seasons:                                      # the chart, the log, the averages and the calendar: one list
+        data = G.card_blob(dict(cl, seasons=seasons), log, gl["order"], ctx["season"], own.get(ctx["season"]) or {}, teams)
+    else:                                            # no season on file (or the log failed): this season's bars
         games = [g for g in card.get("sparkline") or [] if g.get("season") == ctx["season"]]
         games.sort(key=lambda g: g["date"])
         bar = bars(games, fppg, card.get("last_10") or [])
-    else:
-        bar = None
     if row["min_k"] is None and row["min"] == DASH:
         minutes = ""                                   # no games: the tiles say so
     elif row["min_k"] is None:
@@ -456,29 +542,24 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     season = {"kpis": [k_fppg, k_gp, k_tot, k_l14],
               "league": (card.get("league_season") or {}).get("text") or "",
               "grades": tiles(row["grades"]), "bars": bar, "keep": keep, "minutes": minutes,
-              "charts": charts,                                         # PC2: one per season, oldest first
-              "chart_default": (ctx["season"] if any(c["s"] == ctx["season"] for c in charts)
-                                else (charts[-1]["s"] if charts else "")),
-              "log": G.log_view(cl, gl.get("order") or [], gl_err)}   # PC2: replaces the last 5 games
+              "why": G.why_view((cl or {}).get("why"), row["l14"], row["fppg"],
+                                float(league_rule("hub", "card_why_min_change")), MIN_DELTA_GAMES),
+              "seasons": [x["s"] for x in seasons], "totals": bool((cl or {}).get("totals")),
+              "log": log}
 
     # ---------------------------------------------------------------- career
-    # PC2: the career calendar (the same seasons as the chart's dropdown) and the season table
+    # the career calendar: the same games as the Stats tab's chart
     if gl_err:
-        career = {"cal": None, "table": [], "note": G.LOG_ERR}
-    elif not seasons:
-        career = {"cal": None, "table": [], "note": "No NBA seasons on file for him yet."}
+        career = {"cal": None, "note": G.LOG_ERR}
+    elif not any(x["g"] for x in seasons):
+        career = {"cal": None, "note": "No NBA seasons on file for him yet."}
     else:
-        career = {"cal": G.calendar_view(seasons, cl.get("owners"),
-                                         {ctx["season"]: row["fppg"]} if cs is not None else None),
-                  "table": G.table_view(cl, card, ctx["season"], row["gp"] if cs is not None else None,
-                                        row["fppg"] if cs is not None else None,
-                                        row["min"] if row["min"] != DASH else None),
-                  "note": ""}
-        by = {t["s"]: t for t in career["table"]}
-        for r in career["cal"]["rows"]:                   # CC1: the By season table's facts ride on the season's row
-            r["t"] = by[r["s"]]
-            tm = r["t"]["team"]                           # "TOT (MIN, PHX)": the row says the teams
-            r["tm"] = tm[5:-1] if tm.startswith("TOT (") else tm
+        career = {"cal": G.calendar_view(seasons, cl.get("owners"), own), "note": ""}
+        by = G.table_view(cl, ctx["season"], row["gp"] if cs is not None else None)
+        for r in career["cal"]["rows"]:
+            r.update(by[r["s"]])
+        order = list(ctx.get("managers") or [])
+        career["cal"]["mgrs"].sort(key=lambda m: (order.index(m) if m in order else len(order), m))
 
     # ---------------------------------------------------------------- keeper
     from .pcard import likes as _likes
@@ -497,28 +578,8 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
     keeper["likes"] = likes_view(_likes(ctx.get("rows") or [], row["key"]) if row["key"] else None, age)
 
     # ---------------------------------------------------------------- history
-    own = []
-    for t in card.get("ownership_timeline") or []:
-        ev = ", ".join(f"{e['manager']} ({str(e.get('acquired_via') or '').replace('_', ' ')})".replace(" ()", "")
-                       for e in t.get("events") or [])
-        own.append({"season": t["season"], "text": ev or DASH})
-    drafts = []
-    for d in card.get("draft_history") or []:
-        if d.get("pick_number") is None:          # H56: the season's pick order is punted
-            bits = [f"{'Kept' if d.get('is_keeper') else 'Drafted'} by {d['manager']}"]
-        else:
-            bits = [f"Round {d['round']}, pick {d['pick_number']}" if d.get("round") else f"Pick {d['pick_number']}",
-                    d["manager"]]
-            if d.get("is_keeper"):
-                bits.append("kept")
-        if d.get("roi_label"):
-            bits.append(f"{d['roi_label']} ({_signed1(float(d['roi']))} FPPG vs the slot)")
-        drafts.append({"season": d["season"], "text": " \u00b7 ".join(bits)})
-    trades = []
-    for t in card.get("trade_history") or []:
-        back = ", ".join(t.get("received_back") or [])
-        trades.append({"season": t["season"], "text": f"{t['from_manager']} \u2192 {t['to_manager']}"
-                       + (f" ({_date_y(t['date'])})" if t.get("date") else "") + (f", for {back}" if back else "")})
+    # NB2 (12-25): one list, oldest first (glog.league_events), then the record book; both ride in Career
+    events = G.league_events(card, (cl or {}).get("spans") or {}, (cl or {}).get("stints") or {})
     records = []
     for r in card.get("record_book") or []:
         v = r.get("value")
@@ -527,9 +588,11 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
         vt = DASH if v is None else (f"{v:,}" if isinstance(v, int) and not isinstance(v, bool) else num1(v))
         records.append({"record": r["record"], "rank": f"#{r['rank']}", "value": vt,
                         "detail": str(r.get("detail") or r.get("season") or "").replace(" | ", " \u00b7 ")})
-    history = {"own": own, "drafts": drafts, "trades": trades, "records": records}
+    more = len(records) - RECORDS_SHOW               # a star has forty: the best few, the rest a tap away
+    history = {"events": events, "records": records, "show": RECORDS_SHOW if more > 1 else len(records),
+               "more": f"Show {more} more" if more > 1 else ""}
     sched = sched_view(ctx.get("sched"), row["key"], list(ctx.get("managers") or []))
-    # PC2: every remaining week, a tap opening its day grid; the 3-week grid's fit colours where it has them
+    # every remaining week and its days (NB2: always open); the 3-week grid's fit colours where it has them
     fit_cells = {c["iso"]: c["cls"] for w in sched["weeks"] for c in w["cells"]}
     plus = {w["w"]: w["plus"] for w in sched["weeks"]}
     wv = G.weeks_view(ctx.get("cweeks"), (cl or {}).get("team") or (row["nba"] if row["nba"] != DASH else ""),
@@ -538,7 +601,8 @@ def view(card: dict, row: dict, ctx: dict) -> dict:
         r["plus"] = plus.get(int(r["w"].split()[-1]), {})
     sched["all"] = wv
     return {"key": card.get("card") or row["key"], "hero": hero, "season": season, "sched": sched,
-            "career": career, "keeper": keeper, "history": history}
+            "career": career, "keeper": keeper, "history": history, "data": data, "teams": teams,
+            "worth": worth_view(ctx.get("worth"), name, row["m"] if rostered else "", list(ctx.get("managers") or []))}
 
 
 def views(payload: dict, cards_obj: dict) -> dict:
@@ -560,5 +624,11 @@ def views(payload: dict, cards_obj: dict) -> dict:
            "glog": v2["players"].get("card_log"), "cweeks": v2["players"].get("card_weeks"),
            "race": {m: race(payload["rosters"][m], v2["teams"][m]) for m in order
                     if m in payload["rosters"] and m in (v2.get("teams") or {})},
-           "rows": list(v2["players"]["rows"])}
+           "rows": list(v2["players"]["rows"]),
+           # NB2: the managers' colours (names.one / names.line), Value to you for all four, the OVR order
+           "teams": {m: f"lh-t-{t['slot']}" for m, t in (v2.get("teams") or {}).items() if t.get("slot")},
+           "worth": v2.get("worth"),
+           "ovr_rank": {v2["players"]["rows"][i]["key"]: n + 1
+                        for n, i in enumerate((v2["players"].get("orders") or {}).get("ovr", {}).get("d") or [])
+                        if v2["players"]["rows"][i].get("ovr_k") is not None}}
     return {k: view(cards_obj["cards"][k], rows[k], ctx) for k in sorted(rows)}

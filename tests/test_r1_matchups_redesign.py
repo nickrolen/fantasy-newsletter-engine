@@ -399,7 +399,7 @@ def test_the_timeline_is_newest_first_with_its_chips(syn):
     tl_html = pg[pg.index('data-section="timeline"'):]
     kinds = re.findall(r'data-blurb="(\w+)"', tl_html)
     assert kinds[0] == "night" and kinds[-1] == "preview"
-    assert '<b class="lh-team-text lh-t-orange">Dana</b>' in tl_html
+    assert re.search(r'<(?:b|span) class="(?:lh-team-text|v2-mgr) lh-t-orange">Dana</', tl_html)      # NB3: names.paint's
 
 
 def test_the_win_chip_is_the_viewers_side_in_his_game(syn):

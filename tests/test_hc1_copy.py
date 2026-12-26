@@ -191,8 +191,9 @@ def test_the_moved_words_are_in_their_infotips():
     assert "from the run before last night's first game" in t("nightly")              # H1 (it already had it)
     assert "Light day: 4 or fewer" in t("next_week")                                   # M5 (it already had it)
     col = infotips.column
-    assert "each roster as it stands" in col("roster", "tv")[1]                        # T4
-    assert "prices a point at this week's stakes" in col("roster", "tdelta")[1]        # T5
+    import modules.hub_v2.worth                                                        # noqa: F401  VTY2: its words
+    assert "against the best free agent" in col("roster", "tv")[1]            # T4 (VTY2: Value to you)
+    assert "League Champion through Week 15" in col("roster", "tdelta")[1]             # T5 (VTY2: each week's own race)
     assert all("Shows from 10 games." in col("roster", k)[1] for k in ("floor", "ceil", "boom", "bust"))   # T6
     assert "Rank: his place on the team by keep chance." in t("keep")                  # T16
     assert "Standings by winning percentage" in t("title_odds") and "Markers:" in t("title_odds")   # L1, L3

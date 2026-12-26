@@ -24,10 +24,11 @@ import json
 
 from .text import clean, colh, colh_btn
 from . import page_advice, page_grid, pager
+from . import worth as _worth                # noqa: F401  VTY2: its import gives the value columns their definitions
 from .page_players import head_html
 _tagc = page_advice._tagc                     # (BX1's names-over-chips test reads it here)
 
-TAP_CLASSES = ("v2-mkcell", "v2-mvchip") + page_advice.TAP_CLASSES + page_grid.TAP_CLASSES + pager.TAP_CLASSES
+TAP_CLASSES = ("v2-wx", "v2-mkcell", "v2-mvchip") + page_advice.TAP_CLASSES + page_grid.TAP_CLASSES + pager.TAP_CLASSES
 DOT = " \u00b7 "
 
 CSS = """
@@ -68,6 +69,20 @@ CSS = """
 .v2-mk-sub{font-size:var(--type-small-size);color:var(--ink-3)}
 """
 
+# VTY2: a value's button and its tap's math. It rides in each range's part (worth_json), with the numbers it styles
+WORTH_CSS = """
+.v2-wrg{align-items:center;padding-bottom:var(--space-8)}
+#hub .v2-colpop .v2-mgr{color:var(--team-tint)}
+.v2-colpop .lh-sub{color:inherit}
+.v2-wx{all:unset;box-sizing:border-box;cursor:pointer;min-height:var(--tap-min);min-width:var(--space-32);display:inline-flex;align-items:center;justify-content:flex-end;font-weight:800;font-variant-numeric:tabular-nums}
+.v2-wx:focus-visible{outline:var(--space-2) solid var(--accent)}
+.v2-wx.v2-wq{color:var(--ink-3);font-weight:600}
+.v2-wx.v2-wneg{color:var(--down)}
+.v2-wmath{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:var(--space-4);padding:var(--space-6) 0;font-variant-numeric:tabular-nums}
+.v2-wmath>:nth-child(even){text-align:right;padding-left:var(--space-12)}
+.v2-wmath>:nth-last-child(-n+2){font-weight:800;border-top:var(--hairline) solid var(--line);padding-top:var(--space-4)}
+"""
+
 CSS += page_grid.CSS + page_advice.CSS          # AR1: the grid, the Advice page
 CSS += pager.CSS                                # HUB-B: the page buttons under Available's tables
 
@@ -91,8 +106,12 @@ function mvOlder(btn){
     btn.disabled=false;btn.textContent='The older weeks could not be opened. Try again';});
 }
 // 5d2 s.4: the range picker (the route carries it: #/market?r=next) and
-// Team > Schedule's link (?fit=<manager>: his games on that team's empty-slot days)
+// Team > Schedule's link (?fit=<manager>: his games on that team's empty-slot days).
+// VTY2 (Nick, 12-25): ONE range for Market, Players and the rosters (every [data-mkr]), remembered
+// in this browser; until one is picked it is the page's default, Rest of season
 MK.r='';MK.fit='';
+(function(){var s=document.querySelector('[data-mkr]');if(!s){return;}
+  var d=s.value;try{s.value=localStorage.getItem('hub.range')||d;}catch(e){}MK.r=s.value=s.value||d;})();
 function mkTable(){var b=document.querySelector('[data-section="available"] [data-mkrange]:not([hidden]) table');return b;}
 function mkFilter(){
   var tbs=document.querySelectorAll('[data-section="available"] table[data-mkt]'),any=false;
@@ -110,16 +129,23 @@ function mkFilter(){
 }
 function mkRange(key,push){
   if(!key){return;}MK.r=key;
-  var ss=document.querySelectorAll('[data-mkr]');for(var i=0;i<ss.length;i++){ss[i].value=key;}
-  var bs=document.querySelectorAll('[data-route="market"] [data-mkrange]');
+  var here=location.hash.indexOf('#/market')===0,bs=document.querySelectorAll('[data-route="market"] [data-mkrange]');
   for(var j=0;j<bs.length;j++){var b=bs[j],on=b.getAttribute('data-mkrange')===key;b.hidden=!on;
-    if(on&&b.getAttribute('data-part')&&!b.getAttribute('data-loaded')&&window.HUB&&window.HUB.part){mkLoad(b);}}
-  mkFilter();
-  if(push){var q='?r='+key+(MK.fit?'&fit='+MK.fit:'');try{history.replaceState(null,'','#/market'+q);}catch(e){}}
+    if(on&&here&&b.getAttribute('data-part')){mkLoad(b);}}
+  mkFilter();wFill();
+  // the player card follows it
+  document.dispatchEvent(new CustomEvent('hub:range',{detail:key}));
+  if(push){try{localStorage.setItem('hub.range',key);
+    if(here){history.replaceState(null,'','#/market?r='+key+(MK.fit?'&fit='+MK.fit:''));}}catch(e){}}
 }
-function mkLoad(b){b.setAttribute('data-loaded','1');
-  window.HUB.part(JSON.parse(b.getAttribute('data-part'))).then(function(p){b.innerHTML=p.html;mkFilter();},
-    function(){b.innerHTML='<p class="v2-card-load v2-pad">This range could not be opened. Reload the page.</p>';});}
+window.HUBRANGE={get:function(){return MK.r;},set:function(k){mkRange(k,true);}};
+// a range's table and its numbers (VTY2: every page's), fetched once
+function mkLoad(b){
+  var ref=b.getAttribute('data-part');
+  if(!b.mkP){b.mkP=!ref?Promise.resolve():!window.HUB||!window.HUB.part?Promise.reject():
+    window.HUB.part(JSON.parse(ref)).then(function(p){b.innerHTML=p.html;b.setAttribute('data-loaded','1');mkFilter();wFill();});
+    b.mkP.catch(function(){b.innerHTML='<p class="v2-card-load v2-pad">This range could not be opened. Reload the page.</p>';});}
+  return b.mkP;}
 function mkRoute(){
   var h=location.hash;if(h.indexOf('#/market')!==0){return;}
   var qi=h.indexOf('?'),q={};
@@ -127,9 +153,7 @@ function mkRoute(){
   MK.fit=q.fit||'';
   if(q.pos!==undefined){mkPos(q.pos);}
   // HUB-B: the shown range (the default's too) is a part when published: opened here
-  var v=document.querySelector('[data-section="available"] div[data-mkrange]:not([hidden])');
-  var r=q.r||MK.r||(v?v.getAttribute('data-mkrange'):'');
-  if(r){mkRange(r,false);}else{mkFilter();}
+  if(q.r||MK.r){mkRange(q.r||MK.r,false);}else{mkFilter();}
 }
 // PF1: ?pos=C (Team > Roster's "what would fix it"): the Position filter set from the route;
 // "PG,SG" (a tie) is one choice, "PG or SG", added to the select
@@ -140,7 +164,7 @@ function mkPos(v){MK.pos=v||'';
     if(MK.pos&&!has){var o=document.createElement('option');o.value=MK.pos;o.textContent=MK.pos.split(',').join(' or ');s.appendChild(o);}
     s.value=MK.pos;}}
 window.addEventListener('hashchange',mkRoute);
-document.addEventListener('hub:viewer',function(){mkFilter();});
+document.addEventListener('hub:viewer',function(){mkFilter();wFill();});
 setTimeout(mkRoute,0);
 function mvFilter(m){
   MK.mv=m;
@@ -212,9 +236,25 @@ def _cell(c: dict, name: str) -> str:
 # =============================================================================
 
 DASH_HTML = "&mdash;"
+WORTH_COLS = (("vtv", "v", "Value to you"), ("vtd", "t", "Title \u0394"))      # (key, worth.COLS' number, header)
 RANGE_COLS = (("pts", "Proj pts"), ("pfppg", "Proj FPPG"), ("total", "Games"), ("fppg", "FPPG"), ("l14", "L14"), ("l7", "L7"),
               ("l30", "L30"), ("ovr", "OVR"), ("pot", "POT"), ("dur", "DUR"), ("mind", "MIN \u0394"),
               ("avail", "Avail %"), ("status", "Status"), ("age", "Age"))
+
+
+def range_chip(tabs: list, default: str) -> str:
+    """The one range picker (VTY2): Market's, the Stash's, Players' Value columns' and a roster's. Picking on
+    one moves them all (JS mkRange); data-wsub, where a caller prints it, says the range's weeks."""
+    return ('<label class="v2-fchip">Range<select data-mkr aria-label="Range">'
+            + "".join(f'<option value="{clean(t["key"])}"{" selected" if t["key"] == default else ""}>'
+                      f'{clean(t["label"])}</option>' for t in tabs) + "</select></label>")
+
+
+def worth_json(w: dict) -> str:
+    """VTY2: one range's numbers for every player (hub_v2/worth.page_table), once, in the range's own part: every
+    table's Value to you, Edge, Value to his team, Title delta and Worth more to are written from it (page.WORTH_JS)."""
+    blob = json.dumps(w, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
+    return f'<style>{WORTH_CSS}</style><script type="application/json" data-worth="{clean(w["k"])}">{blob}</script>'
 
 
 def range_table(t: dict, default: bool) -> str:
@@ -225,11 +265,12 @@ def range_table(t: dict, default: bool) -> str:
     the range lists (50), PER (10) a page, the page buttons under the table
     (hub_v2/pager.py); rows past page 1 carry data-pgoff."""
     tid = ' id="mk-fa"' if default else ""
-    o = [f'<div data-pgbox><div class="v2-scroll"><table class="lh-table v2-mk-fa"{tid} data-mkt="{clean(t["key"])}" '
+    o = [f'<div data-pgbox><div class="v2-scroll"><table class="lh-table v2-mk-fa"{tid} data-wt="" data-mkt="{clean(t["key"])}" '
          f'data-pg="{pager.PER}" data-sort="pts" '
          f'data-dir="1" data-orders=\'{clean(t["orders_json"])}\'><thead><tr><th>{colh_btn("market", "name", "Player")}</th>']
-    o.append('<th data-k="vtv" class="v2-vu"><button type="button" class="v2-tap" data-sort="vtv"'   # 5e
-             f'{colh("market", "vtv")}>Value to you<span class="v2-arrow"></span></button></th>')
+    for k, c, lab in WORTH_COLS:                             # 5e, VTY2: the viewer's own, once a team is picked
+        o.append(f'<th data-k="{k}" data-wc="{c}" class="v2-vu"><button type="button" class="v2-tap" data-sort="{k}"'
+                 f'{colh("market", k)}>{clean(lab)}<span class="v2-arrow"></span></button></th>')
     for k, lab in RANGE_COLS[:3]:
         on = k == "pts"
         o.append(f'<th data-k="{k}"{" aria-sort=" + chr(34) + "descending" + chr(34) if on else ""}>'
@@ -247,19 +288,18 @@ def range_table(t: dict, default: bool) -> str:
     for pos, i in enumerate(t["default_rows"]):
         r = t["rows"][i]
         c = r["cells"]
-        vu = r.get("vu")
-        o.append(f'<tr data-i="{i}"{pager.off(pos)} data-h="{r["h"]}" data-pos="{clean(r["pos"])}" data-fit="{clean(r["fit"])}" '
+        o.append(f'<tr data-i="{i}"{pager.off(pos)} data-w="{clean(c.get("w", ""))}" data-h="{r["h"]}" data-pos="{clean(r["pos"])}" data-fit="{clean(r["fit"])}" '
                  f'data-light="{clean(r.get("light") or "")}">'
                  f'<td>{_name(r)}<span class="lh-sub">{clean(r["sub"])} {_chips(r["chips"])}</span></td>'
-                 '<td class="lh-num v2-vu">' + (DASH_HTML if not vu else "".join(
-                     f'<span class="v2-vu-v" data-m="{clean(m)}">{clean(t)}</span>' for m, t in vu.items()))
-                 + "</td>"
+                 + "".join(f'<td class="lh-num v2-vu" data-wc="{c_}">{DASH_HTML}</td>' for _k, c_, _l in WORTH_COLS)
                  + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[:3])
                  + '<td><span class="v2-mk-cells">' + "".join(_cell(g, r["name"]) for g in r["games"]) + "</span></td>"
                  + "".join(f'<td class="lh-num">{clean(c[k])}</td>' for k, _l in RANGE_COLS[3:]) + "</tr>")
     o.append(f'</tbody></table></div>{pager.nav_html(len(t["default_rows"]))}</div>'
              f'<div class="lh-table-note">{clean(t["note"])}</div>')
     o.append(_vu_note(t.get("vu_note")))
+    if t.get("worth"):
+        o.append(worth_json(t["worth"]))
     return "".join(o)
 
 
@@ -280,9 +320,7 @@ def _available(a: dict, ids, info, parts: dict = None) -> str:
     rg = a["ranges"]
     parts = parts or {}
     o = ['<div class="v2-fchips">',
-         '<label class="v2-fchip">Range<select data-mkr aria-label="Range">'
-         + "".join(f'<option value="{clean(t["key"])}"{" selected" if t["key"] == rg["default"] else ""}>'
-                   f'{clean(t["label"])}</option>' for t in rg["tabs"]) + "</select></label>",
+         range_chip(rg["tabs"], rg["default"]),
          '<button type="button" class="v2-fchip" data-mkh="1" aria-pressed="false">Healthy</button>',
          '<label class="v2-fchip">Position<select data-mkpos aria-label="Position"><option value="">Any</option>'
          + "".join(f'<option value="{clean(p)}">{clean(p)}</option>' for p in a["pos"]) + "</select></label>",
@@ -326,9 +364,7 @@ def _stash(s: dict) -> str:
     o.append('<div class="v2-mk-list">')
     rg = s.get("ranges") or {"tabs": [], "default": None}
     if rg["tabs"]:
-        o.append('<div class="v2-fchips"><label class="v2-fchip">Range<select data-mkr aria-label="Range">'
-                 + "".join(f'<option value="{clean(t["key"])}"{" selected" if t["key"] == rg["default"] else ""}>'
-                           f'{clean(t["label"])}</option>' for t in rg["tabs"]) + "</select></label></div>")
+        o.append(f'<div class="v2-fchips">{range_chip(rg["tabs"], rg["default"])}</div>')
     for r in s["rows"]:
         rr = "".join(f'<span class="lh-sub" data-mkrange="{clean(t["key"])}"{"" if t["key"] == rg["default"] else " hidden"}>'
                      f'{clean(t["stash"][r["name"]]["games"])} games &middot; {clean(t["stash"][r["name"]]["pts"])} pts '

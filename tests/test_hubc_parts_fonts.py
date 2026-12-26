@@ -31,6 +31,7 @@ from test_hub_v2 import synth_payload, GEN, PASS, TERMS
 from modules import hub_page, hub_publish
 from modules.hub_v2 import (fonts, page, page_players as PP, publish as v2pub, publish_check as pc, tokens,
                             view)
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_NODE = shutil.which("node") is not None
@@ -196,7 +197,7 @@ def test_the_preview_keeps_every_players_table_inline(tmp_path):
     assert 'id="pl-table"' in h and "data-parts='" not in h and "<div data-plsimple" not in h
     assert PP.simple_table_html(vm["players"]) in h
     for g in vm["players"]["detail"]["groups"]:
-        assert PP.group_html(g, vm["players"]["detail"]) in h
+        assert PP.group_html(g, vm["players"]["detail"]) in plain(h)
 
 
 def test_the_renderers_do_no_arithmetic():
@@ -274,6 +275,7 @@ const rows = [new Row('marcus guard'), new Row('tyler wing'), new Row('nikola jo
 const els = {'pl-search': {value: 'Jokić'}, 'pl-none': {hidden: false}};
 global.document = {getElementById: id => id === 'pl-table' ? (tableIn ? {} : null) : els[id],
   querySelectorAll: () => tableIn ? rows : [], addEventListener(){}};
+global.wFill = () => {};                                                // VTY2: the value columns' own script
 eval(SRC);
 const out = {};
 plFilter(); out.beforeNone = els['pl-none'].hidden;                  // typed before the table is in

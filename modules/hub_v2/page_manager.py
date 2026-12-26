@@ -16,6 +16,7 @@ link's dotted underline) and the route lines in PAGE_JS are in the first load.
 """
 from __future__ import annotations
 
+from . import names
 from .text import clean, colh_btn
 
 TAP_CLASSES = ("mc-fin", "mc-tile")
@@ -73,7 +74,7 @@ button.mc-fin[aria-pressed="true"] .mc-yr{background:var(--dark);color:var(--ink
 .mc-li .lh-sub{display:block}
 .mc-v{font-family:var(--font-display);font-size:var(--type-display-sm-size);font-weight:800;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 .mc-v small{display:block;font-family:var(--font-sans);font-size:var(--type-small-size);color:var(--ink-3);font-weight:600}
-.mc-muted{opacity:.62}
+.mc-muted,.mc-muted b,.mc-muted span{color:var(--ink-3)}
 .mc-fp{display:grid;grid-template-columns:var(--mono-72) minmax(0,1fr);column-gap:var(--space-12);align-items:center}
 .mc-ini{width:var(--mono-72);height:var(--mono-72);border-radius:50%;background:var(--team-tint);color:var(--team-ink);display:flex;align-items:center;justify-content:center;font-family:var(--font-display);font-weight:800;font-size:var(--type-title-size)}
 .mc-big{font-family:var(--font-display);font-size:var(--type-title-size);font-weight:800}
@@ -425,7 +426,9 @@ def screens(vm: dict, back_icon: str, chart_fn, tip_attrs, lazy) -> str:
     from . import tokens
     css = tokens.fill(CSS)
     teams = {m: c["team"] for m, c in mg["cards"].items()}
-    return "".join(lazy(card_screen(mg["cards"][m], teams, vm["age"], back_icon, chart_fn, tip_attrs, css), vm)
+    mgrs = names.of(vm["teams"])                    # NB3: every manager's name on the card, in his color
+    return "".join(lazy(names.paint(card_screen(mg["cards"][m], teams, vm["age"], back_icon, chart_fn, tip_attrs, css),
+                                    mgrs), vm)
                    for m in mg["order"])
 
 

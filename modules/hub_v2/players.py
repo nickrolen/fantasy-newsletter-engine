@@ -665,7 +665,9 @@ def build(base, payload: dict, ctx: dict) -> tuple:
         if a is not None:
             row["arch" if cfg["archetype"]["enabled"] else "arch_off"] = {
                 "label": a["label"], "kw": " \u00b7 ".join(a["tags"]),
-                "st": ", ".join(labels[x] for x in a["standouts"]), "preview": False}
+                "st": ", ".join(labels[x] for x in a["standouts"]), "preview": False,
+                # NB2: the player card's pop-up (card.type_view): the numbers behind his own label
+                "standouts": list(a["standouts"]), "skills": dict(a.get("skills") or {})}
         rows.append(row)
 
     rows.sort(key=lambda z: (z["name"].lower(), z["name"]))

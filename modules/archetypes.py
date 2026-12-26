@@ -52,6 +52,11 @@ THE TAGS (at most 3, in this order):
        15) is at least trend_margin (20%) above / below his history's FPPG
        (unblended: this season's FPPG / history's);
     4. "Rookie" (no NBA history), in place of the trend.
+
+THE WORDS (config ratings.archetype.about, one for each label key, and tag_about, one for each
+tag; Nick approved the labels' 12-25): what the player card says when his type is tapped. THEY
+FOLLOW THE RULES ABOVE: when a rule changes, its sentence is checked again (tests/test_nb2_card.py
+holds the numbers in them to the config).
 """
 from __future__ import annotations
 
@@ -137,6 +142,10 @@ def check(ac: dict, categories: dict) -> dict:
     if not isinstance(tg, dict) or set(tg) != set(TAG_KEYS) or not all(isinstance(v, str) and v.strip()
                                                                       for v in tg.values()):
         bad.append(f"ratings.archetype.tags (exactly {list(TAG_KEYS)}, each a text)")
+    for name, keys in (("about", LABEL_KEYS), ("tag_about", TAG_KEYS)):      # the card's words (12-25): one each
+        w = ac.get(name)
+        if not isinstance(w, dict) or set(w) != set(keys) or not all(isinstance(v, str) and v.strip() for v in w.values()):
+            bad.append(f"ratings.archetype.{name} (exactly {list(keys)}, each a text)")
     if not isinstance(categories, dict) or any(k not in categories for k in SKILLS + (EFFICIENCY,)):
         bad.append(f"ratings.grades.categories (needs {list(SKILLS + (EFFICIENCY,))})")
     if bad:

@@ -32,9 +32,11 @@ standing in for a missing value.
 
 THE VIEWER (5e): the hub has one shared passphrase, so it cannot know who
 is viewing; the "I'm..." picker (remembered in the browser, cosmetic) says
-who. Value to you and its Title delta carry one string per manager (vu),
-and each manager's order (orders "vtv@<manager>"); the page shows the
-viewer's, and the columns only once a team is picked.
+who. VTY2: Value to you, Edge, Value to his team, Title delta and Games
+(WORTH_COLS) follow the page's one range and the viewer: their cells are
+v2["worth"]'s (hub_v2/worth.page_table, one JSON block a range in that range's
+Market part), written by the page's script, so here each is a dash and has no
+order. The viewer's own three (VU_COLS) show only once a team is picked.
 
 CAREER (career_cells): from the player cards (hub_cards' career, ownership
 and draft history), which are built with the page; NBA seasons and the NBA
@@ -50,13 +52,14 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from .text import hub_words, md_text, num1, share1, signed1
+from . import worth as _worth                # noqa: F401  VTY2: its import gives the value columns their definitions
 
 DASH = "\u2014"
 MINUS = "\u2212"
 DOT = "\u00b7"
 
 GROUPS = (
-    ("value", "Value", ("ovr", "pot", "dur", "rank", "posrank", "keep", "vtv", "vtd")),
+    ("value", "Value", ("vtv", "edge", "vht", "vtd", "keep", "wg", "ovr", "pot", "dur", "rank", "posrank")),
     ("season", "Season", ("gp", "total", "fppg", "proj", "vsproj", "par", "started", "startpct", "potw", "best")),
     ("form", "Form", ("l7", "l14", "l30", "trend", "floor", "ceil", "boom", "bust", "min", "mind", "streak")),
     ("box", "Box score", ("b_min", "b_pts", "b_reb", "b_ast", "b_stl", "b_blk", "b_to", "b_3pm", "b_fg", "b_fgp",
@@ -66,10 +69,12 @@ GROUPS = (
     ("market", "Market", ("owner", "acq", "free", "adds", "drops", "owners")),
     ("career", "Career", ("seasons", "cfppg", "bestsea", "kept", "drafted", "arch", "nbasea", "nbadraft")),
 )
-# 5e: "Value to you", one string per manager (the "I'm..." picker shows the viewer's)
-VU_COLS = ("vtv", "vtd")
+# VTY2: the columns the page fills from v2["worth"], and which of its numbers each shows (worth.COLS)
+WORTH_COLS = {"vtv": "v", "edge": "e", "vht": "h", "vtd": "t", "wg": "g"}
+# 5e: the viewer's own (the "I'm..." picker says whose)
+VU_COLS = ("vtv", "edge", "vtd")
 LABEL = {
-    "vtv": "Value to you", "vtd": "Title \u0394 to you",
+    "vtv": "Value to you", "edge": "Edge", "vht": "Value to his team", "vtd": "Title \u0394", "wg": "Games",
     "ovr": "OVR", "pot": "POT", "dur": "DUR", "rank": "Rank", "posrank": "Pos rank", "keep": "Keep %",
     "gp": "GP", "total": "Total FP", "fppg": "FPPG", "proj": "Proj", "vsproj": "vs Proj", "par": "PAR so far",
     "started": "Started", "startpct": "Start %", "potw": "POTW", "best": "Best",
@@ -456,50 +461,26 @@ def build(base, payload: dict, ctx: dict) -> dict:
             cells["posrank"][i], keys["posrank"][i] = f"{pp}{k}", k
         else:
             cells["posrank"][i] = DASH
-    vu = value_to_you(v2.get("fa_value"), rows)
-    for k in VU_COLS:
-        cells[k] = [DASH if x is None else "" for x in vu[k]]
-        keys[k] = [None] * len(rows)
-    orders = {k: _orders(keys[k], names, k in LOW_FIRST) for k in cells}
-    for k in VU_COLS:                            # each manager's own order of his values
-        for m in vu["managers"]:
-            orders[f"{k}@{m}"] = _orders([None if x is None else x[m][1] for x in vu[k]], names, False)
+    for k in WORTH_COLS:                         # VTY2: the page's script fills these
+        cells[k], keys[k] = [DASH] * len(rows), [None] * len(rows)
+    orders = {k: _orders(keys[k], names, k in LOW_FIRST) for k in cells if k not in WORTH_COLS}
+    orders.update({k: {"d": [], "a": []} for k in WORTH_COLS})
+    wv = v2.get("worth") or {}
     return {"cells": cells, "tot": tot, "orders": orders, "trend": trend, "trend_max": round(float(tmax), 1),
-            "vu": {k: [None if x is None else {m: t for m, (t, _v) in x.items()} for x in vu[k]] for k in VU_COLS},
-            "vu_error": vu["error"],
-            "ranges": {k: (hub_words(rl[r].sub) if r in rl else None) for k, r in (("nx3", "next3"), ("semis", "semis"),
-                                                                         ("finals", "finals"), ("cup", "cup"))}}
-
-
-def value_to_you(fv: Optional[dict], rows: list) -> dict:
-    """5e: per Players row, {manager: (text, key)} for Value to you (vtv) and
-    its Title delta (vtd), or None (a rostered player, or a free agent the
-    nightly didn't price: only Market's screened free agents are).
-
-    VTY1: ADVICE'S TWO WEEKS, always: the Players page has no range choice
-    (Market's ranges are Market's own), so this is fa_value "values", the
-    span's Advice-weeks sum, today's number to the bit. A manager the reused
-    record can't stand behind (his roster changed since the nightly priced
-    it: fa_value stale) gets a dash in his own string, (DASH, None)."""
-    fv = fv or {}
-    vals = fv.get("values") or {}
-    ms = sorted(set(fv.get("managers") or ()) | {m for v in vals.values() for m in v})
-    out = {"vtv": [], "vtd": [], "managers": ms, "error": fv.get("error")}
-    for z in rows:
-        v = vals.get(z["name"]) if z["kind"] != "rostered" else None
-        if not v:
-            out["vtv"].append(None)
-            out["vtd"].append(None)
-            continue
-        out["vtv"].append({m: (v[m]["tv"], v[m]["tv_k"]) if m in v else (DASH, None) for m in ms})
-        out["vtd"].append({m: (v[m]["td"], v[m]["td_k"]) if m in v else (DASH, None) for m in ms})
-    return out
+            "ranges": {**{k: (hub_words(rl[r].sub) if r in rl else None) for k, r in (("nx3", "next3"), ("semis", "semis"),
+                                                                         ("finals", "finals"), ("cup", "cup"))},
+                       # VTY2: the range picker's choices, Market's
+                       "worth": {"tabs": [{"key": r["key"], "label": r["label"]} for r in wv.get("ranges") or []],
+                                 "default": wv.get("default")} if wv.get("ranges") else None}}
 
 
 WHY = {
-    "vtv": "Rostered, or a free agent outside Market's lists (only they are priced each night), or not priced "
-           "since your roster changed (tonight's run reprices it); pick your team with \u201cI'm\u2026\u201d to see it",
-    "vtd": "As Value to you; a dash too while the stakes file is missing",
+    "vtv": "He can't play in the range, or he's a free agent outside Market's lists, or your roster changed since "
+           "last night's pricing",
+    "edge": "Your own player, a free agent, or a player who wouldn't help you",
+    "vht": "A free agent, or he can't play in the range",
+    "vtd": "As Value to you; the Cup, or no title-odds prices on this run",
+    "wg": "His NBA team isn't on record",
     "rank": "No games this season (or his daily lines aren't cached yet)",
     "posrank": "No games this season, or no position on record",
     "keep": "Free agents have no keep chance",

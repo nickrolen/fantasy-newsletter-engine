@@ -372,8 +372,8 @@ def _season(s, y, fps):
 
 def test_a_gap_that_prints_as_zero_has_no_sign():
     from modules.hub_v2 import glog as G
-    sub = lambda avg, career: G.cal_summary([["2026-10-22", avg, None]], career)["tiles"][0][2]
-    assert sub(30.0, 30.04) == sub(30.04, 30.0) == "0.0 vs career"
+    sub = lambda avg, career: G.cal_summary([["2026-10-22", avg, None]], [["2026-10-22", career, None]])["tiles"][0][2]
+    assert sub(30.0, 30.04) == sub(30.04, 30.0) == ""                     # NB2: no gap as printed, no line
     assert sub(31.0, 30.0) == "+1.0 vs career" and sub(29.0, 30.0) == "\u22121.0 vs career"
 
 
@@ -387,18 +387,6 @@ def test_an_absence_with_no_game_on_either_side_has_no_shortcut():
 
 def test_the_page_says_no_game_since_and_doesnt_compare_a_stretch_with_itself():
     from modules.hub_v2 import page_players as PP
-    js = "".join(v for v in vars(PP).values() if isinstance(v, str) and "function calOut(" in v)
+    js = PP.CARD_JS
     assert "before it, none since" in js and "after it, none before" in js
-    assert "pick=P&&P[0]===A&&P[1]===B" in js and "if(P&&!pick){" in js
-    assert "(v==='0.0'?'':" in js
-
-
-def test_a_season_averaging_under_zero_draws_no_average_line_under_the_axis():
-    """12-23, Kon Knueppel's card: one game at -2.2 put the dashed line and "avg -2.2" through the caption."""
-    from modules.hub_v2 import glog
-    sea = {"s": "2026-27", "g": [["2026-11-02", "@BOS", None, "out"], ["2026-11-04", "CHI", -2.2, ""]]}
-    c = glog.season_chart(sea, "-2.2")
-    assert c["avg"] is None and c["caption"].endswith("avg \u22122.2") and "Best \u22122.2" in c["axis"][1]
-    assert [b["h"] for b in c["bars"]] == ["0%", "1.5%"]                      # his game still shows, and can be tapped
-    c = glog.season_chart({"s": "2026-27", "g": [["2026-11-04", "CHI", 40.0, ""]]}, "40.0")
-    assert c["avg"] == {"y": "100.0%", "t": "avg 40.0"} and c["bars"][0]["h"] == "100.0%"
+    assert "same=P&&P.a===U.a&&P.b===U.b&&P.own===U.own" in js and "if(P&&!same){" in js

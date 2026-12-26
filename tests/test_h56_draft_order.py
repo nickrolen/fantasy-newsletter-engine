@@ -215,18 +215,16 @@ def test_a_card_has_no_slot_for_a_punted_season():
                                           "is_keeper": False}], career, pv)
     assert out[0]["pick_number"] is None and out[0]["roi"] is None and out[0]["expected_fppg"] is None
     assert out[1]["roi"] == 5.0
-    src = (ROOT / "modules" / "hub_v2" / "card.py").read_text(encoding="utf-8")
-    assert "Drafted' } by" not in src and "'Kept' if d.get('is_keeper') else 'Drafted'" in src
     modal = (ROOT / "modules" / "player_card_modal.py").read_text(encoding="utf-8")
     assert "d.pick_number ? 'Rd '" in modal
 
 
-def test_the_card_text_says_drafted_by_for_a_punted_season():
-    from modules.hub_v2 import card as C
-    import inspect
-    src = inspect.getsource(C)
-    i = src.index('if d.get("pick_number") is None:')
-    assert "Drafted" in src[i:i + 200] and "Round" not in src[i:i + 120]
+def test_the_card_text_says_who_drafted_him_and_no_slot_for_a_punted_season():
+    from modules.hub_v2 import glog as G                       # NB2: the card's "In this league" (Career)
+    d = {"season": "2023-24", "manager": "Garrett", "round": 4, "pick_number": None, "is_keeper": False, "roi_label": None}
+    text = lambda **k: [e["text"] for e in G.league_events({"draft_history": [dict(d, **k)]}, {}, {})]      # noqa: E731
+    assert text() == ["Garrett drafted him"] and text(is_keeper=True) == ["Garrett kept him"]
+    assert text(pick_number=13) == ["Garrett drafted him (round 4, pick 13)"]
 
 
 # =============================================================================

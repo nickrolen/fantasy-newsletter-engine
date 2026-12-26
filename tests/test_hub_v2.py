@@ -495,6 +495,7 @@ def dyn_route(href: str) -> str:
 
 ALL_CSS = page.LAYOUT_CSS + page.pp.CSS + page.pm.CSS + page.pl.CSS   # the renderer's own CSS (4c1: Players, the card, Compare; 4c3: Market; 4c4: League)
 ALL_CSS += page.pmg.MGR_LINK_CSS + page.pmg.CSS   # MC2: the manager card (its CSS rides in each card's lazy part)
+ALL_CSS += page.pm.WORTH_CSS                      # VTY2: a value's button and its math (rides in each range's part)
 ALL_CSS += page.pbx.CSS                           # BX1: the box score and the week picker
 ALL_CSS += page.pbx.PV_CSS                        # BX2: the day preview (rides in the box frames)
 ALL_CSS += page.pl.page_money.MONEY_CSS           # MV1: League > Money (its CSS rides in its lazy part)
@@ -1284,6 +1285,9 @@ def add_synth_teams(p: dict) -> dict:
     from modules.hub_v2 import ranges as _rg
     ctx["ranges"] = _rg.Source(av, av, 9, {9: [GEN.date() + timedelta(days=i) for i in range(5)], 10: nxt,
                                            11: [GEN.date() + timedelta(days=12 + i) for i in range(7)]}, 4)
+    import hub_v2_worth_fixture as WF                       # VTY2: every player's value to every manager
+    p["v2"]["worth"] = WF.block(p["rosters"], MGRS, [z["name"] for z in p["v2"]["players"]["rows"]])
+    ctx["range_list"] = WF.ranges()
     shared, detail = R.build(SYN_BASE, p, ctx)
     v2 = p["v2"]
     v2["roster_cols"] = shared

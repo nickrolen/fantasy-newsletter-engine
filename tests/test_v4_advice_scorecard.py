@@ -531,7 +531,7 @@ def test_the_card_rides_in_the_teams_lazy_part_and_its_size():
     h = pa.scorecard_html(sc.team_card(sc.hub_view(c, {}, ["Marcus", "Tyler", "Dana", "Jordan"]), "Marcus"), "Marcus")
     assert len(gzip.compress(h.encode())) < 8_000
     assert len(pa.CSS.split(".ar-sc", 1)[1].encode()) < 1_600
-    src = inspect.getsource(pa.team_html)
+    src = inspect.getsource(pa._team_html)
     assert "scorecard_html" in src                   # inside team_html: the team's lazy part (publish.market_files)
 
 

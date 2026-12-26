@@ -47,6 +47,7 @@ from test_hub_v2 import (synth_payload, render, visible_text, strings, tap_viola
 from modules import advice_live as al
 from modules import team_pictures as tp
 from modules.hub_v2 import market, view, page, publish as v2pub
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 MINUS = "\u2212"
 
@@ -103,12 +104,13 @@ def test_available_rows_come_from_the_payload_and_the_cells_tooltips_match_the_c
     for c in row["games"]:
         assert len(c["tip"]["b"].split(" \u00b7 ")) == int(c["n"])     # the days its count counts
     pane = _pane(render(p), "available")
-    pane = pane[pane.index('id="mk-fa"'):].split("</table>")[0]           # 5d2: the default range's table
+    pane = pane[pane.index('data-mkt="next3"'):].split("</table>")[0]     # 5d2: a range's table (Next 3 weeks)
     cells = re.findall(r'<button type="button" class="v2-mkcell"[^>]*data-tip-b="([^"]*)"[^>]*>'
                        r'<span class="v2-mkbox[^"]*">(\d+)</span>', pane)
     assert len(cells) == 3 and all(len(b.split(" &middot; " if "&middot;" in b else " \u00b7 ")) == int(n)
                                    for b, n in cells)
-    assert 'data-pos="SF PF"' in pane and 'data-h="1"' in pane and "id=\"mk-fa\"" in pane
+    assert 'data-pos="SF PF"' in pane and 'data-h="1"' in pane
+    assert 'id="mk-fa"' in _pane(render(p), "available") and p["v2"]["market"]["ranges"]["default"] == "ros"    # VTY2
     assert json.loads(re.search(r"data-orders='([^']*)'", pane).group(1).replace("&quot;", '"')) == \
         p["v2"]["market"]["ranges"]["avail"]["next3"]["orders"]
 
@@ -134,7 +136,7 @@ def test_the_orders_put_the_best_first_and_a_missing_value_last():
 def test_stash_and_block_come_from_the_payload_and_nothing_says_what_they_want():
     p = synth_payload()
     h = render(p)
-    st = _pane(h, "stash")
+    st = plain(_pane(h, "stash"))
     assert "Stash Guy" in st and "O \u00b7 back Jan 13" in visible_text(st) and "Open IL slots now: Dana 1." in st
     bl = _pane(h, "block")
     assert "On the block:" in visible_text(bl) and "Jordan Bench" in bl and "Selling" in bl

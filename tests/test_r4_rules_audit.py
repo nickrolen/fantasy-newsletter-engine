@@ -315,11 +315,18 @@ _WHOLE_HEADS = {"Pts", "FP", "FPTS", "FPPG", "Proj", "Proj FPPG", "Total", "Tota
                 "Points for", "Tot FP", "Last 14", "Win %", "Proj pts"}
 
 
+# VTY2 (the mock Nick approved 12-25): Value to you and its differences are whole numbers: they're good to a few
+# points at best, and an Edge has to be the difference of the two numbers a reader sees
+_WHOLE_COLUMNS = {"Value to you", "Edge", "Value to his team", "Worth more to"}
+
+
 def _whole(x):
     """DEC1: a measured number printed whole (see the module's docstring)."""
+    head = x.tag.split(":", 1)[1] if x.tag.startswith("td:") else ""
+    if head.replace(" \u25be", "") in _WHOLE_COLUMNS:
+        return []
     t = _WHOLE_OK.sub(" ", x.text)
     out = [m.group(0) for rx in (_WHOLE_PCT, _WHOLE_BEFORE, _WHOLE_AFTER, _WHOLE_SIGNED) for m in rx.finditer(t)]
-    head = x.tag.split(":", 1)[1] if x.tag.startswith("td:") else ""
     if head.replace(" ▾", "") in _WHOLE_HEADS and re.fullmatch(rf"{_S}(?:{_N})%?", x.text):
         out.append(x.text)
     if x.tag == "text" and x.kind == "text" and re.fullmatch(rf"{_S}(?:{_N})%", x.text):
@@ -442,6 +449,7 @@ def test_the_audit_bites():
                       ("1 game · 23 pts, 10 reb, 5 ast", ""), ("Points, shooting Marcus +6.5 155 pts vs 146", ""),
                       ("Moneyline −178 / +178", ""), ("he is the +135 underdog", ""), ("3-0 · 2nd · #1 · seed 2", ""),
                       ("Mon Dec 14 · 8 NBA games", ""), ("+1 start for you +0 starts", ""), ("$180", ""),
+                      ("+152", "td:Value to you"), ("Jordan +29", "td:Worth more to"),       # VTY2
                       ("A+ from +20%, A from +10%", ""), ("93", "td:OVR"), ("Wk 9 · 15 starts · 0 idle", "")):
         assert not hit("whole", text, tag=tag), text
 

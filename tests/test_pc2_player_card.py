@@ -165,12 +165,7 @@ def test_the_game_log_has_every_row_type_newest_first(syn, fx):
     assert {r["start"] for r in rows} <= {CHECK, NDASH, ""} and CHECK in {r["start"] for r in rows}
     fa = v[fx["fa"]["key"]]["season"]["log"]["rows"]
     assert {r["start"] for r in fa} == {""}                          # not rostered: blank
-    h = _html(syn)[one["key"]]
-    assert ">Game log<" in h and ">Last 5 games<" not in h
-    assert h.count('<td colspan="12" class="pc-why">') == sum(1 for r in rows if r["miss"])
-    for col in ("Date", "Opp", "FP", "vs proj", "MIN", "PTS", "REB", "AST", "STL", "BLK", "TO", "3PM", "FG", "FT",
-                "Start"):
-        assert f">{col}</th>" in h
+    # NB2: the table itself is the card's script's: tests/test_nb2_card.py holds its cells to these strings
 
 
 def test_a_missed_game_never_gets_a_reason_nobody_recorded(fx):
@@ -265,29 +260,13 @@ def test_real_fp_is_the_categories_on_every_tracked_game():
     assert n > 1000
 
 
-def test_ten_rows_a_page_with_page_buttons_newest_page_first(syn, fx):
-    h = _html(syn)[fx["one"]["key"]]
-    v = _views(syn)[fx["one"]["key"]]["season"]["log"]
-    n = len(v["rows"])
-    assert n > 10 and v["pages"] == math.ceil(n / 10)
-    box = h[h.index('<div data-pgbox>'):]
-    assert '<table class="lh-table pc-log" data-pg="10">' in box
-    rows = re.findall(r'<tr data-i="(\d+)"( data-pgoff)?', box)
-    assert [int(i) for i, _o in rows] == list(range(n))
-    assert all(bool(o) == (int(i) >= 10) for i, o in rows)                      # page 1 shown first
-    assert box.count('class="v2-pgb"') == math.ceil(n / 10) and 'aria-current="page"' in box
-    assert pager.nav_html(n) in box
-    css = PP.CARD_CSS
-    assert ".pc-log th.pc-l-day,.pc-log td.pc-l-day{position:sticky;left:0;" in css   # the date column sticky
-
-
 def test_an_untracked_player_says_so_and_a_lagging_one_too(syn, fx):
     v = _views(syn)
     u = v[fx["untracked"]["key"]]["season"]["log"]
     assert u == {"rows": [], "pages": 0, "note": G.NOT_TRACKED}
     h = _html(syn)[fx["untracked"]["key"]]
     assert G.NOT_TRACKED.replace("'", "&#x27;") in h or G.NOT_TRACKED in h
-    assert "<table class=\"lh-table pc-log\"" not in h                       # never an empty table
+    assert 'data-p="lg"' not in h                                            # never an empty table
     assert G.log_view({"log": None, "lag": True}, [])["note"] == G.LAG
     assert G.log_view(None, [], "boom")["note"] == G.LOG_ERR
 
@@ -389,7 +368,7 @@ def test_vs_proj_reads_the_day_row_then_the_weeks_and_never_makes_one_up(syn, fx
 
 def test_three_games_vs_proj_recounted_by_hand(syn, fx):
     """Independent of glog: the cache's FP and the log's projection, subtracted
-    here, against the strings on the rendered card (one decimal, sign, colour)."""
+    here, against the log's strings (one decimal, sign, colour)."""
     p, _ = syn
     one = fx["one"]
     rec = next(r for r in fx["actuals"]["players"].values() if r["name"] == one["name"])
@@ -397,17 +376,15 @@ def test_three_games_vs_proj_recounted_by_hand(syn, fx):
     wk = {r["week"]: r["proj"] for r in fx["plog"] if r["kind"] == "week" and r["player"] == one["name"]}
     played = sorted(d for d, (_p, g) in rec["days"].items() if g == 1)
     picks = [d for d in played if d in proj][-2:] + [played[0]]
-    h = _html(syn)[one["key"]]
+    lg = _views(syn)[one["key"]]["season"]["log"]["rows"]
     for d in picks:
         pr = proj[d] if d in proj else wk[fx["week_of"](d)]
         diff = rec["days"][d][0] - pr
         want = ("+" if diff > 0.05 else MINUS if diff < -0.05 else "") + f"{abs(diff):.1f}"
         day = date.fromisoformat(d)
-        m = re.search(rf'<td class="pc-l-day">{day:%a %b} {day.day}</td><td>[^<]*</td>'
-                      rf'<td><b>([^<]+)</b></td><td class="lh-delta([^"]*)">([^<]+)</td>', h)
-        assert m, d
-        assert m.group(1) == f"{rec['days'][d][0]:.1f}" and m.group(3) == want
-        assert ("lh-delta--up" in m.group(2)) == (diff > 0.05) and ("pc-vw" in m.group(2)) == (d not in proj)
+        m = next(r for r in lg if r["day"] == f"{day:%a %b} {day.day}")
+        assert m["fp"] == f"{rec['days'][d][0]:.1f}" and m["vs"] == want
+        assert (m["vdir"] == "up") == (diff > 0.05) and m["vw"] == (d not in proj)
 
 
 def test_the_runs_save_the_log_softly_before_actuals():
@@ -559,31 +536,6 @@ def test_the_plan_the_fetch_the_check_and_the_file(tmp_path, monkeypatch):
     assert any(x.startswith("CHECK PASSED") for x in said)
 
 
-def test_the_season_picker_lists_each_season_on_file(syn, fx):
-    v = _views(syn)
-    h = _html(syn)
-    one = v[fx["one"]["key"]]["season"]
-    assert [c["s"] for c in one["charts"]] == GF.PAST + ["2026-27"] and one["chart_default"] == "2026-27"
-    hh = h[fx["one"]["key"]]
-    opts = re.findall(r'<option value="([^"]+)"( selected)?>', hh)
-    assert [o for o, _s in opts] == ["2026-27"] + GF.PAST[::-1] and [s for _o, s in opts] == [" selected", "", ""]
-    panes = re.findall(r'<div data-pcs-of="[^|]+\|([^"]+)"( hidden)?>', hh)
-    assert panes == [("2024-25", " hidden"), ("2025-26", " hidden"), ("2026-27", "")]
-    # one season on file: no picker; none (the untracked player with no past): this season's bars as before
-    two = h[fx["two"]["key"]]
-    assert "data-pcs=" in two
-    un = v[fx["untracked"]["key"]]["season"]
-    assert un["charts"] == [] and un["bars"] is not None
-    # the chart: played bars, missed marks, the caption and this season's average = the card's FPPG
-    p, _ = syn
-    z = next(r for r in p["v2"]["players"]["rows"] if r["key"] == fx["one"]["key"])
-    cur = one["charts"][-1]
-    n_missed = sum(1 for b in cur["bars"] if b["miss"])
-    assert n_missed == sum(1 for r in one["log"]["rows"] if r["miss"]) >= len(fx["misses"][fx["one"]["name"]])
-    assert cur["caption"] == f"{len(cur['bars']) - n_missed} of {len(cur['bars'])} games · avg {z['fppg']}"
-    assert cur["avg"]["t"] == f"avg {z['fppg']}"
-
-
 def test_past_seasons_are_scored_at_todays_values(fx):
     s = G.past_seasons(fx["gamelogs"], fx["one"]["name"], GF.VALUES)
     raw = next(p for p in fx["gamelogs"]["players"].values() if p["name"] == fx["one"]["name"])
@@ -597,85 +549,25 @@ def test_past_seasons_are_scored_at_todays_values(fx):
 # s.5 the career calendar and the season table
 # =============================================================================
 
-def test_the_calendar_agrees_with_the_chart(syn, fx):
-    v = _views(syn)
-    for k in (fx["one"]["key"], fx["two"]["key"], fx["fa"]["key"]):
-        cv = v[k]
-        cal = cv["career"]["cal"]["rows"]
-        assert [r["s"] for r in cal] == [c["s"] for c in cv["season"]["charts"]]           # oldest at top
-        for r, ch in zip(cal, cv["season"]["charts"]):
-            past = [c for c in r["cells"] if c["c"] != "f"]
-            assert len(past) == len(ch["bars"])
-            for c, b in zip(past, ch["bars"]):
-                assert (c["c"] == "x") == b["miss"]
-                if not b["miss"]:
-                    fp = float(b["label"].rsplit(": ", 1)[1])
-                    assert c["c"] == ("l" if fp < 20 else "m" if fp < 35 else "h")
-                    assert c["label"] == b["label"]
-    # this season's grey cells: his team's games after the last finished day
-    cur = v[fx["one"]["key"]]["career"]["cal"]["rows"][-1]
-    fut = sorted(d for d in fx["world"]["team_dates"][fx["one"]["nba"]] if d > GF.THROUGH)
-    assert sum(1 for c in cur["cells"] if c["c"] == "f") == len(fut)
-    assert v[fx["one"]["key"]]["career"]["cal"]["key"] == [("l", "Under 20.0"), ("m", "20.0–35.0"), ("h", "35.0+"),
-                                                           ("x", "Missed"), ("f", "To come")]
-    h = _html(syn)[fx["one"]["key"]]
-    assert ">Career calendar<" in h and "FPPG by season" not in h and "v2-cline" not in h   # the line chart is gone
-
-
-def test_a_season_row_carries_the_old_by_season_table(syn, fx):
-    """CC1: the table under the calendar is gone; its facts are on the season's row, to the digit."""
-    v, hs = _views(syn), _html(syn)
-    for k in (fx["one"]["key"], fx["two"]["key"]):
-        assert "By season" not in hs[k]
-        car = v[k]["career"]
-        for r, t in zip(car["cal"]["rows"], car["table"]):
-            assert r["s"] == t["s"] and r["t"] is t and r["fppg"] == t["fppg"]
-            if t["s"] != "2026-27":                           # this season's GP is the Players row's own (a made-up one here)
-                assert str(sum(1 for x in r["v"].split(",") if x)) == t["gp"]
-            assert len(r["v"].split(",")) == len(r["d"].split(",")) == len(r["o"])
-
-
 def test_the_career_calendars_stretches():
-    """CC1: the shortcuts, the long absences, the owners by day, and the career's tiles."""
+    """CC1: the shortcuts, the long absences, the owners by day, and the career's six cards (NB2's six)."""
     own = G.owner_days([{"date": "2025-11-01", "manager": "Ana"}, {"date": "2025-11-02", "manager": ""}],
                        [{"date": "2026-11-01T00:00", "manager": "Ben"}])
     assert own == {"2025-11-01": "Ana", "2026-11-01": "Ben"}
     days = [f"2025-11-{d:02d}" for d in range(1, 31)]
-    g = [[d, "@ BOS", None if 5 <= i < 15 else 30.0 + i, ""] for i, d in enumerate(days)]
+    g = [[d, "@ BOS", None if 5 <= i < 15 else 30.0 + i, "", None if 5 <= i < 15 else 20 + i, None] for i, d in enumerate(days)]
     c = G.calendar_view([{"s": "2025-26", "g": g, "future": []}], {d: "Ana" for d in days[:20]})
     assert [q[1:] for q in c["quick"]] == [(0, 29), (15, 29)]          # never "last 82" of 30 games
     assert [x[1:] for x in c["outs"]] == [(5, 14)] and c["outs"][0][0].endswith("10 games")
-    t = {k: v for k, v, _ in c["sum"]["tiles"]}
-    fps = [x[2] for x in g if x[2] is not None]
-    assert t["FPPG"] == f"{sum(fps) / 20:.1f}" and t["Played"] == "20" and t["Missed"] == "33.3%"
-    assert t["Longest out"] == "10" and t["Best game"] == "59.0"
+    t = {k: (v, sub) for k, v, sub in c["sum"]["tiles"]}
+    assert list(t) == ["FPPG", "MPG", "FP per min", "Played", "Best game", "Longest out"]          # Nick, 12-25
+    fps, mins = [x[2] for x in g if x[2] is not None], [x[4] for x in g if x[4] is not None]
+    assert t["FPPG"][0] == f"{sum(fps) / 20:.1f}" and t["Played"] == ("20 of 30", "33.3% missed")
+    assert t["MPG"][0] == f"{sum(mins) / 20:.1f}" and t["FP per min"][0] == f"{sum(fps) / sum(mins):.2f}"
+    assert t["Longest out"] == ("10", "games in a row") and t["Best game"] == ("59.0", "Nov 30, 2025")
     assert c["sum"]["owners"][0][0] == "Ana" and c["sum"]["owners"][0][1].startswith("10 games")
     g[5][2] = 30.0                                                    # nine in a row is no shortcut
     assert G.calendar_view([{"s": "2025-26", "g": g, "future": []}])["outs"] == []
-
-
-def test_the_table_phrases_are_computed_never_guessed():
-    card = {"ownership_timeline": [
-        {"season": "2023-24", "events": [{"manager": "Nick", "acquired_via": "draft"}]},
-        {"season": "2024-25", "events": [{"manager": "Nick", "acquired_via": "keeper"},
-                                         {"manager": "Hayden", "acquired_via": "trade"}]},
-        {"season": "2025-26", "events": [{"manager": "Benton", "acquired_via": "waiver"},
-                                         {"manager": "Garrett", "acquired_via": "waiver"}]}],
-        "draft_history": [{"season": "2023-24", "manager": "Nick", "round": 4, "pick_number": None, "is_keeper": False},
-                          {"season": "2024-25", "manager": "Nick", "round": 12, "pick_number": 47, "is_keeper": True}]}
-    st = {"2023-24": [["Nick", False]], "2024-25": [["Nick", "next"], ["Hayden", True]],
-          "2025-26": [["Benton", "next"], ["Garrett", False]], "2026-27": [["Dana", False]]}
-    ph = G.league_phrases(card, st)
-    assert ph["2023-24"] == "Nick, drafted"                            # the round isn't trusted that season
-    assert ph["2024-25"] == "Nick, kept R12 → Hayden, traded, dropped"
-    assert ph["2025-26"] == "Benton, added, dropped → Garrett, added"
-    assert ph["2026-27"] == "Dana"                                     # the logs say who; nothing says how
-    # the logs and the timeline disagree on the managers: no drops at all
-    ph = G.league_phrases(card, {"2025-26": [["Benton", True]]})
-    assert ph["2025-26"] == "Benton, added → Garrett, added"
-    rows = G.table_view({"seasons": [{"s": "2022-23", "teams": [], "g": [], "min": []}], "ranks": {}, "stints": {}},
-                        card, "2026-27", None, None, None)
-    assert rows[0]["league"] == "Not rostered"
 
 
 def test_the_league_stints_mark_their_drops():
@@ -697,10 +589,10 @@ def test_the_nba_rank_has_its_games_minimum(syn, fx):
     assert r["2025-26"]["of"] == 31                                    # 30 fillers and #1; #2 has 12 games
     assert r["2025-26"]["rank"].get(fx["one"]["name"]) == 1 and r["2025-26"]["rank"].get(fx["two"]["name"]) is None
     v = _views(syn)
-    tbl = {x["s"]: x for x in v[fx["one"]["key"]]["career"]["table"]}
-    assert tbl["2025-26"]["rank"] == "#1" and tbl["2026-27"]["rank"] == DASH
-    assert {x["s"]: x["rank"] for x in v[fx["two"]["key"]]["career"]["table"]}["2025-26"] == DASH
-    assert tbl["2025-26"]["team"] == "TOT (ARC, ZPH)" and tbl["2024-25"]["team"] == "ARC"
+    tbl = {x["s"]: x for x in v[fx["one"]["key"]]["career"]["cal"]["rows"]}
+    assert tbl["2025-26"]["rank"] == "#1" and tbl["2026-27"]["rank"] == ""
+    assert {x["s"]: x["rank"] for x in v[fx["two"]["key"]]["career"]["cal"]["rows"]}["2025-26"] == ""
+    assert tbl["2025-26"]["team"] == "ARC, ZPH" and tbl["2024-25"]["team"] == "ARC"
     p, _ = syn
     z = next(x for x in p["v2"]["players"]["rows"] if x["key"] == fx["one"]["key"])
     assert (tbl["2026-27"]["gp"], tbl["2026-27"]["fppg"]) == (z["gp"], z["fppg"])          # the card's own numbers
@@ -735,23 +627,6 @@ def test_every_remaining_week_is_listed_and_labeled(syn, fx):
         G.week_labels([16], {"playoffs": {"rounds": [{"name": "Quarters", "weeks": [16, 16]}]}})
 
 
-def test_a_tap_on_a_week_opens_its_grid_one_at_a_time(syn, fx):
-    h = _html(syn)[fx["one"]["key"]]
-    tab = h[h.index('data-pane-of="sched"'):h.index('data-pane-of="career"')]
-    btn = re.findall(r'<button type="button" class="pc-wkr v2-tap" aria-expanded="false" aria-controls="([^"]+)" '
-                     r'data-wkg="\1">', tab)
-    grids = re.findall(r'<div class="pc-wkg" id="([^"]+)" hidden>', tab)
-    assert btn == grids and len(grids) == 17                           # each row opens its own week, all shut at first
-    assert ">Semis</em>" in tab and ">Cup</em>" in tab and ">now</em>" in tab
-    js = PP.JS
-    assert "for(var i=0;i<bs.length;i++){var me=bs[i]===w&&on;" in js                    # one open, a 2nd tap shuts
-    # the grid's data: the team schedule once (by team), never a copy per card
-    p, _ = syn
-    cl = p["v2"]["players"]["card_log"]["cards"]
-    assert all("weeks" not in c and "days" not in c for c in cl.values())
-    assert set(p["v2"]["players"]["card_weeks"]) >= {"weeks", "teams", "today"}
-
-
 def test_a_week_inside_the_three_week_fit_keeps_its_colours(syn, fx):
     v = _views(syn)
     s = v[fx["fa"]["key"]]["sched"]
@@ -767,7 +642,7 @@ def test_a_week_inside_the_three_week_fit_keeps_its_colours(syn, fx):
 
 def test_the_new_parts_obey_the_page_rules(syn):
     import inspect
-    src = "".join(inspect.getsource(f) for f in (PP._charts_html, PP._bars_html, PP._log_html, PP._sched_html,
+    src = "".join(inspect.getsource(f) for f in (PP._stats_html, PP._bars_html, PP._sched_html,
                                                  PP._career_html, PP._season_html))
     for banned in ("round", "float", "sum", "sorted", "max", "min", "int"):
         assert not re.search(rf"\b{banned}\(", src), banned
@@ -793,7 +668,9 @@ def test_a_full_season_heavy_card_stays_under_the_lazy_part_cap(syn, fx):
     for i in range(9):
         y = 2017 + i
         g = [[(date(y, 10, 20) + timedelta(days=2 * j)).isoformat(), "@BLZ" if j % 2 else "CMT",
-              None if j % 9 == 0 else 10.0 + (j * 7) % 50 + 0.35, "Did Not Play" if j % 9 == 0 else ""]
+              None if j % 9 == 0 else 10.0 + (j * 7) % 50 + 0.35, "Did Not Play" if j % 9 == 0 else "",
+              None if j % 9 == 0 else 20 + (j * 11) % 19,
+              None if j % 9 == 0 else ".".join(str((j * k * 13 + i) % (4 * k)) for k in range(1, 12))]
              for j in range(82)]
         past.append({"s": f"{y}-{str(y + 1)[2:]}", "teams": ["ARC"], "g": g, "min": [33] * 70})
     c.update(log=log[:82], seasons=past + [s for s in c["seasons"] if s["s"] == "2026-27"])

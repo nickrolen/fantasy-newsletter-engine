@@ -215,7 +215,7 @@ def test_records_get_one_tile_per_award_with_its_tooltip():
     assert t["value"] == "86.2 PAR a week" and t["ctx"].endswith("1,810.2 PAR over 21 weeks") \
         and t["tip"]["f"].endswith("per regular-season week")
     from modules.hub_v2 import view
-    h = PL.chip_html(view.league_history(p, {m: dict(v) for m, v in p["v2"]["teams"].items()}), "records", None)
+    h = PL.chip_html(view.league_history(p, {m: dict(v, cls=view.team_cls(v["slot"])) for m, v in p["v2"]["teams"].items()}), "records", None)
     sec = re.search(r'data-section="award-records".*?</section>', h, re.S).group(0)
     assert sec.count('class="v2-lg-tile"') == 12 and sec.count("data-tip-h=") == 12 and "aria-label=" in sec
     assert not tap_violations("<body>" + sec + "</body>")

@@ -1,6 +1,6 @@
 """PC1: the player card redesigned (claude/HANDOFF_PC1_PLAYER_CARD_2026-12-02.md):
-the hero band in the fantasy team's colour, the OVR / POT / DUR tiles, five
-tabs (Season, Schedule, Career, Keeper, History), the Schedule tab's fit for
+the hero band in the fantasy team's colour, the OVR / POT / DUR tiles, the
+tabs (NB2: Stats, Schedule, Career, Keeper), the Schedule tab's fit for
 each team, the Keeper tab's race and "keepers like him", and the cut-out
 headshots. Synthetic only: the made-up league of tests/test_hub_v2.py and
 tests/hub_5d2_world.py; every headshot is a figure drawn in the test."""
@@ -133,22 +133,22 @@ def test_the_three_tiles_carry_the_rows_numbers_and_weekly_changes(syn):
 # the tabs
 # =============================================================================
 
-def test_five_tabs_in_order_and_seasons_sections_in_order(syn):
+def test_four_tabs_in_order_and_stats_sections_in_order(syn):
     p, cards = syn
     for k, h in _html(p, cards).items():
         tabs = re.findall(r'<button type="button" role="tab" data-pane="([a-z]+)"', h)
-        assert tabs == ["season", "sched", "career", "keeper", "history"]
+        assert tabs == ["stats", "sched", "career", "keeper"]                         # NB2 (Nick, 12-25)
         assert re.findall(r'role="tab" data-pane="[a-z]+" aria-selected="[a-z]+">([A-Za-z]+)<', h) == \
-            ["Season", "Schedule", "Career", "Keeper", "History"]
+            ["Stats", "Schedule", "Career", "Keeper"]
         panes = re.findall(r'data-pane-of="([a-z]+)"', h)
-        assert panes == ["season", "sched", "career", "keeper", "history"]
-        season = h[h.index('data-pane-of="season"'):h.index('data-pane-of="sched"')]
+        assert panes == ["stats", "sched", "career", "keeper"]
+        season = h[h.index('data-pane-of="stats"'):h.index('data-pane-of="sched"')]
         # PC2 (12-09, on purpose): the game log replaced "Last 5 games"
-        order = [season.index(x) for x in ('class="lh-kpis"', ">Attributes<", ">Fantasy points by game<", ">Game log<")]
+        order = [season.index(x) for x in ('class="lh-kpis"', ">Attributes<", ">Fantasy points by game<", "Game log</h2>")]
         assert order == sorted(order)
         assert "Keeper outlook" not in season                                         # it lives in Keeper now
     assert ".pc-tabs{position:sticky;top:0;" in PP.CARD_CSS
-    # the panes are the seg's siblings (page.pick shows one): the five sit under one host
+    # the panes are the seg's siblings (page.pick shows one): the four sit under one host
     assert 'class="v2-pane-host pc-panes"><div class="lh-seg pc-tabs" role="tablist" data-seg="card">' in h
 
 
@@ -252,14 +252,14 @@ def test_the_keeper_tab_renders_tile_race_and_likes(syn):
     hh = _html(p, cards)
     z = next(z for z in _rows(p) if z["kind"] == "rostered")
     h = hh[z["key"]]
-    kp = h[h.index('data-pane-of="keeper"'):h.index('data-pane-of="history"')]
+    kp = h[h.index('data-pane-of="keeper"'):]
     # R4a (rules A.13): the ring is a number tile, the race line its sub-line
     keep = views[z["key"]]["keeper"]["keep"]
     assert "pc-ring" not in kp and re.search(rf'<div class="lh-kpi[^"]*">.*?>{re.escape(keep)}<', kp)
     assert "keeper race" in kp and 'class="pc-cut"' in kp or len(p["rosters"][z["m"]]["players"]) <= \
         int(p["v2"]["teams"][z["m"]]["roster"]["keep_line"])
     fa = hh[H.FA_KEY]
-    kf = fa[fa.index('data-pane-of="keeper"'):fa.index('data-pane-of="history"')]
+    kf = fa[fa.index('data-pane-of="keeper"'):]
     assert "keeper race" not in kf and "Free agents have no keep chance." in kf and "pc-ring" not in kf
 
 
@@ -395,8 +395,8 @@ def test_the_tab_without_im_set_the_legend_b2b_and_the_past_days(syn):
         assert [(*c["day"].split(), c["opp"], c["b2b"], c["past"], c["cls"]) for c in w["cells"]] == \
             [(c["dow"], c["d"], c["opp"], c["b2b"], c["past"], c["cls"]) for c in r["cells"]]
     assert tab.count("pc-past") == 2 == sum(c["past"] for c in allc)        # Mon 11-30 and Tue 12-01, dimmed
-    b2b = [c for c in cells if c["b2b"]]
-    assert b2b and tab.count(" pc-b2b") == sum(c["b2b"] for c in allc)
+    b2b = [c for c in cells if c["b2b"]]                 # NB2: the line is under both nights of a back-to-back
+    assert b2b and tab.count(" pc-b2b") == sum(c["bb"] for c in allc) > sum(c["b2b"] for c in allc)
     # a free agent can't join until Mon 12-14: week 7's head says so, no colour classes there
     w7 = sc["weeks"][0]
     assert set(w7["plus"].values()) <= {"joins Mon Dec 14", ""}
@@ -491,7 +491,8 @@ def test_the_renderer_does_no_arithmetic_on_the_new_card():
     import inspect
     src = "".join(inspect.getsource(f) for f in (PP.card_html, PP._hero_html, PP._tile, PP._tiles_html,
                                                  PP._season_html, PP._sched_html, PP._vu, PP._career_html,
-                                                 PP._keeper_html, PP._ev, PP._history_html))
+                                                 PP._keeper_html, PP._league_html, PP._stats_html, PP._why_html,
+                                                 PP._worth_html, PP._type_html))
     for banned in ("round", "float", "sum", "sorted", "max", "min", "int"):
         assert not re.search(rf"\b{banned}\(", src), banned
 

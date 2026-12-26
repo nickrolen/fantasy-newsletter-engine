@@ -295,7 +295,7 @@ def html(model: dict, cls_of: dict, gm_url: str = None, slot: str = "", info: st
         o.append(f'<div class="tc-team {clean(_team_cls(cls_of, s["m"]))}" data-tc-scout="{clean(s["m"])}">'
                  f'<div class="tc-hd">{_mono(cls_of, s["m"])}<b>{clean(s["m"])}</b>'
                  f'<span class="tc-st">{clean(s["status"])}</span></div><div class="tc-grid">'
-                 + "".join(f'<span><span class="lh-label">{clean(k)}</span>{clean(v)}</span>' for k, v in cells)
+                 + "".join(f'<span><span class="lh-label">{clean(k)}</span><span>{clean(v)}</span></span>' for k, v in cells)
                  + "</div></div>")
     o.append("</div>")
     # the ideas: short rows, each opening its full card

@@ -18,6 +18,7 @@ import test_hub_v2 as H
 from modules import box_score as bx, team_stats as ts
 from modules.hub_v2 import box_parts as bp, page, page_box as pbx, page_market as pmk, publish, \
     publish_check as PC, view, infotips
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -320,7 +321,7 @@ def test_routes_resolve_old_links_work_and_the_script_reads_them(syn):
 def test_the_lines_pane_of_a_finished_week(syn):
     p, vm, h = syn
     scr = _screen(h, 'matchups/w8-0')
-    pane = re.search(r'data-pane-of="lines".*?</section></div>', scr, re.S).group(0)
+    pane = plain(re.search(r'data-pane-of="lines".*?</section></div>', scr, re.S).group(0))
     for lab in ("Spread", "Total", "Moneyline", "Win %"):
         assert f'<span class="lh-label">{lab}</span>' in pane
     assert "Marcus covered: won by 158" in pane

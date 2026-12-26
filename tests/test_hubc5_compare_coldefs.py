@@ -30,6 +30,7 @@ from test_hub_v2_players import synth_cards
 
 from modules import hub_publish
 from modules.hub_v2 import page, page_players as PP, publish as v2pub, publish_check as pc, view
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 ROOT = Path(__file__).resolve().parents[1]
 HAS_NODE = shutil.which("node") is not None
@@ -134,7 +135,7 @@ def test_the_preview_keeps_both_inline(tmp_path):
     assert "<div data-cmppick" not in h and "<div data-coldefs" not in h
     assert '<script type="application/json" data-cmp>' not in h
     assert h.count('id="v2-cmp"') == 1 and h.count(page.coldefs_html()) == 1
-    assert PP.pick_html(vm["players"]["pick"]) in h
+    assert PP.pick_html(vm["players"]["pick"]) in plain(h)
     assert '<div id="cmp-rows"></div>' in h        # no Opening... in the preview
     blob = re.search(r'<script type="application/json" id="v2-cmp">(.*?)</script>', h, re.S).group(1)
     assert json.loads(blob.replace("<\\/", "</")) == json.loads(vm["players"]["cmp_json"])

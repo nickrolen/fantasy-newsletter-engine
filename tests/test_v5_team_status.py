@@ -40,6 +40,7 @@ from modules import injured_drop                         # noqa: E402
 from modules import move_ledger as ml                    # noqa: E402
 from modules import team_status as ts                    # noqa: E402
 from modules.data_loader import CURRENT_SEASON, MANAGERS  # noqa: E402
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 ID = "AbCdEfGhIjKlMnOpQrStUv"
 ID2 = "ZyXwVuTsRqPoNmLkJiHgFe"
@@ -408,7 +409,7 @@ def test_the_team_page_shows_his_status_and_home_shows_it_once_set():
     p, mgrs = _payload_with({"Tyler": ("rebuild", "12-10")})
     h = render(p)
     t = h[h.index('data-route="teams/Tyler"'):]
-    t = t[:t.index("</section>")]
+    t = plain(t[:t.index("</section>")])
     assert re.search(r'<span class="lh-label">Team status</span><span class="lh-status lh-status--neutral">'
                      r'Rebuild · set Dec 10</span>', t)
     from modules.hub_v2.text import clean

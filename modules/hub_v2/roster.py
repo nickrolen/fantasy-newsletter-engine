@@ -28,7 +28,11 @@ computes nothing.
     }
 
 THE COLUMNS (Nick's s.2 table):
-  Value     OVR (and its weekly change), POT, Team value, Title delta, Start %
+  Value     Value to you, Title delta, Worth more to and Games over the page's
+            range (VTY2: v2["worth"], hub_v2/worth.py; the cells here are his
+            own team's over the default range, and the page's script writes the
+            viewer's over the range he picked), OVR (and its weekly change),
+            POT, Start %
   Form      FPPG, L14, vs Proj, Trend, Floor, Ceil, Boom %, Bust %, MIN, MIN
             delta (4a3: FORM_MINUTES, the Players row's strings; a cell with
             no value says why: "loading", "3 of 4 games")
@@ -49,6 +53,7 @@ from datetime import date, timedelta
 from typing import Dict, List, Optional
 
 from .text import share1, md_text, num1, signed1         # R4, DEC1: the hub's formats
+from .worth import edges as worth_edges, whole           # VTY2 (and the columns' words, at its import)
 
 MINUS = "\u2212"
 DASH = "\u2014"
@@ -63,20 +68,22 @@ TREND_GAMES = 10
 FORM_MINUTES = ("min", "mind")
 
 GROUPS = (
-    ("value", "Value", ("ovr", "pot", "tv", "tdelta", "start")),
+    ("value", "Value", ("tv", "tdelta", "wmore", "wg", "ovr", "pot", "start")),
     ("form", "Form", ("fppg", "l14", "vsproj", "trend", "floor", "ceil", "boom", "bust") + FORM_MINUTES),
     ("schedule", "Schedule", ("next", "nstarts", "gl", "b2b")),
     ("health", "Health", ("gp", "avail", "missed", "back")),
     ("keeper", "Keeper", ("keep", "keeprank", "age", "acq", "since")),
     ("profile", "Profile", ("arch", "share", "best", "worst")),
 )
+# VTY2: the columns the page's script fills over the one range, and which of worth.page_table's numbers each is
+WORTH_COLS = {"tv": "v", "tdelta": "t", "wmore": "b", "wg": "g"}
 COLS = {
     "ovr": ("OVR", True, "4a4's OVR (skill, fixed scale), with its change this week; Prov. while his record is thin."),
     "pot": ("POT", True, "4a's POT: his value as a keeper."),
-    "tv": ("Team value", True, "Points he adds to this team's best daily lineups over the next two weeks, "
-                               "against the best free agent in his place. A gap of a few points between two "
-                               "players is within the noise."),
-    "tdelta": ("Title \u0394", True, "Team value at the price of a point: title-odds points."),
+    "tv": ("Value to you", True, "VTY2: v2[\"worth\"]'s value, over the page's range."),
+    "tdelta": ("Title \u0394", True, "Value to you at each week's price of a point: title-odds points."),
+    "wmore": ("Worth more to", False, "The team he'd help more than this one."),
+    "wg": ("Games", True, "Games over the range."),
     "start": ("Start %", True, "Of his games on this team this season, the share he started."),
     "fppg": ("FPPG", True, "Fantasy points per game this season."),
     "l14": ("L14", True, "Fantasy points per game, last 14 days."),
@@ -303,7 +310,10 @@ def build(base, payload: dict, ctx: dict) -> tuple:
     sched_days = [d for ds in ctx["sched_days"] for d in ds]
     next_days = list(ctx["next_days"])
     tv = ctx["team_value"]
-    prices, phase, price_note = ctx["title_prices"]
+    worth, days_w = v2.get("worth") or {}, None
+    if worth.get("default"):
+        days_w = next(list(r.days) for r in ctx["range_list"] if r.key == worth["default"])
+    price_note = worth.get("price_note")
 
     # Start % and Share: the daily lineups log, the rows of this season
     lu = lu[lu["date"].astype(str) <= yesterday.isoformat()]
@@ -353,19 +363,15 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             r["ovr"], v["ovr"] = z["ovr"] + (" Prov." if z.get("prov") else ""), z.get("ovr_k")
             ovr_d.append(z.get("ovr_d"))
             r["pot"], v["pot"] = z["pot"], z.get("pot_k")
-            t = (tv.get("values") or {}).get(m, {}).get(n)
-            if p["in_il"] or n in ((tv.get("leaving") or {}).get(m) or ()):   # B3: gone before those weeks
-                r["tv"] = r["tdelta"] = DASH
-                v["tv"] = v["tdelta"] = None
-            elif t is None:
-                raise RosterError(f"Team value has no value for {n} ({m})")
-            else:
-                r["tv"], v["tv"] = _signed0(t["pts"]), round(t["pts"], 6)
-                if m in prices:
-                    td = t["pts"] * prices[m]
-                    r["tdelta"], v["tdelta"] = _signed1(td), round(td, 6)
-                else:
-                    r["tdelta"], v["tdelta"] = DASH, None
+            # VTY2: his own team's number over the default range (a dash: he can't play in it, he leaves before
+            # those weeks, or nothing is priced: the note under the table says so)
+            t = ((worth.get("values") or {}).get(n, {}).get(worth.get("default")) or {}).get(m)
+            r["tv"], v["tv"] = (DASH, None) if t is None else (t["v"], t["k"])
+            r["tdelta"], v["tdelta"] = (DASH, None) if t is None else (t["t"], t["tk"])
+            more = None if t is None else worth_edges(worth, n, worth["default"])["more"]
+            r["wmore"], v["wmore"] = (DASH, None) if more is None else (f"{more[0]} {whole(more[1])}", more[1])
+            wg = None if days_w is None else src.player_games(n, days_w)
+            r["wg"], v["wg"] = (DASH, None) if wg is None else (str(wg), wg)
             mine = lu[(lu["manager"] == m) & (lu["player_name"] == n)]
             on_days = {str(x)[:10] for x in mine["date"]}
             played_here = [g for g in games if g[0].isoformat() in on_days]
@@ -504,8 +510,9 @@ def build(base, payload: dict, ctx: dict) -> tuple:
             raise RosterError(f"{m}: no value for column(s) {missing}")
         out[m] = {"rows": [[r[k] for k in allc] for r in rows], "ovr_d": ovr_d, "trend": trend,
                   "trend_max": round(float(tmax), 1), "orders": {k: orders[k] for k in allc}}
-    why = {"tv": "IL slot: no Team value until he is active; or he leaves before those weeks",
-           "tdelta": ("IL slot, leaving, or no title-odds stakes on this run" + (f" ({price_note})" if price_note else "")),
+    why = {"tv": "He can't play in the range, or he leaves this team before it",
+           "tdelta": "As Value to you; the Cup" + (f"; no title-odds stakes on this run ({price_note})" if price_note else ""),
+           "wmore": "Nobody he'd clearly help more",
            "start": "No games on this team yet",
            "floor": f"Fewer than {MIN_GAMES_SPREAD} games", "ceil": f"Fewer than {MIN_GAMES_SPREAD} games",
            "boom": f"Fewer than {MIN_GAMES_SPREAD} games", "bust": f"Fewer than {MIN_GAMES_SPREAD} games",
@@ -516,8 +523,8 @@ def build(base, payload: dict, ctx: dict) -> tuple:
                     "are in them), or \"loading\"")}
     wk = tv.get("weeks") or []
     # HC1 T4-T6: the method lines are in the columns' definitions; a status line stays
-    notes = ([] if wk else ["Team value: no window is left this season."]) \
-        + ([] if prices else [f"Title \u0394: no stakes on this run ({price_note})."])
+    notes = ([] if wk else ["Value to you: no window is left this season."]) \
+        + ([f"Title \u0394: no stakes on this run ({price_note})."] if price_note else [])
     shared = {"keys": allc, "groups": groups,
               "cols": {c: {"label": COLS[c][0], "num": COLS[c][1], "tip": COLS[c][2]} for c in allc},
               "why": {k: w for k, w in why.items() if k in allc}, "notes": notes}

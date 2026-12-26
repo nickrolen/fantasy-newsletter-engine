@@ -28,6 +28,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests"), str(ROOT / "scripts")]
 
 import hub_v2_league_fixture as LF                                   # noqa: E402
 from modules.hub_v2 import league as L, manager as MG                 # noqa: E402
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 DASH = "—"
 
@@ -263,6 +264,7 @@ def test_the_card_route_taps_and_names():
     from modules.hub_v2 import page
     import test_hub_v2 as T2
     _p, h = _render()
+    h = plain(h)
     for m in LF.MGRS:
         assert f'data-route="manager/{m}"' in h
     assert not T2.tap_violations(h)

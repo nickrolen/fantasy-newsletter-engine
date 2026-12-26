@@ -55,6 +55,7 @@ from . import page_manager as pmg
 from . import page_stats as pst
 from . import page_box as pbx
 from . import front_office as pfo
+from . import names
 
 # tap targets: an interactive element carries one of these classes (or sits
 # in one of TAP_PARENTS); each class's CSS gives it at least tap-min (or
@@ -113,6 +114,7 @@ LAYOUT_CSS = """
 .v2-me-pick[aria-pressed="true"]{border-color:var(--team);box-shadow:inset 0 0 0 var(--hairline) var(--team)}
 .v2-me-none{background:none;border:0;color:var(--accent);font:inherit;font-size:var(--type-meta-size);font-weight:700;min-height:var(--tap-min);text-align:left;cursor:pointer}
 .v2-vu,.v2-vu-chip,.v2-vu-v{display:none}
+#hub .v2-mgr{font-weight:800;color:var(--team-ink)}
 .v2-hm-sub{display:flex;justify-content:space-between;gap:var(--space-8);font-size:var(--type-label-size);font-weight:800;letter-spacing:var(--type-label-ls);text-transform:uppercase;color:var(--ink-3);margin-top:var(--space-4)}
 .v2-hm-sub span+span{text-transform:none;letter-spacing:0;font-weight:600;text-align:right}
 .v2-hm-best{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:var(--space-8);min-height:var(--tap-min);border-bottom:var(--hairline) solid var(--line-soft)}
@@ -548,7 +550,8 @@ def _lazy(html: str, vm: dict) -> str:
         return html
     store = vm.setdefault("_screen_html", [])
     n = len(store)
-    store.append({"route": _h.unescape(m.group(2)), "html": m.group(3)})
+    # NB3: the managers' names in their colors, here since the part leaves the page before render's own pass
+    store.append({"route": _h.unescape(m.group(2)), "html": names.paint(m.group(3), names.of(vm["teams"]))})
     top = _re.match(r'<div class="v2-topbar">.*?</div>', m.group(3), _re.S)
     return (m.group(1)[:-1] + f" data-screen-part='{LAZY_TOKEN.format(n=n)}'>" + (top.group(0) if top else "")
             + '<p class="v2-card-load v2-screen-load">Opening&hellip;</p></section>')
@@ -857,15 +860,8 @@ def _chips(chips: list, teams: dict) -> str:
 
 def _named(text: str, teams: dict) -> str:
     """R1 (rule B.4): a blurb's text with each manager's name in his team
-    colour (the text itself as written: cleaned, then each name wrapped)."""
-    import re as _re
-    h = clean(text)
-    names = [m for m in teams if m]
-    if not names:
-        return h
-    pat = _re.compile(r"\b(" + "|".join(_re.escape(clean(m)) for m in names) + r")\b")
-    by = {clean(m): m for m in names}
-    return pat.sub(lambda x: f'<b class="lh-team-text {teams[by[x.group(1)]]["cls"]}">{x.group(1)}</b>', h)
+    colour (the text itself as written: cleaned, then each name wrapped: names.paint)."""
+    return names.paint(clean(text), {m: t for m, t in teams.items() if m})
 
 
 def _runs(runs: list, teams: dict) -> str:
@@ -1268,12 +1264,26 @@ def _fit(f, ids: _Ids) -> str:
             f'<a class="v2-fit-a" href="{clean(x["href"])}">{clean(x["link"])}&nbsp;&rsaquo;</a></div></div>')
 
 
-def _roster(tp: dict, ids: _Ids) -> str:
+def _roster(tp: dict, ids: _Ids, vm: dict = None) -> str:
     """The RosterTable: Simple (FPPG, GP, Proj, Next) and Detailed, whose chip
     row (Value, Form, Schedule, Health, Keeper, Profile, All) picks the columns
     shown; the name stays pinned and the table scrolls sideways. Every cell is
-    a payload string; sorting uses the payload's orders."""
+    a payload string; sorting uses the payload's orders. VTY2: vm (Market's ranges, the
+    Players rows): Value to you, Title delta, Worth more to and Games follow the one range (WORTH_JS;
+    each cell starts as the engine's own string, this team's over the default range)."""
+    from .roster import WORTH_COLS as RW
     r = tp["roster"]
+    vm = vm or {}
+    rg = ((vm.get("market") or {}).get("available") or {}).get("ranges") or {}
+    at = {x["name"]: str(x["i"]) for x in (vm.get("players") or {}).get("rows") or []}
+    cls_of = {t["manager"]: t["cls"] for t in vm.get("teams") or []}
+
+    def inside(c):
+        if c["k"] == "wmore" and " " in c["t"]:            # "Dana +12": his name in his color
+            m, _sp, by = c["t"].partition(" ")
+            return names.one(m, cls_of.get(m, "")) + " " + clean(by)
+        return _dcell(c)
+
     default = r["default"]
     groups = r["groups"]
     g0 = groups[0]["key"]
@@ -1287,7 +1297,12 @@ def _roster(tp: dict, ids: _Ids) -> str:
          + "".join(f'<button type="button" class="v2-dchip" role="tab" data-dgroup="{clean(g["key"])}" '
                    f'aria-selected="{"true" if g["key"] == g0 else "false"}">{clean(g["label"])}</button>' for g in groups)
          + '</div>'
+         # VTY2: the one range, with the groups that show its columns
+         + "".join(f'<div class="v2-gnote" data-gnote="{g}"><div class="v2-fchips v2-pad v2-wrg">'
+                   f'{pm.range_chip(rg["tabs"], rg["default"])}<span class="lh-sub" data-wsub></span></div></div>'
+                   for g in ("value", "all") if rg.get("tabs")) +
          f'<div class="v2-scroll"><table class="lh-table v2-rt" data-mode="simple" data-group="{clean(g0)}" '
+         f'data-wt="" data-wm="{clean(tp["m"])}" '
          f'data-sort="{clean(default)}" data-dir="1" '
          f'data-orders=\'{clean(json.dumps(r["orders"], separators=(",", ":")))}\'><thead><tr>']
     for k, lab, _det in SIMPLE_COLS:
@@ -1298,7 +1313,8 @@ def _roster(tp: dict, ids: _Ids) -> str:
                  f'{" &#9662;" if k == default else ""}</span></button></th>')
     for k in r["keys"]:
         gcls = " ".join(f"v2-g-{g}" for g in r["gs"][k])
-        o.append(f'<th class="v2-dc {gcls}" data-k="d_{k}"><button type="button" class="v2-tap" data-sort="d_{k}"'
+        wc = f' data-wc="{RW[k]}"' if k in RW else ""
+        o.append(f'<th class="v2-dc {gcls}"{wc} data-k="d_{k}"><button type="button" class="v2-tap" data-sort="d_{k}"'
                  f'{colh("roster", k)}>{clean(r["cols"][k]["label"])}<span class="v2-arrow"></span></button></th>')
     o.append("</tr></thead>")
 
@@ -1311,13 +1327,15 @@ def _roster(tp: dict, ids: _Ids) -> str:
             cells.append(f'<td class="v2-sc">{clean(p["cells"][k])}</td>')
         for c in p["dcells"]:
             gcls = " ".join(f"v2-g-{g}" for g in r["gs"][c["k"]])
-            cells.append(f'<td class="v2-dc {gcls}">{_dcell(c)}</td>')
-        return f'<tr data-i="{p["i"]}"{" class=" + chr(34) + "lh-inactive" + chr(34) if inactive else ""}>' + "".join(cells) + "</tr>"
+            wc = f' data-wc="{RW[c["k"]]}"' if c["k"] in RW else ""
+            cells.append(f'<td class="v2-dc {gcls}"{wc}>{inside(c)}</td>')
+        return f'<tr data-i="{p["i"]}" data-w="{clean(at.get(p["name"], ""))}"{" class=" + chr(34) + "lh-inactive" + chr(34) if inactive else ""}>' + "".join(cells) + "</tr>"
     o.append('<tbody class="v2-active">' + "".join(row(p, False) for p in r["active"]) + "</tbody>")
     if r["il"]:
         o.append(f'<tbody class="v2-il"><tr class="lh-group"><td colspan="{len(SIMPLE_COLS) + len(r["keys"])}">IL slots'
                  '</td></tr>' + "".join(row(p, True) for p in r["il"]) + "</tbody>")
     o.append("</table></div>"
+             '<div class="lh-table-note" data-wnote hidden></div>'
              f'<div class="lh-table-note">{clean(tp["size"])}.</div>')          # HC1 T2
     # HC1 T3: no group definition lines (each column header opens its definition)
     o.append("".join(f'<div class="lh-table-note v2-gnote" data-gnote="{clean(g["key"])}">{clean(n)}</div>'
@@ -1377,7 +1395,8 @@ def _team_page(tp: dict, vm: dict, ids: _Ids) -> str:
     o.append(pfo.pane(tp, vm["mode"], first=True))
     # roster: the table alone (Nick, 12-24: the four tiles and Likely keepers are on Front office, Stats,
     # Schedule, Keepers, Home and Matchups)
-    o.append('<div class="v2-pane" data-pane-of="roster" hidden>' + _roster(tp, ids) + "</div>")
+    o.append('<div class="v2-pane" data-pane-of="roster" hidden>'
+             + _roster(tp, ids, vm) + "</div>")
     # schedule (5d2 s.1: the redesign, modules/hub_v2/page_sched.py)
     o.append('<div class="v2-pane" data-pane-of="schedule" hidden>'
              + ps.schedule_pane(tp["sched2"], t, lambda n, c: _pl(n, c, "lh-name v2-tap"),
@@ -1775,7 +1794,7 @@ def render(vm: dict, *, cards: dict = None) -> str:
         blob = json.dumps(cards, separators=(",", ":"), ensure_ascii=True).replace("</", "<\\/")
         o.append(f'<script type="application/json" id="v2-cards">{blob}</script>')
     o.append(f"<script>{script()}</script></body></html>")
-    return "\n".join(o)
+    return names.paint("\n".join(o), names.of(vm["teams"]))      # NB3: every manager's name in the page, in his color
 
 
 def coldefs_html() -> str:
@@ -1820,7 +1839,7 @@ def script() -> str:
     tail = "route();check130();\n})();\n"
     if not PAGE_JS.endswith(tail):
         raise ValueError("PAGE_JS no longer ends with its first route() call")
-    return PAGE_JS[:-len(tail)] + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + pfo.JS + FLAGS_JS + tail
+    return PAGE_JS[:-len(tail)] + WORTH_JS + pm.JS + pl.JS + ps.JS + pp.JS + pst.JS + pbx.JS + pfo.JS + FLAGS_JS + tail
 
 
 # HF1: a flag's Copy button copies its entry (the <code> beside it), then says
@@ -1833,6 +1852,75 @@ function ok(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';
 function old(){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();
 try{if(document.execCommand('copy')){ok();}}catch(x){}document.body.removeChild(a);}
 try{navigator.clipboard.writeText(t).then(ok,old);}catch(x){old();}});
+"""
+
+
+# VTY2 (Nick, 12-25: "I'd love to get all 3 of these tables to agree with each other"): VALUE TO YOU'S CELLS.
+# Every table that shows a range's numbers (data-wt: Market's, Players' Value and All, a roster's Detailed) has
+# empty cells (data-wc: which number, worth.COLS) on rows that name their player (data-w: his v2.players row).
+# wFill writes the tables on screen from the range's ONE block (worth.page_table, a [data-worth] script in that
+# range's Market part; mkLoad opens it), for the viewer, or on a roster with nobody picked for that team
+# (data-wm); again on a new range or viewer, keeping the table's sort. data-wt's value is the column a table is
+# first sorted by. No number is made here: strings are placed and the engine's orders followed. A tap on a number
+# (data-wx) opens its math in the column definitions' popover.
+WORTH_JS = r"""
+var WK={vtv:'v',vtd:'t',edge:'e',vht:'h',wg:'g',d_tv:'v',d_tdelta:'t',d_wmore:'b',d_wg:'g'},WD={},DA='\u2014',MN='\u2212';
+function wMe(t,D){return D.m.indexOf(VIEWER||t.getAttribute('data-wm')||'');}
+function wRow(el){return WD[MK.r].r[el.closest('tr').getAttribute('data-w')];}
+function wFill(){
+  var k=MK.r,b=document.querySelector('[data-section="available"] div[data-mkrange="'+k+'"]'),
+    ts=[].filter.call(document.querySelectorAll('table[data-wt]'),function(t){return t.offsetParent;});
+  document.querySelectorAll('[data-mkr]').forEach(function(s){s.value=k;});
+  if(!ts.length||!b){return;}
+  mkLoad(b).then(function(){
+    var s=b.querySelector('[data-worth]');if(!s||MK.r!==k){return;}
+    WD[k]=WD[k]||JSON.parse(s.textContent);ts.forEach(function(t){wTable(t,WD[k]);});},function(){});
+}
+function wTable(t,D){
+  var me=wMe(t,D),m=D.m[me],c=t.closest('section');
+  if(t.wDone===D.k+me){return;}t.wDone=D.k+me;
+  t.querySelectorAll('tr[data-w] td[data-wc]').forEach(function(d){var r=wRow(d);wCell(d,d.getAttribute('data-wc'),r,r&&r.c[me],m);});
+  var n=c.querySelector('[data-wnote]'),x=D.s&&(D.s.all||D.s[m])||'';
+  if(n){n.textContent=x;n.hidden=!x;}
+  c.querySelectorAll('[data-wsub]').forEach(function(u){u.textContent=D.w;});
+  var P=t.hasAttribute('data-porders'),a=P?'data-pcol':'data-sort',by=t.getAttribute(a),i=(t.getAttribute(P?'data-pdir':'data-dir')===(P?'a':'-1'))+1;
+  if(!WK[by]&&!t.wBy&&me>=0){by=t.getAttribute('data-wt');i=1;}
+  if(WK[by]){t.wBy=1;t.setAttribute(a,'');while(i--){if(P){plSort(by,t);}else{sortTable(t,by);}}}
+}
+function wCell(td,c,r,x,m){
+  var v=!r?'':c==='g'?r.g:c==='h'?r.h:c==='b'?r.b&&r.b[1]:x&&x['vte'.indexOf(c)];
+  td.textContent='';
+  if(!v||v===DA){td.textContent=DA;return;}
+  if(c==='b'){td.append(wName(r.b[0]),' ');}
+  if('bgt'.indexOf(c)>=0){td.append(v);return;}
+  // red is "worse", and never on his own players (every one is measured against the same free agent)
+  var b=mk('button','v2-wx'+(c==='e'&&x[3]?' v2-wq':v.charAt(0)===MN&&(c==='e'||c==='v'&&r.o!==m)?' v2-wneg':''),v);
+  b.setAttribute('data-wx',c);b.setAttribute('aria-label',r.n+' '+v+': see the math');td.append(b);
+}
+function wName(m){var p=viewerPick(m);return mk('span','v2-mgr '+(p?p.getAttribute('data-cls'):''),m);}
+function wOrd(t,key,up){
+  var c=WK[key],D=WD[MK.r];if(!c){return null;}if(!D){return [];}
+  var at={},o=[];
+  t.querySelectorAll('tr[data-w]').forEach(function(r){at[r.getAttribute('data-w')]=r.getAttribute('data-i');});
+  (D.o['vte'.indexOf(c)<0?c:c+wMe(t,D)]||[]).forEach(function(k){if(at[k]){o.push(at[k]);delete at[k];}});
+  return (up?o.reverse():o).concat(Object.values(at));
+}
+function wOpen(b){
+  var t=b.closest('table'),D=WD[MK.r],r=wRow(b),c=b.getAttribute('data-wx'),j=c==='h'?D.m.indexOf(r.o):wMe(t,D),m=D.m[j],
+    you=m===VIEWER,x=r.c[j],box=colBox(),g=mk('div','v2-wmath'),say,L,
+    S=function(k){return you?D.t[k]:D.t[k].replace(/you/g,'they');},
+    to=function(z){return ['Value to ',z===VIEWER?'you':wName(z)];};
+  if(c==='e'){L=[[to(m),x[0]],[to(r.o),r.h],[['Edge'],x[2]]];
+    say=S(x[3]?'q':x[2].charAt(0)===MN?'n':'p');}
+  else{L=[[[r.n+' in ',you?'your':wName(m),you?' lineups':'\u2019s lineups'],x[4]],
+      [[x[6]?x[6]+S(r.o?'b':'l'):S('s')],
+        x[5]==='0'?'0':x[5].charAt(0)===MN?x[5].slice(1):MN+x[5]],[to(m),x[0]]];
+    say=S(!r.o?'a':r.o===m?'w':'x')+(r.f?S('f')+r.f+'.':'');}
+  L.forEach(function(l){var e=mk('span');e.append.apply(e,l[0]);g.append(e,mk('span','',l[1]));});
+  box.textContent='';
+  box.append(mk('b','',r.n),mk('span','lh-sub',D.l+', points'),g,mk('span','',say));
+  box.hidden=false;colFor=b;b.setAttribute('aria-expanded','true');placePop(b,box);
+}
 """
 
 
@@ -1896,7 +1984,6 @@ function setViewer(m){VIEWER=m||'';
   try{document.dispatchEvent(new CustomEvent('hub:viewer',{detail:VIEWER}));}catch(e){}
 }
 window.HUBVIEW={get:function(){return VIEWER;},set:setViewer};
-function vuKey(key){return (VIEWER&&(key==='vtv'||key==='vtd'))?key+'@'+VIEWER:key;}
 applyViewer();
 document.addEventListener('click',function(e){
   var t=e.target.closest('[data-me]');
@@ -1974,8 +2061,9 @@ function colOpen(btn){
   box.hidden=false;colFor=btn;btn.setAttribute('aria-expanded','true');placePop(btn,box);
 }
 document.addEventListener('click',function(e){
-  var b=e.target&&e.target.closest?e.target.closest('[data-colh]'):null;
-  if(b&&!colPass){e.preventDefault();e.stopImmediatePropagation();var same=(colFor===b);colClose();if(!same){colOpen(b);}return;}
+  var b=e.target&&e.target.closest?e.target.closest('[data-colh],[data-wx]'):null;
+  if(b&&!colPass){e.preventDefault();e.stopImmediatePropagation();var same=(colFor===b);colClose();
+    if(!same){if(b.hasAttribute('data-wx')){wOpen(b);}else{colOpen(b);}}return;}
   if(colFor&&!(e.target.closest&&e.target.closest('#v2-colpop'))){colClose();}
 },true);
 window.addEventListener('scroll',function(){if(colFor){placePop(colFor,colBox());}},true);
@@ -2078,7 +2166,7 @@ function route(){
   if(dyn==='tsched'&&window.sdRoute){window.sdRoute(target,parts[3]||'');}
   if(window.mwRoute&&want==='matchups'){window.mwRoute(dyn==='mweek'?(parts[2]||''):'');}
   if(window.bxRoute){window.bxRoute(target);}
-  nameFit(target);
+  nameFit(target);wFill();
   if(window.lgOdds){window.lgOdds();}
   if(window.lgHl){window.lgHl(dyn==='league'&&parts[1]==='standings'?(q.hl||''):'');}
   if(r==='players'&&focusSearch){focusSearch=false;var sf=document.getElementById('pl-search');if(sf){sf.focus();}}
@@ -2138,12 +2226,13 @@ function pick(seg,key){
     if(on){mid(bs[i]);}}
   var root=seg.parentNode,ps=root.querySelectorAll(':scope > [data-pane-of]');
   for(var j=0;j<ps.length;j++){ps[j].hidden=(ps[j].getAttribute('data-pane-of')!==key);}
+  wFill();
 }
 function sortTable(tbl,key){
   var orders=JSON.parse(tbl.getAttribute('data-orders'));
   var dir=(tbl.getAttribute('data-sort')===key)?-Number(tbl.getAttribute('data-dir')):1;
-  var o0=orders[vuKey(key)];if(!o0){return;}                 // 5e: Value to you sorts by the viewer's own
-  var ord=o0.slice();if(dir<0){ord.reverse();}
+  var w=wOrd(tbl,key,dir<0),o0=w||orders[key];if(!o0){return;}
+  var ord=o0.slice();if(dir<0&&!w){ord.reverse();}
   hideTip();
   var bodies=tbl.querySelectorAll('tbody');
   for(var b=0;b<bodies.length;b++){
@@ -2185,7 +2274,7 @@ function popHome(p){
 // scrolling table clips it: below its button, above when there is no room,
 // its right edge on the button's as the design has it, then moved in from
 // either edge. Layout only.
-function placePop(btn,pop){
+function placePop(btn,pop){mgrPaint(pop);
   popLift(pop);
   var pad=8,vw=document.documentElement.clientWidth,vh=document.documentElement.clientHeight;
   pop.style.position='fixed';pop.style.right='auto';pop.style.left='0px';pop.style.top='0px';
@@ -2214,6 +2303,7 @@ function tipBox(){
   return TIP;
 }
 function placeTip(el,box){
+  mgrPaint(box);             // the names' bold first: it makes the box wider (names.JS)
   // 5c: measured at the screen's left edge, so its width is its own, not what
   // was left of the screen where the last tip stood (it grew past the edge)
   box.style.left='0px';box.style.top='0px';
@@ -2264,6 +2354,7 @@ function dgroup(key){
     var t=ws[i].querySelector('.v2-rt');if(t){t.setAttribute('data-group',key);}
     var cs=ws[i].querySelectorAll('.v2-dchip');
     for(var j=0;j<cs.length;j++){cs[j].setAttribute('aria-selected',String(cs[j].getAttribute('data-dgroup')===key));}}
+  wFill();
 }
 // player cards (4c1): the NEW card, rendered at build time; inline in
 // preview (#v2-cards), published as encrypted files (HUB.cards() gives the
@@ -2343,12 +2434,13 @@ function plFilter(){
     if(PF.h&&t.getAttribute('data-h')!=='1'){ok=false;}
     t.hidden=!ok;if(ok&&t.closest('#pl-table')){any=true;}}
   document.getElementById('pl-none').hidden=any||!document.getElementById('pl-table');
+  wFill();
 }
 function plSort(key,tbl){
   tbl=tbl||document.getElementById('pl-table');var orders=JSON.parse(tbl.getAttribute('data-porders'));
   var dir=(tbl.getAttribute('data-pcol')===key&&tbl.getAttribute('data-pdir')==='d')?'a':'d';
-  var o0=orders[vuKey(key)];if(!o0){return;}                 // 5e: Value to you sorts by the viewer's own
-  var ord=o0[dir],body=tbl.querySelector('tbody'),rows={},rs=body.querySelectorAll('tr[data-i]');
+  var w=wOrd(tbl,key,dir==='a');if(!w&&!orders[key]){return;}
+  var ord=w||orders[key][dir],body=tbl.querySelector('tbody'),rows={},rs=body.querySelectorAll('tr[data-i]');
   for(var i=0;i<rs.length;i++){rows[rs[i].getAttribute('data-i')]=rs[i];}
   for(var j=0;j<ord.length;j++){var r=rows[String(ord[j])];if(r){body.appendChild(r);}}
   tbl.setAttribute('data-pcol',key);tbl.setAttribute('data-pdir',dir);
@@ -2522,7 +2614,7 @@ document.addEventListener('click',function(e){
       var ch=rw[w].querySelector('.v2-dchips');if(ch){ch.hidden=(mode!=='detailed');}}
     var tgs=document.querySelectorAll('.lh-toggle button');
     for(var k=0;k<tgs.length;k++){tgs[k].setAttribute('aria-pressed',String(tgs[k].getAttribute('data-mode')===mode));}
-    return;}
+    wFill();return;}
   t=e.target.closest('[data-dgroup]');
   if(t){dgroup(t.getAttribute('data-dgroup'));return;}
   t=e.target.closest('[data-sort]');

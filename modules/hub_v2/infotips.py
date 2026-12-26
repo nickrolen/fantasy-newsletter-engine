@@ -237,30 +237,45 @@ TIPS = {
            "passphrase, so anyone can pick any team. It's remembered in this browser only."),
     # PC1 (12-02): the player card's Schedule tab and Keeper cards (the age curve's tip went with its chart)
     "card_sched": ("How he'd fit",
-                   "Every week left in the season, with his team's games; tap a week for its days. Over the next "
-                   "three weeks each game day is counted the way Advice counts an add: your lineup that day, filled "
+                   "Every week left in the season with its days. Dark: a game; pale: no game. Over the next three weeks each game "
+                   "day is counted the way Advice counts an add: your lineup that day, filled "
                    "from your players who will play, with him added and nobody dropped. Green: he'd add a start (an "
                    "open seat he can fill). Slate: he plays, but starts only if you bench someone. A game before he "
-                   "could join your roster has no colour: a pickup or trade now joins at the next Monday window. "
-                   "For your own player, green is a day he starts and slate a day he sits. A blank day: no game. "
-                   "A bar under a day: the second night of a back-to-back."),         # R4a: the grid's legend
-    # PC2 (12-09): the game log, the season picker, the career calendar and table
+                   "could join your roster stays dark: a pickup or trade now joins at the next Monday window. "
+                   "For your own player, green is a day he starts and slate a day he sits. "
+                   "An orange line marks both nights of a back-to-back."),         # R4a: the grid's legend
+    # the Stats and Career tabs (PC2, 12-09; NB2, 12-25)
+    "card_why": ("Why he's up or down",
+                 "The change is his last 14 days against his whole season, in fantasy points a game. The four parts "
+                 "add up to it, at the league's scoring: minutes at his season's rate; shots and free throws taken for "
+                 "the minutes he plays, at what one is usually worth for him; making more or fewer of them than usual; "
+                 "and everything else. It takes 4 games in the 14 days."),
+    "card_worth": ("What he's worth to each team",
+                   "Value to you, for all four teams: what he adds to each team's best lineups over the range you "
+                   "pick, next to the best free agent (a free agent himself: next to the player that team would miss least). "
+                   "The same numbers as Players and My team."),
     "card_log": ("Game log",
-                 "Every game of his team this season. vs proj: his fantasy points minus his projection for that "
+                 "Every game of his team. This season's vs proj is his fantasy points minus his projection for that "
                  "game, as the nightly run read it that day; earlier games (lighter) against that week's projection. "
                  "A missed game says why when a Yahoo tag, an injury entry or a rest entry recorded it. Start: "
-                 "\u2713 his manager started him, \u2013 he sat on a league bench."),
+                 "\u2713 his manager started him, \u2013 he sat on a league bench. Past seasons have neither. "
+                 "Three-point attempts aren't on file, so 3P% is a dash."),
     "card_pts": ("Fantasy points by game",
-                 "Each bar is a game he played; a short red mark is a team game he missed. Past seasons are scored "
-                 "at today's league scoring, so they compare with this season."),
+                 "Each bar is a game he played; a short red mark is a team game he missed. Tap a bar to see its game, "
+                 "or slide across for a stretch: the log and the averages follow. Past seasons are scored at today's "
+                 "league scoring, so they compare with this season. All seasons starts in 2014-15, the first on file."),
     "card_cal": ("Career calendar",
-                 "One row a season, one square a team game, darker for more fantasy points: under 20, 20\u201335, "
-                 "35+. Red: missed. An empty square: a game to come this season. Over each season: his FPPG, the "
-                 "games he played, the share of his team's games he missed, and his FPPG rank among NBA players with "
-                 "20 or more games (none yet this season). Slide sideways across the squares to pick any stretch, "
-                 "over several seasons too; tap a season for all of it, or a square for its game. A long absence "
-                 "shows the 15 games he played before it beside the 15 after. Past seasons at today's league "
-                 "scoring."),                                        # R4a: the calendar's legend (glog.BANDS)
+                 "One row a season since 2017-18, one square a team game, darker for more fantasy points: under 20, "
+                 "20\u201335, 35+. Red: missed. An empty square: a game to come this season. The line under the games: "
+                 "whose roster he was on, in his manager's color. Slide sideways across the squares to pick any stretch, "
+                 "over several seasons too; tap a season for all of it, a manager for the games with him, or a square "
+                 "for its game. A long absence shows the 15 games he played before it beside the 15 after. FP per min: "
+                 "all his points over all his minutes. NBA rank: by FPPG, among players with 20 or more games. Past "
+                 "seasons at today's league scoring."),
+    "card_league": ("In this league",
+                    "How he got to each roster and how he left it, oldest first. An added or dropped day is his first or "
+                    "last day on that roster. A draft pick's grade is his FPPG that season against what its round "
+                    "usually gives."),
     "keep_why": ("What goes into it",
                  "A model fitted on every keeper decision since 2021-22: 24 rosters and who each manager kept. It "
                  "starts from a typical rostered player in his place, then adds or takes away for each thing about "

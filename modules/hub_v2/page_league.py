@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 
-from . import page_money
+from . import names, page_money
 from .page_stats import _rk                          # rule A.8: the hub's one rank badge
 from .text import clean, colh_btn
 
@@ -175,7 +175,7 @@ CSS = """
 .v2-tro-apart .v2-tro-n{font-weight:400;color:var(--ink-3)}
 .v2-tro-z{color:var(--ink-3)}
 .v2-mg-past{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;column-gap:var(--space-10);align-items:center;min-height:var(--row-min);border-top:var(--hairline) solid var(--line-soft);padding:var(--space-6) 0}
-"""
+""" + names.CSS                                     # NB3: a manager's name on a dark background, for the whole page
 
 JS = r"""
 // 4c4: the League tab -- the History chips (a chip's encrypted file is
@@ -334,7 +334,7 @@ document.addEventListener('change',function(e){
     var k=t.getAttribute('data-spick'),to=(k==='potw')?'#/league/awards/potw?s=':'#/league/history/'+k+'?s=';
     location.hash=to+encodeURIComponent(t.value);}
 });
-"""
+""" + names.JS                                      # NB3: the names in what the script writes, on every screen
 
 
 def _mgr(t: dict, mono, sub: str = "") -> str:
@@ -428,6 +428,12 @@ def _odds_pane(lg: dict, race: str, chart) -> str:
             '<p class="v2-lg-load">Loading the chart&hellip;</p></div>')
 
 
+def _painted(html: str, model: dict) -> str:
+    """NB3 (Nick, 12-25): the managers' names in a finished part, in their colors: the model's own map
+    (view: names.of), since a published part is drawn without the page round it."""
+    return names.paint(html, model.get("mgrs") or {})
+
+
 def finish_html(lg: dict, mono) -> str:
     """12-08 (Nick): the Regular-season finish card under the title-odds chart,
     the same card as League > Money's (page_money._finish, the same model), an
@@ -436,8 +442,8 @@ def finish_html(lg: dict, mono) -> str:
     f = (lg.get("money") or {}).get("finish")
     if not f or (lg.get("money") or {}).get("error"):
         return ""
-    return (f"<style>{page_money.FINISH_CSS}</style>"
-            + page_money._finish(f, lambda t: _mgr(t, mono), "standings-finish", "lh-card v2-gap8"))
+    return _painted(f"<style>{page_money.FINISH_CSS}</style>"
+                    + page_money._finish(f, lambda t: _mgr(t, mono), "standings-finish", "lh-card v2-gap8"), lg["money"])
 
 
 def _standings(lg: dict, ids, info, mono, chart) -> str:
@@ -732,6 +738,11 @@ def _potw_past(rows: list) -> str:
 
 
 def awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> str:
+    """League > Awards' part, the managers' names in their colors."""
+    return _painted(_awards_html(aw, mono, chart, icon, season_refs), aw)
+
+
+def _awards_html(aw: dict, mono, chart, icon: str, season_refs: dict = None) -> str:
     """League > Awards (4c5): one section per award (name, Live/Final, its
     InfoTip; the top rows with the shown-with figures and the move; "new
     leader"; the race chart), then Player of the Week by season. Rendered at
@@ -1248,6 +1259,11 @@ def _spane(key: str, season: str, default: str, ref, html_fn) -> str:
 
 
 def past_seasons(model: dict, which: str) -> dict:
+    """_past_seasons, the managers' names in their colors."""
+    return {se: _painted(h, model) for se, h in _past_seasons(model, which).items()}
+
+
+def _past_seasons(model: dict, which: str) -> dict:
     """{season: its pane's HTML} for every season but the default one, of
     "draft", "trades" (History) or "potw" (Awards): publish seals each."""
     if which == "draft":
@@ -1264,6 +1280,11 @@ def past_seasons(model: dict, which: str) -> dict:
 
 
 def chip_html(h: dict, chip: str, mono, season_refs: dict = None) -> str:
+    """_chip_html, the managers' names in their colors."""
+    return _painted(_chip_html(h, chip, mono, season_refs), h.get(chip) or {})
+
+
+def _chip_html(h: dict, chip: str, mono, season_refs: dict = None) -> str:
     """One History chip's HTML, from view.league_history's model. 5d1:
     season_refs {season: part ref} for a SEASONAL chip, published."""
     if chip == "champions":
@@ -1329,10 +1350,10 @@ def league_screen(vm: dict, ids, info, mono, chart, doc: str, chev: str) -> str:
     o.append('<div class="v2-lg-pane" data-pane-of="awards" hidden>' + _awards_pane(lg, vm["mode"]) + "</div>")
     o.append('<div class="v2-lg-pane" data-pane-of="archive" hidden>' + _archive(lg["archive"], doc, chev, vm["engine_line"]) + "</div>")
     o.append("</div></div></section>")
-    return "".join(o)
+    return names.paint("".join(o), names.of(vm["teams"]))
 
 
 def money_html(mv: dict, mono) -> str:
     """MV1: League > Money's part (page_money.money_html), the team cells as
     every League table prints them (_mgr)."""
-    return page_money.money_html(mv, lambda t: _mgr(t, mono))
+    return _painted(page_money.money_html(mv, lambda t: _mgr(t, mono)), mv)

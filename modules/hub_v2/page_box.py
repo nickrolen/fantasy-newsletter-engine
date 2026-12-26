@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 
+from . import names
 from .text import clean, colh_btn
 
 TAP_CLASSES = ("v2-bx-day", "v2-bx-tm", "v2-mw-btn", "v2-mw-opt")
@@ -535,6 +536,8 @@ def build_parts(vm: dict, put) -> dict:
     if bxd.get("error") or not bxd.get("matchups"):
         return {}
     teams = {t["manager"]: t for t in vm["teams"]}
+    seal, mgrs = put, names.of(vm["teams"])         # NB3: the managers' names in their colors
+    put = lambda pid, html: seal(pid, names.paint(html, mgrs))
     rule = bxd["grade_rule"]
     out = {}
     for mid, mp in bxd["matchups"].items():
@@ -626,7 +629,7 @@ def build_weeks(vm: dict, put) -> dict:
             html = page._last_week(blk["list"], ids, heading="Final scores", tipkey="past_week")
             for lc in blk.get("pages") or []:
                 html += page._past_page(lc, vm, _PartIds(f"mwp{lc['id']}"))
-        out[w] = put(f"week:{w}", html)
+        out[w] = put(f"week:{w}", names.paint(html, names.of(vm["teams"])))
     return out
 
 

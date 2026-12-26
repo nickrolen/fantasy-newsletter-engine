@@ -329,62 +329,51 @@ def _tv(res, stale=None):
             "fa_source": "priced", "fa_span": res["span"]}
 
 
-def test_the_view_gives_each_range_its_own_strings_and_drop(priced):
-    from modules.hub_v2.roster import _signed0
+def test_the_view_keeps_advices_two_weeks_and_no_range(priced):
+    """VTY2: every page's range numbers are v2["worth"]'s (tests/test_nb1_worth.py); fa_value is the GM's two weeks."""
     w, (_t, res, _c, _bw) = priced
     v = D.fa_value_view(_tv(res), ({m: 0.05 for m in MGRS}, "title", None), MGRS, w[4])
     for f in w[4]:
-        for k in ("next", "next2", "next3", "ros", "semis", "cup"):
-            for m in MGRS:
-                x = res["ranges"][k][m][f]
-                assert v["ranges"][k][f][m] == {"tv": _signed0(x["pts"]), "tv_k": round(x["pts"], 4),
-                                                "drop": x["drop"] or ""}
         assert v["values"][f]["Marcus"]["tv_k"] == round(res["horizon"]["Marcus"][f]["pts"], 4)
-    assert v["managers"] == MGRS and v["source"] == "priced" and v["span"] == res["span"]
-    old = D.fa_value_view({"weeks": [2, 3], "fa_values": res["horizon"], "fa_error": None, "fa_seconds": 1.0},
-                          ({}, "title", None), MGRS, w[4])
-    assert old["ranges"] == {} and old["values"]                    # before VTY1: no range is shown a number
+    assert v["managers"] == MGRS and v["source"] == "priced" and v["span"] == res["span"] and "ranges" not in v
 
 
-def test_market_reads_each_range_its_own_value_and_drop_and_orders_by_it():
+def test_market_reads_each_range_its_own_value_and_drop():
     src = (ROOT / "modules" / "hub_v2" / "market.py").read_text(encoding="utf-8")
     body = src[src.index("def range_tables("):src.index("def vu_note(")]
-    assert 'fv = (fvb.get("ranges") or {}).get(r_.key) or {}' in body
+    assert 'vals = (wv.get(n) or {}).get(r_.key)' in body                             # v2["worth"], this range's
     assert '(payload["v2"].get("fa_value") or {}).get("values")' not in body          # never the two weeks
-    assert '"vd": {m: x["drop"] for m, x in vals.items()} if vals else None' in body
-    assert 'orders[f"vtv@{m}"] = _orders([None if v is None else v.get(m) for v in vu_k], nm, False)["d"]' in body
+    assert '"vd": {m: x["vs"] for m, x in vals.items() if x["kind"] == "fa"} if vals else None' in body
 
 
 def test_market_on_the_made_up_league_each_range_its_own_and_a_stale_manager_dashed():
     """market.build on the synthetic league (tests/hub_v2_market_fixture.py):
-    each range's row carries that range's own string and drop, sorts by them,
-    and a manager the record can't stand behind gets a dash in his own string
-    and the one line under the table; the rendered page says the same."""
+    each range's row carries that range's own string and drop, and a manager
+    the record can't stand behind gets a dash in his own string and the one
+    line under the table; the rendered page carries the same."""
     import test_hub_v2 as TH
     import hub_v2_market_fixture as MF
-    from modules.hub_v2 import ranges as RG
     p = TH.synth_payload()
-    keys = [r.key for r in RG.ranges(MF.WEEKS[9][0], 9, MF.WEEKS)]
     fa = MF.FA_NAME
-    p["v2"]["fa_value"] = {"weeks": [9, 10], "error": None, "values": {}, "managers": MGRS,
-                           "stale": {"all": None, "managers": {"Tyler": "changed"}, "ranges": {}},
-                           "ranges": {k: {fa: {m: {"tv": f"+{10 * i + j}", "tv_k": float(10 * i + j),
-                                                   "drop": f"{m} Drop{k}"}
-                                               for j, m in enumerate(MGRS) if m != "Tyler"}}
-                                      for i, k in enumerate(keys)}}
+    vals = p["v2"]["worth"]["values"]
+    for by in vals.values():
+        for cells in by.values():
+            cells.pop("Tyler")
+    p["v2"]["fa_value"]["stale"] = {"all": None, "managers": {"Tyler": "changed"}, "ranges": {}}
     MF.add_market(p, advice_on=False)
     rg = p["v2"]["market"]["ranges"]
+    keys = [x["key"] for x in rg["list"]]
     assert keys and set(rg["avail"]) == set(keys)
-    for i, k in enumerate(keys):
+    for k in keys:
         row = next(r for r in rg["avail"][k]["rows"] if r["name"] == fa)
-        assert row["vu"] == {"Marcus": f"+{10 * i}", "Tyler": "\u2014", "Dana": f"+{10 * i + 2}",
-                             "Jordan": f"+{10 * i + 3}"}
-        assert row["vd"] == {m: f"{m} Drop{k}" for m in MGRS if m != "Tyler"}
-        assert "vtv@Tyler" in rg["avail"][k]["orders"]
+        assert row["vu"] == {m: vals[fa][k][m]["v"] if m != "Tyler" else "\u2014" for m in MGRS}
+        assert row["vd"] == {m: vals[fa][k][m]["vs"] for m in MGRS if m != "Tyler"}
         entry = next(x for x in rg["list"] if x["key"] == k)
-        assert entry["vu_note"] == {"Tyler": market.VU_NOTE_MANAGER}
+        assert entry["vu_note"] == {"Tyler": market.VU_NOTE_MANAGER} == entry["worth"]["s"]
+        i = int(row["cells"]["w"])
+        assert p["v2"]["players"]["rows"][i]["name"] == fa and str(MGRS.index("Tyler")) not in entry["worth"]["r"][str(i)]["c"]
+    assert len({rg["avail"][k]["rows"][0]["vu"]["Marcus"] for k in keys}) == len({vals[fa][k]["Marcus"]["v"] for k in keys}) > 1
     h = TH.render(p)
-    assert '<span class="v2-vu-v" data-m="Tyler">\u2014</span>' in h or 'data-m="Tyler">&mdash;' in h
     assert "your roster changed since last night" in h
 
 
@@ -410,23 +399,16 @@ def test_the_dash_line_says_why_once_and_only_to_whom_it_applies():
 
 
 def test_the_column_header_stays_value_to_you_the_range_line_says_the_weeks():
+    assert ("vtv", "v", "Value to you") in PM.WORTH_COLS                     # the header: no weeks of its own
     src = (ROOT / "modules" / "hub_v2" / "page_market.py").read_text(encoding="utf-8")
-    assert "Value to you<span class=\"v2-arrow\">" in src                    # the header: no weeks of its own
     assert "data-mkrange=\"{clean(t[\"key\"])}\"" in src or "data-mkrange" in src   # the section's range line
 
 
-def test_players_keeps_advices_two_weeks_and_a_stale_manager_gets_a_dash(priced):
-    w, (_t, res, _c, _bw) = priced
-    v = D.fa_value_view(_tv(res), ({m: 0.05 for m in MGRS}, "title", None), MGRS, w[4])
-    f = w[4][0]
-    rows = [{"name": f, "kind": "fa"}, {"name": "P0", "kind": "rostered"}]
-    vu = pcols.value_to_you(v, rows)
-    assert vu["vtv"][0]["Marcus"] == (v["values"][f]["Marcus"]["tv"], v["values"][f]["Marcus"]["tv_k"])
-    assert vu["vtv"][1] is None
-    del v["values"][f]["Tyler"]                                        # a manager the record can't stand behind
-    vu = pcols.value_to_you(v, rows)
-    assert vu["vtv"][0]["Tyler"] == ("—", None) and vu["vtv"][0]["Marcus"][1] is not None
-    assert "roster changed" in pcols.WHY["vtv"]
+def test_players_follows_the_range_too():
+    """VTY2 (Nick, 12-25: "I don't like that these current columns only deal in 'next 2 weeks'"): Players' value
+    columns are the page's one range's, filled from v2["worth"]; a stale manager's are dashes, with the reason."""
+    assert pcols.WORTH_COLS == {"vtv": "v", "edge": "e", "vht": "h", "vtd": "t", "wg": "g"}
+    assert "your roster changed" in pcols.WHY["vtv"] and not hasattr(pcols, "value_to_you")
 
 
 def test_soft_notes_name_every_stale_reuse():
@@ -436,13 +418,13 @@ def test_soft_notes_name_every_stale_reuse():
     assert "Value to you not shown (dashes): x.json is missing" in notes
     assert "Value to you for Tyler not shown (dashes): changed" in notes
     assert "Value to you's next range not shown (dashes): moved" in notes
-    assert "Value to you on Players not shown (dashes): moved" in notes
+    assert "Value to you over Advice's two weeks not in the GM's pack: moved" in notes
 
 
 def test_the_ranges_ride_in_the_side_file():
     """Never the first load: the side file (players_file moves SIDE_KEYS;
     test_hubb_available_minutes checks the move on the synthetic hub)."""
-    assert ("fa_value", "ranges") in D.SIDE_KEYS and ("fa_value", "values") in D.SIDE_KEYS
+    assert ("worth", "values") in D.SIDE_KEYS and ("fa_value", "values") in D.SIDE_KEYS
     hs = (ROOT / "modules" / "hub_state.py").read_text(encoding="utf-8")
     assert hs.index("v2data.market_soft(") < hs.index("v2data.players_file(payload)")   # read before the cut
 
@@ -451,9 +433,7 @@ def test_the_gm_gets_each_ranges_value_and_drop_by_name():
     src = (ROOT / "modules" / "gm_pack.py").read_text(encoding="utf-8")
     body = src[src.index("def market("):src.index("# build and push")]
     assert '"value_to_you": r["vu"]' in body and '"value_to_you_drop": r["vd"]' in body
-    assert "Value to you over Advice's two weeks" in body and "_weeks_text(fvb.get('weeks'))" in body
-    from modules import gm_pack as G
-    assert G._weeks_text([8, 9]) == "8-9" and G._weeks_text([23]) == "23" and G._weeks_text([]) == "none"
+    assert "the number Players, Market and the" in body and "Advice's two weeks" not in body      # VTY2: one number
 
 
 # =============================================================================
@@ -489,15 +469,14 @@ def test_the_teams_step_prices_with_the_out_dict_and_reuses_without():
     v = D.fa_value_view({"weeks": [2, 3], "fa_values": {"M": {"F": {"pts": 3.0, "drop": None}}}, "fa_error": None,
                          "fa_stale": {"all": D.NO_RANGE_LIST, "managers": {}, "ranges": {}}},
                         ({}, "title", None), ["M"], ["F"])
-    assert v["values"]["F"]["M"]["tv"] == "+3.0" and v["ranges"] == {}
+    assert v["values"]["F"]["M"]["tv"] == "+3.0"
     assert market.vu_note(v, "ros", ["M"]) == {"all": market.VU_NOTE_ALL}
     assert any("passed no range list" in x for x in D.soft_notes({"v2": {"fa_value": v}}))
 
 
-def test_the_market_infotip_says_this_ranges_weeks():
-    """P3 (applied by the reviewer): the ⓘ's words (the handoff's)."""
+def test_the_infotips_say_the_range():
+    """VTY2: the same words on every table (hub_v2/worth.WORDS)."""
     from modules.hub_v2 import infotips
-    t = infotips.COLUMNS["market"]["vtv"][1]
-    assert "over this range's weeks" in t and "loss costs you least over those weeks" in t
-    assert "next two" not in t and "same number as" not in t
-    assert "over the next two weeks" in infotips.COLUMNS["players"]["vtv"][1]   # Players: Advice's two weeks
+    t = infotips.COLUMNS["market"]["vtv"]
+    assert t == infotips.COLUMNS["players"]["vtv"] == infotips.COLUMNS["roster"]["tv"]
+    assert "over the range" in t[1] and "next two" not in t[1]

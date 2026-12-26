@@ -22,6 +22,7 @@ from test_hub_v2 import (synth_payload, build_synth_payload, _synth_payload_4b, 
 from modules.hub_v2 import (players as P, card as C, page_players as PP, page, view, publish as v2pub, tokens,
                             infotips, data as v2data)
 from modules import ratings
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 DASH = "\u2014"
 
@@ -324,7 +325,7 @@ def test_the_table_and_the_risers(syn):
     assert risers and [r["d"] for r in risers] == ["\u25b23", "\u25b22", "\u25b21"]     # 5b: + the free agent
     assert risers[2]["reason"].startswith("FA \u00b7 ") and pl_name(p, risers[2]) == FA_NAME
     for r in risers:
-        assert r["reason"] in visible_text(sec)
+        assert r["reason"] in visible_text(plain(sec))
     # a free agent's OVR/POT cells say the dash, and the OVR column carries the InfoTip
     assert _html.escape(infotips.tip("ovr")[1]) in sec
 
@@ -381,9 +382,8 @@ def test_the_card_is_the_one_builders_data_plus_the_ratings(syn):
         assert v["season"]["grades"] == P.tiles(z["grades"])
         if z["kind"] == "rostered":
             assert [t["name"] for t in v["season"]["grades"]] == p["v2"]["players"]["grade_labels"]
-        # PC2 (12-09, on purpose): Career is the calendar and the season table (glog), not the league seasons
-        cal = v["career"]["cal"]
-        assert [r["s"] for r in v["career"]["table"]] == ([r["s"] for r in cal["rows"]] if cal else [])
+        cal = v["career"]["cal"]                          # Career is the calendar, the same seasons as the Stats tab's
+        assert [r["s"] for r in cal["rows"]] == v["season"]["seasons"] if cal else not v["season"]["seasons"]
     # a card that disagrees with the Players row raises (one FPPG everywhere)
     bad = json.loads(json.dumps(cards))
     k = sorted(bad["cards"])[0]
@@ -427,9 +427,11 @@ def test_the_card_obeys_the_page_rules(syn):
         assert "http://" not in h and "https://" not in h and not re.search(r'\bsrc="(?!data:)', h)
         for a in re.findall(r'<svg class="lh-chart[^>]*>', h):
             assert re.search(r'aria-label="[^"]{10,}"', a), a
-        assert re.search(r'class="lh-bars v2-bars[^"]*" role="group" aria-label="[^"]{10,}"', h)
+        # NB2: the chart is the card's script's, from its data block; with no season on file, this season's bars
+        assert ('<div class="pc-gb" data-p="gb" role="img"></div>' in h and '<script type="application/json" class="pc-data">' in h) \
+            or re.search(r'class="lh-bars v2-bars[^"]*" role="group" aria-label="[^"]{10,}"', h)
         assert not re.search(r"#[0-9A-Fa-f]{6}\b", h)
-        for tab in ("season", "career", "keeper", "history"):
+        for tab in ("stats", "sched", "career", "keeper"):
             assert f'data-pane-of="{tab}"' in h
 
 

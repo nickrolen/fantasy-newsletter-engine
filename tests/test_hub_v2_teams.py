@@ -24,6 +24,7 @@ from test_hub_v2 import (final_totals, synth_payload, render, visible_text, stri
 
 from modules.hub_v2 import data as v2data, roster as R, page, view, card as C, page_players as PP, tokens, infotips
 from modules import hub_state as hs
+from hub_names import plain                            # NB3: a name's color is tests/test_nb3_names.py's
 
 DASH = "\u2014"
 MINUS = "\u2212"
@@ -119,6 +120,9 @@ def team_world(tmp_path, *, archetype=None):
 
         def grid_players(self, m, d):                       # 5d2: the one day fill reads this
             return self.players(m, d), [], []
+
+        def plays(self, name, d):                           # VTY2: Games over the range
+            return d in tdates
     av = Av()
     ctx = {"players_block": {"rows": [prow(n) for n in names]}, "actuals": blob, "yesterday": YDAY,
            "today": YDAY + timedelta(days=1), "av": av, "next_av": av,
@@ -129,8 +133,18 @@ def team_world(tmp_path, *, archetype=None):
            "team_value": {"weeks": [4, 5], "sims": 48, "values": {"M": {"P One": {"pts": 40.0}, "P Two": {"pts": -15.0},
                                                                      "P Three": {"pts": 0.4}}}},
            "title_prices": ({"M": SYN_PRICE}, "title", None), "sched_days": SCHED}
-    from modules.hub_v2 import ranges as _rg
-    ctx["ranges"] = _rg.Source(av, av, 5, {5: SCHED[0], 6: NEXT, 7: SCHED[2]}, 4)
+    from modules.hub_v2 import ranges as _rg, worth as _w
+    wk = {5: SCHED[0], 6: NEXT, 7: SCHED[2]}
+    ctx["ranges"] = _rg.Source(av, av, 5, wk, 4)
+    # VTY2: the Value columns are v2["worth"]'s, this team's own number over the range the pages open on
+    rl = ctx["range_list"] = [_rg.Range("ros", "Rest of season", "Weeks 5-7", (5, 6, 7), tuple(d for w in wk for d in wk[w]), False)]
+    num = lambda pts, kind: {"pts": pts, "wk": {5: pts, 6: 0.0, 7: 0.0}, "gross": 50.0, "vs": "F", "kind": kind, "from": None}
+    vals = {"M": {"P One": num(40.0, "own"), "P Two": num(-15.0, "own"), "P Three": num(0.4, "own")},
+            "Z": {"P One": num(41.0, "roster"), "P Two": num(33.0, "roster"), "P Three": num(-9.0, "roster")}}
+    payload["v2"]["worth"] = _w.block(
+        {"fa_error": None, "worth": {"ranges": {"ros": vals}, "noise": {"ros": {"value": 10.0, "edge": 4.0}}, "stale": {},
+                                     "owner": {n: "M" for n in names}, "error": None}},
+        ({"M": {w: ("title", SYN_PRICE) for w in wk}}, None), rl, ["M", "Z"], names)
     return payload, ctx
 
 
@@ -186,12 +200,14 @@ def test_acquired_for_each_kind(built):
     assert c["P Four"]["acq"] == "Trade Oct 30"
 
 
-def test_title_delta_has_team_values_sign(built):
+def test_the_value_columns_are_the_pages_own_numbers(built):
+    """VTY2: Team value is now Value to you, whole numbers, off v2["worth"]; Worth more to names the team he'd
+    clearly help more (P Two: 33 there, -15 here; P One's one point more is inside the noise)."""
     _s, d, c = built
-    assert c["P One"]["tv"] == "+40.0" and c["P One"]["tdelta"] == "+0.8"
-    assert c["P Two"]["tv"] == f"{MINUS}15.0" and c["P Two"]["tdelta"] == f"{MINUS}0.3"
-    assert c["P Three"]["tv"] == "+0.4" and c["P Three"]["tdelta"] == "0.0"
-    assert c["P Four"]["tv"] == DASH and c["P Four"]["tdelta"] == DASH           # an IL slot
+    assert c["P One"]["tv"] == "+40" and c["P One"]["tdelta"] == "+0.8" and c["P One"]["wmore"] == DASH
+    assert c["P Two"]["tv"] == f"{MINUS}15" and c["P Two"]["tdelta"] == f"{MINUS}0.3" and c["P Two"]["wmore"] == "Z +48"
+    assert c["P Three"]["tv"] == "0" and c["P Three"]["tdelta"] == "0.0"
+    assert c["P Four"]["tv"] == c["P Four"]["tdelta"] == c["P Four"]["wmore"] == DASH      # no number: he can't play in it
     for name in ("P One", "P Two"):
         tv = float(c[name]["tv"].replace(MINUS, "-"))
         td = float(c[name]["tdelta"].replace(MINUS, "-"))
@@ -211,7 +227,7 @@ def test_a_negative_price_raises(tmp_path, monkeypatch):
 def test_the_orders_are_best_first_with_missing_last(built):
     _s, d, c = built
     o = d["orders"]
-    assert o["tv"] == [0, 2, 1, 3]                     # +40, +0.4, -15, then the IL slot
+    assert o["tv"] == [0, 2, 1, 3]                     # +40, +0.4, -15, then the one with no number
     assert o["floor"] == [2, 0, 1, 3]                  # 40, 20, then the two with too few games
     assert o["missed"] == [0, 2, 1, 3]                 # fewest missed first: 8, 10, 11, 18
     assert o["keeprank"] == [0, 1, 2, 3]
@@ -240,7 +256,7 @@ def test_the_groups_are_nicks_and_all_is_every_column(built):
     shared, _d, _c = built
     assert [g["key"] for g in shared["groups"]] == ["value", "form", "schedule", "health", "keeper", "profile", "all"]
     by = {g["key"]: g["cols"] for g in shared["groups"]}
-    assert by["value"] == ["ovr", "pot", "tv", "tdelta", "start"]
+    assert by["value"] == ["tv", "tdelta", "wmore", "wg", "ovr", "pot", "start"]          # VTY2: the value first
     assert by["form"] == ["fppg", "l14", "vsproj", "trend", "floor", "ceil", "boom", "bust", "min", "mind"]
     assert by["schedule"] == ["next", "nstarts", "gl", "b2b"]
     assert by["health"] == ["gp", "avail", "missed", "back"]
@@ -251,9 +267,9 @@ def test_the_groups_are_nicks_and_all_is_every_column(built):
 
 def test_a_missing_input_raises(tmp_path):
     payload, ctx = team_world(tmp_path)
-    del ctx["team_value"]["values"]["M"]["P One"]
-    with pytest.raises(R.RosterError, match="Team value"):
-        R.build(tmp_path, payload, ctx)
+    del payload["v2"]["worth"]                         # VTY2: nothing priced: dashes, never a failure
+    shared, out = R.build(tmp_path, payload, ctx)
+    assert {dict(zip(shared["keys"], r))["tv"] for r in out["M"]["rows"]} == {DASH}
     payload, ctx = team_world(tmp_path)
     (tmp_path / "config" / "DRAFT_PICKS_CURRENT.json").unlink()
     with pytest.raises(R.RosterError, match="DRAFT_PICKS"):
@@ -276,7 +292,7 @@ def test_each_chip_shows_exactly_its_groups_columns():
     rc = p["v2"]["roster_cols"]
     chips = re.findall(r'data-dgroup="(\w+)"', sec)
     assert chips == [g["key"] for g in rc["groups"]]
-    ths = re.findall(r'<th class="v2-dc ([^"]+)" data-k="d_(\w+)">', sec)
+    ths = re.findall(r'<th class="v2-dc ([^"]+)"(?: data-wc="\w")? data-k="d_(\w+)">', sec)
     assert [k for _c, k in ths] == rc["keys"]
     for cls, k in ths:
         assert set(cls.split()) == {f"v2-g-{g['key']}" for g in rc["groups"] if k in g["cols"]}, k
@@ -286,7 +302,7 @@ def test_each_chip_shows_exactly_its_groups_columns():
     assert '.v2-rt .v2-dc{display:none}' in css and '.v2-rt[data-mode="detailed"] .v2-sc{display:none}' in css
     # every detailed cell of a row is in the same groups as its header
     for row in re.findall(r'<tr data-i="\d+"[^>]*>(.*?)</tr>', sec, re.S):
-        assert [c for c in re.findall(r'<td class="v2-dc ([^"]+)">', row)] == [c for c, _k in ths]
+        assert [c for c in re.findall(r'<td class="v2-dc ([^"]+)"(?: data-wc="\w")?>', row)] == [c for c, _k in ths]
 
 
 def test_simple_stays_fppg_gp_proj_next():
@@ -304,7 +320,7 @@ def test_sorting_uses_the_payload_orders_for_every_column():
     for k in p["v2"]["roster_cols"]["keys"]:
         assert f'data-sort="d_{k}"' in sec
     js = page.PAGE_JS
-    assert "var o0=orders[vuKey(key)];if(!o0){return;}" in js and "var ord=o0.slice();if(dir<0){ord.reverse();}" in js
+    assert "o0=w||orders[key];if(!o0){return;}" in js and "var ord=o0.slice();if(dir<0&&!w){ord.reverse();}" in js
 
 
 def test_il_rows_stay_apart_and_mins_are_present():
@@ -503,7 +519,7 @@ def test_the_closing_verdicts():
 
 def test_last_week_on_the_page_and_no_closing_line():
     p = synth_payload()
-    h = render(p)
+    h = plain(render(p))
     m = re.search(r'data-route="matchups" hidden>(.*?)</section></div></div></section>', h, re.S).group(1)
     # R1 (rule B.2): the card family -- the result is the Margin tile, the closing line the Line tile
     # and (HD1: Covered was here) the closing total against the finals the O/U tile; the full sentences moved to
@@ -641,14 +657,14 @@ def test_real_teams_matchups_preview_and_publish(real, tmp_path):
         assert len(det["rows"]) == len(p["rosters"][m]["players"])
         for i, (row, pl) in enumerate(zip(det["rows"], p["rosters"][m]["players"])):
             c = dict(zip(rc["keys"], row))
-            if pl["in_il"]:
-                assert c["tv"] == DASH
-            elif c["tv"] == DASH:                      # B3 (12-23): only a player his team's pending move sends away
-                assert any(pl["name"] in e["text"] and m in e["text"] for e in pending), (m, pl["name"])
+            # VTY2: v2["worth"]'s number, his own team's; none only when nothing is priced today, he can't play in
+            # the range (an injury, an IL slot) or (B3) his team's pending move sends him away
+            w = v2["worth"]
+            if c["tv"] == DASH:
+                assert w["error"] or pl["tags"] or pl["in_il"] or any(
+                    pl["name"] in e["text"] and m in e["text"] for e in pending), (m, pl["name"])
             else:
-                assert c["tv"] != DASH
-                if c["tdelta"] != DASH and c["tv"] not in ("0",):
-                    assert (c["tv"].startswith("+")) == (c["tdelta"].startswith("+")) or c["tdelta"] == "0.0"
+                assert c["tv"] == po["moved"]["worth.values"][pl["name"]][w["default"]][m]["v"]
         for pane in po["moved"]["sched.teams"][m]["panes"]:        # 5d2: Team > Schedule's player grid
             for row in pane["rows"]:
                 played = sum(1 for c in row["cells"] if c["c"] in ("s", "q", "i"))

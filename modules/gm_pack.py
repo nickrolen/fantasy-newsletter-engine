@@ -324,6 +324,24 @@ def _moves_names(item: dict) -> set:
            {str(s.get("card")) for p in item.get("parts") or [] for s in p.get("segs") or [] if s.get("card")}
 
 
+def value_by_range(v2: dict, name: str) -> dict:
+    """VTY2: {range label: his Value to you for each manager, its Title delta, and the team he's worth more to than
+    his own}: v2["worth"], the numbers Players, Market and the rosters print. {} when nothing is priced."""
+    from .hub_v2.worth import edges, whole
+    w = v2.get("worth") or {}
+    by = (w.get("values") or {}).get(name) or {}
+    out = {}
+    for r in w.get("ranges") or []:
+        x = by.get(r["key"])
+        if x:
+            more = edges(w, name, r["key"])["more"]
+            out[r["label"]] = lean({"to": {m: c["v"] for m, c in x.items()},
+                                    "title_odds": {m: c["t"] for m, c in x.items() if c["tk"] is not None},
+                                    "worth_more_to": f"{more[0]} {whole(more[1])}" if more else None,
+                                    "counted_from_his_return": next((c["from"] for c in x.values() if c["from"]), None)})
+    return out
+
+
 def players(pack: Pack, v2: dict, moved: dict, views: Optional[dict]):
     """player:<slug> for every Players-tab row, and index:players."""
     P = v2["players"]
@@ -360,6 +378,7 @@ def players(pack: Pack, v2: dict, moved: dict, views: Optional[dict]):
                "columns": col}
         if r["name"] in ahead:
             rec["weeks_ahead"] = ahead[r["name"]]
+        rec["value_to_you"] = value_by_range(v2, r["name"])
         v = (views or {}).get(key)
         if v is not None:
             s = v.get("season") or {}
@@ -590,18 +609,15 @@ def newsletters(pack: Pack, payload: dict, ins: Inputs) -> list:
     return done
 
 
-def _weeks_text(ws) -> str:
-    ws = [int(w) for w in ws or []]
-    return "none" if not ws else (str(ws[0]) if len(ws) == 1 else f"{ws[0]}-{ws[-1]}")
-
-
 def market(pack: Pack, v2: dict, moved: dict):
     P = v2["players"]
     g = P.get("groups") or {}
     cells, cols = g.get("cells") or {}, g.get("cols") or {}
     want = ("proj", "l7", "l30", "next", "nx3", "semis", "finals", "cup", "b2b", "status", "back", "avail", "missed",
             "adds", "drops", "owners")
-    vu = (v2.get("fa_value") or {}).get("values") or {}
+    w = v2.get("worth") or {}                        # VTY2: the pages' numbers, on the range they open on
+    vu = {n: x[w["default"]] for n, x in (w.get("values") or {}).items() if w.get("default") in x}
+    rest = next((r for r in w.get("ranges") or [] if r["key"] == w.get("default")), None)
     pool = []
     for i, r in enumerate(P["rows"]):
         if r.get("kind") != "fa":
@@ -613,22 +629,36 @@ def market(pack: Pack, v2: dict, moved: dict):
             if k in cells and i < len(cells[k]) and cells[k][i] not in (None, "", "—"):
                 row[(cols.get(k) or {}).get("label", k)] = cells[k][i]
         if r["name"] in vu:
-            row["value_to_you"] = {m: x.get("tv") for m, x in vu[r["name"]].items()}
-            row["value_to_you_title_odds"] = {m: x.get("td") for m, x in vu[r["name"]].items()}
-            row["value_to_you_drop"] = {m: x.get("drop") for m, x in vu[r["name"]].items()}
+            row["value_to_you"] = {m: x["v"] for m, x in vu[r["name"]].items()}
+            row["value_to_you_title_odds"] = {m: x["t"] for m, x in vu[r["name"]].items() if x["tk"] is not None}
+            row["value_to_you_drop"] = {m: x["vs"] for m, x in vu[r["name"]].items() if x["kind"] == "fa"}
         pool.append(lean(row))
-    fvb = v2.get("fa_value") or {}
+    over = f"{rest['label']} ({rest['sub']})" if rest else "no range (nothing priced on this run)"
     pack.add("market", "market:pool", {"free_agents": pool,
-                                       "value_to_you": "Value to you over Advice's two weeks (the Players page's): "
-                                                       f"points over weeks {_weeks_text(fvb.get('weeks'))}, title "
-                                                       "odds in points, and the drop it pairs with. Each Market "
-                                                       "range has its own (market:range:<key>)"})
+                                       "value_to_you": f"Value to you over {over}, the number Players, Market and the "
+                                                       "rosters print: points, title odds in points, and the drop it "
+                                                       "pairs with. Each Market range has its own "
+                                                       "(market:range:<key>); a rostered player's are in his "
+                                                       "player record"})
+    if w.get("values"):
+        pack.add("market", "market:value", lean({
+            "what": "Value to you, for every player and every manager, by range (each player's record has his numbers)",
+            "rostered_players": "points he puts in that team's best daily lineups, against the best free agent in the "
+                                "same spot",
+            "free_agents": "points against the player that team would miss least: compare free agents only with each other",
+            "below_zero": "the best free agent would do more in his place; he can only be added once, so below zero "
+                          "doesn't make each of them a drop",
+            "worth_more_to": "the team he would help most, when that beats his own team's by more than the noise",
+            "ranges": [{"range": r["label"], "weeks": r["sub"],
+                        "too_close_to_call_under": (w.get("noise") or {}).get(r["key"])} for r in w.get("ranges") or []]}))
     rg = moved.get("market.ranges") or {}
     labels = {x.get("key"): f"{x.get('label')} ({x.get('sub')})" for x in rg.get("list") or []}
     for k, t in (rg.get("avail") or {}).items():
         # VTY1: each range's own Value to you (its weeks' sum) and its own best drop, by name
-        rows = [dict({x: y for x, y in r.items() if x not in ("vu", "vd")},
+        rows = [dict({x: y for x, y in r.items() if x not in ("vu", "vd", "vt", "cells")},
+                     cells={x: y for x, y in (r.get("cells") or {}).items() if x != "w"},
                      **({"value_to_you": r["vu"]} if r.get("vu") else {}),
+                     **({"value_to_you_title_odds": r["vt"]} if r.get("vt") else {}),
                      **({"value_to_you_drop": r["vd"]} if r.get("vd") else {})) for r in t.get("rows") or []]
         pack.add("market", f"market:range:{k}", lean({"range": labels.get(k, k), "weeks": t.get("weeks"),
                                                       "value_to_you": "points over this range's weeks, with the "

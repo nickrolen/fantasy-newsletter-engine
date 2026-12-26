@@ -43,6 +43,11 @@ def _issue_html(week, visible):
             "<svg><text>chart words</text></svg></body></html>")
 
 
+def _worth(v, k, t, vs, kind):
+    return {"v": v, "k": k, "t": t, "tk": None if t == "\u2014" else 1.0, "a": "1", "b": "1", "vs": vs, "kind": kind,
+            "from": None}
+
+
 def make_hub(base: Path, big_draft=False, long_issue=False):
     out = base / "output"
     (out / "hub_archive").mkdir(parents=True)
@@ -64,8 +69,13 @@ def make_hub(base: Path, big_draft=False, long_issue=False):
     payload = {"generated_at": G, "engine": {"key": "abc"},
                "newsletter": {"current": issues[0], "archive": issues[1:]},
                "v2": {"players_file": {"rows": 3, "generated_at": G, "league_history": True},
-                      "fa_value": {"weeks": [8, 9], "values": {"Sam Free": {"Marcus": {"tv": "+12", "td": "+0.3",
-                                                                                     "drop": "Al Big"}}}}}}
+                      "worth": {"error": None, "ranges": [{"key": "next", "label": "Next week", "sub": "Week 8"},
+                                                          {"key": "ros", "label": "Rest of season", "sub": "Weeks 8-15"}],
+                                "default": "ros", "noise": {"ros": {"value": 20.0, "edge": 5.0}},
+                                "owner": {"Theo Banks": "Marcus"},
+                                "values": {"Sam Free": {"ros": {"Marcus": _worth("+12", 12.0, "+0.3", "Al Big", "fa")}},
+                                           "Theo Banks": {"ros": {"Marcus": _worth("+80", 80.0, "+1.6", "Sam Free", "own"),
+                                                                  "Tyler": _worth("+95", 95.0, "\u2014", "Sam Free", "roster")}}}}}}
     rows = [_row("Theo Banks", "theo-banks", "Marcus", "rostered"), _row("Sam Free", "sam-free", "", "fa"),
             _row("Nikola Jokić", "nikola-jokic", "Tyler", "rostered")]
     draft_rows = [{"pick": f"{r}.0{i}", "m": MGRS[i % 4], "player": f"Player {r}-{i}", "card": "x", "keeper": r > 12,
@@ -169,6 +179,12 @@ def test_every_section_from_the_hubs_own_models(league):
     assert "history:records:team-weeks" in r and "history:awards:current" in r and "history:draft:2025-26" in r
     mk = json.loads(r["market:pool"]["json"])["free_agents"]
     assert [f["player"] for f in mk] == ["Sam Free"] and mk[0]["value_to_you"] == {"Marcus": "+12"}
+    # VTY2: the pages' number on the range they open on, the drop it pairs with, and every rostered player's too
+    assert mk[0]["value_to_you_drop"] == {"Marcus": "Al Big"} and mk[0]["value_to_you_title_odds"] == {"Marcus": "+0.3"}
+    assert "Rest of season (Weeks 8-15)" in json.loads(r["market:pool"]["json"])["value_to_you"]
+    assert json.loads(r["player:theo-banks"]["json"])["value_to_you"] == {"Rest of season": {
+        "to": {"Marcus": "+80", "Tyler": "+95"}, "title_odds": {"Marcus": "+1.6"}, "worth_more_to": "Tyler +15"}}
+    assert json.loads(r["market:value"]["json"])["ranges"][1]["too_close_to_call_under"] == {"value": 20.0, "edge": 5.0}
     assert "market:range:next" in r and "market:stash" in r and "market:moves:7" in r
     n2 = json.loads(r["newsletter:2"]["json"])
     assert "Marcus beat Tyler by 65.6" in n2["text"] and "Marcus | 1,609.0" in n2["text"]
