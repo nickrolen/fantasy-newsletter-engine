@@ -400,6 +400,8 @@ async function freeAgents(env, input, snapshot) {
   return { head: { lookup: "free_agents", filters: { position: pos, week: w, min_games: ming, min_fppg: minf },
       units: "games: by fantasy week from today (the snapshot's next 3 weeks). fppg: his average this season; " +
         "engine_level: the points a game the engine expects from here (Yahoo's projection and his season so far)",
+      // the weeks the values cover, in the pack's own words (Nick 12-26: Rest of season now, the next two weeks before)
+      ...(pool?.data?.value_to_you ? { value_to_you: pool.data.value_to_you } : {}),
       ...(unknownGames ? { note: `${unknownGames} more have no game count for week ${w} (only the next 3 weeks are counted)` } : {}) },
     rec: { key: "free_agents", run: snapshot?.run?.id || null, data: rows } };
 }

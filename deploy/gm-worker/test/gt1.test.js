@@ -84,7 +84,7 @@ function fixture() {
     [["Theo Banks scored 62.9 on Sunday in a rout", "newsletter(6, part 1)"]]));
   out.push(rec("newsletter:6~2", "newsletters", { week: "6", part: "2 of 2", text: "Part two." }));
   out.push(rec("market:pool", "market", { free_agents: [{ player: "Sam Free", positions: "PG,SG", fppg: "31.0", Proj: "30.5", Next: "4" },
-    { player: "Big Center", positions: "C", fppg: "28.0", Proj: "29.0" }] }));
+    { player: "Big Center", positions: "C", fppg: "28.0", Proj: "29.0" }], value_to_you: "Value to you over Rest of season (Weeks 8-15)" }));
   out.push(rec("market:moves:7", "market", { week: "7", moves: ["Mon 11-30 · Marcus: added Sam Free"] }));
   return out;
 }
@@ -249,6 +249,7 @@ test("box, history, newsletter, search, free_agents", async () => {
   r = await tool("free_agents", { position: "G" });
   assert.equal(r.data[0].player, "Sam Free"); assert.equal(r.data[0].hub.next_week_games, "4");
   assert.ok(!r.data.some((f) => f.player === "Big Center"));
+  assert.match(JSON.stringify(r), /Value to you over Rest of season/);          // 12-26: which weeks the values cover, said once
   r = await tool("free_agents", { week: 8, min_games: 4 });
   assert.deepEqual(r.data.map((f) => f.player), ["Sam Free"]); assert.match(r.note, /no game count/);
   r = await tool("free_agents", { min_fppg: 30 }, { ...SNAP, free_agents_more: [{ player: "Deep Guy", positions: ["C"], projected_fppg: 33 }] });

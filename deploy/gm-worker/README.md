@@ -109,12 +109,12 @@ Run everything in Command Prompt. Where a step prints something to send the revi
   npx wrangler d1 execute gm-chat --remote --command "UPDATE accounts SET failures=0, locked_until=0 WHERE manager='Hayden'; DELETE FROM auth_failures WHERE manager='Hayden'"
   ```
 - **Caps:**
-  - The model, the hub's address (the page's "‹ Hub" link), the daily message cap (40) and each manager's monthly budget ($7) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
+  - The model, the hub's address (the page's "‹ Hub" link), the daily message cap (40) and each manager's monthly budget ($10) are in `wrangler.toml` `[vars]`. Change them, then run `npx wrangler deploy`.
   - A message counts toward the daily cap even if Anthropic then fails to answer.
   - `DAILY_RUNS` (25): the engine runs one manager can start in a day, counted whatever comes back.
   - A cap of `"0"` switches that thing off.
   - The account's own monthly limit is set in the Anthropic Console, not here. The newsletter's count is $180 a month; the
-    four managers' $7 each are not in it.
+    four managers' $10 each are not in it.
 
 ## GT1: the data pack and the lookups (12-02)
 

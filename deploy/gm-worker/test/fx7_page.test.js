@@ -106,7 +106,7 @@ assert.match($("run").textContent, /^As of the 6:04 AM run on Tue 12-22$/);
 assert.ok($("mleft").hidden, "over half the month left: nothing said");
 
 // -- E6: he used all 40, and left the page open past midnight
-env.DB.raw.prepare("INSERT INTO usage (manager, day, messages, cost_usd) VALUES ('Dana', ?, 40, 4.2)").run(day);
+env.DB.raw.prepare("INSERT INTO usage (manager, day, messages, cost_usd) VALUES ('Dana', ?, 40, 6)").run(day);
 seen();
 await until(() => $("used").textContent === "40 of 40 today", "the count, read again on coming back");
 assert.equal($("mleft").textContent, "40.0% of this month's GM budget left"); assert.ok(!$("mleft").hidden);   // D3
@@ -125,8 +125,8 @@ $("ta").value = "";
 rounds = [[{ type: "message_start", message: { usage: { input_tokens: 5, cache_creation_input_tokens: 280000, output_tokens: 1 } } }, ...txt(0, "Long."), ...end("end_turn")]];
 send("A long one");
 await until(() => stored() === 4, "answered");
-assert.equal($("mleft").textContent, "30.0% of this month's GM budget left");
-env.DB.raw.prepare("UPDATE usage SET cost_usd = 7.1 WHERE messages = 40").run();
+assert.equal($("mleft").textContent, "33.0% of this month's GM budget left");
+env.DB.raw.prepare("UPDATE usage SET cost_usd = 10.1 WHERE messages = 40").run();
 seen();
 await until(() => /used up: back on the 1st/.test($("mleft").textContent), "gone: said before he asks");
 env.DB.raw.prepare("UPDATE usage SET cost_usd = 0").run();

@@ -799,7 +799,7 @@ async function addUsage(env, m, day, u, usd, lookups = 0, held = 0) {
 
 // ---------------------------------------------------------------- his month's budget and his day's runs (FX7)
 
-const monthCap = (env) => intVar(env.MONTHLY_USD_PER_MANAGER, 7);
+const monthCap = (env) => intVar(env.MONTHLY_USD_PER_MANAGER, 10);
 
 // {used, cap} in dollars: his month so far (Pacific), an answer still being written at HOLD_USD.
 export async function monthOf(env, m, day = leagueDay()) {

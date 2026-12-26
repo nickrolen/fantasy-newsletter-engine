@@ -335,7 +335,7 @@ test("each manager's monthly budget", async () => {
   const { token } = await signUp();
   await withSnapshot();
   fakeAnthropic();
-  env.DB.raw.prepare("INSERT INTO usage (manager, day, messages, cost_usd) VALUES ('Marcus', ?, 3, 7.01)")
+  env.DB.raw.prepare("INSERT INTO usage (manager, day, messages, cost_usd) VALUES ('Marcus', ?, 3, 10.01)")
     .run(leagueDay());
   const [s, b] = await jsonOf(await call("/chat", { manager: "Marcus", token, message: "hi" }));
   assert.equal(s, 429); assert.match(b.error, /month/);
