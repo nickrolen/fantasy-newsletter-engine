@@ -885,7 +885,8 @@ def _keeper_html(k: dict, ids, teams: dict) -> str:
                  + '<div class="pc-why"><div class="pc-wy"><span><b>A typical player</b><span class="lh-sub">'
                  f'On this roster, in his place.</span></span><b class="pc-wt">{clean(y["start"])}</b></div>')
         for x in y["rows"]:
-            o.append(f'<div class="pc-wy"><span><b>{clean(x["label"])}</b><span class="lh-sub">{clean(x["sub"])}</span></span>'
+            sub = f'<span class="lh-sub">{clean(x["sub"])}</span>' if x["sub"] else ""
+            o.append(f'<div class="pc-wy"><span><b>{clean(x["label"])}</b>{sub}</span>'
                      f'<span class="lh-delta lh-delta--{clean(x["dir"])}">{clean(x["effect"])}</span></div>')
         o.append(f'<div class="pc-wy"><span><b>His keep chance</b></span><b class="pc-wt">{clean(y["total"])}</b></div>'
                  f'</div><p class="v2-p">{clean(y["level"])}</p>'

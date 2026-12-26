@@ -53,7 +53,8 @@ MOVES WINDOW ("window")
   was blocked at its own says "(carried)" beside its Monday (HL1).
 - A team whose moves are blocked: an IL slot held by a player whose tag no
   longer makes him IL-eligible (move_ledger.tag_il_eligible, the rule's one
-  definition), named.
+  definition), named. Once he has posted what he'll do about that player, the
+  flag says the plan instead (il_plan, Nick 12-26).
 
 FLAGS ("flags", HF1, Nick 12-03): the flags the nightly raised as GitHub
 issues that are still unanswered (modules/open_flags.hub_view: the run's
@@ -359,12 +360,35 @@ def carried_entries(base) -> set:
     return {e["id"] for e in ml.entries(ml.read_rows(base), ml.read_states(base)) if e["carries"]}
 
 
+def il_plan(lv: dict, m: str, n: str, eligible) -> Optional[dict]:
+    """The flag on m's healthy IL player n once m has posted what he'll do about him (Nick, 12-26: it kept
+    saying "can only drop a player" after Benton posted the swap): {"text", "planned"}, from the pending
+    entries' chips (move_ledger.hub_view). None: no pending entry moves n. planned False (the flag stays
+    red): the player going into the slot has no IL tag now, so the swap wouldn't go through."""
+    from ..data_loader import PlayerIndex
+    chips = (lv.get("chips") or {}).get(m) or {}
+    mine = [c for c in PlayerIndex(chips).get(n) or [] if c["kind"] in ("new", "out")]
+    if not mine:
+        return None
+    going = [p for p, cs in chips.items() if any(c["kind"] == "il" for c in cs)]
+    when = mine[0]["text"]                                  # "active from Mon 12-28", "leaves Mon 12-28", "traded to ..."
+    text = f"{m} has a plan for {n}, who is healthy and in an IL slot: {when}"
+    if mine[0]["kind"] == "new" and going:
+        text += f", with {' and '.join(going)} going to IL"
+    text += "."
+    bad = [p for p in going if not eligible(p)] if mine[0]["kind"] == "new" else []
+    if bad:
+        text += f" {' and '.join(bad)} would need an O, OFS, Q or D tag by then."
+    return {"text": text, "planned": not bad}
+
+
 def window(ctx: dict) -> dict:
     """The card's model (the module docstring). ctx: "now", "today", "week",
     "wk_dates", "nba_schedule", "managers", "team_of", "budget", "adds_left",
     "ledger" (move_ledger.hub_view), "il_slots", "tags", "card_of", and "base"
     (the league folder, for the claims carried to a later window)."""
     from .. import price_lock
+    from ..data_loader import PlayerIndex
     from ..move_ledger import il_eligible_tags, tag_il_eligible
     now, today, week = ctx["now"], ctx["today"], int(ctx["week"])
     wk = {int(w): list(v) for w, v in ctx["wk_dates"].items()}
@@ -428,13 +452,16 @@ def window(ctx: dict) -> dict:
     out["moves_sub"] = "they apply in the next window" if moves else ""
     # blocked: an IL slot held by a player whose tag no longer allows it
     elig = il_eligible_tags()
-    blocked = []
+    blocked, tags_of = [], PlayerIndex(ctx["tags"])
     for m in ctx["managers"]:
         for n in ctx["il_slots"].get(m) or []:
             if not tag_il_eligible(ctx["tags"].get(n), elig):
                 blocked.append({"m": m, "player": n, "card": card_of(n),
                                 "text": (f"{m} can only drop a player: {n} is in an IL slot "
                                          "without an O, OFS, Q or D tag. Other moves open once he leaves it.")})   # E18
+                plan = il_plan(lv, m, n, lambda x: tag_il_eligible(tags_of.get(x), elig))
+                if plan:
+                    blocked[-1].update(plan)
     out["blocked"] = blocked
     out["note"] = ("Moves happen once a fantasy week, on its Monday, until five minutes before the last game "
                    "starts. A claim in the group chat uses the week it's posted in and joins the next Monday; "

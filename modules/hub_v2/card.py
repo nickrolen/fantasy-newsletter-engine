@@ -391,7 +391,7 @@ def why_view(ki: dict, keep: str, rc: Optional[dict], key: str, name: str, m: st
         elif k == "status":
             lab, sub = HOW[v]
         else:
-            lab, sub = "Games played", f"{share1(100 * v)} of his team's games while rostered. Typical: {share1(100 * t)}."
+            lab, sub = "Games played", ""      # no line under it (Nick, 12-26: a 96.6% "typical" read as wrong)
         e = signed1(sh)
         rows.append({"label": lab, "sub": sub, "effect": e, "dir": "up" if e[0] == "+" else "down" if e != "0.0" else "flat"})
     now = f"{num1(sk['fppg'])} in {sk['games']} game{'' if sk['games'] == 1 else 's'} this season" if sk["games"] else ""

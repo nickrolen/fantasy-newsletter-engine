@@ -143,6 +143,7 @@ LAYOUT_CSS = """
 .v2-hm-block{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-6);background:var(--surface-subtle);border-left:var(--space-4) solid var(--down);border-radius:var(--radius-6);padding:var(--space-8);font-size:var(--type-body-size)}
 .v2-hm-foot{display:flex;justify-content:flex-end;gap:var(--space-16);border-top:var(--hairline) solid var(--line-soft)}
 .v2-hm-err{color:var(--down);font-weight:700}
+.v2-hm-planned{border-left-color:var(--ink-3)}
 .v2-hm-block a,.v2-hm-mv a{white-space:nowrap}
 .v2-hdr .lh-info{display:inline-flex}
 .v2-hdr .lh-info>button{color:var(--ink-on-dark-2)}
@@ -1229,7 +1230,8 @@ def _window(vm: dict, ids: _Ids) -> str:
         txt = clean(x["text"])
         if x["href"]:
             txt = txt.replace(clean(x["player"]), f'<a class="v2-pl v2-tap" href="{x["href"]}">{clean(x["player"])}</a>', 1)
-        o.append(f'<div class="v2-hm-block" role="note">{WARN}<span>{txt}</span></div>')
+        ok = x.get("planned")
+        o.append(f'<div class="v2-hm-block{" v2-hm-planned" if ok else ""}" role="note">{INFO if ok else WARN}<span>{txt}</span></div>')
     o.append('<div class="v2-hm-foot"><a class="lh-link v2-tap" href="#/market?seg=moves">Moves &rsaquo;</a>'
              '<a class="lh-link v2-tap" href="#/market?seg=advice">Advice &rsaquo;</a></div></section>')
     return "".join(o)

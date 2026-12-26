@@ -127,6 +127,7 @@ def test_the_cards_words():
     v = C.why_view({"why": why[("Nick", "P9")], "skill": cs[9].skill}, kp["P9"], {"line": 5, "order": order}, "p9", "P9", "Nick")
     assert v["title"] == f"Why {kp['P9']}" and v["total"] == kp["P9"] and [r["label"] for r in v["rows"]] == [
         "Scoring level", "Age", "Added during the season", "Games played"]
+    assert v["rows"][3]["sub"] == "" and all(r["sub"] for r in v["rows"][:3])     # Nick, 12-26: no line under it
     assert v["level"] == ("Every NBA game counts: 22.4 FPPG in 69 games (2025-26), then 29.5 in 25 games this season. "
                           "This season carries 50.0% of it.")
     assert "P4's now, at 62.0%" in v["race"]

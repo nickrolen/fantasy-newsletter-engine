@@ -406,6 +406,30 @@ def test_a_pending_claim_a_drop_and_a_blocked_team(syn):
     assert 'href="#/market?seg=moves"' in home and 'href="#/market?seg=advice"' in home
 
 
+def test_a_posted_il_plan_replaces_the_blocked_flag():
+    """Nick, 12-26: Benton posted Boozer off IL and Davis onto it, and Home still said he can only drop."""
+    from modules.hub_v2 import home as H
+    _w, ctx = _world_ctx(date(2026, 11, 24))
+    m = ctx["managers"][0]
+    swap = {m: {"Well Guy": [{"text": "active from Mon 11-30", "kind": "new"}],
+                "Hurt Guy": [{"text": "IL from Mon 11-30", "kind": "il"}]}}
+
+    def one(chips, tags):
+        b = H.window(dict(ctx, il_slots={m: ["Well Guy"]}, tags=tags, ledger={"chips": chips}))["blocked"]
+        assert len(b) == 1
+        return b[0]
+    assert "can only drop a player" in one({}, {"Hurt Guy": "O"})["text"]
+    ok = one(swap, {"Hurt Guy": "O"})
+    assert ok["planned"] and ok["text"] == (f"{m} has a plan for Well Guy, who is healthy and in an IL slot: "
+                                            "active from Mon 11-30, with Hurt Guy going to IL.")
+    bad = one(swap, {})                                          # he lost his tag: red again, and why
+    assert not bad["planned"] and "Hurt Guy would need an O, OFS, Q or D tag by then." in bad["text"]
+    gone = one({m: {"Well Guy": [{"text": "leaves Mon 11-30", "kind": "out"}]}}, {})
+    assert gone["planned"] and gone["text"].endswith(": leaves Mon 11-30.")
+    other = one({m: {"Someone Else": [{"text": "leaves Mon 11-30", "kind": "out"}]}}, {})
+    assert "can only drop a player" in other["text"]
+
+
 def test_a_failed_home_card_says_it_couldnt_update_and_never_fails_v2():
     import test_hub_v2 as TH
     p = TH.synth_payload()
