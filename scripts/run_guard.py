@@ -440,10 +440,12 @@ def live_cfg(base=ROOT) -> dict:
     slots = _key(blob, "live_refresh", "monday_poll_slots", where=where)
     room = _key(blob, "live_refresh", "closing_room_minutes", where=where)
     sunday = _key(blob, "live_refresh", "sunday_check", where=where)
+    last = _key(blob, "live_refresh", "last_check_minutes", where=where)
     days = _key(blob, "live_refresh", "afternoon_days", where=where)
     try:
         times = sorted(datetime.strptime(str(f), "%H:%M").time() for f in firings)
         lo, hi = (int(x) for x in lead)
+        last_lo, last_hi = (int(x) for x in last)
         tol, slots, room = int(tol), sorted(int(x) for x in slots), int(room)
         sunday = datetime.strptime(str(sunday), "%H:%M").time()
         names = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -458,7 +460,9 @@ def live_cfg(base=ROOT) -> dict:
             or not 0 <= room < 60:
         raise GuardError(f"{where} live_refresh: lead [{lo}, {hi}], tolerance {tol}, slots {slots} or "
                          f"closing room {room} out of range")
-    return {"firings": times, "lead": (timedelta(minutes=lo), timedelta(minutes=hi)),
+    if not 0 < last_lo < last_hi <= lo:
+        raise GuardError(f"{where} live_refresh.last_check_minutes [{last_lo}, {last_hi}] must lie inside (0, {lo}]")
+    return {"firings": times, "last_check": (timedelta(minutes=last_lo), timedelta(minutes=last_hi)), "lead": (timedelta(minutes=lo), timedelta(minutes=hi)),
             "tolerance": timedelta(minutes=tol), "slots": slots, "weekdays": weekdays,
             "closing_room": timedelta(minutes=room), "sunday": sunday}
 
@@ -619,10 +623,16 @@ def afternoon_decision(now_utc: datetime, base=ROOT, state_dir=None) -> tuple:
     times = [*cfg["firings"], *([cfg["sunday"]] if day.weekday() == 6 else [])]
     slot = next((t for t in times
                  if timedelta(0) <= now - datetime.combine(day, t, tzinfo=tz) < cfg["tolerance"]), None)
-    if slot is None:
-        return None, why
     if day in window_days(base):
         return None, f"{day:%a %m-%d} is a window day: the pre-tip job checks every 15 minutes"
+    if slot is None:
+        # the last check before the day's odds lock (Nick, 12-27): only the firing about 15 minutes before
+        # the first tip does anything, a check like the others (a refresh only on a change)
+        tip = first_tip(base, day, tz, state_dir)
+        lo, hi = cfg["last_check"]
+        if tip is not None and tip - hi <= now <= tip - lo:
+            return "poll", f"check: the last one before the {tip:%H:%M} first tip ({day:%a %m-%d})"
+        return None, why
     name = "Sunday evening's" if day.weekday() == 6 and slot == cfg["sunday"] else f"the {slot:%H:%M}"
     return "poll", f"check: {name} firing ({day:%a %m-%d})"
 

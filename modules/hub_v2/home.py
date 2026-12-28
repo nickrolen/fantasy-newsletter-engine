@@ -364,7 +364,7 @@ def il_plan(lv: dict, m: str, n: str, eligible) -> Optional[dict]:
     """The flag on m's healthy IL player n once m has posted what he'll do about him (Nick, 12-26: it kept
     saying "can only drop a player" after Benton posted the swap): {"text", "planned"}, from the pending
     entries' chips (move_ledger.hub_view). None: no pending entry moves n. planned False (the flag stays
-    red): the player going into the slot has no IL tag now, so the swap wouldn't go through."""
+    red): the player going into the slot has no IL tag now, so the text says the plan broke and that he needs a new one."""
     from ..data_loader import PlayerIndex
     chips = (lv.get("chips") or {}).get(m) or {}
     mine = [c for c in PlayerIndex(chips).get(n) or [] if c["kind"] in ("new", "out")]
@@ -377,8 +377,14 @@ def il_plan(lv: dict, m: str, n: str, eligible) -> Optional[dict]:
         text += f", with {' and '.join(going)} going to IL"
     text += "."
     bad = [p for p in going if not eligible(p)] if mine[0]["kind"] == "new" else []
-    if bad:
-        text += f" {' and '.join(bad)} would need an O, OFS, Q or D tag by then."
+    if bad:                                                 # Nick, 12-27: say the plan broke, and what happens
+        one, who = len(bad) == 1, " and ".join(bad)
+        day = when.rsplit("from ", 1)[-1]
+        waits = [j["player"] for j in (lv.get("joins") or {}).get(m) or [] if "(claimed " in j["text"]]
+        text = (f"{m}{chr(8217)}s plan for {n} no longer works: {who} {'has' if one else 'have'} no O, OFS, Q or D tag, so "
+                f"{'he' if one else 'they'} can{chr(8217)}t go to IL. Unless that changes by {day}, {m} needs a new plan"
+                + (f", or his claims for {' and '.join(waits)} wait for the next window." if len(waits) > 1 else
+                   f", or his claim for {waits[0]} waits for the next window." if waits else "."))
     return {"text": text, "planned": not bad}
 
 

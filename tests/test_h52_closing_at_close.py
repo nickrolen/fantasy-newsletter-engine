@@ -70,7 +70,7 @@ def guard_world(tmp_path, last=(19, 0)) -> Path:
     (base / "config" / "league_config.json").write_text(json.dumps({
         "league_structure": {"time_zone": "America/Los_Angeles"},
         "season": {"nba_schedule_file": "data/nba_schedule_test.json"},
-        "live_refresh": {"afternoon_firings": ["08:30", "11:30", "15:30"], "afternoon_lead_minutes": [30, 90],
+        "live_refresh": {"afternoon_firings": ["08:30", "11:30", "15:30"], "afternoon_lead_minutes": [30, 90], "last_check_minutes": [8, 22],
                          "firing_tolerance_minutes": 10, "monday_poll_slots": [0, 15, 30, 45],
                          "closing_room_minutes": 15, "sunday_check": "20:30",
                          "afternoon_days": ["Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}}))

@@ -38,6 +38,8 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                + "gm": <receipt code> for a move made through a manager's hub GM
                  (GM4, LEAGUE_RULES rule 17): binding from its receipt's time, which
                  is its claimed_at; "entered_by" reads "GM #K7Q2 (<manager>)"
+               + "replaces": <id> for a new plan in place of an IL plan of his that broke (Nick,
+                 12-27; make_entry): entries() reads that entry as voided
       {"row": "queue", "q": n, ...} / {"row": "queue_cancel", "q": n, ...}
           G3c: the COMMISSIONER's queued WINDOW moves, for the bot at the next
           Monday window (rows of their own kind: entries() never returns them,
@@ -55,6 +57,7 @@ TWO FILES, both private league state (config/STATE_MANIFEST.json):
                                    `state.py pull` merges them.
       {"row": "state", "entry": id, "state": "applied" | "missing" | "conflict",
        "at", "by", "why", "transactions": [Yahoo keys]}
+          ("settled": true on an "applied" row: he set his IL slots another way, settled_himself)
       {"row": "state", "entry": id, "state": "carried", "at", "by", "why",
        "transactions": [], "from_window": "YYYY-MM-DD", "window": "YYYY-MM-DD",
        "window_week": N, "blocked_by": [{"player", "tag"}], "tags_run": <run id>
@@ -615,6 +618,13 @@ def _validate_entry_rows(rows: list, where: str) -> None:
                 other = [k for k in ("add", "drop", "il_place", "il_activate") if q.get(k)]
                 if other:
                     raise LedgerError(f"{where} row {i}: a stash (add_il) with other parts {other}")
+            if "replaces" in r:                        # Nick, 12-27: a new plan in place of one that broke
+                old = r["replaces"]
+                if old not in ids:
+                    raise LedgerError(f"{where} row {i}: replaces entry {old}, not above it")
+                if any(x.get("replaces") == old or (x.get("row") == "void" and x.get("entry") == old)
+                       for x in rows[:i - 1]):
+                    raise LedgerError(f"{where} row {i}: entry {old} is already voided or replaced")
             ids.append(r["id"])
         elif kind == "void":
             for k in ("entry", "by", "on", "reason"):
@@ -622,7 +632,8 @@ def _validate_entry_rows(rows: list, where: str) -> None:
                     raise LedgerError(f"{where} row {i}: void missing {k!r}")
             if r["entry"] not in ids:
                 raise LedgerError(f"{where} row {i}: void of entry {r['entry']}, not above it")
-            if sum(1 for x in rows[:i - 1] if x.get("row") == "void" and x["entry"] == r["entry"]):
+            if any((x.get("row") == "void" and x["entry"] == r["entry"]) or x.get("replaces") == r["entry"]
+                   for x in rows[:i - 1]):
                 raise LedgerError(f"{where} row {i}: entry {r['entry']} is voided twice")
         elif kind in ("queue", "queue_cancel"):         # G3c: the commissioner's queued window moves
             _validate_queue_row(rows, i, r, where)
@@ -690,7 +701,7 @@ def without_entry(entry_id: Optional[int]):
 def _what_if(rows: list) -> list:
     n = _WITHOUT.get()
     if n is None or not any(r["row"] == "entry" and r["id"] == n for r in rows) \
-            or any(r["row"] == "void" and r["entry"] == n for r in rows):
+            or any((r["row"] == "void" and r["entry"] == n) or r.get("replaces") == n for r in rows):
         return rows
     return list(rows) + [{"row": "void", "entry": n, "by": "a what-if pricing", "on": "",
                           "reason": "left out of this pricing only (never written)"}]
@@ -771,6 +782,9 @@ def entries(rows: list, states: list = None) -> list:
     """The entry rows, each with "voided" (the void row or None). With
     `states` (S6), each at its current window: carried() below."""
     voids = {r["entry"]: r for r in rows if r["row"] == "void"}
+    voids.update({r["replaces"]: {"row": "void", "entry": r["replaces"], "by": r["entered_by"], "on": r["entered_at"],
+                                  "reason": f"replaced by entry {r['id']}", "replaced_by": r["id"]}
+                  for r in rows if r["row"] == "entry" and r.get("replaces") is not None})
     out = []
     for r in rows:
         if r["row"] == "entry":
@@ -1469,7 +1483,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
             label = {"entry": x["entry"], "team": m, "player": n, "phase": ph}
             if ph == "il_place":
                 if t.in_il(n) is not None:
-                    if x["strict"]:
+                    if x["strict"] and at_entry:                    # else done already (Nick, 12-28)
                         problem(x, f"{n} is already in an IL slot ({m}'s IL: {', '.join(t.il)})", "in_il")
                     continue
                 if t.in_active(n) is None:
@@ -1489,6 +1503,8 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         problem(x, why, "not_eligible")
                         continue
                 sw = swaps.get(id(x))
+                if sw is not None and not at_entry and t.in_active(sw["player"]) is not None:
+                    sw = None                             # he is active already: his half is done (12-28)
                 if sw is None and len(t.il) >= world.il_slots:
                     if x["strict"]:
                         problem(x, f"{m}'s IL slots are full ({', '.join(t.il)}): IL+{n} needs an "
@@ -1548,7 +1564,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
             elif ph == "il_activate":
                 back = t.in_il(n)
                 if back is None:
-                    if x["strict"]:
+                    if x["strict"] and (at_entry or t.in_active(n) is None):      # else done already (12-28)
                         problem(x, f"{n} is not in {m}'s IL slot ({', '.join(t.il) or 'empty'})", "not_in_il")
                     continue
                 t.il.remove(back)
@@ -1853,8 +1869,51 @@ def _pick_label(lab: str) -> tuple:
     return parse_label(lab)
 
 
-def make_entry(world: World, text: str, rows: list, states: list, *, claimed_at: datetime = None,
-               entered_by: str = "Nick", issue: int = None, gm: str = None) -> dict:
+def _stands_in(old: dict, new: dict) -> bool:
+    """Does move entry `new` settle everything the broken plan `old` was for, so it can take its place? The same
+    manager and window; the same claims, in the same budget week (a claim stands, rule 12: it is never dropped
+    or swapped for another this way); every drop he posted; and every player he was bringing up from IL
+    brought up or dropped."""
+    a, b = old["parsed"], new["parsed"]
+    if old["kind"] != "move" or new["kind"] != "move" or a["manager"] != b["manager"] \
+            or int(old["window_week"]) != int(new["window_week"]):
+        return False
+    was, now_ = entry_adds(a), entry_adds(b)
+    if len(was) != len(now_) or any(_in(n, now_) is None for n in was) \
+            or (was and int(old["claim_week"]) != int(new["claim_week"])):
+        return False
+    return (bool(was) or bool(a["il_activate"])) and all(_in(n, b["drop"]) is not None for n in a["drop"]) \
+        and all(_in(n, b["il_activate"]) is not None or _in(n, b["drop"]) is not None for n in a["il_activate"])
+
+
+def make_entry(world: World, text: str, rows: list, states: list, **kw) -> dict:
+    """_make_entry, the one check, after one question (Nick, 12-27: Benton's swap broke when Davis lost his tag,
+    and a new plan beside it didn't clear it until Nick voided the old one): is this the new plan for an IL plan
+    of his that no longer works (rechecked)? Then the entry is checked as if the old one were gone, and its row
+    says "replaces": <the old entry>, which entries() reads as that entry's void. Only a plan that broke, and
+    only one this entry settles in full (_stands_in); anything else is an entry beside it, as before."""
+    parsed = parse(text, world.managers)
+    if parsed["kind"] == "move":
+        mine = [e for e in live(world, entries(rows, states), states)
+                if e["kind"] == "move" and e["parsed"]["manager"] == parsed["manager"]
+                and (e["parsed"]["il_place"] or e["parsed"]["il_activate"])]
+        broken = {e["id"]: why for e, why, _part in rechecked(world, rows, states) if why} if mine else {}
+        for old in (e for e in mine if e["id"] in broken):
+            gone = list(rows) + [{"row": "void", "entry": old["id"], "by": "a new plan", "on": "", "reason": "replaced"}]
+            try:
+                new = _make_entry(world, text, gone, states, **kw)
+            except EntryRefused:
+                continue
+            if _stands_in(old, new):
+                new["replaces"] = old["id"]
+                new["checks"].insert(0, f"replaces entry {old['id']} ({old['text']}), which no longer works: "
+                                        f"{broken[old['id']]}")
+                return new
+    return _make_entry(world, text, rows, states, **kw)
+
+
+def _make_entry(world: World, text: str, rows: list, states: list, *, claimed_at: datetime = None,
+                entered_by: str = "Nick", issue: int = None, gm: str = None) -> dict:
     """The entry row for `text`, every check passed, or EntryRefused. Writes
     nothing (add() writes). issue: the phone entry's issue number (Step 3a,
     design s.6.3), recorded on the row as "issue". gm: a hub GM receipt's code
@@ -2860,6 +2919,36 @@ def _player_hits(txs, action, manager, name, side):
     return hits
 
 
+def il_shown(world: World, e: dict) -> bool:
+    """Whether Yahoo's IL slots now show every IL part of `e` (made by the bot, by hand, or by the manager)."""
+    il = list(world.il.get(e["parsed"].get("manager"), []))
+    return all((_in(n, il) is None) == (ph == "il_activate") for ph, _m, n, _o in _parts(e)
+               if ph in ("il_place", "il_activate", "add_il"))
+
+
+def settled_himself(world: World, e: dict) -> str:
+    """Nick, 12-28 (Benton posted Boozer off IL and Coby White on, then put Naz Reid there himself in Yahoo: the
+    plan "could not be made", which stopped his two claims and every hub refresh): the newest thing a manager did
+    wins. Why a pending plan of IL moves alone is finished before its window closes, or "":
+      - Yahoo's IL slots already show it; or
+      - nobody it activates is in an IL slot any more, nobody it places can go in (the slots are full), and every
+        player in his slots is IL-eligible by his tag: he settled his slots another way.
+    A plan with an add or a drop is never settled here; one whose slots are not valid still stops his team."""
+    p = e["parsed"]
+    if e["kind"] != "move" or p["add"] or p["drop"] or p.get("add_il") or not (p["il_place"] or p["il_activate"]):
+        return ""
+    m = p["manager"]
+    il = list(world.il.get(m, []))
+    if il_shown(world, e):
+        return "Yahoo's IL slots already show it"
+    if any(_in(n, il) is not None for n in p["il_activate"]) or len(il) < world.il_slots:
+        return ""
+    wday = date.fromisoformat(e["window"])
+    if not all(world.il_eligible(n, wday)[0] for n in il):
+        return ""
+    return f"{m} set his own IL slots in Yahoo ({', '.join(il)}), so this plan isn't needed"
+
+
 def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
     """Check every pending entry against Yahoo's transaction log and live IL
     slots. Returns (new state rows, report). An entry becomes
@@ -2939,6 +3028,8 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
                                              f"{to} at {t['time'][:16].replace('T', ' ')} ({t['key']})")
         il_bad, il_flags = [], []
         il_parts = [(ph, n) for ph, m, n, _ in _parts(e) if ph in ("il_place", "il_activate", "add_il")]
+        shown = bool(il_parts) and world.now >= opened and il_shown(world, e)
+        own = settled_himself(world, e) if world.now < close else ""
         if il_parts and world.now >= close:
             if world.il_week != ww:
                 il_bad.append(f"IL parts not checked: Yahoo's IL file is week {world.il_week}, "
@@ -2988,7 +3079,12 @@ def verify(world: World, rows: list, states: list, *, run_id: str) -> tuple:
             report["pending"].append(f"{label}: {pick_wait}")
             if world.now >= opened:
                 report["flags"].append(f"{label}: {pick_wait}")
-        elif not unmatched and (world.now >= close or not il_parts):
+        elif own:                                        # Nick, 12-28: his own IL change stands; the plan is moot
+            new.append({"row": "state", "entry": e["id"], "state": "applied", "at": stamp, "by": run_id,
+                        "why": own, "transactions": [],
+                        **({} if il_shown(world, e) else {"settled": True})})
+            report["applied"].append(f"{label}: {own}")
+        elif not unmatched and (world.now >= close or not il_parts or shown):
             row = {"row": "state", "entry": e["id"], "state": "applied", "at": stamp, "by": run_id,
                    "why": "; ".join(["matched in Yahoo"] + ([pick_note] if pick_note else []) + il_flags),
                    "transactions": sorted(set(keys) | {k for c in e["carries"] for k in c.get("transactions") or []})}
@@ -3154,9 +3250,9 @@ def alternatives(world: World, rows: list, states: list, e: dict, part: dict) ->
 def recheck_cards(world: World, rows: list, states: list) -> dict:
     """GM6: {manager: [card]}: each manager's live entries that no longer hold now (rechecked), in
     words for him, for his GM page and his GM only. A trade's are on both sides' cards. An entry that
-    holds again, is voided or is applied has no card. A new entry beside it doesn't clear it: the
-    team's lines still stop at the window until the broken one is voided (checklist), so the card
-    stays and says so. A card: {"entry", "text", "window", "day", "head", "why", "reason" (the
+    holds again, is voided, replaced or applied has no card. A new plan that settles what it was for
+    replaces it (make_entry); any other entry beside it doesn't clear it, and the team's lines still stop
+    at the window (checklist). A card: {"entry", "text", "window", "day", "head", "why", "reason" (the
     ledger's words), "alternatives"}."""
     out = {m: [] for m in world.managers}
     for e, why, part in rechecked(world, rows, states):
@@ -3478,7 +3574,7 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
     now = now or league_now()
     rows = read_rows(base_path)
     states = read_states(base_path)
-    out = {}
+    out, traded = {}, set()
     for e in entries(rows, states):                    # S6: a carried claim at its new window
         if state_of(e, states) != "pending":
             continue
@@ -3490,6 +3586,7 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
                 w.setdefault(m, {"il_place": [], "drop": [], "add": [], "il_activate": []})["drop"].append(n)
                 continue
             if ph == "trade":
+                traded |= {m, other}
                 w.setdefault(other, {"il_place": [], "drop": [], "add": [], "il_activate": []})["drop"].append(n)
                 ph = "add"
             if ph == "add_il":                         # S5: roster_plan._apply_known's stash key
@@ -3506,7 +3603,47 @@ def known_moves(base_path=".", now: datetime = None) -> dict:
             if "add_il" in mv and not mv["add_il"]:
                 del mv["add_il"]
             _net(mv)
+    _as_yahoo_has_it(base_path, out, traded)
     return out
+
+
+def _as_yahoo_has_it(base_path, out: dict, traded: set) -> None:
+    """Nick, 12-28: one outdated entry must not stop the hub for everyone. For the next window's known moves, on
+    ROSTERS.json and IL_SLOTS.json: a part Yahoo already shows is taken out, and a manager whose rest still
+    can't be made (his lines stop on the checklist too) is planned without it, with a printed note. A manager
+    in a pending trade is left as he is: half a trade would put a player on two teams. Changes `out`."""
+    from .roster_plan import IL_FILE
+    base = Path(base_path)
+    rp, ip = base / "config" / "ROSTERS.json", base / IL_FILE
+    if not out or not rp.is_file() or not ip.is_file():
+        return
+    blob = json.loads(rp.read_text(encoding="utf-8"))
+    rosters, slots = blob.get("rosters", blob), json.loads(ip.read_text(encoding="utf-8")).get("slots") or {}
+    w = min(out)
+    shape = roster_shape()
+    for m in list(out[w]):
+        if m in traded or not isinstance(rosters.get(m), list):
+            continue
+        mv, il = out[w][m], list(slots.get(m) or [])
+        has = list(rosters[m])
+        up = [n for n in has if _in(n, il) is None]
+        new = {k: list(v) if isinstance(v, list) else v for k, v in mv.items()}
+        new["il_place"] = [n for n in mv["il_place"] if _in(n, il) is None]
+        new["il_activate"] = [n for n in mv["il_activate"] if _in(n, up) is None]
+        adds = list(mv["add"]) + list(mv.get("add_il") or [])
+        new["drop"] = [n for n in mv["drop"] if _in(n, has) is not None or _in(n, adds) is not None]
+        new["add"] = [n for n in mv["add"] if _in(n, has) is None]
+        why = next((f"{n} isn't in his active roster" for n in new["il_place"] if _in(n, up) is None), "") \
+            or next((f"{n} isn't in an IL slot" for n in new["il_activate"] if _in(n, il) is None), "")
+        left = [n for n in il if _in(n, new["il_activate"]) is None and _in(n, new["drop"]) is None]
+        if not why and len(left) + len(new["il_place"]) + len(new.get("add_il") or []) > shape[1]:
+            why = "his IL slots are full"
+        if why:
+            print(f"  ledger: {m}'s posted moves for week {w} can't be made as Yahoo stands ({why}): "
+                  "the plan is priced without them")
+            del out[w][m]
+        else:
+            out[w][m] = new
 
 
 def _net(mv: dict) -> None:
@@ -3600,7 +3737,9 @@ def hub_view(base_path, now: datetime, nba_schedule, *, feed_days: int = 7) -> d
                         {"player": n, "window": e["window"], "entry": e["id"],
                          "text": f"\u21c4 {n} joins {_mon(wday)} (trade with {other})"})
         if st == "pending" or claimed.date() >= since:
-            out["feed"].append(feed_item(e, st, claimed, wday))
+            sr = state_row(e, states) or {}
+            out["feed"].append(feed_item(dict(e, settled=sr["why"]) if st == "applied" and sr.get("settled") else e,
+                                         st, claimed, wday))
     return out
 
 
@@ -3670,6 +3809,8 @@ def feed_item(e: dict, st: str, claimed: datetime, wday: date) -> dict:
                 + (f"week {e['claim_week']} budget; " if entry_adds(p) else "") + f"carried to {_mon(wday)}: "
                 + ("it waits for another move carried there" if cs[-1].get("waits_on") is not None        # C10
                    else f"blocked at the window ({bl} in an IL slot)"))
+    if e.get("settled"):                                  # 12-28: he set his slots another way
+        note += f"; not made: {e['settled']}"
     if e.get("voided"):
         note += f"; voided: {e['voided']['reason']}"
     return {"_ts": int(claimed.timestamp()), "day": claimed.strftime("%a"),

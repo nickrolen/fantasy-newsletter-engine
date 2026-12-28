@@ -686,8 +686,9 @@ def test_the_usage_report_counts_only_the_private_state_repo(tmp_path):
     cal = {c["workflow"]: c for c in am.calibrate(u, ROOT, _log(tmp_path))}
     # H53 F2 (12-11): the constants are December's; this November fixture day (advice ~10 s then) now models above it
     assert (cal["nightly.yml"]["actual"], cal["nightly.yml"]["model"]) == (7, 11.0)
+    # 12-27: the last check before the first tip: 4 more firings, one of which checks (+7)
     # WR1 (12-21): two of that day's three firings now check, and 75% of checks refresh (4 minutes): +6
-    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 12.4)
+    assert (cal["afternoon.yml"]["actual"], cal["afternoon.yml"]["model"]) == (5, 19.4)
     bad = _csv(tmp_path, [("2026-11-12", "actions", 1, "minutes", "someone-elses-repo", "x.yml")])
     with pytest.raises(ValueError, match="someone-elses-repo"):
         am.read_usage(bad, ROOT)

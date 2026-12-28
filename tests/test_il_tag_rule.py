@@ -100,7 +100,7 @@ def test_one_function_decides_and_only_the_entry_check_reads_an_injury_entry():
     # the window paths never call the entry check
     for fn in (ml.checklist, ml.recheck, ml.rosters_after):
         assert "il_entry_check" not in inspect.getsource(fn) and "at_entry" not in inspect.getsource(fn)
-    assert "at_entry=True" in inspect.getsource(ml.make_entry)
+    assert "at_entry=True" in inspect.getsource(ml._make_entry)
 
 
 def test_the_stash_table_and_the_ledger_read_the_same_function_and_key(monkeypatch):

@@ -46,8 +46,8 @@ export function recheckText(stored, m) {
     for (const a of c.alternatives) out.push(`  The ledger would take instead: ${a.entry}. Priced as "${a.price}".`);
     if (c.stale) out.push(`  The last run couldn't re-check it: this is as of ${c.as_of.slice(0, 16).replace("T", " ")} Pacific.`);
   }
-  out.push("Until such an entry is voided or holds again, ALL of his group-chat moves for that window stop there; a new entry beside it "
-    + "doesn't clear it. Only Nick can void it, as commissioner. Help him pick a new plan, then tell him to ask Nick to void "
-    + "the old entry. Keep \"; without entry N\" when you propose a pricing of a plan that replaces entry N.");
+  out.push("Until it's replaced or holds again, ALL of his group-chat moves for that window stop there. A new plan replaces it on "
+    + "its own when it keeps the same claims and says what happens to the player he was bringing up from IL (up, or dropped): he "
+    + "makes it the way he makes any group-chat move. A claim can't be changed or taken back this way. Help him pick one. Keep \"; without entry N\" when you propose a pricing of a plan that replaces entry N.");
   return out.join("\n");
 }

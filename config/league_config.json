@@ -723,6 +723,11 @@
         "_monday_poll_slots": "Monday window polling reuses the pre-tip job's every-15-minute firings: a firing whose slot minute is one of these, inside the window (12:01 AM to the last tip - 5 minutes) and outside the pre-tip window [first tip - 45 min, first tip), checks whether anything the advice rests on changed since the hub was built (scripts/monday_poll.py: transactions, rosters, IL slots, tags, the NBA report) and starts a refresh only on a change. WR1 (Nick, 12-21): every firing; :00 and :30 only until then.",
         "closing_room_minutes": 15,
         "_closing_room_minutes": "WR1: a Monday check less than this long before the window closes starts nothing: the closing run is the next firing, and a refresh begun now would still hold the state's queue when it comes (the closing run syncs the last moves itself).",
+        "last_check_minutes": [
+            8,
+            22
+        ],
+        "_last_check_minutes": "Nick, 12-27: one more check about 15 minutes before the day's first tip, when the odds lock (12-27: tags changed after the 11:30 check and before the 12:30 tip). [least, most] minutes before the first tip. The cron-job.org jobs 'Last check' (every day, for the 16:00 and 16:30 tips) and 'Last check weekend' (Sat and Sun, 09:15 to 13:45) fire at :15 and :45; the guard lets through only the firing inside this window, a check like the afternoon's others: a refresh only on a change. Never on a window Monday (the pre-tip job). Both ends below afternoon_lead_minutes[0].",
         "sunday_check": "20:30",
         "_sunday_check": "WR1 (Nick, 12-21: an evening check on Sundays, the last day for claims that count for the week): a check like the afternoon's, at this league-clock time. It MUST equal the cron-job.org 'Sunday evening' job's time (tests pin it). 20:30: after every Sunday's last tip this season (19:30 at the latest), so the night's late scratches are in, with 3.5 hours left to post a claim before midnight.",
         "nba_report": {

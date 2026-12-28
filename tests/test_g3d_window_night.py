@@ -327,7 +327,8 @@ def test_still_one_group_and_no_new_firing():
     assert sorted(p.name for p in WF.glob("*.yml")) == ["afternoon.yml", "ask.yml", "entry.yml", "newsletter.yml",
                                                        "nightly.yml", "overrides-push.yml", "pretip.yml", "run.yml"]
     assert [j["name"] for j in _cron()["jobs"]] == ["Nightly", "Pre-tip", "Afternoon tags",
-                                                       "Sunday evening"]      # WR1: Nick's, 12-21
+                                                       "Sunday evening",      # WR1: Nick's, 12-21
+                                                       "Last check", "Last check weekend"]      # Nick's, 12-27
 
 
 # =============================================================================

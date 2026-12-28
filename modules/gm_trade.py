@@ -997,16 +997,47 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     return res
 
 
+def pricing_tags(ctx) -> tuple:
+    """(the tags the season passes price on, None or {"first_tip", "changed"}). While the day's games are on, the
+    week's live line stays as it was before the first tip, and the season pass refuses tags the line wasn't priced
+    on (season_sim._tag_chain): a trade couldn't be priced once one rostered tag had changed (Nick, 12-26 at
+    night). So during the lock it's the day's tag record the line was priced on: the newest one whose rostered
+    tags are the line's. "changed": the rostered players whose tag is different now, for the card. Before the
+    first tip, the latest record, as always. RAISES TradeRefused when no record of the day matches the line."""
+    from . import absence, price_lock, tag_records
+    from .data_loader import PlayerIndex
+    from .title_odds_run import line_anchors
+    from .week_state import week_for_date
+    latest = tag_records.as_tags(tag_records.latest(ctx.base))
+    st = price_lock.status(ctx.now, ctx.data.nba_schedule)
+    if not st["locked"]:
+        return latest, None
+    names = sorted({n for v in ctx.data.get_current_rosters().values() for n in v})
+    chain = lambda x: absence.chain_tag(x) if x is not None else None                       # noqa: E731
+    line = PlayerIndex({n: t for n, (t, _a) in
+                        line_anchors(ctx.base)(week_for_date(ctx.data, ctx.now.date())).items()})
+    rows = sorted((r for r in tag_records.read(ctx.base) if r["league_day"] == st["league_day"]),
+                  key=lambda r: datetime.fromisoformat(r["taken_at"]), reverse=True)
+    for r in rows:
+        tags = tag_records.as_tags(r)
+        if all(chain(tags.get(n)) == chain(line.get(n)) for n in names):
+            shown = lambda x: str(x or "HEALTHY").upper()                                      # noqa: E731
+            return tags, {"first_tip": st["first_tip"],
+                          "changed": [n for n in names if shown(tags.get(n)) != shown(latest.get(n))]}
+    raise _refuse("Games are on, and today's locked odds don't match any injury tags on file, so this trade can't be "
+                  "priced until tonight's run (after 12:15 AM Pacific)")
+
+
 def pricing_args(ctx, tw: TradeWorld) -> dict:
     """price()'s inputs on today's files (price_live's own; V3's trade ideas price with exactly these): the
     week's live-line seed, the latest tag record, the line's anchors, the ledger's known moves, advice's keep
     chances, the slot history's lines, the picks per round and the next draft. A pure extraction (12-11):
     price_live's numbers are unchanged."""
-    from . import move_ledger as ml, tag_records
+    from . import move_ledger as ml
     from .data_loader import CURRENT_SEASON
     from .title_odds_run import line_anchors
-    tag_row = tag_records.latest(ctx.base)
-    return {"seed": season_seed(ctx.base, int(ctx.data.current_week)), "statuses": tag_records.as_tags(tag_row),
+    statuses, _locked = pricing_tags(ctx)
+    return {"seed": season_seed(ctx.base, int(ctx.data.current_week)), "statuses": statuses,
             "tag_anchors": line_anchors(ctx.base),
             "known_base": ml.known_moves(ctx.base, now=ctx.now) if ml.mode() == "on" else {},
             "keep": {m: dict(st.keep) for m, st in ctx.inputs.managers.items()},
@@ -1020,7 +1051,7 @@ def live_extras(ctx, trade: Trade) -> dict:
     # advice_v2.protected_for; the season passes and every number above never read it)
     from . import advice_live as al
     rules = getattr(ctx.inputs, "team_status", None) or {}
-    return {"as_of": ctx.now.isoformat(timespec="seconds"),
+    return {"as_of": ctx.now.isoformat(timespec="seconds"), "locked": pricing_tags(ctx)[1],
             "sources": {"tags_run": ctx.meta.get("tags_run"), "tags_taken_at": ctx.meta.get("tags_taken_at"),
                         "horizon": ctx.hz.label()},
             "team_status": {m: al.status_dict(rules.get(m)) for m in (trade.a, trade.b)}}
@@ -1240,6 +1271,12 @@ def card(res: dict, first: str = None) -> dict:
     from . import gm_issue
     run = gm_issue.run_label((res.get("sources") or {}).get("tags_run"))
     foot = [("Priced on " + run if run else "Priced") + f" · {sims}"]
+    lk = res.get("locked")
+    if lk:                                                  # Nick, 12-27: a trade priced while games are on
+        tip = datetime.fromisoformat(lk["first_tip"])
+        foot.append(f"Games are on: the season odds use the tags from before the {tip:%I:%M %p} Pacific first tip.".replace("the 0", "the "))
+        if lk["changed"]:
+            foot.append("Tag changed since, not counted: " + ", ".join(lk["changed"]) + ".")
     tsd = res.get("team_status") or {}
     set_ = [f"{m} {v['label']}" for m, v in tsd.items() if v.get("priced_for")]
     if set_:                                                # V5: an engine-chosen drop respects the status's keepers

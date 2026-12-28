@@ -423,7 +423,7 @@ def test_a_posted_il_plan_replaces_the_blocked_flag():
     assert ok["planned"] and ok["text"] == (f"{m} has a plan for Well Guy, who is healthy and in an IL slot: "
                                             "active from Mon 11-30, with Hurt Guy going to IL.")
     bad = one(swap, {})                                          # he lost his tag: red again, and why
-    assert not bad["planned"] and "Hurt Guy would need an O, OFS, Q or D tag by then." in bad["text"]
+    assert not bad["planned"] and "Hurt Guy has no O, OFS, Q or D tag" in bad["text"]
     gone = one({m: {"Well Guy": [{"text": "leaves Mon 11-30", "kind": "out"}]}}, {})
     assert gone["planned"] and gone["text"].endswith(": leaves Mon 11-30.")
     other = one({m: {"Someone Else": [{"text": "leaves Mon 11-30", "kind": "out"}]}}, {})

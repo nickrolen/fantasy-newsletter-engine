@@ -914,13 +914,18 @@ def known_for(move: "Move", window: int, followup: Optional[str] = None,
 
 
 def merge_known(*parts) -> dict:
-    """Known-move dicts merged per window and manager (lists concatenated)."""
+    """Known-move dicts merged per window and manager (lists concatenated). A player a later part drops isn't
+    activated by an earlier one (move_ledger._net's rule; one part that does both still raises in the plan): Advice weighing a drop of the player a posted swap brings
+    up used to drop him and then look for him in the IL slot (12-26, issue 174). The rest of the swap stands."""
     out: dict = {}
     for k in parts:
         for w, by_m in (k or {}).items():
             for m, e in by_m.items():
                 t = out.setdefault(int(w), {}).setdefault(m, {"il_place": [], "drop": [], "add": [],
                                                               "il_activate": []})
+                if t["il_activate"] and e.get("drop"):
+                    gone = PlayerIndex({n: True for n in e["drop"]})
+                    t["il_activate"] = [n for n in t["il_activate"] if gone.get(n) is None]
                 for key in ("il_place", "drop", "add", "il_activate"):
                     t[key] = list(t[key]) + list(e.get(key) or [])
                 if e.get("il_hold"):                       # 4c3: the do-nothing alternative only

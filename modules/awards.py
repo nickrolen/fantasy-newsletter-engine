@@ -567,7 +567,8 @@ def _dropped(inp: dict, t: dict, m: str, n: str, day: str, names) -> tuple:
     when they pair one to one with his separate adds in time order (drop,
     add, drop, add). Anything else is "not paired": never guessed."""
     from .data_loader import PlayerIndex
-    void = {r.get("entry") for r in inp["ledger"] if r.get("row") == "void"}
+    void = {r.get("entry") for r in inp["ledger"] if r.get("row") == "void"} | {
+        r["replaces"] for r in inp["ledger"] if r.get("replaces") is not None}
     for e in inp["ledger"]:
         if e.get("row") != "entry" or e.get("kind") != "move" or e.get("id") in void:
             continue

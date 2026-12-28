@@ -5,7 +5,7 @@
 
 const DAY_TIME = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric", minute: "2-digit" });
 export const askText = (p) => `My plan for ${p.day} doesn't work any more. What should I do?`;
-export const VOID_LINE = "Until it's fixed, none of your group-chat moves for that window go through. Picked a new plan? Ask Nick to void this one.";
+export const VOID_LINE = "Until it's fixed, none of your group-chat moves for that window go through. Make a new plan and it replaces this one.";
 
 // p: the Worker's row -> {text, plan, note, stale, prices: [{label, moves, when}], ask}
 export function planCardView(p) {

@@ -162,7 +162,8 @@ def test_a_claim_on_a_stopped_teams_drop_names_that_teams_entry():
     w, rows = make_world(), []
     enter(w, rows, "Garrett move: -Pat Garrett01 IL-Sarr")
     enter(w, rows, "Hayden move: +Pat Garrett01 -Pat Hayden02")
-    w.il["Garrett"] = []                                             # Sarr is already up: Garrett's order is Nick's
+    w.il["Garrett"] = []                                             # Sarr is gone: Garrett's order is Nick's
+    w.rosters["Garrett"].remove("Alex Sarr")                         # (12-28: already up would be half done, not broken)
     cl = monday(w, rows)
     assert cl["lines"] == [] and "waits" not in why_stopped(cl, "Garrett")
     assert "Garrett's move that frees him (entry 1) isn't made there" in why_stopped(cl, "Hayden")["reason"]

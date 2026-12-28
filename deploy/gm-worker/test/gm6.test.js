@@ -134,7 +134,7 @@ test("the re-check leaves the snapshot: nothing private in the shared prefix, an
     if (m === "Marcus") {
       assert.equal(b.plans.length, 1);
       assert.match(mine, /Your plan for Mon 12-28 no longer works: Zed Sentinelle is healthy/);
-      assert.match(mine, /Only Nick can void it/);
+      assert.match(mine, /A new plan replaces it on its own/);
     } else {
       assert.equal(b.plans, undefined);
       assert.ok(!JSON.stringify(b).includes("Sentinelle") && !JSON.stringify(a.last).includes("Sentinelle"), m);

@@ -238,7 +238,7 @@ def job(base, name: str) -> dict:
     return next(j for j in plan["jobs"] if j["name"] == name)
 
 
-AFTERNOON_JOBS = ("Afternoon tags", "Sunday evening")
+AFTERNOON_JOBS = ("Afternoon tags", "Sunday evening", "Last check", "Last check weekend")
 _NO_STATE = Path(__file__).resolve().parent / "__no_state__"     # never created: no closing lines on file
 
 
@@ -360,7 +360,7 @@ def firings_on(base, d: date, tz: ZoneInfo) -> list:
 
 
 WORKFLOW = {"Nightly": "nightly.yml", "Pre-tip": "pretip.yml", "Afternoon tags": "afternoon.yml",
-            "Sunday evening": "afternoon.yml"}
+            "Sunday evening": "afternoon.yml", "Last check": "afternoon.yml", "Last check weekend": "afternoon.yml"}
 
 
 def day_model(utc_day: date, advice: dict, base=ROOT, case: int = 0) -> dict:
