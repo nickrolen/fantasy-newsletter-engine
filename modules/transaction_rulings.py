@@ -869,7 +869,9 @@ def joined_by_budget_week(base_path, week: int, schedule: dict, ledger=LEDGER_BY
     placed by add_budget_week, the ADD BUDGET table's own counting
     (adds_by_budget_week, one file). week N: a week-N add; an earlier week: a
     claim from that week applied in this window (rule 7); None: an add that
-    uses no budget (a trade, a pre-season add). The report card's "New
+    uses no budget (a pre-season add). Players who came in a trade are not
+    adds and are left out, as weekly_stats.load_waiver_adds leaves them out:
+    the card's split must cover the same players. The report card's "New
     players" line reads this (H51, FIXES item 1: "6 adds" was six players
     joined, three of them week-3 claims). {} when the file is missing."""
     base = Path(base_path)
@@ -883,7 +885,7 @@ def joined_by_budget_week(base_path, week: int, schedule: dict, ledger=LEDGER_BY
     out: dict = {}
     for ln in lines:
         a = parse_add_line(ln)
-        if a is None:
+        if a is None or a["via"] == "trade":      # a trade is not an add: load_waiver_adds leaves him out too
             continue
         bw = add_budget_week(a, rulings, schedule, ledger)
         out.setdefault(a["manager"], {}).setdefault(bw, []).append(a["player"])

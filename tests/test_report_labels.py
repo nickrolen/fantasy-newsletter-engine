@@ -81,6 +81,27 @@ def test_week_4s_real_numbers():
         assert set(b.get(3, [])) <= set(budget.get(3, {}).get(m, [])), m
 
 
+def test_a_week_with_a_trade_splits_only_its_adds(tmp_path):
+    """12-28: week 9 held the season's first trade, and the draft stopped: the split counted the
+    traded players, the card didn't. Both leave them out."""
+    from modules.weekly_stats import load_waiver_adds
+    (tmp_path / "data").mkdir()
+    (tmp_path / "config").mkdir()
+    f = tmp_path / "data" / "waivers_week9.txt"
+    f.write_text("# Waiver Adds for Week 9\n"
+                 "- [2026-12-21] Nick: Player One (via trade)\n"
+                 "- [2026-12-21] Garrett: Player Two (via trade)\n"
+                 "- [2026-12-21] Nick: Player Three\n"
+                 "- [2026-12-22] Nick: Player Four\n", encoding="utf-8")
+    sched = {"weeks": [{"week": 8, "start_date": "2026-12-14", "end_date": "2026-12-20"},
+                       {"week": 9, "start_date": "2026-12-21", "end_date": "2026-12-27"}]}
+    got = tr.joined_by_budget_week(tmp_path, 9, sched, ledger=None)
+    assert got == {"Nick": {9: ["Player Three", "Player Four"]}}
+    adds = load_waiver_adds(str(f))
+    assert rb._joined_split(got["Nick"], 9, "Nick", adds["Nick"])["week_adds"] == 2
+    assert rb._joined_split(got.get("Garrett", {}), 9, "Garrett", adds["Garrett"])["week_adds"] == 0
+
+
 def test_the_career_luck_table_names_its_scope():
     src = (ROOT / "scripts" / "format_stats_report.py").read_text(encoding="utf-8")
     assert '"_Career Luck (all-time, every week incl. playoffs):_"' in src
