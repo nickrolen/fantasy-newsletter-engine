@@ -111,6 +111,7 @@ def test_never_a_protected_keeper_or_an_il_player():
     assert loose["key"] >= max(r["key"] for r in rec["_rows"])
 
 
+@pytest.mark.usefixtures("league_starts")
 def test_two_drops_are_one_set_priced_as_one():
     inp = _inputs(_fixture())
     t = _trade(("Fri Star", "Mon Star"))

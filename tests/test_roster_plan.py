@@ -418,6 +418,7 @@ def _moving_world(monkeypatch):
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_the_season_pass_and_the_betting_line_read_one_plan(monkeypatch):
     """With moves in play the pass's week equals the line's week, column for column."""
     import modules.season_sim as ss
@@ -438,6 +439,7 @@ def test_the_season_pass_and_the_betting_line_read_one_plan(monkeypatch):
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_reversing_the_manager_order_leaves_the_plan_and_the_odds_bit_identical(monkeypatch):
     import modules.season_sim as ss
     out = []

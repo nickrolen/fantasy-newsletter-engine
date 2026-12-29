@@ -244,6 +244,7 @@ def test_an_entrys_options_carry_the_mark():
 # =============================================================================
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_the_recall_script_on_the_fixture(tmp_path):
     import importlib.util
     from pathlib import Path

@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 from . import grid as gd
 from .text import hub_words, pct_move1, num1, signed1, printed1
@@ -515,7 +515,26 @@ class Builder:
         aft = av.apply_diff(base, diff or {}, [w for w in weeks if w in base])
         return base.get, aft.get
 
-    def plan_rows(self, m: str, diff: dict, from_day: date) -> Optional[Dict[int, list]]:
+    def _held_before(self, m: str, before, diff: dict, held: Sequence[str]):
+        """12-28 (Hayden's George for Lendeborg): a plan that keeps a returner in IL is measured, in the
+        weeks he is kept, against the same roster keeping him there (the roster as it is: None), so the
+        starts said are the move's own. Against standing pat's plan, which activates him and drops
+        someone, "this move +4" counted the hold's 3. Only where the hold is all that sets the plan
+        apart from the roster as it is: every player the plan brings back that week is held."""
+        held = set(held or ())
+        if not held:
+            return before
+        weeks = set()
+        for x in self.weeks:
+            w, v = int(x["w"]), before(int(x["w"]))
+            if v is None or not x["days"] or not held & set((diff.get(str(w)) or {}).get("a-") or []):
+                continue
+            il = self.src.av_on(x["days"][0]).il.get(m) or {}
+            if {n for n in v[0] if n in il} <= held:
+                weeks.add(w)
+        return lambda w: None if int(w) in weeks else before(w)
+
+    def plan_rows(self, m: str, diff: dict, from_day: date, held: Sequence[str] = ()) -> Optional[Dict[int, list]]:
         """GD1: the move's days on the two roster plans its win % is priced on
         (ranges.plan_days: standing pat's plan and the move's, week by week,
         every return and activation drop at every window) -- before from_day
@@ -523,6 +542,7 @@ class Builder:
         counted."""
         from . import ranges
         before, after = self._plan_of(m, diff)
+        before = self._held_before(m, before, diff, held)
         others = (self.fa_av, getattr(self.src, "next_av", None))
         out = {}
         try:
@@ -579,7 +599,7 @@ class Builder:
             return hit
         n_ = self.memo["_n"] = self.memo.get("_n", 0) + 1
         mid = f"mv{n_}"
-        by = self.plan_rows(m, d["plan_grid"], joins) if use_plan else self.days(m, earlier, mvarg, joins)
+        by = self.plan_rows(m, d["plan_grid"], joins, d.get("held") or ()) if use_plan else self.days(m, earlier, mvarg, joins)
         g = d.get("dwp_grid") or {}
         out = {"id": mid, "roster": roster, "grid": None, "notes": [], "missing": "", "tiles": [], "cost": [],
                "head": "", "cmp": None}

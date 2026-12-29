@@ -15,7 +15,8 @@ from modules import simulator_betting as sb
 from modules.data_loader import MANAGERS
 from test_season_sim import _world
 
-TAU0 = 0.35 / math.sqrt(20)      # the derived width at scale 1.0
+K0 = 26                           # the live curve's weight (B6, on since 12-29: every NBA game)
+TAU0 = 0.35 / math.sqrt(K0)      # the derived width at scale 1.0
 LIVE_SCALE = 1.5                  # T1 (Nick, 11-26): claude/T1_DECISIONS_2026-11-26.md
 
 
@@ -27,10 +28,10 @@ def _cfg(monkeypatch, **pe):
 def test_tau_at_zero_is_derived_from_the_curve_constants(monkeypatch):
     _cfg(monkeypatch, scale=1.0)
     assert pj.projection_error_sd(0) == pytest.approx(TAU0)
-    assert pj.projection_error_sd(0) == pytest.approx(0.0783, abs=1e-4)
+    assert pj.projection_error_sd(0) == pytest.approx(0.0686, abs=1e-4)
 
 
-@pytest.mark.parametrize("k, expect", [(0, 1.0), (20, math.sqrt(0.5)), (60, 0.5), (5, math.sqrt(0.8))])
+@pytest.mark.parametrize("k, expect", [(k, math.sqrt(K0 / (k + K0))) for k in (0, 5, 20, 60)])
 def test_tau_narrows_with_appearances_exactly(monkeypatch, k, expect):
     _cfg(monkeypatch, scale=1.0)
     assert pj.projection_error_sd(k) == pytest.approx(TAU0 * expect)
@@ -40,12 +41,13 @@ def test_the_live_scale_is_t1s_measured_1_5():
     """T1 (Nick, 11-26): each player's error measured about 1.3-1.4 times
     wider in sd than the derived tau (eight past seasons, and Yahoo's real
     2025-11-10 projection), so the config scale is 1.5 -- no team factor.
-    11.7% at zero games, 8.3% at 20, 5.9% at 60; still one curve with k0."""
+    Still one curve with k0: at k0 = 26 (B6), 10.3% at zero games, 7.7% at
+    20, 5.7% at 60 (11.7%, 8.3% and 5.9% at k0 = 20)."""
     assert dl.league_rule("projection_error", "scale") == LIVE_SCALE
     assert pj.projection_error_sd(0) == pytest.approx(LIVE_SCALE * TAU0)
-    assert pj.projection_error_sd(0) == pytest.approx(0.1174, abs=1e-4)
-    assert pj.projection_error_sd(20) == pytest.approx(0.0830, abs=1e-4)
-    assert pj.projection_error_sd(60) == pytest.approx(0.0587, abs=1e-4)
+    assert pj.projection_error_sd(0) == pytest.approx(0.1030, abs=1e-4)
+    assert pj.projection_error_sd(20) == pytest.approx(0.0774, abs=1e-4)
+    assert pj.projection_error_sd(60) == pytest.approx(0.0566, abs=1e-4)
 
 
 def test_tau_follows_the_scale_and_k0(monkeypatch):

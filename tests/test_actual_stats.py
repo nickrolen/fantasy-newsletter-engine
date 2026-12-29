@@ -82,7 +82,7 @@ def _proj(stats_rows, projected=30.0):
 
 
 # 2 -- one appearance and one miss: strictly above what a zero would imply
-def test_one_appearance_one_miss_is_priced_above_the_zero():
+def test_one_appearance_one_miss_is_priced_above_the_zero(league_starts):
     p = _proj([("A", 40.0, True, False), ("A", 0.0, True, True)])
     # what the slot average produced: mean 20 over "2 games", weight k/(k+k0)
     # = 2/22 (projection_shrinkage.k0_games = 20; see test_shrinkage_curve)
@@ -94,7 +94,7 @@ def test_one_appearance_one_miss_is_priced_above_the_zero():
 
 
 # 3 -- misses only: no appearances, so the projection
-def test_misses_without_an_appearance_return_the_projection():
+def test_misses_without_an_appearance_return_the_projection(league_starts):
     p = _proj([("A", 0.0, True, True), ("A", 0.0, True, True)], projected=61.51)
     assert p.actual_games == 0
     assert p.effective_fppg == 61.51

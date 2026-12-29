@@ -489,6 +489,7 @@ def test_the_plan_raises_on_an_untagged_pool_player_and_ofs_never_sets_the_level
         ["Replacement for Nick_0 (26.0)"]                     # FA_0 gone: FA_4 is the 4th
 
 
+@pytest.mark.usefixtures("league_starts")
 def test_for_run_reads_tags_free_agents_and_refuses_a_plain_copy(monkeypatch):
     from test_roster_plan import _moving_world
     data, teams, tags = _moving_world(monkeypatch)

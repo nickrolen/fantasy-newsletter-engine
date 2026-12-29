@@ -269,3 +269,12 @@ def pytest_report_header(config):
 
 def _yahoo_oauth_missing():
     return importlib.util.find_spec("yahoo_oauth") is None
+
+
+@pytest.fixture
+def league_starts(monkeypatch):
+    """B6 "off": a season so far is the games started in a league lineup, at k0 20. For a made-up league, which has
+    no NBA box scores (data/player_actuals.json), or an answer pinned before B6 went on (12-29). "On" is
+    test_fx4_value_and_prices, test_shrinkage_curve and test_projection_error."""
+    from modules import data_loader as dl
+    monkeypatch.setitem(dl._LEAGUE_CONFIG["projection_shrinkage"], "all_nba_games", "off")

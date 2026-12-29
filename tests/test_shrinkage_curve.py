@@ -20,14 +20,20 @@ def _p(k, actual=ACT, actual_std=99.0):
                             actual_fppg=actual, actual_games=k, actual_std=actual_std)
 
 
-def test_k0_is_the_configured_twenty():
+LIVE_K0 = 26.0       # B6, on since 12-29 (Nick): every NBA game counts, at the weight refitted for it
+
+
+def test_the_live_k0_is_the_every_nba_game_weight(monkeypatch):
+    assert pj.all_nba_games() and pj.shrinkage_k0() == LIVE_K0
+    # switched off, league starts only, at the old weight
+    monkeypatch.setitem(dl._LEAGUE_CONFIG["projection_shrinkage"], "all_nba_games", "off")
     assert pj.shrinkage_k0() == 20.0
 
 
 # 1 -- exactly k/(k+k0), and never pure actuals
 @pytest.mark.parametrize("k", [0, 1, 3, 10, 20, 40])
 def test_effective_fppg_is_the_curve_exactly(k):
-    w = k / (k + 20.0)
+    w = k / (k + LIVE_K0)
     assert _p(k).effective_fppg == pytest.approx(w * ACT + (1 - w) * PROJ, abs=1e-12)
 
 

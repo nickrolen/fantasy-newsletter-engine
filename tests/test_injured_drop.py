@@ -446,6 +446,7 @@ def _keep_all(teams, low=()):
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_for_run_with_no_stakes_plans_without_drops_and_says_so(monkeypatch, tmp_path):
     data, teams, tags, best = _moving_three(monkeypatch, tmp_path)
     data.drop_context = di.context(data, tmp_path, keep_week=8, keep=_keep_all(teams, best))
@@ -457,6 +458,7 @@ def test_for_run_with_no_stakes_plans_without_drops_and_says_so(monkeypatch, tmp
     assert best[2] in v["active"] and not v["dropped"]           # today's behaviour: held
 
 
+@pytest.mark.usefixtures("league_starts")
 def test_for_run_with_a_malformed_file_raises(monkeypatch, tmp_path):
     data, teams, tags, best = _moving_three(monkeypatch, tmp_path)
     _write(tmp_path, "{oops")
@@ -493,6 +495,7 @@ def test_only_the_loader_and_the_writer_open_the_stakes():
 # =============================================================================
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_a_third_long_injury_dropped_moves_that_teams_title_odds_up(monkeypatch, tmp_path):
     import modules.season_sim as ss
     out = {}

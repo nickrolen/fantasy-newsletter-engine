@@ -440,6 +440,7 @@ def test_drop_inputs_turns_any_keeper_watch_error_into_one_failure_kept_for_the_
 
 
 @pytest.mark.slow
+@pytest.mark.usefixtures("league_starts")
 def test_lines_and_title_odds_still_price_on_a_broken_keeper_watch(monkeypatch, tmp_path):
     """The season pass and the week's line price on a world whose keeper
     watch fails (test_roster_plan's moving world: two returns over 15 at

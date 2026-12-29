@@ -208,6 +208,48 @@ def test_advices_move_grid_reads_the_same_plans(shape):
     assert od[2] > 0 and od[3] >= 0
 
 
+def test_a_plan_that_keeps_him_in_il_says_the_moves_own_starts(shape):
+    """12-28 (Hayden): George for Lendeborg with Barnes kept in IL read "+1 start (Barnes's return -3, this
+    move +4)" and "+3 starts": the hold's starts credited to the add. Kept in IL, the week he is held is
+    measured against the same roster keeping him there; every other week as before."""
+    from modules.hub_v2 import advice_page, grid as gd, schedule as sc
+    fx, inp, res, g = shape
+    pg = res["_known"]["plan_grid"]
+    base = {str(w): v for w, v in pg["before"].items()}
+    now = g.src.av_on(g.today)
+    il = list(now.il["Nick"])
+    active = [n for n in now.rosters["Nick"] if n not in il]
+    assert "Fran Wagoner" in il and "Fran Wagoner" in base["2"][0]              # the plan activates him in week 2
+    after = {w: [list(v[0]), list(v[1])] for w, v in pg["before"].items()}
+    after[2] = [list(active), list(il)]                                         # ... this one keeps him in IL
+    for w in after:
+        after[w][0] = [n for n in after[w][0] if n != "Spare"] + ["Arjay Barrow"]
+    diff = av.roster_diff(pg["before"], after)
+    b = advice_page.Builder.__new__(advice_page.Builder)
+    b.src, b.fa_av, b.today, b.week, b.memo = g.src, g.fa_av, g.today, g.week, {}
+    b.eff = g.today
+    b.wk = {int(k): list(v) for k, v in g.wk_dates.items()}
+    b.weeks = gd.days_of(sc.shown_weeks(1, b.wk, b.today))
+    b.plan_base, b.plan_sig = {"Nick": base}, {"Nick": "x"}
+    grid0 = gd.week_view(g.src, "Nick", b.weeks, g.today)
+
+    def view(held):
+        by = b.plan_rows("Nick", diff, g.today, held)
+        mv = gd.moved_view(grid0, by, lambda n: [], lambda d: g.src.day("Nick", d), earlier_label=b.plan_label("Nick"))
+        return by, mv, {int(x["w"]): x for x in mv["weeks"]}
+    old_by, old, ow = view(())
+    by, mv, wk = view(["Fran Wagoner"])
+    assert "this move" in ow[2]["change"]                                       # the old wording, reproduced
+    assert "this move" not in wk[2]["change"] and f"Wagoner{RSQ}s return" not in wk[2]["change"]
+    # the week's own number: his roster as it is with the swap, minus his roster as it is
+    want = sum(x["day_after"].starts[0] - g.src.day("Nick", x["d"]).starts[0] for x in by[2])
+    assert mv["delta"][2] == want != old["delta"][2]
+    assert wk[2]["cells"] == ow[2]["cells"] and wk[2]["total"] == ow[2]["total"]    # the grid itself never moves
+    assert {w: d for w, d in mv["delta"].items() if w != 2} == {w: d for w, d in old["delta"].items() if w != 2}
+    # someone else held explains nothing: measured as before
+    assert view(["Jay Jonsen"])[1]["delta"] == old["delta"]
+
+
 def test_a_diff_round_trips_and_carries_only_the_changes():
     base = {9: [["A", "B", "Franz"], ["JJ"]], 10: [["A", "B", "Franz"], ["JJ"]]}
     after = {9: [["A", "B", "RJ"], ["JJ"]], 10: [["A", "B", "RJ"], ["JJ"]]}
