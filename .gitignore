@@ -69,9 +69,7 @@ oauth2.backup_*.json
 private.json
 
 # --------------------------------------------
-# Output Files (Generated) -- the six sample newsletters in output/ are tracked
-# on purpose: index.html links all of them as the GitHub Pages showcase, and
-# the README points at WEEK21. Reports, drafts and previews are regenerable.
+# Output Files (Generated). Reports, drafts and previews are regenerable.
 # --------------------------------------------
 output/stats_report_week*.json
 output/stats_report_week*.md

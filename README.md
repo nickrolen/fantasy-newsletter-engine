@@ -8,14 +8,6 @@ This project pulls a fantasy league's raw data from the Yahoo Fantasy API, runs 
 
 It was built and tested for a real four-team keeper league (the CHS Alumni league, running since 2017), which serves as the reference implementation throughout. The regular-season analytics scale to N teams; the playoff bracket and a few visualizations currently assume a four-team structure.
 
-### Sample output
-
-**[View a live newsletter ->](https://nickrolen.github.io/fantasy-newsletter-engine/)** (rendered via GitHub Pages -- no download needed)
-
-A finished newsletter for Week 21 lives at [`output/WEEK21_NEWSLETTER.html`](output/WEEK21_NEWSLETTER.html) -- view it live at the link above, or open the file in a browser to see the end product (matchup recaps, power rankings, betting lines, interactive Stats Corner visualizations, and a 50-table record book). Fresh output is generated weekly during the season; the `output/` folder keeps the most recent weeks on hand.
-
-> Note: GitHub renders the `.html` file as source. The live link above serves the rendered page.
-
 ---
 
 ## What It Does

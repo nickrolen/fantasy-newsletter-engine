@@ -120,7 +120,7 @@ def test_every_approved_entry_labels_every_manager_it_names():
 
 
 def test_no_approved_entry_still_carries_a_scalar_valence():
-    """The migration (scripts/migrate_lore_valence.py) is complete."""
+    """The one-time migration to a label per manager is complete (its script left with the 12-30 cleanup)."""
     scalars = [e["id"] for e in _lore()["entries"]
                if e.get("status") == "approved" and e.get("kind") != "alias"
                and not isinstance(e.get("valence"), dict)]

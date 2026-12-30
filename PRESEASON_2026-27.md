@@ -648,8 +648,7 @@ keyed to the CRITICAL RULES in `newsletter_template.md`, with a
 section-by-section sweep. Run it in a fresh chat -- the drafting chat cannot
 audit itself.
 
-Still open: `templates\NEWSLETTER_PROMPTS_WEEK18-21.md` are 2025-26 one-offs
-the reset script does not touch. Archive or delete them when convenient.
+The 2025-26 one-off prompts (weeks 18-21) were deleted 2026-12-30.
 
 ### 4.3 Preseason newsletter (optional but the obvious win)
 

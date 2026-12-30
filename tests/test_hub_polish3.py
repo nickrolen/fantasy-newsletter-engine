@@ -267,7 +267,7 @@ def test_nothing_scores_the_win_pct_history():
     names = {p.relative_to(ROOT).as_posix() for d in ("modules", "scripts") for p in (ROOT / d).glob("*.py")
              if "winprob" in p.read_text(encoding="utf-8")}
     assert names == {"modules/winprob_history.py", "modules/hub_matchups.py", "modules/hub_state.py",
-                     "modules/hub_charts.py", "scripts/refresh_lines.py", "scripts/backfill_winprob.py",
+                     "modules/hub_charts.py", "scripts/refresh_lines.py",
                      # S7: TS1's Team > Stats shows it (time ahead, comebacks, collapses); it never scores it
                      "modules/team_stats.py",
                      # NL1: the newsletter's win-% figure draws it; the picker reads its swing to
@@ -316,61 +316,6 @@ def _all_strings(o):
             _all_strings(v)
     else:
         assert isinstance(o, str), o
-
-
-# =============================================================================
-# 48b. the back-fill
-# =============================================================================
-
-def _git(d, *a):
-    subprocess.run(["git", "-C", str(d), *a], check=True, capture_output=True)
-
-
-@pytest.mark.slow
-def test_the_backfill_reads_the_repo_skips_repeats_and_refuses_to_overwrite(tmp_path):
-    import backfill_winprob as bw
-    st = tmp_path / "state"
-    (st / "output").mkdir(parents=True)
-    _git(st, "init", "-q")
-    _git(st, "config", "user.email", "t@example.com")
-    _git(st, "config", "user.name", "t")
-    lp = st / "output" / "live_lines_week4.json"
-    versions = [line_payload("n1", "2026-11-09T00:06:00-08:00", 33.1, week=4, completed=()),
-                line_payload("n1", "2026-11-09T00:06:00-08:00", 33.1, week=4, completed=()),   # the same line again
-                line_payload("p1", "2026-11-09T15:15:00-08:00", 62.6, week=4, trigger="pretip", completed=()),
-                line_payload("n2", "2026-11-10T00:07:00-08:00", 48.3, week=4)]
-    for i, v in enumerate(versions):
-        v = dict(v, note=i)                         # every commit changes the file
-        lp.write_text(json.dumps(v))
-        (st / "other.txt").write_text(str(i))
-        _git(st, "add", "-A")
-        _git(st, "commit", "-q", "-m", f"run {i}")
-    out = tmp_path / "out" / "live_lines_week4.winprob.jsonl"
-    r = bw.backfill(tmp_path, 4, st, out)
-    rows = [json.loads(x) for x in out.read_text().splitlines()]
-    assert [x["run_id"] for x in rows] == ["n1", "p1", "n2"] and r["versions"] == 4
-    assert [x["trigger"] for x in rows] == ["nightly", "pretip", "nightly"]
-    with pytest.raises(bw.BackfillError, match="exists"):
-        bw.backfill(tmp_path, 4, st, out)
-    with pytest.raises(bw.BackfillError, match="not a git checkout"):
-        bw.backfill(tmp_path, 4, tmp_path / "nothing", tmp_path / "o2.jsonl")
-    assert subprocess.run(["git", "-C", str(st), "status", "--porcelain"], capture_output=True,
-                          text=True).stdout == ""                                 # read-only
-
-
-@pytest.mark.slow
-def test_the_backfill_on_the_real_private_repo_is_read_only(tmp_path):
-    _real(".state/.git")
-    import backfill_winprob as bw
-    status = lambda: subprocess.run(["git", "-C", str(ROOT / ".state"), "status", "--porcelain"],  # noqa: E731
-                                    capture_output=True, text=True).stdout
-    head = lambda: subprocess.run(["git", "-C", str(ROOT / ".state"), "rev-parse", "HEAD"],        # noqa: E731
-                                  capture_output=True, text=True).stdout
-    s0, h0 = status(), head()
-    r = bw.backfill(ROOT, 4, ROOT / ".state", tmp_path / "w4.jsonl")
-    assert r["rows"] and status() == s0 and head() == h0
-    ts = [datetime.fromisoformat(x["as_of"]) for x in r["rows"]]
-    assert ts == sorted(ts) and all(x["week"] == 4 for x in r["rows"])
 
 
 # =============================================================================
@@ -498,7 +443,7 @@ def test_the_hubs_pf_is_cup_seeding_points_and_get_cup_seeds(real_payload):
     p, data = real_payload
     pts, seeds = cup_seeding_points(data), get_cup_seeds(data)
     for r in p["power"]["rows"]:
-        assert r["pf"] == f"{pts[r['manager']]:,.0f}" and r["seed"] == f"seed {seeds[r['manager']]}"
+        assert r["pf"] == f"{pts[r['manager']]:,.1f}" and r["seed"] == f"seed {seeds[r['manager']]}"
     assert "the Cup seeds on weeks 1\u201321" in p["power"]["note"]
     src = inspect.getsource(hs.season_points)
     assert "cup_seeding_points(data)" in src and "get_cup_seeds(data)" in src

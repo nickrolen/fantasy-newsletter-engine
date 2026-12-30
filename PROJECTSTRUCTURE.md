@@ -108,8 +108,7 @@ newsletter/
 |
 +-- templates/
 |   +-- newsletter_template.md        # Writing guide & reference manual (incl. Playoff Addendum)
-|   +-- NEWSLETTER_PROMPTS.md         # Reusable 3-part drafting prompts (fill in weekly)
-|   \-- NEWSLETTER_PROMPTS_WEEK{N}.md # Per-week filled-in prompt examples
+|   \-- NEWSLETTER_PROMPTS.md         # Reusable 3-part drafting prompts (fill in weekly)
 |
 +-- output/                           # Generated reports + newsletters
 |   +-- stats_report_week{N}.json     # Stats report (JSON)
