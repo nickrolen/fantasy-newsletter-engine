@@ -269,7 +269,7 @@ def test_the_stored_answers_read_only():
         ck, host = replay(d, trusted), idr.url_host(d["checked"]["cited"])
         (refused if ck["no_trusted_source"] else kept)[host] += 1
         assert ck["no_trusted_source"] is not idr.trusted_host(d["checked"]["cited"], trusted)
-        assert ck["date"] == (None if ck["no_trusted_source"] else d["checked"]["date"])
+        assert ck["date"] == (None if ck["no_trusted_source"] or ck.get("status_only") else d["checked"]["date"])
         assert idr.by_trust(d, trusted)["checked"].get("no_trusted_source", False) is ck["no_trusted_source"]
     print(f"\n{len(dated)} cited timelines: {sum(refused.values())} refused {dict(refused)}; "
           f"{sum(kept.values())} kept {dict(kept)}")

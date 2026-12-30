@@ -89,12 +89,17 @@ THE ACCURACY RULES (check_answer):
   - "reeval" (AF1 Part 4, Nick 12-16): a source gives only when he is RE-EVALUATED ("re-evaluated in 10-14
     days"). The engine's return date is the window's later end (or the stated day; kept as "reeval_end") plus
     injury_drafts.reeval_buffer_days ("a week AFTER the window ends, so we are erring on the conservative
-    side"), marked "re-eval". A stated return date always beats it;
+    side"), marked "re-eval". A stated return date always beats it. A window that has ALREADY PASSED never moves an
+    entry (window_passed; Nick 12-30: Franz Wagner's card dated him from a check due 12-23): no date, his entry stands;
+  - QUESTIONABLE IS NOT A RETURN DATE (status_only; Nick 12-30: Jalen Duren's card said "back 12/30" on "questionable for
+    Wednesday's game"): a "date" whose quote gives only a game's status is read as "unknown";
   - the quote is cut to QUOTE_WORDS words.
 THE LINE (entry_line), in the phone grammar (modules/phone_entries):
     new, a date or range   Injury: <player> <injury>, back MM/DD
     new, season            Injury: <player> <injury>, out for season
-    update, a date         Injury: <player> back MM/DD          (set-return; only when it differs)
+    update, a date         Injury: <player> back MM/DD          (set-return; only when it differs). The card has three
+                           choices (Nick 12-30: "I wish that was an option on the cards as well"): "Change to <day>",
+                           "Keep entry as is", "Remove entry"
     he's back              Injury remove: <player>              (AF3: is_back, the one definition; the button "Remove entry")
   An update whose news date equals his entry's is "unchanged", one with no date is "no date": no card on a routine
   re-check; "Keep entry as is" / "Remove entry" when something contradicts the entry (asks; AF3). An update to "out for
@@ -1087,7 +1092,8 @@ RULES = """Rules:
      report. Give "date" as YYYY-MM-DD: the day he played again or was cleared. "Expected to return", "probable", "could
      return" and "his next chance to play" are NOT "back".
    - "date": a source states a specific return date, or the game he returns in or is probable for. Give "date" as
-     YYYY-MM-DD. A stated return date always beats a re-evaluation, whether it is sooner or later.
+     YYYY-MM-DD. A stated return date always beats a re-evaluation, whether it is sooner or later. "Questionable",
+     "doubtful" or "a game-time decision" for a game is NOT a return date.
    - "range": a source states how long he will be out ("two to three weeks", "at least a month"). Give "low" and "high" as
      numbers (high null for "at least"; both the same for a single figure), "unit" ("days" or "weeks") and "from"
      (YYYY-MM-DD: the date the source counts from, usually its own date or the injury's).
@@ -1097,8 +1103,8 @@ RULES = """Rules:
      days", "re-evaluated Dec. 24", "his next check is in two weeks"). Give the window as a range's "low", "high", "unit" and
      "from", or the stated day as "date". It is NOT a return date: do not add time to it or turn it into one; say in the
      reason that it is a re-evaluation.
-   - "unknown": only when no source gives any timeline at all: "day-to-day", "no timetable" or "out indefinitely", with no
-     date, duration or re-evaluation anywhere.
+   - "unknown": only when no source gives any timeline at all: "day-to-day", "questionable", "no timetable" or "out
+     indefinitely", with no date, duration or re-evaluation anywhere.
 3. return.source: the number of the source the timeline comes from; return.quote: its exact words giving the timeline (at most
    25 words; for "back", the words that say he returned). Both empty for "unknown".
 4. Trusted outlets: <TRUSTED> (and their subdomains). When any of them gives a timeline, answer with the newest one they give
@@ -1387,6 +1393,31 @@ def check_rest(ans: dict, searched: dict, trusted_domains) -> dict:
     return out
 
 
+GAME_STATUS = r"(?:questionable|doubtful|iffy|day[- ]to[- ]day|(?:a )?game[- ]time (?:decision|call))"
+STATUS_RE = re.compile(rf"\b{GAME_STATUS}\b", re.I)
+WILL_BE_STATUS = re.compile(rf"\b(?:will|should|is|are|was|expected to|likely to|set to)(?: \w+){{0,2}} (?:be )?(?:listed )?(?:as )?"
+                            rf"{GAME_STATUS}\b|\b{GAME_STATUS} to (?:return|play)\b", re.I)
+RETURN_WORDS = re.compile(r"\b(?:will|should|expect\w*|likely|set|slated|scheduled|on track|hop(?:es?|ing)|plans?|planning|"
+                          r"aim(?:s|ing)?|target\w*|cleared|probable|available|upgraded to probable|return(?:s|ing)?)\b", re.I)
+
+
+def status_only(quote) -> bool:
+    """Whether a "date" answer's own words give only his status for a game ("questionable for Wednesday's game"): not a
+    return date. False when they also say he is to return ("questionable, but expected to play Friday")."""
+    q = str(quote or "")
+    return bool(STATUS_RE.search(q)) and not RETURN_WORDS.search(WILL_BE_STATUS.sub(" ", q))
+
+
+def window_passed(c: dict, ck: dict, today: date) -> dict:
+    """The answer as it bears on an ENTRY: a re-evaluation whose window ended before today gives no date (it says when
+    he was to be looked at, and that day has come and gone with him still out): "date" None, "window_passed" its words.
+    A player with no entry keeps the engine's date (window + buffer), which is better than none."""
+    end = _date(ck.get("reeval_end"))
+    if c.get("kind") != "update" or ck.get("kind") != "reeval" or end is None or end >= today:
+        return ck
+    return {**ck, "date": None, "estimate": None, "window_passed": ck.get("basis")}
+
+
 def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: int = None,
                  trusted_domains=None) -> dict:
     """The model's answer, checked (the accuracy rules in the docstring). Returns {"injury", "kind",
@@ -1441,6 +1472,10 @@ def check_answer(ans: dict, searched: dict, today: date, *, reeval_buffer_days: 
         if d is None:
             out["no_source"] = True
             problems.append(f"the date {ret.get('date')!r} isn't YYYY-MM-DD")
+            return out
+        if status_only(quote):                           # "questionable for Wednesday's game"
+            out["kind"], out["status_only"] = "unknown", True
+            problems.append(f"{d.isoformat()} is a game he is questionable for, not a return date")
             return out
         out["date"], out["basis"] = d.isoformat(), f"back {_md(d)}"
         return out
@@ -1499,9 +1534,10 @@ def entry_line(c: dict, ck: dict, today: date) -> tuple:
         return ("no-date" if c["kind"] == "update" else "card", None,
                 f"No trusted source gives a date yet (only {ck['outlet']}).", "No return date from a trusted source")
     if ck["kind"] == "unknown":
+        rt = "Questionable, with no return date" if ck.get("status_only") else "No return date in the news"
         if c["kind"] == "update":
-            return "no-date", None, None, "No return date in the news"
-        return "card", None, "No return date in the news yet: nothing to save.", "No return date in the news"
+            return "no-date", None, None, rt
+        return "card", None, "No return date in the news yet: nothing to save.", rt
     if ck["no_source"]:
         return "card", None, "No source, no date: the timeline had no source from the search.", "No source"
     if ck["kind"] == "season":
@@ -1509,6 +1545,8 @@ def entry_line(c: dict, ck: dict, today: date) -> tuple:
             return "card", None, "The news has him out for the season.", "Out for the season"
         notes = f" {ck['injury']}" if ck["injury"] else ""
         return "card", f"Injury: {c['player']}{notes}, out for season", None, "Out for the season"
+    if ck.get("window_passed"):
+        return "no-date", None, None, f"No new date: his re-evaluation ({ck['window_passed']}) has passed"
     d = date.fromisoformat(ck["date"])
     if ck["kind"] == "back":                             # his entry's removal is settle()'s; here nothing dates him
         return ("no-date" if c["kind"] == "update" else "card", None,
@@ -1654,6 +1692,26 @@ def season_choice(base, name: str) -> dict:
             "line": f"Injury: {name} back {d.month:02d}/{d.day:02d}"}
 
 
+def game_text(base, team, today: date, back: Optional[date] = None) -> Optional[str]:
+    """"His team's next game: Thu 12-31.", and, when the card's date is a day it doesn't play, the first game from it.
+    None when his team or its schedule isn't known. SOFT: the card goes without it."""
+    from .flag_cards import day_text, next_game, team_dates
+    try:
+        dates = team_dates(base).get(str(team or "").upper()) or []
+    except Exception:                                    # noqa: BLE001 -- a note only
+        return None
+    nxt = next_game(dates, today - timedelta(days=1))
+    if nxt is None:
+        return None
+    out = f"His team's next game: {'today' if nxt == today else day_text(nxt)}."
+    first = next_game(dates, back - timedelta(days=1)) if back is not None else None
+    if first is not None and first not in (back, nxt):
+        out += f" No game {day_text(back)}: he'd play {day_text(first)}."
+    elif first is not None and first != back:
+        out += f" No game {day_text(back)}."
+    return out
+
+
 def asks(c: dict, status: str) -> bool:
     """Whether a check that changes nothing (entry_line's "no-date" or "unchanged") still needs his word. A routine
     re-check (recheck-entry) doesn't: the entry stands and is looked at again. One that something contradicts does
@@ -1673,11 +1731,14 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime, *, stale: bool =
                                      first "Out for the season" when the news says so
       no entry, nothing to save      why_not: "Dismiss"
       a minutes limit (IS1)          ends the line, or is one of its own (limit_line)
+      an entry, a date to change it to (Nick 12-30)   choices: "Change to <day>", "Keep entry as is", "Remove entry"
+    "next_text": his team's next game, and the first one from the card's date when that day has none (game_text).
     A routine no-change (asks) keeps entry_line's status and no card, unless the news is STALE (IF1: the freshness gate
     failed even after the re-check): then it is a card too, so stale news is never silent. WRITES NOTHING."""
     from .flag_cards import last_played
     e = c.get("entry")
-    out = {"line": None, "why_not": None, "back": None, "choices": None}
+    out = {"line": None, "why_not": None, "back": None, "choices": None, "next_text": None}
+    ck = window_passed(c, ck, today)
     if e is not None:
         start = entry_start(base, e, now)
         played = last_played(base, e["player_name"], start or date.min, today)
@@ -1699,6 +1760,14 @@ def settle(base, c: dict, ck: dict, today: date, now: datetime, *, stale: bool =
             status, line, out["why_not"] = "card", full, None
             rt = rt.replace("He's back:", f"He's back, on a {words}:", 1) if out["back"] else f"{rt} \N{MIDDLE DOT} {words}"
     out.update(status=status, line=line, return_text=rt)
+    d = _date(ck.get("date")) if line and line.startswith("Injury: ") else None
+    out["next_text"] = game_text(base, c.get("nba_team") or (e or {}).get("nba_team"), today, d)
+    if c["kind"] == "update" and d is not None and not out["back"]:
+        # Nick 12-30: the date is one of three taps, never the only one
+        words = f" \N{MIDDLE DOT} {rt.split(chr(0xB7))[-1].strip()}" if ", minutes " in line else ""
+        remove = {"label": "Remove entry", "line": f"Injury remove: {e['player_name']}"}
+        out["choices"] = [{"label": f"Change to {d:%a} {_md(d)}{words}"[:80], "line": line},
+                          {"label": "Keep entry as is", "keep": True}, remove]
     if c["kind"] == "update" and line is None and (status == "card" or asks(c, status) or stale):
         name = e["player_name"]
         out["status"] = "card"
@@ -2118,7 +2187,7 @@ def card_payload(d: dict) -> dict:
     return {"key": d["key"], "player": d["player"], "scope": d["scope"], "owner": d.get("owner"),
             "draft_kind": d["kind"], "trigger": d["why"], "line": d.get("line"), "saveable": bool(d.get("line")),
             "why_not": d.get("why_not"), "injury": ck.get("injury"), "return_text": with_fresh(d.get("return_text"), d),
-            "quote": ck.get("quote"), "reason": ck.get("reason"), "sources": ck.get("sources") or [],
+            "quote": ck.get("quote"), "reason": " ".join(x for x in (ck.get("reason"), d.get("next_text")) if x) or None, "sources": ck.get("sources") or [],
             "confidence": ck.get("confidence"), "drafted_at": d["drafted_at"], "valid_until": d["valid_until"]}
 
 
@@ -2127,12 +2196,14 @@ def keep_payload(d: dict) -> dict:
     news has him out for the season): a flag card to the Worker (one Save per choice, Keep's receipt), flag_kind
     "entry-check", its flag_key the draft's own key."""
     ck, e = d.get("checked") or {}, d.get("entry") or {}
+    dated = bool(d.get("line"))
     rd = _date(e.get("return_date"))
     why = d["why"][:1].upper() + d["why"][1:]
     return {"key": d["key"], "card": "flag", "flag_kind": "entry-check", "flag_key": d["key"], "subject": "injury",
-            "player": d["player"], "scope": d["scope"], "owner": d.get("owner"), "title": "Check his entry",
+            "player": d["player"], "scope": d["scope"], "owner": d.get("owner"), "title": "Change his return date?" if dated else "Check his entry",
             "why": why + ("" if why.endswith(".") else "."),
-            "note": f"His entry: {f'back {rd:%a} {_md(rd)}' if rd else 'out for the season'}.",
+            "note": " ".join(x for x in (f"His entry: {f'back {rd:%a} {_md(rd)}' if rd else 'out for the season'}.",
+                                         d.get("next_text")) if x),
             "news": {"status": "no-date", "return_text": with_fresh(d.get("return_text"), d), "quote": ck.get("quote"),
                      "reason": " ".join(x for x in (ck.get("reason"), d.get("why_not")) if x) or None,
                      "sources": ck.get("sources") or [], "confidence": ck.get("confidence"), "date": None},
@@ -2539,7 +2610,7 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
                 out["escalated"] += esc["searches"] is not None
             out["usd"] = round(out["usd"] + usd, 6)
             out["drafted"] += 1
-            ck = val["checked"]
+            ck = None if val["checked"] is None else window_passed(c, val["checked"], fx["today"])
             if ck is None:
                 d.update(status="bad-answer", error="the answer couldn't be read", stale=False)
                 out["drafts"].append({"player": c["player"], "status": "bad-answer", "saveable": False})

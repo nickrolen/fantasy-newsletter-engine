@@ -60,6 +60,11 @@ def span(lo, hi, unit, frm, kind="range"):
     return ans(kind, low=lo, high=hi, unit=unit, **{"from": frm})
 
 
+def line_of(c):
+    """A card's entry: its own line, or (Nick 12-30: a new date on an entry he has is one of three taps) its first choice's."""
+    return c.get("line") or c["choices"][0].get("line")
+
+
 REEVAL = span(10, 14, "days", "2026-12-14", "reeval")
 
 
@@ -204,7 +209,7 @@ def test_a_setback_is_seen_on_day_four_and_no_change_is_quiet(tmp_path, monkeypa
             assert r.calls == []
             assert {"player": P, "why": "re-check due 12-18"} in r.out["blocked_list"]
         r = lg.night(4, news)
-        assert r.calls == [P] and [c["line"] for c in r.pushed] == ([card] if card else [])
+        assert r.calls == [P] and [line_of(c) for c in r.pushed] == ([card] if card else [])
         d = lg.drafts()[-1]
         assert (d["kind"], d["trigger"], d["rule"]) == ("update", "recheck-entry", "entry")
         assert d["status"] == ("card" if card else "same")
@@ -221,7 +226,7 @@ def test_an_update_he_cancelled_is_not_sent_again_until_the_news_moves(tmp_path,
     lg.settle("cancelled")
     r = lg.night(8, on("2027-01-05"))
     assert r.calls == [P] and r.pushed == [] and lg.drafts()[-1]["status"] == "same"
-    assert [c["line"] for c in lg.night(12, on("2027-01-08")).pushed] == [f"Injury: {P} back 01/08"]
+    assert [line_of(c) for c in lg.night(12, on("2027-01-08")).pushed] == [f"Injury: {P} back 01/08"]
 
 
 def test_an_entry_whose_date_passed_since_its_last_check_is_checked_the_next_day(tmp_path, monkeypatch):
@@ -231,7 +236,7 @@ def test_an_entry_whose_date_passed_since_its_last_check_is_checked_the_next_day
     assert lg.night(2).calls == [] and lg.night(3).calls == []
     r = lg.night(4, on("2026-12-26"))                                   # 12-18: it passed and he is still O
     assert r.calls == [P] and lg.drafts()[-1]["rule"] == "passed"
-    assert [c["line"] for c in r.pushed] == [f"Injury: {P} back 12/26"]
+    assert [line_of(c) for c in r.pushed] == [f"Injury: {P} back 12/26"]
 
 
 def test_a_second_injury_is_a_new_absence_and_says_so_again(lg):
@@ -264,7 +269,7 @@ def test_a_free_agent_with_an_entry_is_checked_below_the_stash_bar_too(tmp_path,
     lg = League(tmp_path, monkeypatch, entries=[entry("2026-12-29", name="Derrick White")], tag="HEALTHY", cfg=c)
     r = lg.night(4, on("2027-01-05"), fas={"Derrick White": "O", "Nikola Jokic": "O"})
     assert r.calls == ["Derrick White"]                                   # Jokic: no entry, under the bar
-    assert [x["line"] for x in r.pushed] == ["Injury: Derrick White back 01/05"]
+    assert [line_of(x) for x in r.pushed] == ["Injury: Derrick White back 01/05"]
 
 
 def test_the_report_listing_him_out_again_is_no_change_and_probable_is(lg):
@@ -394,8 +399,8 @@ def test_jj_re_evaluated_in_10_to_14_days_is_a_saveable_card_and_the_window_brin
     r = lg.night(15, on("2026-12-31"))                                  # 12-29, the day after the window: at once
     assert r.calls == [P] and lg.drafts()[-1]["rule"] == "reeval"
     (c,) = r.pushed
-    assert c["line"] == f"Injury: {P} back 12/31" and c["return_text"] == "Back Thu 12-31"
-    lg.save(c["line"], 15.3, code="M9XA")
+    assert line_of(c) == f"Injury: {P} back 12/31" and c["news"]["return_text"] == "Back Thu 12-31"
+    lg.save(line_of(c), 15.3, code="M9XA")
     assert lg.entry()["return_date"] == "2026-12-31"                    # earlier: the real date replaces it
 
 
@@ -482,7 +487,7 @@ def test_a_kept_flag_still_gets_its_re_checks_and_a_new_date_is_a_card(tmp_path,
     r = lg.night(3)
     assert r.calls == [P] and r.pushed == []                             # quiet, and looked at
     r = lg.night(4, on("2026-12-26"))
-    assert [d["line"] for d in r.pushed] == [f"Injury: {P} back 12/26"]
+    assert [line_of(d) for d in r.pushed] == [f"Injury: {P} back 12/26"]
 
 
 def test_an_open_card_stays_while_the_news_is_the_same_and_is_redrawn_when_its_game_is_played(tmp_path, monkeypatch):

@@ -204,7 +204,7 @@ def test_the_save_opens_the_episode_and_the_logs_close_it(tmp_path, monkeypatch)
     (e,) = il.load(g.base)
     assert e["started"] == "2026-12-13" and e["started_from"] == "last game" and e["first_timeline_days"] == [15, 15]
     assert [(u["from"], u["return_date"]) for u in e["updates"]] == [("news", "2027-01-05")]
-    assert receipt(g, next(x for x in r.pushed if x.get("line")), 14.4, code="M9XA")["verdict"] == "applied"
+    assert receipt(g, next(x for x in r.pushed if x.get("choices")), 14.4, code="M9XA", choice=0)["verdict"] == "applied"
     assert [(u["from"], u["return_date"]) for u in il.load(g.base)[0]["updates"]] == [("news", "2027-01-05"), ("entry", "2027-01-05")]
     logs(g.base, {"2026-12-12": 31, "2026-12-13": 12, "2026-12-30": 18}, through="2026-12-30")
     il.sync(g.base, at(17))
@@ -373,7 +373,7 @@ def test_a_limit_is_news_when_the_date_isnt(tmp_path, monkeypatch):
     g.settle("applied")
     assert g.night(4, a).pushed == []                                    # the same again: nothing
     (c,) = g.night(8, {**on("2026-12-26"), "minutes": lim("limited to about 20 minutes", 20)}).pushed
-    assert c["line"] == f"Injury: {P} back 12/26"                         # the limit stands, and starts on the new date
+    assert c["choices"][0]["line"] == f"Injury: {P} back 12/26"                         # the limit stands, and starts on the new date
     e = {**blob_of(g)["minutes"][0]}
     assert ml.limited_days(e, [date.fromisoformat(d) for d in DAYS], date(2026, 12, 26))[0] == date(2026, 12, 26)
 
