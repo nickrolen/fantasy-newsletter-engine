@@ -67,7 +67,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional, Sequence
 
 from . import grid as gd
-from .text import hub_words, pct_move1, num1, signed1, printed1
+from .text import hub_words, pct_move1, num1, signed1, signed_wins, printed1
 
 DOT = " · "
 MINUS = "−"
@@ -199,12 +199,17 @@ def il_lines(x: dict, cards: bool = False) -> list:
     return out
 
 
+def title_out_words(t: dict) -> str:
+    """Why Rest of season counts wins for him (advice_goals.title_out)."""
+    return f"your title odds are under {100 * float(t['under']):g}%" if t.get("under") else "the title race is settled"
+
+
 def weak_line(k: int, gain: float, goal: dict) -> str:
     """AR4: the weak last add: "The 2nd add is worth only +0.3%: worth keeping it?". A change in a
     chance, so one decimal (Nick 12-16)."""
     ws = [int(w) for w in goal.get("weeks") or []]
     if goal.get("target") == "wins" and len(ws) > 1:
-        v = f"{signed1(gain)} wins"                              # DEC1: one decimal (was two)
+        v = f"{signed_wins(gain)} wins"
     else:
         v = _said(_pct(gain))
     nth = _ORD.get(int(k), f"{int(k)}th")
@@ -405,7 +410,7 @@ def _value(goal: dict, d: dict, show_title: bool, words: bool = False) -> tuple:
         return (DASH if pts is None else _points(pts)[0]), "proj points"
     ws = [int(w) for w in goal["weeks"]]
     if len(ws) > 1:
-        return (DASH if t is None else f"{signed1(t)} wins"), f"Wks {ws[0]}{NDASH}{ws[-1]}"
+        return (DASH if t is None else f"{signed_wins(t)} wins"), f"Wks {ws[0]}{NDASH}{ws[-1]}"
     return _pct(t), f"win % Wk {ws[0]}"
 
 
@@ -965,7 +970,11 @@ class Builder:
                     m, goal, closest, hub_words(e.get("v2_empty") or al.EMPTY_V2[stop_code]))
             return p
         ge = ((g.get("managers") or {}).get(m) or {}).get(key) or {}
+        if key == "ros" and ge.get("target"):
+            x = {**x, "target": ge["target"]}             # 12-31: his own yardstick (advice_goals.yardstick)
         p["sub"] = self._sub(x)
+        if ge.get("title_out"):
+            p["how"] = f"{p['sub']}: {title_out_words(ge['title_out'])}."      # on the page, not only in the \u24d8
         if not x.get("near") and ge.get("texts"):
             p["asof"] = priced_text(ge["texts"].get("as_of"))         # HC1 K13
         else:
@@ -1051,6 +1060,8 @@ class Builder:
                    "lines": _lines(d, self.key_of),
                    "why": lead + (DOT + sn if sn else "") + (DOT + why if why else ""),
                    "value": val, "label": lab, "risk": ""}
+            if d.get("faint") and lab.startswith("Wks "):
+                row["faint"] = True
             if d.get("kind") == "il_stash":
                 row["to_il"] = sn                      # E20: the Front office's line says it too
             more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left, bool(mvd.get("states")))
@@ -1157,6 +1168,7 @@ class Builder:
                 "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of),
                            **({"to_il": stash_note(x)} if x.get("kind") == "il_stash" else {})} for x in d["moves"]],
                 "il": il, "why": lead + (DOT + why if why else ""), "value": val, "label": lab,
+                **({"faint": True} if d.get("faint") and lab.startswith("Wks ") else {}),
                 "weak": "" if not w else weak_line(k, float(w["gain"]), goal)}
 
 

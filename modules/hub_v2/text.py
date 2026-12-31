@@ -111,6 +111,13 @@ def hub_minus(t: str) -> str:
     return MINUS + t[1:] if t[:1] == "-" and t[1:2].isdigit() else t
 
 
+def signed_wins(x) -> str:
+    """A change in matchups won, "+0.14": TWO decimals (Nick, 12-31: every move read "+0.1 wins"). Not three: the
+    simulation's own noise is about a hundredth. "0.00" with no sign when it prints as zero."""
+    s = f"{abs(float(x)):.2f}"
+    return s if float(s) == 0 else ("+" if float(x) > 0 else MINUS) + s
+
+
 def signed1(x) -> str:
     """A measured number with its sign (DEC1): "+51.0", "\u2212181.5"; "0.0"
     with no sign when it prints as zero."""

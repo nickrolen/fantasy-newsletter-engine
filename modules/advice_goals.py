@@ -148,7 +148,7 @@ holds a roster spot before the goal's first week.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Mapping, Optional, Sequence
 
 import numpy as np
@@ -536,6 +536,28 @@ def _target(goal: Goal, inputs: av.MondayInputs, p: av.Priced, wk: dict, base: d
 def move_id(mo: av.Move) -> tuple:
     """A move's identity across screens (Move equality also compares its screen value)."""
     return (mo.manager, mo.kind, mo.add, mo.drop, mo.to_il)
+
+
+def yardstick(goal: Goal, inputs: av.MondayInputs, manager: str) -> Goal:
+    """The goal as THIS manager's moves are ranked (Nick, 12-31). Rest of season is his League Championship odds
+    while the title is in play for him; once it isn't, no move can change them, so it counts the matchups he
+    expects to win over the same weeks (the regular season's, never the playoffs or the Cup). Not in play: his odds
+    under injured_drop.rs_little_left ("little left to play for", Nick 11-03: one floor, not two), or no week left
+    that moves them (the race is settled, either way). Without stakes the goal stands, and raises as before."""
+    if goal.target != "rs_title":
+        return goal
+    ts, cfg = inputs.stakes.get(manager), inputs.drop_config
+    if ts is None or cfg is None or not cfg.rs_weight or not ts.regular_season:
+        return goal
+    if float(ts.rs_title) < cfg.rs_little_left or not av.title_point_values(inputs, manager):
+        return replace(goal, target="wins")
+    return goal
+
+
+def title_out(inputs: av.MondayInputs, manager: str) -> dict:
+    """Why his Rest of season counts wins (yardstick): {"under": the floor} or {"settled": True}."""
+    low = float(inputs.stakes[manager].rs_title) < inputs.drop_config.rs_little_left
+    return {"under": float(inputs.drop_config.rs_little_left)} if low else {"settled": True}
 
 
 def title_finalists(inputs: av.MondayInputs, manager: str, settings: av.Settings,
@@ -1699,7 +1721,7 @@ def packages_entry(inputs: av.MondayInputs, manager: str, goal: "Goal", settings
     by_k = {}
     for k, ps in sorted(packs.items()):
         marks = near_top(ps, goal, z) if (z is not None and goal.target == "wins") else [False] * len(ps)
-        by_k[str(k)] = [package_dict(p, i, near=mk, weak=w, bar=bar, title_odds=title_odds)
+        by_k[str(k)] = [{**package_dict(p, i, near=mk, weak=w, bar=bar, title_odds=title_odds), **faint(goal, p.weeks, p.base, z)}
                         for i, (p, mk, w) in enumerate(zip(ps, marks, weak[k]), 1)]
     return {"k_max": int(max(0, k_max)), "by_k": by_k, "stats": stats,
             "seconds": round(_time.perf_counter() - t0, 2)}
@@ -1711,6 +1733,15 @@ def packages_entry(inputs: av.MondayInputs, manager: str, goal: "Goal", settings
 
 def _r(x, k=6):
     return None if x is None else round(float(x), k)
+
+
+def faint(goal: Goal, weeks: Mapping, base: Mapping, z: Optional[float]) -> dict:
+    """{"faint": True} when a wins goal's number is within z paired standard errors of standing pat's: the hub greys it
+    (Nick, 12-31: two decimals, without looking surer than it is). {} otherwise, and for every other goal."""
+    if z is None or goal.target != "wins" or not weeks:
+        return {}
+    g, se, _pts = gain(weeks, base, goal.weeks)
+    return {"faint": True} if abs(g) < float(z) * se else {}
 
 
 def cost_dict(cost: Optional[dict]) -> Optional[dict]:
@@ -1763,7 +1794,8 @@ def entry(goal: Goal, gplan: GoalPlan, cmp: dict, move_dict, z: Optional[float] 
                   "dwp_weeks": {str(w): _r(v) for w, v in week_changes(s).items()}})
         steps.append(d)
     marks = near_top(gplan.options, goal, z) if z is not None else [False] * len(gplan.options)
-    options = [option_dict(g, move_dict, i, near=mk) for i, (g, mk) in enumerate(zip(gplan.options, marks), 1)]
+    options = [{**option_dict(g, move_dict, i, near=mk), **faint(goal, g.weeks, g.base, z)}
+               for i, (g, mk) in enumerate(zip(gplan.options, marks), 1)]
     return {"key": goal.key, "target": goal.target, "vs_balanced": cmp["vs_balanced"],
             "plan": steps, "stop": gplan.stop, "note": gplan.note or cmp.get("note") or "",
             "gain": _r(cmp.get("gain")), "se": _r(cmp.get("se")), "bar": _r(cmp.get("bar")),
@@ -1833,11 +1865,14 @@ def price_all(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"], goal
             t0 = _time.perf_counter()
             gp = None
             try:
+                g0, g = g, yardstick(g, inputs, m)
                 gg = grid if (grid_goals is None or grid_goals(g)) else ()
                 gp = plan_goal(inputs, m, g, settings, o, tv, max_steps=max_steps, balanced=bal, grid=gg,
                                options_n=options_n, extra=extra, title=title)
                 c = compare(inputs, m, gp, bal, settings, o, tv, rules)
                 e = entry(g, gp, c, move_dict, z=rules.z)
+                if g.target != g0.target:
+                    e["title_out"] = title_out(inputs, m)
             except GoalNotPriced as ex:
                 e = {"key": g.key, "not_priced": str(ex)}
             except Exception as ex:                     # noqa: BLE001 -- recorded, never stops the run
@@ -2047,7 +2082,10 @@ def capped_entry(starts: Mapping[str, av.MondayInputs], manager: str, goal: "Goa
         for i, ((s_, p), mk) in enumerate(zip(shown, marks), 1):
             weak = (float(p.target - less[s_]) if len(p.moves) == k and k > 1 and less[s_] is not None
                     and (p.target - less[s_]) < bar else None)
-            by_k[str(k)].append(package_dict(p, i, near=mk, weak=weak, bar=bar, title_odds=title_odds))
+            d = package_dict(p, i, near=mk, weak=weak, bar=bar, title_odds=title_odds)
+            if faint(goal, p.weeks, p.base, z):
+                d["faint"] = True
+            by_k[str(k)].append(d)
     return {"k_max": int(max(0, k_max)), "by_k": by_k, "fewer": fewer, "stats": stats, "cap": True,
             "starts": list(starts), "seconds": round(_time.perf_counter() - t0, 2)}
 
@@ -2127,12 +2165,15 @@ def price_all_real(inputs: av.MondayInputs, balanced: Mapping[str, "av.Advice"],
             try:
                 gg = grid if (grid_goals is None or grid_goals(g)) else ()
                 starts = {"now": inputs} if far(g) else both
+                g0, g = g, yardstick(g, inputs, m)       # (Rest of season keeps both starts either way)
                 for s_, inp in starts.items():
                     gps[s_] = plan_goal(inp, m, g, settings, o, tv, max_steps=1, balanced=bal, grid=gg,
                                         options_n=options_n, extra=tuple(U.get(s_) or ()), title=title)
                 gp, best = merge_goal(g, gps, options_n)
                 c = compare(starts[best], m, gp, bal, settings, o, tv, rules, first_only=True)
                 e = entry(g, gp, c, move_dict, z=rules.z)
+                if g.target != g0.target:
+                    e["title_out"] = title_out(inputs, m)
             except GoalNotPriced as ex:
                 e, gps = {"key": g.key, "not_priced": str(ex)}, None
             except Exception as ex:                     # noqa: BLE001 -- recorded, never stops the run

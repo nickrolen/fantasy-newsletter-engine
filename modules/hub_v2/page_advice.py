@@ -118,6 +118,7 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-sc-l em{font-style:normal;font-size:var(--type-small-size);color:var(--ink-3);overflow-wrap:anywhere}
 .ar-sc-l b.ar-up{color:var(--up)}
 .ar-sc-l b{font-size:var(--type-meta-size);font-weight:800}
+.ar-v--faint{color:var(--ink-3)}
 .ar-v .ar-up{color:var(--up)} .ar-v .ar-down{color:var(--down)}
 .ar-sf{font-style:normal;font-size:var(--type-small-size);font-weight:600;color:var(--ink-3)}
 """
@@ -301,6 +302,11 @@ def _move_text(r: dict) -> str:
 TILE = "lh-kpi lh-kpi--nested ar-tile"                                 # rule A.4: the nested tile
 
 
+def _faint(r: dict) -> str:
+    """A number inside the simulation's noise (advice_goals.faint): grey."""
+    return " ar-v--faint" if r.get("faint") else ""
+
+
 _DIR = {"up": "ar-up", "down": "ar-down"}
 
 
@@ -337,7 +343,7 @@ def _row(r: dict, show_pin: bool = True) -> str:
          + "".join(f'<em class="ar-iline">{clean(x)}</em>' for x in r.get("il") or [])     # AP1: the plan in words
          + f'<em>{clean(r["why"])}</em>'
          + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
-         + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>']
+         + f'</span><span class="ar-v{_faint(r)}">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>']
     if show_pin:
         o.append('<div class="ar-tools">'
                  f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
@@ -356,7 +362,7 @@ def _pack_row(r: dict) -> str:
     for line in r.get("il") or []:
         o.append(f'<em class="ar-iline">{clean(line)}</em>')
     o.append(f'<em>{clean(r["why"])}</em>' + (f'<em class="ar-weak">{clean(r["weak"])}</em>' if r.get("weak") else "")
-             + f'</span><span class="ar-v">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>'
+             + f'</span><span class="ar-v{_faint(r)}">{clean(r["value"])}<em>{clean(r["label"])}</em></span></button>'
              '<div class="ar-tools">'
              f'<button type="button" class="ar-pin" data-ar-pin="{clean(r["id"])}" aria-pressed="false" hidden>'
              "Pin to compare</button></div></div>")
@@ -437,6 +443,7 @@ def _team_html(tv: dict, mark_of) -> str:
         o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
                  + head_html(p["title"], tip_html(f"ar-t-{clean(tv['m'])}-{clean(c['key'])}", p["title"], p["sub"] + ". " + RANKED_ON)
                              if p["sub"] else "")
+                 + (f'<p class="ar-line">{clean(p["how"])}</p>' if p.get("how") else "")
                  + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
                  + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
                  + (f'<p class="ar-line"><b>{clean(p["pre"])}</b></p>' if p.get("pre") else ""))

@@ -181,6 +181,7 @@ from .hub_v2.text import signed1, printed1     # DEC1: one decimal on Advice's p
 import json
 import time
 import traceback
+from dataclasses import replace as _dc_replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
@@ -2090,7 +2091,8 @@ def goal_why(goal, d: dict, hz_d: dict) -> str:
         s = f"{signed1(pts)} points in {span}."
     s = s.replace("-", "\u2212")
     if not goal.near and goal.target == "wins":
-        s += " Against the scheduled opponent; he stays on your roster until then."
+        s += " Against the scheduled opponent; he stays on your roster until then." if len(goal.weeks) == 1 else \
+            " Against the scheduled opponents."
     return s
 
 
@@ -2352,6 +2354,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             else:
                 e = {"key": g.key, "pending": GOALS_PENDING, "refresh": "nightly"}
             if "error" not in e and "pending" not in e and "not_priced" not in e:
+                if g.key == "ros" and e.get("target") not in (None, g.target):
+                    g = _dc_replace(g, target=e["target"])   # 12-31: his own yardstick (advice_goals.yardstick)
                 opps_h = {str(w): opp[m].get(w) for w in hz.weeks if w is not None}
                 for d in e.get("plan") or []:
                     if "text" not in d:                  # (a carried-forward entry has its texts)
@@ -2365,7 +2369,7 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                 if not g.near:
                     e["texts"]["as_of"] = ("As of " + _clock(datetime.fromisoformat(e["as_of"])) + "."
                                            if e.get("as_of") else None)
-                    e["opponent"] = opp[m].get(int(g.weeks[0])) if g.target == "wins" else None
+                    e["opponent"] = opp[m].get(int(g.weeks[0])) if g.target == "wins" and len(g.weeks) == 1 else None
             mans[m][g.key] = e
     # AR1: every option's "also wanted by" (another team's Balanced plan adds him), as a step's;
     # AR4: each package move's the same (another team's Balanced plan adds him: its greedy steps)
