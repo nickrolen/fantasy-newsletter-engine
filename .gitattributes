@@ -5,3 +5,6 @@ output/*.html linguist-generated=true
 # Normalize line endings: LF in the repo, native in the working tree.
 # Keeps diffs content-only instead of whole-file CRLF churn.
 * text=auto eol=lf
+
+# The demo hub's files are sealed bytes: never touched.
+demo/** -text linguist-generated=true
