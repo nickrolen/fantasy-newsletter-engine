@@ -32,6 +32,15 @@ explanation of each positional day the move changes. Numbers come from ranges
                                 the with-the-move grid's, one definition)
     bench_count(x)              the "+N": players with a game left on the bench
     move_border(a, b)           "up" / "dn" / "bn" / "": what a move changed on a day
+
+GG1 (12-30, modules/do_nothing.py; Nick: "what my lineup looks like over the next 3 weeks if I did nothing and made no
+moves, and then what it would look like if I made ONLY this one move"): the grid on those two rosters, on Advice and on
+the GM's cards alike. Two short lines a week: the starts and their change, and who comes and goes beside the win chance.
+
+    nothing_view(src, m, ...)   the grid with no move: do nothing
+    only_view(src, m, ...)      the grid with only this move, every returner's choices and what each redraws
+    who_line / win_line         a week's second line
+    choice_cards(cards, ...)    the returners' cards in words
 """
 
 from __future__ import annotations
@@ -40,7 +49,7 @@ from datetime import date
 from typing import Callable, Dict, List, Optional, Sequence
 
 from .ranges import rng, SEATS
-from .text import day_text as dmd, span_text as _span, signed1, printed1  # R4 (rule A.10): "Mon Dec 14", "Nov 30–Dec 13"
+from .text import chance1, day_text as dmd, span_text as _span, signed1, printed1  # R4 (rule A.10): "Mon Dec 14", "Nov 30–Dec 13"
 
 DOT = "·"
 MINUS = "−"
@@ -447,3 +456,205 @@ def plan_view(src, m: str, weeks: Sequence[dict], before: Callable, after: Calla
             if "dd" not in c and bc.get("dd"):
                 c["dd"] = bc["dd"]                 # the same players either way: the card keeps its own copy
     return {"weeks": mv["weeks"], "notes": mv["notes"], "delta": mv["delta"], "rows": by}
+
+
+# =============================================================================
+# GG1: do nothing, then only this move (modules/do_nothing.py's rosters and numbers)
+# =============================================================================
+
+NO_CHANGES = "No roster changes"
+NO_MATCHUP = "No matchup"
+LEAVE, DEFAULT, PICK = "Leave him in IL", "Default", "The engine\u2019s pick"
+BLOCKED = "You can make no other moves until he is activated."
+_NUM = {1: "one", 2: "two", 3: "three", 4: "four"}
+
+
+def short_names(names) -> Dict[str, str]:
+    """{name: his last name, or the whole name when two of them share it} (week_ahead.shorts, the hub's one rule)."""
+    from .week_ahead import shorts
+    return shorts(sorted(set(names)))
+
+
+def who_line(before, after, short: Dict[str, str]) -> str:
+    """Who comes and goes between two rosters (active, il): "Nurkic in \u00b7 Harper out"; a player put in an IL slot is
+    "Wagner to IL"; "No roster changes" when nobody moves."""
+    a0, i0, a1, i1 = set(before[0]), set(before[1]), set(after[0]), set(after[1])
+    s = lambda ns: ", ".join(short.get(n, n) for n in sorted(ns, key=lambda n: short.get(n, n)))   # noqa: E731
+    ins, to_il = a1 - a0, i1 - i0
+    outs = (a0 | i0) - (a1 | i1)
+    parts = [f"{s(x)} {w}" for x, w in ((ins, "in"), (outs, "out"), (to_il, "to IL")) if x]
+    return f" {DOT} ".join(parts) or NO_CHANGES
+
+
+def win_line(before: Optional[float], after: Optional[float] = None, *, one: bool = False) -> str:
+    """"Win 43.8% \u2192 47.4%" (chances 0-1, one decimal); one: do nothing's own, "Win 43.8%"."""
+    if before is None or (not one and after is None):
+        return NO_MATCHUP
+    pc = lambda x: chance1(round(100.0 * x, 9))           # the float drift off first, as win_change's printed1    # noqa: E731
+    return f"Win {pc(before)}" + ("" if one else f" \u2192 {pc(after)}")
+
+
+def win_change(before: Optional[float], after: Optional[float]) -> Optional[float]:
+    """A win chance's change as printed beside the two (Nick 12-16: after minus before AS PRINTED), 0-1."""
+    if before is None or after is None:
+        return None
+    return round(printed1(100.0 * after) - printed1(100.0 * before), 1) / 100.0
+
+
+def _at(rosters: dict, w: int) -> tuple:
+    v = rosters.get(str(int(w)))
+    if v is None:
+        v = rosters.get(int(w))
+    if v is None:
+        raise GridError(f"week {w} has no do-nothing roster")
+    return tuple(v[0]), tuple(v[1])
+
+
+def nothing_view(src, m: str, weeks: Sequence[dict], nothing: dict, today: date, others: Sequence = (),
+                 memo: dict = None) -> List[dict]:
+    """The grid with no move (do_nothing.pack_nothing's rosters and numbers): week_view's weeks, each with "who" (the
+    posted moves that land that week) and "win"."""
+    from .ranges import plan_days
+    D = nothing["roster"]
+    short = short_names([n for v in list(D.values()) + [nothing["now"]] for ns in v for n in ns])
+    prev, out = tuple(tuple(x) for x in nothing["now"]), []
+    for wk in weeks:
+        w = int(wk["w"])
+        d0 = _at(D, w)
+        at = lambda _w, d0=d0: d0                                    # noqa: E731
+        days = [x["day_before"] for x in plan_days(src, m, at, at, wk["days"], others, memo)]
+        lo, hi = sum(x.starts[0] for x in days), sum(x.starts[1] for x in days)
+        out.append({"w": wk["w"], "label": wk["label"], "lead": _lead(wk["days"]), "total": f"{rng(lo, hi)} starts",
+                    "lo": lo, "cells": [day_cell(x, today) for x in days], "who": who_line(prev, d0, short),
+                    "win": win_line(nothing["weeks"][str(w)]["wp"], one=True)})
+        prev = d0
+    return out
+
+
+def only_rosters(nothing: dict, state: dict, weeks: Sequence[int]) -> Dict[int, tuple]:
+    """{week: (active, il)} of one state (do_nothing.states): do nothing's rosters with its changes."""
+    from ..advice_v2 import apply_diff
+    return {w: (tuple(v[0]), tuple(v[1])) for w, v in apply_diff(nothing["roster"], state["r"], weeks).items()}
+
+
+def only_view(src, m: str, weeks: Sequence[dict], nothing: dict, states: Sequence[dict], base: Sequence[dict],
+              positions: Callable, adds: Sequence[str] = (), others: Sequence = (), memo: dict = None,
+              capped: bool = False, own_detail: bool = False) -> dict:
+    """THE GRID WITH ONLY THIS MOVE, compared with doing nothing: {"weeks": the default's weeks, "more": the weeks the
+    other choices redraw (each once, _redraw), "states": [{"w": [per week, its place in weeks + more], "cards", "notes", "delta": {week: net
+    starts}, "rows": {week: plan_days rows}}]}. states: do_nothing.states' (the first is the default); base:
+    nothing_view's weeks; adds: the players the option brings in; own_detail: every cell keeps its tap's detail (a GM
+    card has no base grid to share one with). Every cell, border and total is moved_view's own
+    against the do-nothing day."""
+    from .ranges import plan_days
+    ws = [int(w["w"]) for w in weeks]
+    names = [n for v in nothing["roster"].values() for ns in v for n in ns] + list(adds)
+    names += [n for s in states for e in s["r"].values() for ns in e.values() for n in ns]
+    short = short_names(names)
+    pool, at, out = [], {}, []
+    for s in states:
+        rost = only_rosters(nothing, s, ws)
+        places, by, notes, delta = [], {}, [], {}
+        for wk, b in zip(weeks, base):
+            w = int(wk["w"])
+            d0, d1 = _at(nothing["roster"], w), rost[w]
+            rows = plan_days(src, m, lambda _w, d0=d0: d0, lambda _w, d1=d1: d1, wk["days"], others, memo)
+            by[w] = rows
+            ref = {x["d"]: x["day_before"] for x in rows}
+            mv = moved_view([b], {w: rows}, positions, base_day=lambda d, ref=ref: ref[d])
+            notes += [n for n in mv["notes"] if n not in notes]
+            delta[w] = mv["delta"][w]
+            key = (w, d1)
+            if key not in at:
+                n0, n1 = nothing["weeks"][str(w)], s["weeks"][str(w)]
+                v = dict(mv["weeks"][0], change=_signed(delta[w]), who=who_line(d0, d1, short),
+                         win=win_line(n0["wp"], n1["wp"]))
+                if own_detail:
+                    for bc, c in zip(b["cells"], v["cells"]):
+                        c.setdefault("dd", bc["dd"])
+                at[key] = len(pool)
+                pool.append(v)
+            places.append(at[key])
+        out.append({"w": places, "cards": choice_cards(s["cards"], adds, short, capped), "notes": notes,
+                    "delta": delta, "rows": by})
+    n = len(weeks)
+    if out[0]["w"] != list(range(n)):
+        raise GridError("the default's weeks are not the first drawn")
+    return {"weeks": pool[:n], "more": [_redraw(pool[:n], w) for w in pool[n:]], "states": out}
+
+
+def _redraw(weeks: Sequence[dict], w: dict) -> dict:
+    """A week another choice redraws, as what it changes on the default's same week: {"of": its place, "total",
+    "change", "dir", "who", "win", "cells": {place: the cell}} (only the days that differ: the choices ride in a lazy
+    part and on a GM card, and most days are the same)."""
+    k = next(i for i, x in enumerate(weeks) if x["w"] == w["w"])
+    return {"of": k, **{f: w[f] for f in ("total", "change", "dir", "who", "win")},
+            "cells": {str(i): c for i, (c, d) in enumerate(zip(w["cells"], weeks[k]["cells"])) if c != d}}
+
+
+def pickup_len(days: int) -> str:
+    """"2-week": how long a new player stays (14 days)."""
+    return f"{max(1, round(int(days) / 7))}-week"
+
+
+def pickup_tag(rental: Sequence, adds: Sequence[str]) -> str:
+    """The short tag on a move's own row when the realistic plan cuts the new player inside the grid: "2-week pickup";
+    with several players coming in, who: "Nurkic: 2-week pickup"."""
+    short = short_names(adds)
+    return ", ".join((f"{short.get(n, n)}: " if len(adds) > 1 else "") + f"{pickup_len(k)} pickup" for n, k in rental)
+
+
+def _choice_words(c: dict, card: dict, adds: Sequence[str], short: Dict[str, str]) -> tuple:
+    """(the button's line, its small line)."""
+    first = card["choices"][0] is c
+    lead = [DEFAULT] if first else []
+    if c["kind"] == "leave":
+        return LEAVE, DEFAULT if first else ""
+    if c.get("pick"):
+        lead.append(PICK if not lead else PICK[0].lower() + PICK[1:])
+    if c["kind"] == "open":
+        return "Activate him, nobody dropped", f" {DOT} ".join(lead)
+    if c["kind"] == "swap":
+        return f"Activate him, put {c['cut']} in IL", f" {DOT} ".join(lead)
+    if not c.get("pick"):
+        more = c.get("more")
+        lead.append("Next closest" if more is None else
+                    "About the same the rest of the season" if c.get("tied") or printed1(more) <= 0 else
+                    f"Costs {printed1(more):,.1f} more points the rest of the season")
+    who = short.get(c["cut"], c["cut"]) if c["cut"] in adds else c["cut"]
+    return f"Activate him, cut {who}", f" {DOT} ".join(x for x in lead if x)
+
+
+def choice_cards(cards: Sequence[dict], adds: Sequence[str], short: Dict[str, str], capped: bool = False) -> List[dict]:
+    """One card per returner in the grid's weeks: {"title", "why" (why he can't be left in IL), "choices": [{"t", "s",
+    "to", "on"}], "note"}: "Jalen Johnson can come off IL Mon Jan 18", then the choices as buttons."""
+    out = []
+    for c in cards:
+        when = dmd(date.fromisoformat(c["day"]))
+        why = ("" if not c["forced"] else
+               "He is healthy by then, and a healthy player in IL blocks every other move, so this move needs him activated."
+               if c["forced"] == "healthy" else "This move needs his IL slot.")
+        on = c["choices"][c["on"]]
+        note = ""
+        if on["kind"] == "leave":
+            note = BLOCKED if c["blocks"] else \
+                f"He is tagged {c['tag']}, so your other moves stay open this week."
+        elif on.get("days"):
+            k = max(1, round(int(on["days"]) / 7))
+            note = f"{short.get(on['cut'], on['cut'])} would be a {_NUM.get(k, str(k))}-week pickup."
+        if capped:
+            note = f"{note} Each choice is priced with your other returning players at their defaults.".strip()
+        ch = []
+        for i, x in enumerate(c["choices"]):
+            t, s = _choice_words(x, c, adds, short)
+            ch.append({"t": t, "s": s, "to": int(x["to"]), "on": i == c["on"]})
+        out.append({"title": f"{c['player']} {'has to' if c['forced'] else 'can'} come off IL {when}", "why": why,
+                    "choices": ch, "note": note})
+    return out
+
+
+def under_line(n_adds: int, joins: Optional[date], today: date) -> str:
+    """Under the move: "1 add \u00b7 joins Mon Jan 4 \u00b7 compared with making no moves"."""
+    uses = "No add" if n_adds == 0 else _plural(n_adds, "add")
+    j = f" {DOT} joins {dmd(joins)}" if joins is not None and joins > today and n_adds else ""
+    return f"{uses}{j} {DOT} compared with making no moves"

@@ -953,6 +953,8 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
     # GD1 (12-21): the grid reads the SAME two plans the numbers do -- standing pat (P0) and the whole
     # request (P_all) -- week by week, every return and activation drop at every window included
     pgrid = {"before": av.grid_rosters(P0, m, weeks), "after": av.grid_rosters(P_all, m, weeks)}
+    # GG1 (12-30): the card's weeks, points, starts and grid -- doing nothing, then only this request
+    only, only_ = _only(inputs, m, out_steps, first, weeks, settings, opp_m, tie_m, rules, P_all, near=not claims)
     opened = _open(P_all, claim_week if claim_week else w1, m)                  # AP1: said once, for the whole request
     if opened.get("open"):
         notes.append(open_text(opened["open"]))
@@ -961,12 +963,49 @@ def price_request(inputs, req: Request, *, settings=None, opponents: Mapping, ti
                 "budget_week": first - (1 if chat else 0), "claim_week": claim_week,
                 "claim_joins": _monday(inputs.world, claim_week) if claim_week else None},
             "report_weeks": weeks, "steps": [{k: v for k, v in s.items() if k != "known"} for s in out_steps],
-            "total": total, "notes": notes, "pricing_seconds": round(time.perf_counter() - t0, 2),
+            "total": total, "only": only, "notes": notes, "pricing_seconds": round(time.perf_counter() - t0, 2),
             "settings": {"seed": settings.seed, "price_sims": settings.price_sims,
                          "screen_sims": settings.screen_sims, "long_sims": settings.long_sims},
             "flat_win": av.FLAT_WIN, "_known": {"monday": monday_known, "claim": claim_known,
                                                  "claim_week": claim_week, "act_before": acts[0],
-                                                 "act_after": acts[1], "plan_grid": pgrid}}
+                                                 "act_after": acts[1], "plan_grid": pgrid, "only": only_}}
+
+
+TITLE_NOTE = "Title odds assume your injured players come back and are activated."
+
+
+def _only(inputs, m: str, steps: Sequence[dict], first: int, weeks, settings, opp_m, tie_m, rules, P_all: dict, *,
+          near: bool) -> tuple:
+    """GG1: (the result's "only", what the grid draws it from): the reported weeks doing nothing and with only this
+    request (modules/do_nothing.py), and every choice of who goes when a player comes back from IL: {"weeks":
+    _weeks_block's rows for the default, "noise", "states": [the rows per choice], "title_note"}. "total" and each step
+    stay the realistic plan's. When the two rosters can't be made: {"error"}, said in the text, and the card keeps the
+    grid it had."""
+    from . import advice_v2 as av, do_nothing as dn
+    parts, held, follow, adds, acts = [], {}, {}, [], []
+    for s in steps:
+        w = int(s.get("joins_week") or s.get("hold_week") or first)
+        if s["kind"] == "hold":
+            held.update({n: w for n in s["hold"]})
+        elif s["kind"] == "activate":
+            parts.append({w: {m: {"il_place": [], "drop": [s["drop"]], "add": [], "il_activate": [s["activate"]]}}})
+        else:
+            mo = s["move"]
+            parts.append(av.known_for(av.Move(m, mo["kind"], mo["add"], mo["drop"], mo["to_il"]), w))
+            adds.append(mo["add"])
+            acts.append(s.get("activation"))
+            if s.get("followup_drop"):
+                follow.setdefault(w + 1, []).append(s["followup_drop"])
+    try:
+        lay = dn.lay_out(inputs, m, av.merge_known(*parts), weeks, P=P_all, held=held, followups=follow, steps=acts)
+        pr = dn.price(inputs, lay, settings, opp_m, tie_m)
+    except (dn.Illegal, dn.NothingError) as e:
+        return {"error": str(e)}, None
+    rows = [_weeks_block(inputs, m, x, pr.base, opp_m, {}) for x in pr.states]
+    return ({"weeks": rows[0], "noise": _noise(rules, first, weeks, pr.states[0], pr.base, near=near),
+             "states": rows, "title_note": TITLE_NOTE},
+            {"nothing": dn.pack_nothing(lay.base, pr.base, dn.today(inputs, m)), "adds": adds,
+             "pack": dn.pack(pr, lambda w: av.window_day(inputs.plan, int(w)))})
 
 
 def _open(P: dict, week: int, m: str) -> dict:
@@ -1155,9 +1194,14 @@ def grid(g, manager: str, result: dict) -> dict:
     starts and (BN1) the bench both ways -- the hub cell's "+N" -- and
     "changed": starts or bench differ. "view" (GD1 s.1): the card's grid, the
     hub's own cells and week totals (hub_v2.grid.plan_view: Advice's "with the
-    move" look), strings only."""
+    move" look), strings only. GG1: "before" is doing nothing and "after" only this request (_only), and the view
+    carries every choice of who goes when a player comes back from IL."""
     from .hub_v2 import grid as gd
     kw = result["_known"]
+    if kw.get("only"):
+        o = kw["only"]
+        return only_grid(g, manager, result["report_weeks"], o["nothing"], o["pack"], o["adds"],
+                         max(g.today, g.wk_dates[result["horizon"]["first_week"]][0]))
     pg = kw.get("plan_grid")
     if not pg:
         return _grid_old(g, manager, result)
@@ -1173,6 +1217,28 @@ def _positions(g):
     return lambda n: list(((info.get(n) or fa.get(n) or {}).get("positions")) or [])
 
 
+def only_grid(g, manager: str, weeks, nothing: dict, pack: dict, adds: Sequence[str], first_day: date) -> dict:
+    """GG1: the card's grid on do_nothing's two rosters: plan_grid's rows for the default, and the "view" with every
+    choice (hub_v2.grid.only_view's strings: {"weeks", "more", "states": [{"w", "cards", "notes", "delta"}], "notes"}). One
+    definition for the move card and both teams of the trade card."""
+    from . import do_nothing as dn
+    from .hub_v2 import grid as gd
+    sts = dn.states(pack)
+    ws = [int(w) for w in weeks]
+    D, M = gd.only_rosters(nothing, {"r": {}}, ws), gd.only_rosters(nothing, sts[0], ws)
+    out = plan_grid(g, manager, ws, D.get, M.get, first_day)
+    shown = gd.plan_weeks_of(g.wk_dates, ws, first_day)
+    memo, others = {}, (g.fa_av, g.src.next_av, g.src.av)    # (av: doing nothing keeps whom next week's rosters dropped)
+    base = gd.nothing_view(g.src, manager, shown, nothing, g.today, others, memo)
+    v = gd.only_view(g.src, manager, shown, nothing, sts, base, _positions(g), adds, others, memo,
+                     bool(pack.get("capped")), own_detail=True)
+    out["plans"] = "doing nothing, then only this move (a player back from IL is left there unless the card says so)"
+    out["view"] = {"weeks": v["weeks"], "more": v["more"], "notes": v["states"][0]["notes"],
+                   "states": [{**{k: s[k] for k in ("w", "cards", "notes")},
+                               "delta": {str(w): int(n) for w, n in s["delta"].items()}} for s in v["states"]]}
+    return out
+
+
 def plan_grid(g, manager: str, weeks, before, after, first_day: date) -> dict:
     """GD1: the grid of two roster plans for `manager` (before / after: week ->
     (active, il), advice_v2.grid_roster's), each day of `weeks` from first_day:
@@ -1182,7 +1248,7 @@ def plan_grid(g, manager: str, weeks, before, after, first_day: date) -> dict:
     from collections import Counter
     from .hub_v2 import grid as gd
     shown = gd.plan_weeks_of(g.wk_dates, [int(w) for w in weeks], first_day)
-    others = (g.fa_av, g.src.next_av)
+    others = (g.fa_av, g.src.next_av, g.src.av)
     view = gd.plan_view(g.src, manager, shown, before, after, g.today, _positions(g), others=others,
                         memo={})
     out = []
@@ -1389,7 +1455,7 @@ def status_line(tsd, you: bool = False):
 def _pct(x, signed=True) -> str:
     if x is None:
         return "\u2014"
-    v = 100.0 * float(x)
+    v = round(100.0 * float(x), 9)                       # the float drift first: 0.6275 prints 62.8, as the card does
     return (f"{v:+.1f}%" if signed else f"{v:.1f}%").replace("-", "\u2212")
 
 
@@ -1471,6 +1537,23 @@ def day_change_text(d: dict) -> str:
     return s
 
 
+def _choice_lines(res: dict) -> list:
+    """GG1: the players who can come back from IL in these weeks, and what each choice does to the win chances, as the
+    card's buttons say them (the default is what the weeks above show)."""
+    view = ((res.get("grid") or {}).get("view")) or {}
+    sts, rows = view.get("states") or [], (res.get("only") or {}).get("states") or []
+    out = []
+    for c in sts[0]["cards"] if sts else []:
+        out.append(f"  {c['title']}. " + (c["why"] + " " if c["why"] else "") + "His card's choices:")
+        for x in c["choices"]:
+            wk = "; ".join(f"wk {r['week']} {_pct(r['wp_after'], False)}" for r in rows[x["to"]]
+                           if r["wp_after"] is not None)
+            out.append(f"    {x['t']}" + (f" ({x['s']})" if x["s"] else "") + (f": {wk}" if wk else ""))
+        if c["note"]:
+            out.append(f"    {c['note']}")
+    return out
+
+
 WITHOUT_TAIL_RE = re.compile(r";\s*without\s+entry\s+(?P<n>\d+)\b", re.I)      # GM6
 
 
@@ -1501,6 +1584,13 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
     line = status_line(res.get("team_status"))              # V5: his status, when he set Win-now or Rebuild
     if line:
         L.append(line)
+    only = res.get("only") or {}
+    if only.get("error"):
+        L.append(f"(The do-nothing grid couldn't be made: {only['error']} The weeks below count the plan with his injured "
+                 "players activated.)")
+    new = bool(only.get("weeks"))                            # GG1: the weeks are said once, for the whole request
+    wk_ = lambda s: [] if new else _week_lines(s["weeks"])                                 # noqa: E731
+    nz_ = lambda s: None if new else _noise_line(s.get("noise"))                           # noqa: E731
     for s in res["steps"]:
         L.append("")
         if s["kind"] == "hold":
@@ -1509,15 +1599,15 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             for n in s.get("notes") or []:
                 L.append(f"  {n}")
             if s.get("weeks"):
-                L += _week_lines(s["weeks"])
-                for x in (_noise_line(s.get("noise")), _odds_line(s.get("odds"))):
+                L += wk_(s)
+                for x in (nz_(s), _odds_line(s.get("odds"))):
                     if x:
                         L.append(x)
             continue
         if s["kind"] == "activate":                         # GM6
             L.append(f"Step {s['step']}: {s['activate']} out of his IL slot, {s['drop']} dropped")
-            L += _week_lines(s["weeks"])
-            for x in (_noise_line(s.get("noise")), _odds_line(s.get("odds"))):
+            L += wk_(s)
+            for x in (nz_(s), _odds_line(s.get("odds"))):
                 if x:
                     L.append(x)
             if s.get("drop_keep") is not None:
@@ -1537,10 +1627,10 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             gone = [f"{n} from IL" if n in step_il_drops(a) else n for n in a.get("drops") or []]
             L.append(f"  (with the plan's activation step: {', '.join(step_stays(a))} back"
                      + (f", dropping {', '.join(gone)}" if gone else "") + ")")
-        L += _week_lines(s["weeks"])
-        if s["horizon"]["flat"]:
+        L += wk_(s)
+        if s["horizon"]["flat"] and not new:
             L.append("  Flat: the two horizon weeks' win chance moves under 0.5% (Advice ranks it on points).")
-        for x in (_noise_line(s.get("noise")), _odds_line(s.get("odds"))):
+        for x in (nz_(s), _odds_line(s.get("odds"))):
             if x:
                 L.append(x)
         if mo.get("drop"):
@@ -1562,7 +1652,18 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
                      + ": another team may take him first.")
         for n in s.get("notes") or []:
             L.append(f"  {n}")
-    if len([s for s in res["steps"] if s.get("weeks")]) > 1:
+    several = len([s for s in res["steps"] if s.get("weeks")]) > 1
+    if new:
+        L.append("")
+        L.append("The weeks, doing nothing \u2192 only this " + ("request" if len(res["steps"]) > 1 else "move")
+                 + " (what his card and its grid show; no other move is made):")
+        L += _week_lines(only["weeks"])
+        for x in (_noise_line(only.get("noise")), _odds_line(res["total"].get("odds")) if several else None):
+            if x:
+                L.append(x)
+        L += _choice_lines(res)
+        L.append(f"  {TITLE_NOTE}")
+    elif several:
         t = res["total"]
         L.append("")
         L.append("The whole plan, against standing pat:")

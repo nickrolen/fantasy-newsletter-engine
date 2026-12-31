@@ -531,8 +531,10 @@ TIPS["my_team"] = ("Whose team is this?",
                    "be opened from the monograms on a team page.")
 # R4a (12-16, rule A.6): the Detailed groups' caption; the Advice grid's caption and its two legends
 TIPS["players_group"] = ("Players", "Tap a column for its definition, why a cell is a dash, and to sort.")
+TIPS["advice_title_odds"] = ("Title odds", "The change in your chance of the League Championship. Assumes your injured "
+                             "players come back and are activated.")          # GG1 (Nick, 12-30)
 TIPS["advice_grid"] = ("Your next 3 weeks",
-                       "Starts each day. Tap a day for who plays. Shaded yellow: a light day (4 or fewer play). "
+                       "Your lineup if you make no moves; with a move open, if you make only that move. Starts each day. Tap a day for who plays. Shaded yellow: a light day (4 or fewer play). "
                        "+2 on grey: two more with a game, on the bench. A dark outline: a seat empty (positions). "
                        "With a move open, the outline says what it changes: green, a start gained; red, a start "
                        "lost; blue, the bench changed. Comparing two moves: A on the grid, B marked where it "

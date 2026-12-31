@@ -221,7 +221,7 @@ def test_the_summary_names_each_step_its_weeks_and_the_noise(league):
     res = _price(inp, "Nick: +Both Guy -Spare; +Now Guy -Bench 0", rules=ag.NoiseRules(2.0, 0.01, 0.01, 0.005))
     txt = gp.summary_text(res)
     assert "Step 1: add Both Guy, drop Spare" in txt and "Step 2: add Now Guy, drop Bench 0" in txt
-    assert "The whole plan, against standing pat:" in txt
+    assert "The weeks, doing nothing → only this request" in txt                 # GG1 (Nick 12-30)
     assert re.search(r"Wk 1: vs Hayden [\d.]+% → [\d.]+%", txt)
     assert ("Within the noise" in txt) or ("Clears the noise bar" in txt)
     for s in res["steps"]:
@@ -664,7 +664,7 @@ def test_s8_the_text_names_the_holds_monday(late_league):
     mon = f"{inp.world.dates(3)[0]:%a %m-%d}"
     assert f"Step 1: hold Late in IL at {mon} (week 3)" in txt
     assert "adds count in week" not in txt and "uses a week-2 add" in txt
-    assert "The whole plan, against standing pat:" in txt
+    assert "The weeks, doing nothing → only this request" in txt                 # GG1 (Nick 12-30)
 
 
 # ---------------------------------------------------------------- S8 job 3 (12-04): the card's odds = the steps' sum

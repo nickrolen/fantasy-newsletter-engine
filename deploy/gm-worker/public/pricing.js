@@ -18,6 +18,8 @@
 // moves "result" card may carry status, the engine's team status line (gm_price.status_line), drawn under its table.
 // GD1 (12-21): a moves "result" card carries grid (the engine's games grid with the move: gm_price's grid.view, the
 // hub's own cells), and a trade's card grids (both teams', his first: gm_trade.card's "grids"); public/grid.js.
+// GG1 (12-30): its week rows and grid are doing nothing, then only these moves (the engine's "only"); alts, the week rows
+// as each choice of who goes changes them; note, the engine's line on the title odds.
 
 import { moveCardText } from "./moves.js";
 import { pctOf, signedPctOf, signed1, tenths, MINUS } from "./numfmt.js";
@@ -169,21 +171,30 @@ export function resultCard(res, moves, pid = null, job = null) {
   // games a player may miss) is a different number, so it is used, and named, only when there is no grid.
   const counted = new Map((Array.isArray(j.grid?.weeks) ? j.grid.weeks : [])
     .filter((w) => Array.isArray(w?.starts) && w.starts.length === 2 && w.starts.every(Number.isInteger)).map((w) => [Number(w.week), w.starts[1] - w.starts[0]]));
-  for (const w of total.weeks || []) {
+  // GG1: doing nothing, then only these moves (the engine's "only"); "total" is the plan with his injured players
+  // activated, which the title odds keep. A result from before it has "total" alone
+  const only = j.only && Array.isArray(j.only.weeks) ? j.only : null;
+  const weekRows = (weeks, counted) => {
+    const rows = [];
+    for (const w of weeks) weekRow(rows, w, counted);
+    return rows;
+  };
+  const weekRow = (rows, w, counted) => {
     if (w.dwp === null || w.dwp === undefined) {
       rows.push([`Week ${w.week}`, "no matchup", ""]);
-      continue;
+      return;
     }
     // the change beside two numbers is the difference of the two as printed (Nick 12-24)
     const d = (tenths(100 * w.wp_after) - tenths(100 * w.wp_before)) / 1000;
     rows.push([`Week ${w.week} win chance${w.opponent ? ` vs ${w.opponent}` : ""}`,
       `${pct(w.wp_before)} → ${pct(w.wp_after)}`, signed(d), cls(d)]);
-    if (typeof w.dpts === "number" && Math.abs(w.dpts) >= 0.05) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
+    if (typeof w.dpts === "number" && (only || Math.abs(w.dpts) >= 0.05)) rows.push([`Week ${w.week} points`, "", signed(w.dpts, 1, "pts"), cls(w.dpts)]);
     // Nick 12-09: the week's net starts gained or lost, under its points (the engine's number)
     const n = counted.get(Number(w.week));
     if (n !== undefined) rows.push([`Week ${w.week} starts`, "", n > 0 ? `+${n}` : n < 0 ? `${MINUS}${-n}` : "0", cls(n)]);
     else if (typeof w.dstarts === "number") rows.push([`Week ${w.week} average starts`, "", signed(w.dstarts, 1, "starts"), cls(Math.abs(w.dstarts) >= 0.05 ? w.dstarts : 0)]);
-  }
+  };
+  rows.push(...weekRows((only || total).weeks || [], counted));
   const o = total.odds || {};
   if (typeof o.title === "number") rows.push(["Title odds", "", signed(o.title), cls(o.title)]);
   if (typeof o.playoff === "number" && Math.abs(o.playoff) >= 0.0005) rows.push(["Playoff Champion odds", "", signed(o.playoff), cls(o.playoff)]);
@@ -218,7 +229,7 @@ export function resultCard(res, moves, pid = null, job = null) {
     for (const [w, b] of byWeek) rows.push([`Week ${w} adds left`, "", `${b.before} → ${b.after}`, ""]);
   }
   const flags = [];
-  if (total.noise?.within === true) flags.push("Within the noise: not a real gain");
+  if ((only || total).noise?.within === true) flags.push("Within the noise: not a real gain");
   for (const s of steps) {
     for (const [who] of s.also_wanted_by || []) {
       const add = s.move?.add;
@@ -227,9 +238,18 @@ export function resultCard(res, moves, pid = null, job = null) {
   }
   // V5 decision 13 (Nick 12-10): his team status line, the engine's words (gm_price.status_line), only when he set one
   const status = typeof j.status_line === "string" ? j.status_line.slice(0, 300) : "";
-  const grid = gridOf(j.grid?.view);                     // GD1: his games grid with the move (the engine's strings)
+  const grid = fitGrids([{ grid: gridOf(j.grid?.view) }].filter((g) => g.grid))[0]?.grid;     // GD1: his games grid with the move
+  // GG1: the week rows (the first ones) as each other choice of who goes changes them: per state {row: [numbers, change, class]}
+  const alts = grid?.alt && Array.isArray(only?.states) && only.states.length === grid.alt.states.length
+    ? only.states.map((ws, k) => {
+      const d = Object.entries(j.grid.view.states[k]?.delta || {}).filter(([, n]) => Number.isInteger(n));
+      const got = weekRows(ws, new Map(d.map(([w, n]) => [Number(w), n])));
+      return Object.fromEntries(got.map((r, i) => [i, r.slice(1)]).filter(([i, r]) => r.some((x, q) => x !== rows[i][q + 1])));
+    }) : null;
   return { kind: "result", pid, job, moves, head: "Engine price", sub, rows, flags: [...new Set(flags)].slice(0, 4),
-    summary: String(res?.summary || ""), ...(status ? { status } : {}), ...(grid ? { grid } : {}) };
+    summary: String(res?.summary || ""), ...(status ? { status } : {}), ...(grid ? { grid } : {}),
+    ...(alts ? { alts } : {}),
+    ...(only && typeof only.title_note === "string" ? { note: only.title_note.slice(0, 200) } : {}) };
 }
 
 // The engine's refusal, its own words without the grammar's list of forms.
@@ -282,7 +302,7 @@ function tradeCardOf(c) {
     rows: arr(c.rows, 16).map((r) => ({ k: str(r?.k, 20), label: str(r?.label, 80), cells: arr(r?.cells, 2).map(cell) })),
     picks: arr(c.picks, 8).map((p) => ({ h: str(p?.h, 80), sub: str(p?.sub, 120),
       bars: arr(p?.bars, 6).map((b) => ({ k: str(b?.k, 20), p: str(b?.p, 10), w: str(b?.w, 10), h: str(b?.h, 400) })) })),
-    foot: arr(c.foot, 6).map((x) => str(x)),
+    foot: arr(c.foot, 12).map((x) => str(x)),
     // GD1: both teams' games grids with the trade, his first (gm_trade.card's "grids")
     grids: fitGrids(arr(c.grids, 2).map((g) => ({ m: str(g?.m, 40), head: str(g?.head, 80), grid: gridOf(g) }))
       .filter((g) => g.grid)),
@@ -294,6 +314,11 @@ function tradeCardOf(c) {
 export const GRID_CHARS = 30000;
 export function fitGrids(gs) {
   const size = () => JSON.stringify(gs).length;
+  // GG1: the other choices' day details first, then the grids' own as before
+  for (let i = gs.length - 1; i >= 0 && size() > GRID_CHARS; i--) {
+    const a = gs[i].grid.alt;
+    if (a) { a.dd = []; for (const m of a.more) for (const c of m[2]) c[3] = -1; }
+  }
   for (let i = gs.length - 1; i >= 0 && size() > GRID_CHARS; i--) {
     for (const w of gs[i].grid.weeks) for (const c of w.cells) c.dd = null;
   }

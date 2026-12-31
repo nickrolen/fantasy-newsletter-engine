@@ -50,6 +50,14 @@ budget week is a disabled button with its line. The plan's "Then" row is gone
 (Nick, 12-08). Each earlier step on a grid is applied from its OWN join day
 ("from"), never the horizon's effective date for a later claim (Nick, 12-08:
 a claim joining 12-21 had been drawn from 12-14).
+
+GG1 (12-30, claude/HANDOFF_GG1_GAMES_GRID_DO_NOTHING_2026-12-30.md): THE GRID IS "DO NOTHING", THEN "ONLY THIS MOVE".
+Where the file carries them (goals "do_nothing": modules/do_nothing.py), the grid with no move is the roster as it is
+plus the posted moves, a tapped move is that plus only the move, and the cells, the borders, the totals, Win % by week,
+Proj points, the starts line and compare all read those two. A move's entry then has "states": one per choice of who
+goes when a player comes back from IL (the first is the default, "leave him in IL"), each with its weeks, cards, tiles
+and compare numbers. The title odds, the row's own number and the ranking stay the realistic plan's. An option without
+them (a file from before, or one that failed) draws as before, and never compares with one that has them.
 """
 
 from __future__ import annotations
@@ -82,6 +90,7 @@ def priced_text(as_of) -> str:
 
 
 NEAR_TOP = "≈ #1"
+FLAT_SHOWN = 0.005             # advice_v2.FLAT_WIN: under it a win-chance change is no clear gain
 # AB1: a postseason goal's number (its race's chance) and its list's sub line
 BRACKET_LABELS = {"semifinal": "semifinal win %", "playoff_title": "Playoff Champion %", "cup": "Cup %"}
 BRACKET_RANKED = {"semifinal": "your semifinal win chance", "playoff_title": "your Playoff Champion chance",
@@ -116,9 +125,10 @@ CAP_NONE = "No add beats your roster as it is with {n}."
 CAP_NONE_ACT = "Activate {who}; no add beats it with {n}."
 
 
-def plan_lines(d: dict, k: int, left: int) -> list:
+def plan_lines(d: dict, k: int, left: int, cards: bool = False) -> list:
     """AP1: the lines of a plan that carries advice_v2.plan_facts ([] for an advice file from before it).
-    k: the "adds to use" it is listed under; left: his adds left."""
+    k: the "adds to use" it is listed under; left: his adds left. cards (GG1): the returners' cards under the
+    grid say who comes back and who goes, so the next window's line is left out."""
     if "start" not in d:
         return []
     out = []
@@ -130,7 +140,7 @@ def plan_lines(d: dict, k: int, left: int) -> list:
     if n:
         spots = f"{n} spot{'' if n == 1 else 's'} left open"
         out.append(spots + (f": tap {k + 1} to see {'it' if n == 1 else 'one'} filled" if k < left else ""))
-    if nx.get("drops") or (held and nx.get("back")):
+    if not cards and (nx.get("drops") or (held and nx.get("back"))):
         when = gd.dmd(date.fromisoformat(nx["day"]))
         bits = ([f"{' and '.join(nx['back'])} back"] if nx.get("back") else []) + \
                ([f"{' and '.join(nx['drops'])} dropped"] if nx.get("drops") else [])
@@ -165,7 +175,7 @@ def _word(k: int) -> str:
     return _WORDS.get(int(k), str(int(k)))
 
 
-def il_lines(x: dict) -> list:
+def il_lines(x: dict, cards: bool = False) -> list:
     """AR4: what a package's move needs from the IL slots, said plainly
     (Nick, 12-08: "if an IL change is needed to make the recommendation
     possible, it says so"), and an IL move's follow-up drop."""
@@ -182,7 +192,7 @@ def il_lines(x: dict) -> list:
     if sw and x.get("drop") and k != "il_stash":
         out.append(f"a free agent fills {x['drop']}’s spot (Week {sw}, uses an add)")
     fu = x.get("followup_drop")
-    if fu:
+    if fu and not cards:                                  # GG1: the returner's card says who goes
         who = x.get("to_il") or x.get("add")
         out.append(f"{fu} dropped when {who} returns" if fu != who else        # AF1: for another returner
                    f"{fu} dropped from IL at the next window")
@@ -435,6 +445,9 @@ class Builder:
         self.plan_base = {m: v for m, v in (gl.get("plan_grid") or {}).items() if isinstance(v, dict)
                           and "error" not in v}
         self.plan_sig = dict(gl.get("plan_grid_sig") or {})
+        # GG1: do nothing's rosters and numbers per manager, and each listed move's (do_nothing.advice_pass)
+        dn = gl.get("do_nothing") or {}
+        self.nothing, self.only = dict(dn.get("nothing") or {}), dict(dn.get("only") or {})
 
     # ---- the grid ------------------------------------------------------------
     def _grid_from(self, latest: dict) -> int:
@@ -452,10 +465,35 @@ class Builder:
         return int([w for w in self.hz["weeks"] if w is not None][0])
 
     def base(self, m: str) -> list:
+        """The grid with no move: do nothing (GG1), or the roster as it is (a file from before it)."""
         k = ("base", m)
         if k not in self.memo:
-            self.memo[k] = gd.week_view(self.src, m, self.weeks, self.today)
+            self.memo[k] = self.do_nothing(m) or gd.week_view(self.src, m, self.weeks, self.today)
         return self.memo[k]
+
+    def _others(self) -> tuple:
+        """Who else can say whether a player plays: the free agents, next week's rosters, and this week's (doing nothing
+        keeps a player whom next week's rosters, the realistic plan's, have dropped)."""
+        return (self.fa_av, getattr(self.src, "next_av", None), getattr(self.src, "av", None))
+
+    def do_nothing(self, m: str) -> Optional[list]:
+        """GG1: the do-nothing grid, or None when this file has none for him over the weeks shown."""
+        from . import ranges
+        k = ("nothing", m)
+        if k not in self.memo:
+            D, v = getattr(self, "nothing", {}).get(m), None
+            if D and all(str(int(w["w"])) in D["roster"] for w in self.weeks):
+                try:
+                    v = gd.nothing_view(self.src, m, self.weeks, D, self.today, self._others(), self.memo)
+                except ranges.RangeError:
+                    v = None                              # a player's games can't be counted: drawn as before
+            self.memo[k] = v
+        return self.memo[k]
+
+    def only_of(self, m: str, d: dict) -> Optional[dict]:
+        """GG1: the option's numbers with only this move (do_nothing.pack), or None: it draws as before."""
+        o = (getattr(self, "only", {}).get(m) or {}).get(d.get("only") or "")
+        return o if o and self.do_nothing(m) else None
 
     def days(self, m: str, earlier: list, mv, from_day: date) -> Optional[Dict[int, list]]:
         """move_days over the grid's days, a zero row for each day before the
@@ -593,17 +631,30 @@ class Builder:
         mvarg = mvs if pack else mvs[0]
         use_plan = bool(plan) and isinstance(d.get("plan_grid"), dict)
         sig = (m, roster, _sig(earlier, mvarg)) + (("plan", json.dumps(d["plan_grid"], sort_keys=True))
-                                                    if use_plan else ())
+                                                    if use_plan else ()) + (("only", d.get("only")),)
         hit = self.memo.get(("move", sig))
         if hit is not None:
             return hit
+        only = self.only_of(m, d)
+        if only is not None:
+            from . import ranges
+            try:
+                out = self._only_move(m, d, only, parts, joins=joins, adds_text=adds_text, roster=roster)
+            except ranges.RangeError:
+                out = None                                # a player's games can't be counted: as before
+            if out is not None:
+                self.memo[("move", sig)] = out
+                return out
+        if self.do_nothing(m):
+            roster = "before GG1"                         # never compared with a move on the two new rosters
         n_ = self.memo["_n"] = self.memo.get("_n", 0) + 1
         mid = f"mv{n_}"
         by = self.plan_rows(m, d["plan_grid"], joins, d.get("held") or ()) if use_plan else self.days(m, earlier, mvarg, joins)
         g = d.get("dwp_grid") or {}
         out = {"id": mid, "roster": roster, "grid": None, "notes": [], "missing": "", "tiles": [], "cost": [],
                "head": "", "cmp": None}
-        base = self.base(m)
+        # drawn as before GG1: against the roster as it is (and its own copy of a day's detail beside a GG1 grid)
+        base = gd.week_view(self.src, m, self.weeks, self.today) if self.do_nothing(m) else self.base(m)
         mv_head = DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
                            + (f" (IL: {x['to_il']})" if x.get("to_il") else "")
                            + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts)
@@ -620,12 +671,27 @@ class Builder:
         else:
             mvw = gd.moved_view(base, by, self.positions, lambda d: self.src.day(m, d), earlier_label=elabel)
             out["grid"], out["notes"] = mvw["weeks"], mvw["notes"]
+            if self.do_nothing(m):
+                for bw, w in zip(base, mvw["weeks"]):
+                    for bc, c in zip(bw["cells"], w["cells"]):
+                        c.setdefault("dd", bc["dd"])
             xs_all = [x for w in self.weeks for x in by[int(w["w"])]]
             out["tiles"] = day_tiles(_pts3(d, self.weeks, xs_all), win, title)
             delta = mvw["delta"]
-        cost = [adds_text]
         drops = [x["drop"] for x in parts if x.get("drop")]
-        for dr in drops:
+        out["cost"], also = self._cost(m, parts, adds_text)
+        pts = _pts3(d, self.weeks, xs_all) if by is not None else None
+        out["cmp"] = self._cmp(parts, d, drops, also, delta if by else None, pts,
+                               {int(w["w"]): (_pct(g.get(str(w["w"]))), g.get(str(w["w"]))) for w in self.weeks})
+        out["_by"] = by                         # the why line reads the goal's weeks off it (_xs)
+        self.memo[("move", sig)] = out
+        return out
+
+    def _cost(self, m: str, parts: list, adds_text: str) -> tuple:
+        """(the cost tile's lines, who else's advice adds one of them)."""
+        from .. import advice_live as al
+        cost = [adds_text]
+        for dr in [x["drop"] for x in parts if x.get("drop")]:
             k = self.keep(dr) if self.keep else None
             if k:
                 cost.append(al.keep_text(dr, k))
@@ -638,19 +704,24 @@ class Builder:
         if parts:
             cost.append("Also wanted by " + "; ".join(hit_) if hit_ else
                         "Nobody else’s advice adds " + ("him" if len(parts) == 1 else "them"))
-        out["cost"] = cost
-        pts = _pts3(d, self.weeks, xs_all) if by is not None else None
-        out["cmp"] = {
+        return cost, also
+
+    def _cmp(self, parts: list, d: dict, drops: list, also: list, delta: Optional[dict], pts: Optional[float],
+             win: dict) -> dict:
+        """Compare's numbers for one move (one state of it). delta: {week: net starts} or None; win: {week: (text,
+        the number)}."""
+        return {
             "name": " + ".join(x["add"] for x in parts) or "No add",
             "rows": [
                 {"k": "starts", "label": "Starts " + " / ".join(f"Wk {w['w']}" for w in self.weeks),
-                 "text": " / ".join(gd._signed(int(delta.get(int(w["w"]), 0))) for w in self.weeks) if by else DASH,
-                 "v": sum(delta.values()) if by else None, "better": "high"},
+                 "text": " / ".join(gd._signed(int(delta.get(int(w["w"]), 0))) for w in self.weeks)
+                 if delta is not None else DASH,
+                 "v": sum(delta.values()) if delta is not None else None, "better": "high"},
                 {"k": "pts", "label": "Proj points (3 wks)",
                  "text": DASH if pts is None else _points(pts)[0],
                  "v": pts, "better": "high"}]
-            + [{"k": f"win{w['w']}", "label": f"Win % Wk {w['w']}", "text": _pct(g.get(str(w["w"]))),
-                "v": g.get(str(w["w"])), "better": "high"} for w in self.weeks]
+            + [{"k": f"win{w['w']}", "label": f"Win % Wk {w['w']}", "text": win[int(w["w"])][0],
+                "v": win[int(w["w"])][1], "better": "high"} for w in self.weeks]
             + ([{"k": "title", "label": "Title odds", "text": _pct(d.get("title_odds")), "v": d.get("title_odds"),
                  "better": "high"}] if self.show_title else [])
             + [{"k": "drop", "label": "Drops", "v": None, "better": "",
@@ -658,9 +729,44 @@ class Builder:
                                   for dr in drops) if drops else "nobody"},
                {"k": "also", "label": "Also wanted by", "v": None, "better": "",
                 "text": ", ".join(also) if also else "nobody"}]}
-        out["_by"] = by                         # the why line reads the goal's weeks off it (_xs)
-        self.memo[("move", sig)] = out
-        return out
+
+    def _only_move(self, m: str, d: dict, only: dict, parts: list, *, joins: date, adds_text: str, roster: str) -> dict:
+        """GG1: the move's entry on the two rosters (do nothing, only this move): the same keys as before for the
+        default, and "states" for every choice of who goes when a player comes back from IL."""
+        from .. import do_nothing as dn
+        n_ = self.memo["_n"] = self.memo.get("_n", 0) + 1
+        D, ws = self.nothing[m], [int(w["w"]) for w in self.weeks]
+        sts = dn.states(only)
+        adds = [n for n in dict.fromkeys(x["add"] for x in parts)]
+        v = gd.only_view(self.src, m, self.weeks, D, sts, self.base(m), self.positions, adds, self._others(), self.memo,
+                         bool(only.get("capped")))
+        name = DOT.join(f"+ {x['add']}" + (f" {MINUS} {x['drop']}" if x.get("drop") else "")
+                        + (f" (IL: {x['to_il']})" if x.get("to_il") else "")
+                        + (" (to IL)" if x.get("kind") == "il_stash" else "") for x in parts) or "No add"
+        title = ({"label": "Title odds", "value": _pct(d.get("title_odds")), "dir": _dir(d.get("title_odds")),
+                  "tip": "advice_title_odds"} if self.show_title else None)
+        cost, also = self._cost(m, parts, adds_text)
+        drops = [x["drop"] for x in parts if x.get("drop")]
+        states, nums = [], []
+        for s, x in zip(sts, v["states"]):
+            num = {}
+            for w in ws:
+                a, b = D["weeks"][str(w)], s["weeks"][str(w)]
+                num[w] = {"win": gd.win_change(a["wp"], b["wp"]), "pts": b["pts"] - a["pts"], "st": b["st"] - a["st"]}
+            pts = round(sum(k["pts"] for k in num.values()), 3)
+            cuts = [c["choices"][c["on"]]["cut"] for c in s["cards"] if c["choices"][c["on"]]["kind"] == "cut"]
+            states.append({"w": x["w"], "cards": x["cards"], "notes": x["notes"],
+                           "tiles": day_tiles(pts, [(f"Wk {w}", num[w]["win"]) for w in ws], title),
+                           "cmp": self._cmp(parts, d, drops + cuts, also, x["delta"], pts,
+                                            {w: (_pct(num[w]["win"]), num[w]["win"]) for w in ws})})
+            nums.append(num)
+        first = states[0]
+        return {"id": f"mv{n_}", "roster": roster, "grid": v["weeks"], "more": v["more"], "states": states,
+                "name": name, "sub": gd.under_line(len(adds), joins, self.today),
+                "head": name + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today and parts else ""),
+                "tag": gd.pickup_tag(only.get("rental") or [], adds), "notes": first["notes"], "missing": "",
+                "tiles": first["tiles"], "cost": cost, "cmp": first["cmp"], "_by": v["states"][0]["rows"],
+                "_num": nums[0]}
 
     def advised(self) -> dict:
         """advice_live.advised_adds of this file, made once."""
@@ -937,7 +1043,7 @@ class Builder:
             mvd = self.move(m, d, earlier, roster=roster, joins=joins, adds_text=adds, goal_weeks=gw, plan=plan)
             moves[mvd["id"]] = mvd
             why = self._why(mvd, d, goal, gw)
-            val, lab = _value(goal, d, self.show_title)
+            val, lab = self._row_value(goal, d, mvd)
             if d.get("near_top") and not d.get("noise"):
                 lab += DOT + NEAR_TOP          # AR2 s.4: within the noise of option 1's number
             sn = stash_note(d)                 # AR3: a stash says what it is
@@ -947,7 +1053,9 @@ class Builder:
                    "value": val, "label": lab, "risk": ""}
             if d.get("kind") == "il_stash":
                 row["to_il"] = sn                      # E20: the Front office's line says it too
-            more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left)
+            if mvd.get("tag"):
+                row["tag"] = mvd["tag"]                # GG1: "2-week pickup"
+            more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left, bool(mvd.get("states")))
             if more:
                 row["il"] = more                       # AP1: the plan in words
             p["rows"].append(row)
@@ -963,9 +1071,30 @@ class Builder:
         whether the starts are the same, so it can never say "same starts"
         when the engine's differ."""
         shown = {int(w["w"]) for w in self.weeks}
+        num = mvd.get("_num")
+        if num is not None and all(int(w) in num for w in gw):
+            # GG1: the grid's own two rosters: the starts the days count, the engine's points and starts for them
+            ks = [num[int(w)] for w in gw]
+            noise = bool(d.get("noise"))
+            if goal["target"] in ("wins", "balanced"):    # its number is a win chance: judged on the ones shown
+                hz = [w for w in goal["weeks"] if w in num] if goal["target"] == "balanced" else gw
+                got = [num[int(w)]["win"] for w in hz if num[int(w)]["win"] is not None]
+                size = sum(abs(x) for x in got) if goal["target"] == "balanced" else abs(sum(got))
+                noise = size < FLAT_SHOWN
+            return gd.why_line(self._xs(mvd, gw), noise=noise, pts=round(sum(k["pts"] for k in ks), 3),
+                               starts=round(sum(k["st"] for k in ks), 3))
         xs = self._xs(mvd, gw) if all(int(w) in shown for w in gw) else []
         return gd.why_line(xs, noise=bool(d.get("noise")), pts=_engine_pts(d, goal, gw),
                            starts=_engine_starts(d, goal, gw), counted=bool(xs))
+
+    def _row_value(self, goal: dict, d: dict, mvd: dict) -> tuple:
+        """A row's number and label: the ranking's own (_value). GG1: Balanced's win % (shown only while the title odds
+        are not) is a week's win chance, so it is the grid's."""
+        num = mvd.get("_num")
+        if num is None or goal["key"] != "balanced" or (self.show_title and d.get("title_odds") is not None):
+            return _value(goal, d, self.show_title)
+        w = next((int(w) for w in goal.get("weeks") or [] if int(w) in num), min(num))
+        return _pct(num[w]["win"]), f"win % Wk {w}"
 
     # ---- AR4: the "adds to use" selector and its packages ------------------------
     def _packs(self, p: dict, m: str, goal: dict, x: dict, pk: Optional[dict], earlier: list, *,
@@ -1018,17 +1147,18 @@ class Builder:
                         goal_weeks=gw, plan=plan)
         moves[mvd["id"]] = mvd
         why = self._why(mvd, d, goal, gw)
-        val, lab = _value(goal, d, self.show_title)
+        val, lab = self._row_value(goal, d, mvd)
         if d.get("near_top") and not d.get("noise"):
             lab += DOT + NEAR_TOP
-        il = []
+        il, cards = [], bool(mvd.get("states"))
         for x in d["moves"]:
-            il += il_lines(x)
-        il = self._start_line(d, act, act is not None) + il + plan_lines(d, cap, left)
+            il += il_lines(x, cards)
+        il = self._start_line(d, act, act is not None) + il + plan_lines(d, cap, left, cards)
         w = d.get("weak")
         return {"id": mvd["id"], "rank": str(d.get("rank", i)),
                 "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of),
                            **({"to_il": stash_note(x)} if x.get("kind") == "il_stash" else {})} for x in d["moves"]],
+                **({"tag": mvd["tag"]} if mvd.get("tag") else {}),
                 "il": il, "why": lead + (DOT + why if why else ""), "value": val, "label": lab,
                 "weak": "" if not w else weak_line(k, float(w["gain"]), goal)}
 
@@ -1054,6 +1184,7 @@ def build(latest: Optional[dict], ctx: dict, order: list, team_of: dict, key_of,
         t = b.team(m)
         for mv in t["moves"].values():
             mv.pop("_by", None)
+            mv.pop("_num", None)
         if ideas is not None:
             from ..trade_ideas import team_view
             t["ideas"] = team_view(ideas, m)

@@ -215,14 +215,31 @@ def _short(t: dict) -> str:
             + (" to IL" if t.get("kind") == "il_stash" else ""))         # AR3: straight into an open IL slot
 
 
-def _opt_line(d: dict) -> str:
-    """One option (AR1): the move, the goal's number, the grid weeks' win-chance changes."""
+def _weeks_text(d: dict, dn: dict, m: str) -> str:
+    """GG1: the grid weeks' win-chance changes the page shows (doing nothing, then only this move: goals' "do_nothing"),
+    or "" for a file or an option without them. dn: that key; the change is of the two numbers as printed."""
+    o = ((dn.get("only") or {}).get(m) or {}).get(d.get("only") or "")
+    base = (dn.get("nothing") or {}).get(m)
+    if not o or not base:
+        return ""
+    from modules.hub_v2.grid import win_change
+    ch = {w: win_change(base["weeks"][w]["wp"], x["wp"]) for w, x in o["states"][0]["weeks"].items()}
+    more = len(o["states"]) - 1
+    return ("; only this move: " + ", ".join(f"wk {w} " + ("-" if v is None else f"{100 * v:+.1f}%") for w, v in ch.items())
+            + (f" ({more} other choices of who goes for a player back from IL)" if more else ""))
+
+
+def _opt_line(d: dict, dn: dict, m: str) -> str:
+    """One option (AR1): the move, the goal's number, the grid weeks' win-chance changes. GG1: first the ones the page
+    shows, then the realistic plan's, which the ranking reads."""
     mv = d.get("describe") or f"add {d.get('add')}, drop {d.get('drop')}"
     g = d.get("dwp_grid") or {}
     weeks = ", ".join(f"wk {w} " + ("-" if v is None else f"{100 * v:+.1f}%") for w, v in g.items())
     t = d.get("target")
+    new = _weeks_text(d, dn, m)
     return (f"{d.get('rank', '?')}. {mv}; goal {'-' if t is None else f'{t:+.4f}'}"
-            + (" (within the noise)" if d.get("noise") else "") + (f"; {weeks}" if weeks else ""))
+            + (" (within the noise)" if d.get("noise") else "") + new
+            + (f"; {'the realistic plan: ' if new else ''}{weeks}" if weeks else ""))
 
 
 def show_options(latest: dict, out=print) -> None:
@@ -234,8 +251,14 @@ def show_options(latest: dict, out=print) -> None:
     out(f"Options (AR1): the top {g.get('options_n')} first moves per goal; win % change in the grid's weeks "
         f"{', '.join(str(w) for w in g.get('grid_weeks') or [])}")
     chips = {x["key"]: x["chip"] for x in g.get("goals") or []}
+    dn = g.get("do_nothing") or {}                       # GG1
+    for x in dn.get("errors") or []:
+        out(f"  only this move FAILED: {x}")
     for m in sorted(g.get("managers") or {}):
         out(f"{m}:")
+        if (dn.get("nothing") or {}).get(m):
+            out("  Doing nothing: " + ", ".join(f"wk {w} " + ("-" if x["wp"] is None else f"{100 * x['wp']:.1f}%")
+                                               for w, x in dn["nothing"][m]["weeks"].items()))
         b = (g.get("balanced") or {}).get(m) or {}
         rows = [("Balanced", b)] + [(chips.get(k, k), e) for k, e in (g["managers"][m] or {}).items()]
         for chip, e in rows:
@@ -245,18 +268,18 @@ def show_options(latest: dict, out=print) -> None:
             opts = e.get("options") or []
             if not opts:
                 c = e.get("closest")
-                out(f"  {chip}: no option" + (f" (closest: {_opt_line(c)})" if c else ""))
+                out(f"  {chip}: no option" + (f" (closest: {_opt_line(c, dn, m)})" if c else ""))
                 continue
             out(f"  {chip}:")
             for d in opts:
-                out(f"    {_opt_line(d)}")
+                out(f"    {_opt_line(d, dn, m)}")
             pk = e.get("packages") or {}
             if pk.get("error"):
                 out(f"    packages FAILED: {pk['error'].splitlines()[0][:160]}")
             for k, ps in sorted((pk.get("by_k") or {}).items()):
                 out(f"    {k} adds (of {pk.get('k_max')} left):")
                 for d in ps:
-                    out(f"      {_pack_line(d)}")
+                    out(f"      {_pack_line(d)}{_weeks_text(d, dn, m)}")
 
 
 def _pack_line(d: dict) -> str:

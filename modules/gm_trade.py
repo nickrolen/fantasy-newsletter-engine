@@ -81,6 +81,11 @@ HOW IT IS PRICED (one definition each; nothing recounted):
   - THE GRID (GD1, price_live): for BOTH teams, each day of those weeks from the window, before and after, on the
     roster plans the passes play (advice's plan with the ledger's known moves, and with the trade added:
     advice_v2.grid_rosters), drawn as Advice's grid (gm_price.plan_grid: one definition with the move card);
+  - GG1 (12-30, price_live): THE CARD'S WEEKS AND GRIDS are doing nothing, then only this trade, for both teams
+    (modules/do_nothing.py; do_nothing_weeks): the win % rows and both grids, with the choices when a player comes back
+    from IL. A week the two sides meet uses each side's own rosters, so their chances add to 100. The season passes'
+    weekly win % ("teams"[m]["weeks"]) stays as it was, and trade_ideas reads it (its screen, filter and rank); the
+    title odds, the money and the picks are the passes' as ever;
   - each traded (and dropped) player's keep chance: advice's ManagerState.keep (keepability v3, the
     R0 keep chances advice and GP1 show);
   - THE NOISE: each change's paired standard error over the iterations (title: the champion indicator;
@@ -951,6 +956,43 @@ def trade_grids(ctx, trade: Trade, weeks) -> dict:
     return out
 
 
+def do_nothing_weeks(inputs, trade: Trade, weeks, opponents: Mapping, ties: Mapping, rules=None,
+                     settings=None) -> tuple:
+    """GG1: ({"weeks": {m: rows as "teams"[m]["weeks"]}, "states": {m: [[{"week", "after"}] per choice]}}, {m: what
+    only_grid draws}) for both sides: doing nothing, then only this trade (its named, forced or engine-chosen drops and
+    adds). When the rosters can't be made: ({"error"}, {}): the card keeps the season passes' weeks and grids."""
+    from . import advice_v2 as av, do_nothing as dn
+    settings = settings or av.Settings()
+    weeks = [int(w) for w in weeks]
+    inputs = av.with_open(dn.origin(inputs), max(weeks))
+    known = trade.known()
+    try:
+        P = av._plan(inputs, known, prior=False)
+        lay = {m: dn.lay_out(inputs, m, known, weeks, P=P) for m in (trade.a, trade.b)}
+        rows, sts, draw = {}, {}, {}
+        for m, o in ((trade.a, trade.b), (trade.b, trade.a)):
+            opp = {w: opponents[m][w] for w in weeks}
+            pr = dn.price(inputs, lay[m], settings, opp, {w: float(ties.get((m, w), 0.5)) for w in weeks},
+                          theirs=lay[o])
+            rows[m] = []
+            for w in weeks:
+                x, y = pr.states[0][w].wins, pr.base[w].wins
+                d, se = (None, None) if x is None else _paired(x, y)
+                bar = None if rules is None or se is None else max(rules.z * se, rules.title_floor)
+                rows[m].append({"week": w, "opponent": opp[w], "before": None if y is None else _r(y.mean()),
+                                "after": None if x is None else _r(x.mean()), "change": _r(d), "se": _r(se),
+                                "bar": _r(bar), "within": None if bar is None else bool(abs(d) <= bar)})
+            sts[m] = [[{"week": w, "after": None if s[w].wins is None else _r(s[w].wins.mean())} for w in weeks]
+                      for s in pr.states]
+            gets = (trade.a_gets if m == trade.a else trade.b_gets)
+            draw[m] = {"nothing": dn.pack_nothing(lay[m].base, pr.base, dn.today(inputs, m)),
+                       "pack": dn.pack(pr, lambda w: av.window_day(inputs.plan, int(w))),
+                       "adds": list(gets) + list((trade.adds or {}).get(m, ()))}
+    except (dn.Illegal, dn.NothingError) as e:
+        return {"error": str(e)}, {}
+    return {"weeks": rows, "states": sts}, draw
+
+
 def price_live(base_path=".", text: str = "", manager: str = None, now: datetime = None, ctx=None,
                sims: int = None, with_grid: bool = True) -> dict:
     """The trade on today's files, seen by `manager` (default: the request's first). Returns the result with
@@ -982,7 +1024,14 @@ def price_live(base_path=".", text: str = "", manager: str = None, now: datetime
     without, base = without_trade(ctx, trade, args=args, sims=sims, now=ctx.now)             # B4
     res = price(ctx.data, trade, sims=sims, now=ctx.now, rules=rules, base_pass=base, without=without, **args)
     t_g = time.perf_counter()
-    if with_grid:
+    res["only"], draw = do_nothing_weeks(ctx.inputs, trade, res["weeks"], *ctx.opponents(res["weeks"]), rules=rules)
+    if with_grid and draw:                                   # GG1
+        from .gm_price import only_grid
+        g = ctx.grid()
+        first_day = max(g.today, trade.window_day)
+        res["grid"] = {m: only_grid(g, m, res["weeks"], x["nothing"], x["pack"], x["adds"], first_day)
+                       for m, x in draw.items()}
+    elif with_grid:
         res["grid"] = trade_grids(ctx, trade, res["weeks"])
     from . import advice_v2 as av
     if av.real_on(ctx.inputs):                     # AP1 rule 3: the active spots the trade leaves open, said plainly
@@ -1172,7 +1221,8 @@ def move_lines(res: dict, first: str = None) -> list:
                     out.append(f"≈ {', '.join(ru['players'])}: {_pct(ru['gap'])} behind, within the noise")
         alone = (res.get("without") or {}).get(m)
         if alone:                                # B4: what his "before" is
-            out.append(f"{m}{chr(8217)}s before: no trade, and he adds {alone['add']}"
+            what = " title odds and money" if (res.get("only") or {}).get("weeks") else ""      # GG1: not the weeks
+            out.append(f"{m}{chr(8217)}s{what} before: no trade, and he adds {alone['add']}"
                        + (f" for {alone['drop']}" if alone.get("drop") else ""))
         wt = e.get("waits")
         if wt:
@@ -1224,7 +1274,8 @@ def card(res: dict, first: str = None) -> dict:
     for i, w in enumerate(res["weeks"]):
         cells = []
         for m in cols:
-            x = next((y for y in res["teams"][m]["weeks"] if y["week"] == w), None)
+            x = next((y for y in ((res.get("only") or {}).get("weeks") or {}).get(m)
+                      or res["teams"][m]["weeks"] if y["week"] == w), None)          # GG1: do nothing -> only this trade
             c = cell(x, lambda v: _pct(v), lambda c: _pct(c, True), True)
             if x is not None and x.get("opponent"):
                 c["sub"] = f"vs {x['opponent']}"
@@ -1281,6 +1332,14 @@ def card(res: dict, first: str = None) -> dict:
     set_ = [f"{m} {v['label']}" for m, v in tsd.items() if v.get("priced_for")]
     if set_:                                                # V5: an engine-chosen drop respects the status's keepers
         foot.append("Team status: " + ", ".join(set_) + " (only an engine-chosen drop follows it).")
+    only = res.get("only") or {}
+    if only.get("weeks"):                                   # GG1
+        foot.append("Win % by week and the grids: making no moves, then only this trade. Title odds and money assume "
+                    "injured players come back and are activated.")
+        if any(len(x) > 1 for x in only["states"].values()):
+            foot.append("A choice in a grid redraws that grid only; the win % rows are the grids as they open.")
+    elif only.get("error"):
+        foot.append("Win % by week and the grids count injured players as activated when they are back.")
     if res["picks"]:
         foot.append("Picks aren't in the odds above.")
     if noisy:
@@ -1290,7 +1349,8 @@ def card(res: dict, first: str = None) -> dict:
         v = ((res.get("grid") or {}).get(m) or {}).get("view")
         if v:
             grids.append({"m": m, "head": f"{m}{chr(8217)}s games grid {chr(183)} with the trade",
-                          "weeks": v["weeks"], "notes": v.get("notes") or []})
+                          "weeks": v["weeks"], "notes": v.get("notes") or [],
+                          **({"more": v["more"], "states": v["states"]} if v.get("states") else {})})
     return {"head": "Trade priced", "from": f"from {_md(res['window']['day'])}", "sides": sides, "drops": drops,
             "cols": cols, "rows": rows, "picks": picks, "foot": foot, "grids": grids}
 

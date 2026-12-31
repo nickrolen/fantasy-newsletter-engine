@@ -2243,6 +2243,8 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
     reprice_goals (AP1): price the far goals too, as the nightly does (a window
     day's refresh). With real plans on, a carried goal loses the options that no
     longer stand (drop_stale_options).
+    GG1: "do_nothing" ({"nothing", "only", "errors", "seconds"}: modules/do_nothing.py) is what the grid, Win % by
+    week, Proj points and the starts read; every other key is as it was.
     failed (AF1): the managers whose Balanced failed this run: no goals for
     them ({}), and Balanced's entry says so; the run names them already."""
     from . import advice_goals as ag
@@ -2373,6 +2375,15 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
                     for d in pk["moves"]:
                         if "also_wanted_by" not in d:
                             d["also_wanted_by"] = list(av_also_wanted(advice, m, d["add"]))
+    # GG1 (12-30): the grid's two rosters and their numbers -- do nothing per manager, and only this move (with every
+    # returner's choices) for each option a public chip lists, a carried far goal's included (its moves still stand; do
+    # nothing is today's). Beside the realistic plan's keys, which the ranking, the title odds and the history keep
+    from . import do_nothing as dn
+    t_only = time.perf_counter()
+    shown = {g.key for g in goals if ag.public(g)}         # a chip the hub hides draws no grid
+    only = dn.advice_pass(inputs, {m: [e for k, e in mans[m].items() if k in shown] + [bal.get(m) or {}]
+                                   for m in mans if m not in failed}, grid, settings, opp, ties)
+    only["seconds"] = round(time.perf_counter() - t_only, 2)
     picker = [{"key": g.key, "chip": g.chip, "sub": g.sub, "weeks": list(g.weeks), "near": g.near,
                "refresh": g.refresh, "target": g.target, "long_weeks": list(g.long_weeks),
                "public": ag.public(g), "in_grid": g.in_grid,
@@ -2386,7 +2397,7 @@ def goals_payload(base_path, now: datetime, *, mode: str, inputs, hz, advice: di
             "grid_weeks": list(grid), "options_n": n_opt, "balanced": bal, "no_adds": no_adds,
             "packages_on": bool(pk_rules.on), "add_budget": int(_add_budget()),
             **({"real_plans": True} if real else {}),
-            "plan_grid": plan_grid, "plan_grid_sig": plan_sig}
+            "plan_grid": plan_grid, "plan_grid_sig": plan_sig, "do_nothing": only}
 
 
 def plan_grid_sig(rosters: dict) -> str:
@@ -2418,8 +2429,10 @@ def goals_block(goals: Optional[dict], seconds: Optional[float]) -> dict:
                                                 else "not_priced") for k, e in by.items()}
                 for m, by in (goals.get("managers") or {}).items()}
     pk_s = round(sum(float(p.get("seconds") or 0.0) for _m, _k, p in pk), 2)
+    dn_ = goals.get("do_nothing") or {}
+    failed += [f"do-nothing grid: {x}" for x in dn_.get("errors") or []]       # GG1: soft, that move keeps its old grid
     return {"error": goals.get("error"), "seconds": seconds, "failed": failed, "verdicts": verdicts,
-            "packages_seconds": pk_s}
+            "packages_seconds": pk_s, **({"do_nothing_seconds": dn_["seconds"]} if "seconds" in dn_ else {})}
 
 
 def goals_lines(block: dict) -> list:

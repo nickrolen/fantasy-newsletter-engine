@@ -30,16 +30,22 @@ chips with packages: 1 shows the single moves, 2 and 3 the engine's packages
 (advice_page's pack rows: one line per move, the IL lines, the weak last add);
 a count past the adds left is a disabled button and its line. Opening a
 package shows its one grid. The plan's "Then" row is gone.
+
+GG1 (12-30): with no move tapped the grid is "do nothing"; with one tapped it is only that move, under the move's name
+and "1 add · joins Mon Jan 4 · compared with making no moves". Under it, a card per player who can come back from IL
+in those weeks; a tap on a choice (page_grid's gdState) shows its weeks, its tiles and its compare numbers, all drawn
+by the engine. No view buttons (Nick: "I don't like the 'do nothing' and 'only this move' buttons").
 """
 
 from __future__ import annotations
 
+import gzip
 import json
 
 from . import names
 from .text import clean
 from .infotips import tip
-from .page_grid import grid_html
+from .page_grid import Details, alt_data, alts_html, grid_html, states_html
 from .page_players import head_html, tip_html
 
 TAP_CLASSES = ("ar-mv", "ar-pin", "ar-kb")
@@ -100,6 +106,7 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-cmp th:first-child,.ar-cmp td:first-child{text-align:left}
 .ar-cmp td.ar-best{font-weight:800}
 .ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-kb{min-height:var(--tap-min)}
+.ar-p .ar-pick{align-self:flex-start;font-size:var(--type-small-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-6)}
 .ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden],[data-ar-kl][hidden]{display:none}
 .ar-sc-rows{display:flex;flex-direction:column}
 .ar-sc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
@@ -191,7 +198,21 @@ function arOpen(el,id){
   if(A){arCompare(el,A,id,cmp);}
 }
 function arData(el,id){var d=el.querySelector('[data-ar-d="'+id+'"]');
-  try{return d?JSON.parse(d.getAttribute('data-cmp')):null;}catch(e){return null;}}
+  try{var c=d?JSON.parse(d.getAttribute('data-cmp')):null,o=d&&d.arOver;
+    if(o){c.rows.forEach(function(r){if(o[r.k]){r.text=o[r.k][0];r.v=o[r.k][2];}});}      // GG1: the choice shown
+    return c;}catch(e){return null;}}
+// GG1: another choice of who goes: the move's tiles, notes and compare numbers follow its grid (the engine's strings)
+document.addEventListener('gd:state',function(e){
+  var g=e.target.closest('[data-ar-g]'),el=e.target.closest('[data-ar-team]');if(!g||!el){return;}
+  var d=el.querySelector('[data-ar-d="'+g.getAttribute('data-ar-g')+'"]');if(!d){return;}
+  var s=gdAlts(g).M[g.getAttribute('data-ar-g')].T[e.detail],t=d.querySelectorAll('[data-ar-t]');
+  if(!d.arHome){d.arHome=Array.prototype.map.call(t,function(x){return [x.textContent,x.className];});}
+  for(var i=0;i<t.length;i++){var v=s[0][t[i].getAttribute('data-ar-t')]||d.arHome[i];t[i].textContent=v[0];t[i].className=v[1];}
+  var n=d.querySelector('[data-ar-n]');n.textContent='';
+  s[1].forEach(function(x){var p=document.createElement('p');p.className='ar-notes';p.textContent=x;n.appendChild(p);});
+  d.arOver=s[0];
+  if(AR.pin){arOpen(el,AR.open);}
+});
 function arCompare(el,a,b,box){
   var ga=el.querySelector('[data-ar-g="'+a+'"]'),gb=el.querySelector('[data-ar-g="'+b+'"]')||el.querySelector('[data-ar-g="base"]');
   var A=arData(el,a),B=arData(el,b);if(!A||!B||!box){return;}
@@ -243,6 +264,8 @@ setTimeout(arRoute,0);
 
 DIFF_LINE = "Priced from a different roster: these two don’t compare."
 GRID_T = "Your next 3 weeks"
+NO_ROOM = "Players back from IL are left there; ask your GM to price who goes."
+RANKED_ON = "The ranking assumes your injured players come back and are activated."       # GG1
 
 
 def _name(p: dict, cls: str = "") -> str:
@@ -279,17 +302,36 @@ def _move_text(r: dict) -> str:
 TILE = "lh-kpi lh-kpi--nested ar-tile"                                 # rule A.4: the nested tile
 
 
-def _tiles(tiles: list, cost: list) -> str:
+def _tag(r: dict) -> str:
+    """GG1: "2-week pickup": the realistic plan cuts the new player inside the grid."""
+    return f'<span class="ar-pick">{clean(r["tag"])}</span>' if r.get("tag") else ""
+
+
+_DIR = {"up": "ar-up", "down": "ar-down"}
+
+
+def _tile_keys(tiles: list) -> list:
+    """[(compare's key, the value printed)] for each number the tiles print: "pts", "win12", "title"."""
+    out = []
+    for t in tiles:
+        out += [("win" + x["label"].split(" ")[1], x) for x in t["rows"]] if t.get("rows") else \
+            [({"Proj points": "pts", "Title odds": "title"}[t["label"]], t)]
+    return out
+
+
+def _tiles(tiles: list, cost: list, key: str = "") -> str:
     o = ['<div class="ar-mini">']
     for t in tiles:
         d = {"up": "ar-up", "down": "ar-down"}.get(t.get("dir"), "")
         if t.get("rows"):
             val = ('<span class="ar-tw">' + "".join(
-                f'<span>{clean(r["label"])}</span><b class="{ {"up": "ar-up", "down": "ar-down"}.get(r["dir"], "")}">'
+                f'<span>{clean(r["label"])}</span><b data-ar-t="win{clean(r["label"].split(" ")[-1])}" class="{ {"up": "ar-up", "down": "ar-down"}.get(r["dir"], "")}">'
                 f'{clean(r["value"])}</b>' for r in t["rows"]) + "</span>")
         else:
-            val = f'<b class="{d}">{clean(t["value"])}</b>'
-        o.append(f'<div class="{TILE}"><span class="lh-label">{clean(t["label"])}</span>{val}</div>')
+            val = f'<b data-ar-t="pts" class="{d}">{clean(t["value"])}</b>' if t["label"] == "Proj points" else \
+                f'<b class="{d}">{clean(t["value"])}</b>'
+        o.append(f'<div class="{TILE}"><span class="lh-label">{clean(t["label"])}'
+                 + (tip_html(f"ar-tile-{clean(key)}", *tip(t["tip"])) if t.get("tip") else "") + f"</span>{val}</div>")
     o.append(f'<div class="{TILE}"><span class="lh-label">The cost</span>'
              + "".join(f"<span>{clean(c)}</span>" for c in cost) + "</div></div>")
     return "".join(o)
@@ -297,7 +339,7 @@ def _tiles(tiles: list, cost: list) -> str:
 
 def _row(r: dict, show_pin: bool = True) -> str:
     o = [f'<div class="ar-row"><button type="button" class="ar-mv" data-ar-mv="{clean(r["id"])}" aria-expanded="false">'
-         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}'
+         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}{_tag(r)}'
          + "".join(f'<em class="ar-iline">{clean(x)}</em>' for x in r.get("il") or [])     # AP1: the plan in words
          + f'<em>{clean(r["why"])}</em>'
          + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
@@ -317,6 +359,7 @@ def _pack_row(r: dict) -> str:
          f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">']
     for x in r["moves"]:
         o.append(f'<span class="ar-pl">{_move_text(x)}</span>')
+    o.append(_tag(r))
     for line in r.get("il") or []:
         o.append(f'<em class="ar-iline">{clean(line)}</em>')
     o.append(f'<em>{clean(r["why"])}</em>' + (f'<em class="ar-weak">{clean(r["weak"])}</em>' if r.get("weak") else "")
@@ -343,9 +386,42 @@ def _packs_html(p: dict, m: str) -> str:
     return "".join(o)
 
 
+def _cmp_json(cmp: dict, roster: str) -> str:
+    return clean(json.dumps(dict(cmp, roster=roster), separators=(",", ":")))
+
+
+def _states_data(mv: dict) -> list:
+    """GG1: per choice, [{what: [its text, its class, its number]}, the notes]: the tiles' values ("pts", "win12") and
+    compare's rows, where they differ from the default's."""
+    def values(s):
+        out = {r["k"]: [r["text"], "", r["v"]] for r in s["cmp"]["rows"]}
+        for k, x in _tile_keys(s["tiles"]):
+            if k not in out or out[k][0] != x["value"]:
+                raise ValueError(f"a tile and compare print two numbers for {k}")
+            out[k][1] = _DIR.get(x.get("dir"), "")
+        return out
+    first = values(mv["states"][0])
+    return [[{k: v for k, v in values(s).items() if v != first[k]}, s["notes"]] for s in mv["states"]]
+
+
+def _card_links(mv: dict) -> str:
+    return (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
+            if mv.get("players") else "")
+
+
+PART_ROOM = 56_000              # a lazy part is capped at 60,000 bytes as served (publish.LAZY_CAP_BYTES): past it no hub
+
+
 def team_html(tv: dict, mark_of) -> str:
-    """One team's Advice page (lazy part when published), the managers' names in their colors (NB3)."""
-    return names.paint(_team_html(tv, mark_of), tv.get("mgrs") or {})
+    """One team's Advice page (lazy part when published), the managers' names in their colors (NB3). GG1: with too many
+    choices to fit the part (do_nothing.TEAM_STATES keeps it well under), the moves keep their default grid and the
+    page says the choices are not shown, rather than the hub failing to publish."""
+    html = names.paint(_team_html(tv, mark_of), tv.get("mgrs") or {})
+    if len(gzip.compress(html.encode("utf-8"), 9)) <= PART_ROOM:
+        return html
+    moves = {k: dict(mv, states=[dict(mv["states"][0], cards=[])], sub=f"{mv['sub']}. {NO_ROOM}") if mv.get("states")
+             and mv["states"][0]["cards"] else mv for k, mv in tv["moves"].items()}
+    return names.paint(_team_html(dict(tv, moves=moves), mark_of), tv.get("mgrs") or {})
 
 
 def _team_html(tv: dict, mark_of) -> str:
@@ -366,7 +442,7 @@ def _team_html(tv: dict, mark_of) -> str:
         p = tv["panes"][c["key"]]
         # R4 (rules A.3, A.6): the eyebrow, and how the list is ranked in its InfoTip
         o.append(f'<section class="lh-card v2-gap8" data-ar-pane="{clean(c["key"])}" hidden>'
-                 + head_html(p["title"], tip_html(f"ar-t-{clean(tv['m'])}-{clean(c['key'])}", p["title"], p["sub"] + ".")
+                 + head_html(p["title"], tip_html(f"ar-t-{clean(tv['m'])}-{clean(c['key'])}", p["title"], p["sub"] + ". " + RANKED_ON)
                              if p["sub"] else "")
                  + (f'<p class="ar-line"><b>{clean(p["vs"])}</b></p>' if p["vs"] else "")
                  + (f'<p class="ar-line">{clean(p["adds"])}</p>' if p.get("adds") else "")
@@ -397,20 +473,32 @@ def _team_html(tv: dict, mark_of) -> str:
              f'data-base-t="{GRID_T}" data-mv-t="{GRID_T} \u00b7 with the move" data-cmp-t="{GRID_T} \u00b7 A and B">{GRID_T}</h2>'
              + tip_html(f"ar-g-tip-{clean(tv['m'])}", *tip("advice_grid")) + "</div>"
              f'<div data-ar-g="base">{grid_html(tv["grid"], tv["m"] + "-base")}</div>')
+    details, alts = Details(), {}
     for mid, mv in tv["moves"].items():
-        if mv["grid"]:
+        if mv.get("states"):                       # GG1: only this move, and its choices
+            o.append(f'<div data-ar-g="{clean(mid)}" hidden><p class="ar-line"><b>{clean(mv["name"])}</b></p>'
+                     f'<p class="ar-line">{clean(mv["sub"])}</p>{states_html(mv, tv["m"] + "-" + mid, mid, details)}</div>')
+            if mv["states"][0]["cards"]:
+                alts[mid] = dict(alt_data(mv, details), T=_states_data(mv))
+        elif mv["grid"]:
             o.append(f'<div data-ar-g="{clean(mid)}" hidden>{grid_html(mv["grid"], tv["m"] + "-" + mid, move=True)}'
                      "</div>")
     for mid, mv in tv["moves"].items():
+        if mv.get("states"):
+            o.append(f'<div data-ar-d="{clean(mid)}" hidden data-cmp=\'{_cmp_json(mv["cmp"], mv["roster"])}\''
+                     + ">"
+                     + _tiles(mv["tiles"], mv["cost"], f"{tv['m']}-{mid}") + "<div data-ar-n>"
+                     + "".join(f'<p class="ar-notes">{clean(n)}</p>' for n in mv["notes"]) + "</div>"
+                     + _card_links(mv) + "</div>")
+            continue
         cmp = dict(mv["cmp"], roster=mv["roster"])
         o.append(f'<div data-ar-d="{clean(mid)}" hidden data-cmp=\'{clean(json.dumps(cmp, separators=(",", ":")))}\'>'
                  f'<p class="ar-line"><b>{clean(mv["head"])}</b></p>'
                  + (f'<p class="ar-line">{clean(mv["missing"])}</p>' if mv["missing"] else "")
                  + _tiles(mv["tiles"], mv["cost"])
                  + "".join(f'<p class="ar-notes">{clean(n)}</p>' for n in mv["notes"])
-                 + (f'<p class="ar-cards">Cards: {" &middot; ".join(_name(p) for p in mv["players"])}</p>'
-                    if mv.get("players") else "") + "</div>")
-    o.append(f'<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
+                 + _card_links(mv) + "</div>")
+    o.append(f'{alts_html({"D": details.rows, "M": alts})}<div data-ar-cmp hidden data-diff="{clean(DIFF_LINE)}"></div></section>')
     if tv.get("ideas") is not None:               # R2a: the ideas moved to the Trade Center; one line links there
         from urllib.parse import quote as _q
         o.append(f'<section class="lh-card" data-ti-link><a class="lh-link v2-tap" '

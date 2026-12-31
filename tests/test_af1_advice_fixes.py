@@ -26,6 +26,7 @@ import advice_v2_scenarios as S
 from modules import advice_goals as ag
 from modules import advice_live as al
 from modules import advice_v2 as av
+from modules import do_nothing as dn
 from modules.hub_v2 import advice_page as ap
 from test_ab1_advice_batch import _close, recount
 from test_advice_v2 import FAST, _every_week
@@ -288,6 +289,7 @@ def test_his_goals_are_left_out_and_the_others_goals_price(monkeypatch):
         return {m: {g.key: {"key": g.key, "vs_balanced": "same", "plan": [], "options": []} for g in goals}
                 for m in inputs.managers}
     monkeypatch.setattr(ag, "price_all", price_all)
+    monkeypatch.setattr(dn, "advice_pass", lambda *a, **k: {"nothing": {}, "only": {}, "errors": [], "trimmed": {}})
     monkeypatch.setattr(ag, "balanced_entry", lambda *a, **k: {"options": [], "steps": [], "closest": None})
     weeks = {w: [S.day(w, d) for d in range(7)] for w in range(1, 24)}
     world = SimpleNamespace(_weeks=weeks, dates=lambda w: weeks[w])

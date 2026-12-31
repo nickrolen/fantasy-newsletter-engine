@@ -751,15 +751,21 @@ function cardEl(c) {
     h.append(...partsEl(c.moves).childNodes);
     box.append(h, el("p", "pwhen", c.sub || ""));
     const tbl = el("table");
-    for (const [label, val, delta, k] of c.rows || []) {
-      const tr = el("tr");
-      const n = el("td", "n", val ? `${val} ` : "");
-      if (delta) n.append(el("span", k === "up" ? "up" : k === "dn" ? "dn" : null, delta));
-      tr.append(el("td", null, label), n);
-      tbl.append(tr);
-    }
+    const drawRows = (alt) => {                              // GG1: alt, the week rows as a choice changes them
+      tbl.textContent = "";
+      for (const [i, row] of (c.rows || []).entries()) {
+        const [label, val, delta, k] = alt && alt[i] ? [row[0], ...alt[i]] : row;
+        const tr = el("tr");
+        const n = el("td", "n", val ? `${val} ` : "");
+        if (delta) n.append(el("span", k === "up" ? "up" : k === "dn" ? "dn" : null, delta));
+        tr.append(el("td", null, label), n);
+        tbl.append(tr);
+      }
+    };
+    drawRows(null);
     box.append(tbl);
-    if (c.grid) box.append(gridEl(c.grid, "Your games grid \u00b7 with the move"));   // GD1: the engine's grid
+    if (c.note) box.append(el("p", "psm", c.note));
+    if (c.grid) box.append(gridEl(c.grid, "Your games grid \u00b7 with the move", (k) => drawRows(c.alts && c.alts[k])));   // GD1: the engine's grid
     if (c.status) box.append(el("p", "psm", c.status));     // V5 decision 13: his team status line (the engine's)
     for (const f of c.flags || []) box.append(el("span", "flag", f));
   } else if (c.kind === "refused") {

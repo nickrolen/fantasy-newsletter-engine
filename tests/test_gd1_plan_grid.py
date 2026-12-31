@@ -119,33 +119,41 @@ def test_the_shape_is_12_21s_the_plan_brings_him_back_and_the_move_drops_him(sha
 
 
 def test_the_gm_grid_and_the_win_chance_move_the_same_way_every_week(shape):
-    """The handoff's test: grid and win % agree in direction for each week. Weeks 2 and 3 lose Fran's three
-    games for Arjay's two (the win % falls), and the grid now says fewer starts; the grid of the old way (the
-    move on the rosters as they stand, Fran stuck in his IL slot) said MORE starts there: the 12-21 bug."""
+    """The handoff's test: grid and win % agree in direction for each week. GG1 (Nick 12-30): both read doing
+    nothing, then only this move. Fran is left in his IL slot by both until he is activated, so dropping him from it
+    costs no start, and Arjay's games are what the move brings; the realistic plan's win % (Fran back at week 2,
+    then dropped: weeks 2 and 3 fall) stays beside it for the title odds. The 12-21 bug, the two of them in one card,
+    stays fixed: the card's win % is the grid's."""
     fx, inp, res, g = shape
     gr = gp.grid(g, "Nick", res)
     old = gp._grid_old(g, "Nick", res)
-    win = {x["week"]: x for x in res["total"]["weeks"]}
+    win = {x["week"]: x for x in res["only"]["weeks"]}
+    plan = {x["week"]: x for x in res["total"]["weeks"]}
     new_d = {w["week"]: w["starts"][1] - w["starts"][0] for w in gr["weeks"]}
     old_d = {w["week"]: w["starts"][1] - w["starts"][0] for w in old["weeks"]}
     assert sorted(new_d) == [1, 2, 3]                                # three weeks by default
     for w, d in new_d.items():
         dwp = win[w]["dwp"]
         assert dwp is not None and abs(dwp) >= 0.005, (w, dwp)
-        assert _sign(d, 0.5) == _sign(dwp, 0.005), (w, d, dwp)       # the same direction
-    assert new_d[2] < 0 and new_d[3] < 0 and new_d[1] > 0
+        assert _sign(d, 0.5) * _sign(dwp, 0.005) >= 0, (w, d, dwp)   # never opposite ways
+    # week 3: Jay is back, and the move left him in his IL slot: his two games for Arjay's two, a weaker player
+    assert new_d[1] > 0 and new_d[2] > 0 and new_d[3] == 0 and win[3]["dwp"] < 0
+    assert plan[2]["dwp"] < 0 and plan[3]["dwp"] < 0                 # the plan's own, unchanged
     # the old grid: the 12-21 contradiction (more starts in week 2, none lost in week 3, beside a falling win %)
     assert old_d[2] > 0 and old_d[3] >= 0
 
 
-def test_every_cell_of_the_card_grid_is_the_hubs_own_cell_on_the_plans_roster(shape):
-    """An independent check of the card's view: each cell is day_cell on day_fill of the plan's roster (set by
-    hand from grid_roster, not through plan_days), the border move_border against the before plan's day."""
+def test_every_cell_of_the_card_grid_is_the_hubs_own_cell_on_the_two_rosters(shape):
+    """An independent check of the card's view: each cell is day_cell on day_fill of the roster (GG1: set by hand
+    here, his roster as it stands and the same with only this move), the border move_border against doing nothing's."""
     from modules.hub_v2 import grid as gd, ranges
     from modules.hub_state import Availability
     fx, inp, res, g = shape
     gr = gp.grid(g, "Nick", res)
-    pg = res["_known"]["plan_grid"]
+    now, il = list(fx.rosters["Nick"]["active"]), list(fx.rosters["Nick"]["il"])
+    assert il == ["Fran Wagoner"]
+    mine = [n for n in now if n != "Jay Jonsen"] + ["Arjay Barrow"], ["Jay Jonsen"]
+    pg = {"before": {w: (now, il) for w in (1, 2, 3)}, "after": {w: mine for w in (1, 2, 3)}}
 
     def day_on(d, w, side):
         a, i = pg[side][w]
@@ -303,7 +311,7 @@ def test_the_move_cards_grid_is_strings_and_three_weeks(shape):
     for w in v["weeks"]:
         assert isinstance(w["label"], str) and w["label"].startswith(f"Wk {w['w']}")
         assert len(w["cells"]) == 7 and all(isinstance(c["n"], str) for c in w["cells"])
-        assert w["change"].endswith("start" if w["change"][1:].split(" ")[0] == "1" else "starts")
+        assert w["change"] == "" or w["change"][0] in "+\u2212" and w["change"][1:].isdigit()     # GG1: "50 starts \u00b7 +1"
     s = json.dumps(pub)
     assert len(s) < 120_000                                         # far under the Worker's 400 KB result cap
     assert "Wk 2" in gp.summary_text(out)
