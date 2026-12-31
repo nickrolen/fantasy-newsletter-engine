@@ -68,7 +68,7 @@ def rep(filed, *entries, not_submitted=(), run=None):
 
 
 def rested(rows):
-    return {x["player"]: x["game_date"] for x in nr.rest_listings(rows)}
+    return {x["player"]: x["game_date"] for x in nr.rest_listings(rows) if not x.get("managed")}
 
 
 def test_a_rest_night_is_the_last_word_and_exactly_rest():

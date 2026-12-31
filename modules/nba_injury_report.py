@@ -64,6 +64,11 @@ reports for each player's LAST word, and it holds until his team's next game. A
 later report that lists him, or one that covers that game without him, ends it.
 Measured 12-22 on the reports since 11-11: 8 of 8 played the next game
 ("Injury management": 18 of 37; the rest: 45 of 348).
+A MANAGED BACK-TO-BACK is one too (Nick, 12-31; claude/MANAGED_BACK_TO_BACKS_2026-12-31.md):
+Out for "... Management" on a back-to-back's second night when no report had him
+Out on its first. Teams rest a player that way and name his old injury. Measured
+12-31 with the box scores: 17 of 18 played the next game; "Management" on any
+other night stays as it was (13 of 46).
 
 FLAGS (flags_and_notes): every rostered player the report has Out tonight where
 Yahoo has no O/OFS -- a hub note, a run-summary line, and one issue per player
@@ -455,9 +460,12 @@ def rest_listings(rows: list) -> list:
     """IJ2: [{"player" (as the report has him), "team", "game_date", "filed_at"}]: every player whose LAST WORD on
     the stored reports (oldest filed first) is Out with a reason of exactly absence.REST_REASON -- the listing of his
     latest game in the newest report that lists him. A report that covers that game (it lists the day, his team
-    submitted) without him takes it back. Unavailable, unreadable and repeated (same_as) rows say nothing new."""
+    submitted) without him takes it back. Unavailable, unreadable and repeated (same_as) rows say nothing new.
+    Also, marked "managed": Out for a reason that names "Management" when the reports covered the day before and
+    their last word on that day didn't have him Out. Only a back-to-back's second night counts (_rest_nights: his
+    team's calendar is not known here)."""
     from .absence import REST_REASON
-    last = {}
+    last, word, covered = {}, {}, set()
     ok = [r for r in rows if r.get("outcome") == "ok" and "entries" in r]
     for r in sorted(ok, key=lambda r: datetime.fromisoformat(r["filed_at"])):
         his = {}
@@ -467,13 +475,29 @@ def rest_listings(rows: list) -> list:
                 his[p] = e
         gone = {(x.get("team"), x.get("game_date")) for x in r.get("not_submitted") or []}
         days = {str(e["game_date"]) for e in r["entries"]}
+        covered |= days
+        listed = {(str(e.get("player") or ""), str(e["game_date"])): e["status"] for e in r["entries"]}
+        for k in [k for k in word if k[1] in days and k not in listed]:
+            del word[k]                                  # a later report of that day without him
+        word.update(listed)
         for p, x in list(last.items()):
             if p not in his and x["game_date"] in days and (x["team"], x["game_date"]) not in gone:
                 del last[p]
         for p, e in his.items():
             last[p] = {"player": p, "team": e["team"], "game_date": str(e["game_date"]), "filed_at": r["filed_at"],
-                       "rest": e["status"] == "Out" and str(e.get("reason") or "").strip() == REST_REASON}
-    return [{k: v for k, v in x.items() if k != "rest"} for x in last.values() if x["rest"]]
+                       "status": e["status"], "reason": str(e.get("reason") or "").strip()}
+    out = []
+    for x in last.values():
+        row = {k: v for k, v in x.items() if k not in ("status", "reason")}
+        if x["status"] != "Out":
+            continue
+        if x["reason"] == REST_REASON:
+            out.append(row)
+        elif "management" in x["reason"].lower():
+            before = (date.fromisoformat(x["game_date"]) - timedelta(days=1)).isoformat()
+            if before in covered and word.get((x["player"], before)) != "Out":
+                out.append(dict(row, managed=True))
+    return out
 
 
 def latest(base_path=".") -> dict:
@@ -603,7 +627,8 @@ def assess(report: dict, tags, rosters: dict, override_out_on_day, today: date, 
       free agent listed twice with two statuses: no free-agent verdicts, and
       "fa_error" says why (the rostered verdicts stand).
     "rest_out", "fa_rest_out" (IJ2): {rostered player / free agent: {"night", "back" (his team's next game)}}
-      -- his last word is Out for "Rest" (latest()'s "rest_listings"): a night
+      -- his last word is Out for "Rest", or for "Management" on a back-to-back's second night after a first
+      night he wasn't Out (latest()'s "rest_listings"): a night
       this report still has him Out for, or his team's last game before today
       while he has a Q/D/O tag. No injury entry keeps him out that night (the
       entry wins). They miss that game only (_rest_nights).
@@ -711,6 +736,8 @@ def _rest_nights(listings: list, verdicts: dict, tidx, names, known: dict, today
             continue                                     # OFS: every game, whatever the reason tonight
         if override_out_on_date is not None and override_out_on_date(name, night):
             continue                                     # Nick's injury entry wins
+        if e.get("managed") and night - timedelta(days=1) not in his:
+            continue                                     # not a back-to-back's second night
         if night >= today:
             if (verdicts.get(name) or {}).get(night.isoformat()) != "O":
                 continue                                 # tonight's report no longer has him out

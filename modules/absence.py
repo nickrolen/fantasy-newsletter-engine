@@ -671,13 +671,14 @@ def baseline_applies(week, d: date, week_dates: Sequence[date], out_weeks=(), re
 # a run by nba_injury_report.assess, recorded with the tags as
 # Tags.decided["rest_out"] {player: {"night", "back"}} (YYYY-MM-DD: the game he
 # rests, his team's next one), and read by every engine through decided_index /
-# decided_for, which hand it on as the day his tag stops applying (plays_dates). "Injury management" and every other reason
+# decided_for, which hand it on as the day his tag stops applying (plays_dates). A back-to-back's second night Out for
+# "... Management", its first not Out, is one too (Nick 12-31). "Management" on any other night and every other reason
 # keep the chain. What wins over it: Nick's injury entry (its weeks have no
 # tag), his "plays" entry (its own date stands), his rest entry (it still
 # decides the games after), and a later report that lists him.
 
 REPORT_VERDICTS = ("plays", "Q", "D", "O")
-REST_REASON = "Rest"            # the report's reason, exactly (IJ2: nothing else is a rest night)
+REST_REASON = "Rest"            # the report's reason, exactly (IJ2; and a managed back-to-back, 12-31: nba_injury_report.rest_listings)
 # the report's printed statuses (nba_injury_report.STATUSES) -> a verdict
 REPORT_STATUS_VERDICT = {"Available": "plays", "Probable": "plays", "Questionable": "Q",
                          "Doubtful": "D", "Out": "O"}
