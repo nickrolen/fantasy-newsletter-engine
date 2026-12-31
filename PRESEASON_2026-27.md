@@ -263,7 +263,7 @@ extra keeper the following season. 2026-27 runs 6 keepers for everyone; from
 ### What this breaks, and when
 
 > **Status as of Sep 21, 2026.** Items 3, 4, 6 and most of 7 are DONE -- see
-> the September 2026 entry in CHANGELOG.md. Items 1, 2 and 5 are the open
+> the September 21 commits in the Git log. Items 1, 2 and 5 are the open
 > design decisions and are marked below. Nothing in this list is unknown any
 > more; what is left is a choice, not an investigation.
 
