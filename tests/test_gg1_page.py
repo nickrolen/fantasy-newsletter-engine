@@ -82,7 +82,7 @@ def test_the_choices_their_words_and_only_that_week_and_later_change(built):
     c = s0["cards"][0]
     assert re.match(r"[A-Z]\w+ [A-Z]\w+ can come off IL Mon Dec 28$", c["title"])
     assert [(x["t"], x["s"]) for x in c["choices"]][0] == ("Leave him in IL", "Default") and c["choices"][0]["on"]
-    assert c["choices"][1]["s"] == "The engine\u2019s pick" and c["choices"][1]["t"].startswith("Activate him, cut ")
+    assert c["choices"][1]["s"] == "The engine\u2019s pick \u00b7 the title odds use this" and c["choices"][1]["t"].startswith("Activate him, cut ")
     assert c["choices"][2]["s"] == "About the same the rest of the season"
     assert re.match(r"Costs [\d.]+ more points the rest of the season$", c["choices"][3]["s"])
     assert c["note"] == "You can make no other moves until he is activated."
@@ -94,7 +94,7 @@ def test_the_choices_their_words_and_only_that_week_and_later_change(built):
         assert w["change"] == gd._signed(int(w["total"].split(" ")[0].split("\u2013")[0]) - base)       # against doing nothing
         assert " in" in w["who"]
     row = tv["panes"]["balanced"]["rows"][0]
-    assert row["tag"] == "2-week pickup" and mv["tag"] == "2-week pickup"
+    assert "tag" not in row and "tag" not in mv            # Nick, 12-31: the card says it, not the move's row
     # what the cards say isn't said twice, and the ranking's number is the row's own
     assert not any("next window" in x.lower() for x in row.get("il") or [])
     assert row["label"].startswith("title odds")
@@ -112,7 +112,7 @@ def test_a_player_who_has_to_come_off_says_why(built):
     assert cards[0]["why"] == ("He is healthy by then, and a healthy player in IL blocks every other move, so this move "
                                "needs him activated.")
     assert [x["t"] for x in cards[0]["choices"]] and not any("Leave" in x["t"] for x in cards[0]["choices"])
-    assert cards[0]["choices"][0]["s"] == "Default \u00b7 the engine\u2019s pick"
+    assert cards[0]["choices"][0]["s"] == "Default \u00b7 the engine\u2019s pick \u00b7 the title odds use this"
 
 
 # =============================================================================
@@ -152,7 +152,7 @@ def test_the_buttons_are_full_width_and_44_px_and_the_split_label_is_gone(built)
     assert h.count('class="gd-ch"') >= 4 * 8 and "this move" not in re.sub(r"<script.*?</script>", "", h, flags=re.S)
     assert "Doing nothing</button>" not in h                                         # no view buttons
     assert any("Assumes your injured players come back and are activated." in str(x) for x in TIPS["advice_title_odds"])
-    assert "ar-pick" in h
+    assert 'class="ar-pick"' not in h
 
 
 def test_the_first_load_does_not_grow(built):
@@ -222,8 +222,6 @@ def test_short_names_and_the_line_of_who_comes_and_goes():
     from modules import gm_price as gp
     assert gd.win_line(0.6275, one=True) == "Win 62.8%" and gp._pct(0.6275, False) == "62.8%"
     assert gd.win_change(0.5, 0.6275) == pytest.approx(0.128)
-    assert gd.pickup_tag([["Cy Dorsey", 14]], ["Cy Dorsey"]) == "2-week pickup"
-    assert gd.pickup_tag([["Cy Dorsey", 7]], ["Cy Dorsey", "Ann Bell"]) == "Dorsey: 1-week pickup"
 
 
 def test_advice_show_prints_what_the_page_shows(built):
@@ -240,3 +238,14 @@ def test_advice_show_prints_what_the_page_shows(built):
     import hub_ar1_fixture as AR
     advice_show.show_options(AR.advice(built["world"]), old.append)
     assert "only this move" not in "\n".join(old)
+
+
+def test_the_title_odds_line_is_only_on_a_pick_the_odds_really_use():
+    """Two players back: with the first left in IL, the second's pick isn't what the title odds are priced on."""
+    leave, cut = {"kind": "leave", "to": 0}, {"kind": "cut", "cut": "Cy Dorsey", "pick": True, "to": 1, "days": 7}
+    card = lambda who, day, on: {"player": who, "day": day, "forced": "", "blocks": True, "tag": "O",      # noqa: E731
+                                 "on": on, "choices": [dict(leave), dict(cut)]}
+    says = lambda on: [c["choices"][1]["s"] for c in gd.choice_cards(                                       # noqa: E731
+        [card("Ann Bell", "2027-01-11", on), card("Bo Hart", "2027-01-18", 0)], ["Cy Dorsey"], {})]
+    full = "The engine\u2019s pick \u00b7 the title odds use this"
+    assert says(0) == [full, "The engine\u2019s pick"] and says(1) == [full, full]

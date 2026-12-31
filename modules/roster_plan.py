@@ -1331,10 +1331,10 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
             for n in back:
                 s["il"].remove(n)
                 s["active"].append(n)
-            act_drops, act_detail, rule = [], [], None
+            act_drops, act_detail, rule, swapped = [], [], None, []
             if real is not None and len(s["active"]) > rules["active_spots"]:
                 # AP1: a player out all week takes a freed slot before anyone is dropped
-                _place_first(s, P, tag_idx, week, tag_now, rules, back)
+                swapped += _place_first(s, P, tag_idx, week, tag_now, rules, back)
             over = len(s["active"]) - rules["active_spots"]
             if over > 0:
                 act_drops, act_detail, rule = _activation(m, week, s, back, over, P, drops, managers)
@@ -1371,6 +1371,7 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                     if into is not None:
                         s["active"].remove(into)
                         s["il"].append(into)
+                        swapped.append(into)
                     act_drops += d_drops
                     act_detail += d_detail
                     for x in d_drops:
@@ -1450,6 +1451,9 @@ def build(*, start_week: int, il_slots: dict, rosters: dict, windows: list, play
                            "dropped": dropped, "waiting": len(names) - len(take) + unreached, "standins": made,
                            "decisions": decisions, "activated": sorted(back),
                            "activation_drops": act_drops, "activation_detail": act_detail}
+            if swapped:
+                # the hurt players in a returner's slot (advice_v2.activation_step's "place"), not step 2's
+                out_week[m]["swapped"] = swapped
             if stays_open:
                 out_week[m]["open"] = max(0, rules["active_spots"] - len(s["active"]))
             if early:
@@ -1477,15 +1481,18 @@ def _out_for_il(s, P, tag_idx, week, tag_now: bool, rules, but=()) -> list:
                   key=lambda n: _return_order(P(n)), reverse=True)
 
 
-def _place_first(s, P, tag_idx, week, tag_now: bool, rules, back) -> None:
+def _place_first(s, P, tag_idx, week, tag_now: bool, rules, back) -> list:
     """AP1 (GD1 s.5.3): the players out all week go into the IL slots open after
     the activations, the later returner first -- what step 2 would do, before
-    step 1 drops anyone. No more than the slots hold (step 2 decides the rest)."""
+    step 1 drops anyone. No more than the slots hold (step 2 decides the rest).
+    Returns who went in."""
     if "O" not in rules["il_eligible_tags"]:
-        return
-    for n in _out_for_il(s, P, tag_idx, week, tag_now, rules, back)[:max(0, rules["il_slots"] - len(s["il"]))]:
+        return []
+    put = _out_for_il(s, P, tag_idx, week, tag_now, rules, back)[:max(0, rules["il_slots"] - len(s["il"]))]
+    for n in put:
         s["active"].remove(n)
         s["il"].append(n)
+    return put
 
 
 def _activation(m, week, s, back, over, P, drops, managers) -> tuple:

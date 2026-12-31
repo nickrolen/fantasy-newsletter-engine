@@ -106,7 +106,6 @@ button.ar-pin[aria-pressed="true"]{color:var(--ink-on-dark);background:var(--acc
 .ar-cmp th:first-child,.ar-cmp td:first-child{text-align:left}
 .ar-cmp td.ar-best{font-weight:800}
 .ar-mv{min-height:var(--tap-min)} .ar-pin{min-height:var(--tap-min)} .ar-kb{min-height:var(--tap-min)}
-.ar-p .ar-pick{align-self:flex-start;font-size:var(--type-small-size);font-weight:800;color:var(--ink-2);background:var(--surface-sunken);border-radius:var(--radius-pill);padding:0 var(--space-6)}
 .ar[hidden],[data-ar-pane][hidden],[data-ar-g][hidden],[data-ar-d][hidden],[data-ar-kl][hidden]{display:none}
 .ar-sc-rows{display:flex;flex-direction:column}
 .ar-sc-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-8);align-items:center;padding:var(--space-8) 0;border-bottom:var(--hairline) solid var(--line-soft)}
@@ -302,11 +301,6 @@ def _move_text(r: dict) -> str:
 TILE = "lh-kpi lh-kpi--nested ar-tile"                                 # rule A.4: the nested tile
 
 
-def _tag(r: dict) -> str:
-    """GG1: "2-week pickup": the realistic plan cuts the new player inside the grid."""
-    return f'<span class="ar-pick">{clean(r["tag"])}</span>' if r.get("tag") else ""
-
-
 _DIR = {"up": "ar-up", "down": "ar-down"}
 
 
@@ -339,7 +333,7 @@ def _tiles(tiles: list, cost: list, key: str = "") -> str:
 
 def _row(r: dict, show_pin: bool = True) -> str:
     o = [f'<div class="ar-row"><button type="button" class="ar-mv" data-ar-mv="{clean(r["id"])}" aria-expanded="false">'
-         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}{_tag(r)}'
+         f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">{_move_text(r)}'
          + "".join(f'<em class="ar-iline">{clean(x)}</em>' for x in r.get("il") or [])     # AP1: the plan in words
          + f'<em>{clean(r["why"])}</em>'
          + (f'<em>{clean(r["risk"])}</em>' if r.get("risk") else "")
@@ -359,7 +353,6 @@ def _pack_row(r: dict) -> str:
          f'<span class="ar-k">{clean(r["rank"])}</span><span class="ar-p">']
     for x in r["moves"]:
         o.append(f'<span class="ar-pl">{_move_text(x)}</span>')
-    o.append(_tag(r))
     for line in r.get("il") or []:
         o.append(f'<em class="ar-iline">{clean(line)}</em>')
     o.append(f'<em>{clean(r["why"])}</em>' + (f'<em class="ar-weak">{clean(r["weak"])}</em>' if r.get("weak") else "")

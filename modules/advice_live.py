@@ -784,7 +784,7 @@ def step_text(step: dict) -> str:
     week 5: activate him and drop X." A returner the same step drops (AF1) is
     never "activated" in the text: "Knueppel is back Friday 12-25, for week 9:
     activate him, drop Dosunmu and drop VanVleet from IL." """
-    from .advice_v2 import step_il_drops, step_stays
+    from .advice_v2 import step_il_drops, step_places, step_stays
     il_drops = list(step_il_drops(step))
     back, drops = list(step_stays(step)), [n for n in step["drops"] if n not in il_drops]
     early = {n: step["returns"][n] for n in back if n in step["returns"]}
@@ -797,10 +797,13 @@ def step_text(step: dict) -> str:
         if early:
             s += " (" + ", ".join(f"{n} from {_day(d)}" for n, d in early.items()) + ")"
     s += f": activate {'him' if one else 'them'}"
+    place = list(step_places(step))
+    if place:
+        s += f", move {_and(place)} to IL" if drops or il_drops else f" and move {_and(place)} to IL"
     if il_drops:
         s += (f", drop {_and(drops)}" if drops else "") + f" and drop {_and(il_drops)} from IL"
     else:
-        s += f" and drop {_and(drops)}" if drops else " (there is room: nobody goes)"
+        s += f" and drop {_and(drops)}" if drops else "" if place else " (there is room: nobody goes)"
     return s + ("" if s.endswith(".") else ".") + " It costs no add."
 
 
@@ -1443,10 +1446,11 @@ def step_dict(step) -> Optional[dict]:
         # the advised window is the plan's first: no stand-in exists before it
         raise AdviceInputError(f"the activation step drops a plan stand-in {step['standins']}: the advised "
                                "window must be the plan's first")
-    from .advice_v2 import step_il_drops
+    from .advice_v2 import step_il_drops, step_places
+    place = list(step_places(step))                       # 12-31: the key only on a swap
     il_drops = list(step_il_drops(step))                  # AF1: the key only when a returner is dropped
     return {"week": int(step["week"]), "back": list(step["back"]), "drops": list(step["drops"]),
-            **({"il_drops": il_drops} if il_drops else {}),
+            **({"il_drops": il_drops} if il_drops else {}), **({"place": place} if place else {}),
             "returns": dict(step["returns"]), "text": step_text(step)}
 
 
@@ -2641,7 +2645,8 @@ def hub_view(latest: dict, power_rows: list) -> dict:
                 if (st.get("texts") or {}).get("numbers"):
                     # 4c3: the activation's "+x% vs Opp" line, only when priced (an older file: no key)
                     card["step_numbers"] = st["texts"]["numbers"]
-                card["players"]["step"] = list(dict.fromkeys(list(st["back"]) + list(st["drops"])))
+                card["players"]["step"] = list(dict.fromkeys(list(st["back"]) + list(st["drops"])
+                                                               + list(st.get("place") or [])))
             if e["move"] is None:
                 card["empty"] = e.get("empty") or "No move beats standing pat"
             else:

@@ -1177,7 +1177,8 @@ def _act_steps(a: Optional[dict]) -> list:
     encoding: the returners out of IL, the plan's drops off)."""
     if not a or not a.get("back"):
         return []
-    return [{"activate": list(a["back"])}] + [{"drop": n} for n in a.get("drops") or []]
+    return ([{"activate": list(a["back"])}] + [{"drop": n} for n in a.get("drops") or []]
+            + [{"to_il": n} for n in a.get("place") or []])
 
 
 def grid(g, manager: str, result: dict) -> dict:
@@ -1626,6 +1627,7 @@ def summary_text(res: dict, *, max_days: int = 12) -> str:
             a = s["activation"]                          # AF1: a returner the step drops goes from his IL slot
             gone = [f"{n} from IL" if n in step_il_drops(a) else n for n in a.get("drops") or []]
             L.append(f"  (with the plan's activation step: {', '.join(step_stays(a))} back"
+                     + (f", {', '.join(a['place'])} to IL" if a.get("place") else "")
                      + (f", dropping {', '.join(gone)}" if gone else "") + ")")
         L += wk_(s)
         if s["horizon"]["flat"] and not new:

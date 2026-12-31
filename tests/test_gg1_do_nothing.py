@@ -224,7 +224,7 @@ def test_the_card_words_and_what_a_tap_draws(card):
     c = s0["cards"][0]
     assert c["title"] == "Cal Return can come off IL Mon Nov 16" and c["why"] == ""
     assert [x["t"] for x in c["choices"]][:2] == ["Leave him in IL", "Activate him, cut Addams"]
-    assert [x["s"] for x in c["choices"]][:2] == ["Default", "The engine\u2019s pick"]
+    assert [x["s"] for x in c["choices"]][:2] == ["Default", "The engine\u2019s pick \u00b7 the title odds use this"]
     assert c["note"] == "You can make no other moves until he is activated."
     assert s1["cards"][0]["note"] == "Addams would be a two-week pickup."
     assert [x["on"] for x in s1["cards"][0]["choices"]] == [False, True, False, False]
@@ -257,7 +257,7 @@ def test_rule_3_a_healthy_returner_at_the_moves_window_has_to_come_off():
     from modules.hub_v2 import grid as gd
     c = gd.choice_cards([card], ["Nurk Addams"], {})[0]
     assert c["title"].startswith("Cal Return has to come off IL") and "healthy player in IL blocks" in c["why"]
-    assert c["choices"][0]["s"] == "Default \u00b7 the engine\u2019s pick" and c["choices"][0]["on"]
+    assert c["choices"][0]["s"] == "Default \u00b7 the engine\u2019s pick \u00b7 the title odds use this" and c["choices"][0]["on"]
 
 
 def test_a_questionable_returner_may_stay_while_the_move_is_made():
@@ -336,7 +336,7 @@ def test_where_the_plan_gives_his_slot_to_a_hurt_player_that_swap_is_the_pick():
     from modules.hub_v2 import grid as gd
     st = dn.states(dn.pack(priced(inp, lay), lambda w: av.window_day(inp.plan, w)))
     c = gd.choice_cards(st[0]["cards"], ["Nurk Addams"], {})[r]
-    assert (c["choices"][1]["t"], c["choices"][1]["s"]) == ("Activate him, put Mid Hart in IL", "The engine\u2019s pick")
+    assert (c["choices"][1]["t"], c["choices"][1]["s"]) == ("Activate him, put Mid Hart in IL", "The engine\u2019s pick \u00b7 the title odds use this")
 
 
 # =============================================================================

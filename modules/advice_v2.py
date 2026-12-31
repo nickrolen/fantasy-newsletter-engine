@@ -900,6 +900,8 @@ def known_for(move: "Move", window: int, followup: Optional[str] = None,
             raise ValueError(f"the activation step is week {step['week']}'s, the move's window {window}")
         e["drop"].extend(step["drops"])              # AF1: a returner among them goes from his IL slot
         e["il_activate"].extend(step_stays(step))
+        # the step's swap: the hurt player goes to IL, unless this move takes him off the roster
+        e["il_place"].extend(n for n in step_places(step) if n != move.drop)
     if move.to_il:
         e["il_place"].append(move.to_il)
     if move.drop:
@@ -1119,6 +1121,7 @@ def back_next_week(inputs: MondayInputs, name: str, week: Optional[int]) -> bool
 def activation_step(inputs: MondayInputs, manager: str) -> Optional[dict]:
     """The plan's activation at the window advice is advising on (44a s.3):
     {"week", "back": [returners], "drops": [who the one rule drops],
+    "place": [the hurt active players the plan puts in IL there: a swap] (the key only then),
     "standins": [drops that are plan stand-ins], "returns": {returner: his
     return date (ISO), for each activated before it, i.e. a mid-week returner
     the plan activates early (44c: the step text names the day)}} -- a drop
@@ -1155,8 +1158,11 @@ def activation_step(inputs: MondayInputs, manager: str) -> Optional[dict]:
         rd = roster_plan._return_date(inputs.plan.args["players"].get(n))
         if rd is not None and rd > day:
             returns[n] = rd.isoformat()                  # 44c: activated before his return
+    # 12-31: a SWAP -- the hurt active players the plan puts in the returners' slots (AP1; the plan's own record: who
+    # else its step 2 moves in or out of IL is not the step's). Unsaid, the step left 16 active and no advice
+    place = [n for n in v.get("swapped") or [] if n in st.active and n not in drops]
     return {"week": w1, "back": back, "drops": drops, "standins": [n for n in drops if n in stand],
-            "returns": returns}
+            "returns": returns, **({"place": place} if place else {})}
 
 
 def window_day(plan: "PlanSpec", week: int) -> date:
@@ -1183,17 +1189,23 @@ def step_il_drops(step: Optional[dict]) -> tuple:
     return () if not step else tuple(n for n in step["drops"] if n in step["back"])
 
 
+def step_places(step: Optional[dict]) -> tuple:
+    """The hurt active players the step puts in IL (12-31: a returner's slot, swapped)."""
+    return () if not step else tuple(step.get("place") or ())
+
+
 def after_step(st: ManagerState, step: Optional[dict]) -> tuple:
     """(active, IL, returners): the manager's roster after the activation
     step -- what the pick is a move from. Active: (active - drops) + (back -
-    drops); IL: IL - back; the returners: those who stay (AF1: a returner the
-    step drops is on no roster)."""
+    drops) - the players it puts in IL; IL: IL - back + those players; the
+    returners: those who stay (AF1: a returner the step drops is on no roster)."""
     if not step:
         return tuple(st.active), tuple(st.il), ()
     back = step_stays(step)
-    active = tuple(n for n in st.active if n not in step["drops"]) + tuple(n for n in back
-                                                                          if n not in st.active)
-    return active, tuple(n for n in st.il if n not in step["back"]), back
+    place = step_places(step)
+    out = set(step["drops"]) | set(place)
+    active = tuple(n for n in st.active if n not in out) + tuple(n for n in back if n not in st.active)
+    return active, tuple(n for n in st.il if n not in step["back"]) + place, back
 
 
 def _mv_ctx(inputs: MondayInputs, weeks: Sequence[int], sims: int, seed: int):
@@ -2168,8 +2180,10 @@ def apply_step(inputs: MondayInputs, manager: str, p: Priced, *, first: bool) ->
     def moved(active, il, *, later):
         act, ilst = list(active), list(il)
         if later and step:
-            act = [n for n in act if n not in step["drops"]] + [n for n in back if n not in act]
+            act = [n for n in act if n not in step["drops"] and n not in step_places(step)]
+            act += [n for n in back if n not in act]
             ilst = [n for n in ilst if n not in step["back"]]       # AF1: back is step_stays, after_step's
+            ilst += [n for n in step_places(step) if n not in ilst]
         if mo.to_il:
             act.remove(mo.to_il)
             ilst.append(mo.to_il)

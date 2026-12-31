@@ -764,7 +764,7 @@ class Builder:
         return {"id": f"mv{n_}", "roster": roster, "grid": v["weeks"], "more": v["more"], "states": states,
                 "name": name, "sub": gd.under_line(len(adds), joins, self.today),
                 "head": name + (f"{DOT}joins {gd.dmd(joins)}" if joins > self.today and parts else ""),
-                "tag": gd.pickup_tag(only.get("rental") or [], adds), "notes": first["notes"], "missing": "",
+                "notes": first["notes"], "missing": "",
                 "tiles": first["tiles"], "cost": cost, "cmp": first["cmp"], "_by": v["states"][0]["rows"],
                 "_num": nums[0]}
 
@@ -816,7 +816,7 @@ class Builder:
             # AF1: a returner the same step drops is never on the active roster (advice_v2.step_stays)
             gone = set(act.get("drops") or [])
             earlier0.append({"activate": [n for n in act.get("back") or [] if n not in gone], "drop": None})
-            earlier0 += [{"drop": n} for n in act.get("drops") or []]
+            earlier0 += [{"drop": n} for n in act.get("drops") or []] + [{"to_il": n} for n in act.get("place") or []]
         for x in chips:
             if self.closed:
                 # this week's moves can't be made now: one line on every chip until the nightly
@@ -1053,8 +1053,6 @@ class Builder:
                    "value": val, "label": lab, "risk": ""}
             if d.get("kind") == "il_stash":
                 row["to_il"] = sn                      # E20: the Front office's line says it too
-            if mvd.get("tag"):
-                row["tag"] = mvd["tag"]                # GG1: "2-week pickup"
             more = self._start_line(d, act, act is not None) + plan_lines(d, 1, left, bool(mvd.get("states")))
             if more:
                 row["il"] = more                       # AP1: the plan in words
@@ -1158,7 +1156,6 @@ class Builder:
         return {"id": mvd["id"], "rank": str(d.get("rank", i)),
                 "moves": [{"add": _who(x["add"], self.key_of), "lines": _lines(x, self.key_of),
                            **({"to_il": stash_note(x)} if x.get("kind") == "il_stash" else {})} for x in d["moves"]],
-                **({"tag": mvd["tag"]} if mvd.get("tag") else {}),
                 "il": il, "why": lead + (DOT + why if why else ""), "value": val, "label": lab,
                 "weak": "" if not w else weak_line(k, float(w["gain"]), goal)}
 

@@ -464,7 +464,10 @@ def plan_view(src, m: str, weeks: Sequence[dict], before: Callable, after: Calla
 
 NO_CHANGES = "No roster changes"
 NO_MATCHUP = "No matchup"
-LEAVE, DEFAULT, PICK = "Leave him in IL", "Default", "The engine\u2019s pick"
+LEAVE, DEFAULT = "Leave him in IL", "Default"
+PICK = "The engine\u2019s pick"
+# Nick, 12-31: the title odds are priced on the engine's picks, whichever choices the grid shows; said on the pick
+ODDS = "the title odds use this"
 BLOCKED = "You can make no other moves until he is activated."
 _NUM = {1: "one", 2: "two", 3: "three", 4: "four"}
 
@@ -592,26 +595,17 @@ def _redraw(weeks: Sequence[dict], w: dict) -> dict:
             "cells": {str(i): c for i, (c, d) in enumerate(zip(w["cells"], weeks[k]["cells"])) if c != d}}
 
 
-def pickup_len(days: int) -> str:
-    """"2-week": how long a new player stays (14 days)."""
-    return f"{max(1, round(int(days) / 7))}-week"
-
-
-def pickup_tag(rental: Sequence, adds: Sequence[str]) -> str:
-    """The short tag on a move's own row when the realistic plan cuts the new player inside the grid: "2-week pickup";
-    with several players coming in, who: "Nurkic: 2-week pickup"."""
-    short = short_names(adds)
-    return ", ".join((f"{short.get(n, n)}: " if len(adds) > 1 else "") + f"{pickup_len(k)} pickup" for n, k in rental)
-
-
-def _choice_words(c: dict, card: dict, adds: Sequence[str], short: Dict[str, str]) -> tuple:
-    """(the button's line, its small line)."""
+def _choice_words(c: dict, card: dict, adds: Sequence[str], short: Dict[str, str], odds: bool = True) -> tuple:
+    """(the button's line, its small line). odds: every earlier returner is on the engine's pick, so this pick is the
+    one the title odds use (a pick after another choice is not: he may have cut the same player already)."""
     first = card["choices"][0] is c
     lead = [DEFAULT] if first else []
     if c["kind"] == "leave":
         return LEAVE, DEFAULT if first else ""
     if c.get("pick"):
         lead.append(PICK if not lead else PICK[0].lower() + PICK[1:])
+        if odds:
+            lead.append(ODDS)
     if c["kind"] == "open":
         return "Activate him, nobody dropped", f" {DOT} ".join(lead)
     if c["kind"] == "swap":
@@ -628,7 +622,7 @@ def _choice_words(c: dict, card: dict, adds: Sequence[str], short: Dict[str, str
 def choice_cards(cards: Sequence[dict], adds: Sequence[str], short: Dict[str, str], capped: bool = False) -> List[dict]:
     """One card per returner in the grid's weeks: {"title", "why" (why he can't be left in IL), "choices": [{"t", "s",
     "to", "on"}], "note"}: "Jalen Johnson can come off IL Mon Jan 18", then the choices as buttons."""
-    out = []
+    out, odds = [], True
     for c in cards:
         when = dmd(date.fromisoformat(c["day"]))
         why = ("" if not c["forced"] else
@@ -646,10 +640,11 @@ def choice_cards(cards: Sequence[dict], adds: Sequence[str], short: Dict[str, st
             note = f"{note} Each choice is priced with your other returning players at their defaults.".strip()
         ch = []
         for i, x in enumerate(c["choices"]):
-            t, s = _choice_words(x, c, adds, short)
+            t, s = _choice_words(x, c, adds, short, odds)
             ch.append({"t": t, "s": s, "to": int(x["to"]), "on": i == c["on"]})
         out.append({"title": f"{c['player']} {'has to' if c['forced'] else 'can'} come off IL {when}", "why": why,
                     "choices": ch, "note": note})
+        odds = odds and bool(on.get("pick"))
     return out
 
 
