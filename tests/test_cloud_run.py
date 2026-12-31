@@ -57,7 +57,8 @@ def test_the_workflow_files_exist():
     # step 3b added afternoon.yml (the afternoon tag check, fired by cron-job.org)
     # G1 added ask.yml (Nick's Price: / Scout: questions; read-only, no run of its own)
     # AN1 added newsletter.yml (the automatic newsletter; dispatch + issue_comment)
-    assert sorted(WORKFLOWS) == ["afternoon.yml", "ask.yml", "entry.yml", "newsletter.yml", "nightly.yml",
+    # 12-31 added botcheck.yml (is the Yahoo bot signed in? dispatch only, read-only)
+    assert sorted(WORKFLOWS) == ["afternoon.yml", "ask.yml", "botcheck.yml", "entry.yml", "newsletter.yml", "nightly.yml",
                                  "overrides-push.yml", "pretip.yml", "run.yml"]
 
 

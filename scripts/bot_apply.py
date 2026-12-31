@@ -62,6 +62,7 @@ It prints the checklist's own lines and nothing else of the league; never the se
     python scripts/bot_apply.py issue --base-path . --week 8 --run-url URL --repo-url URL \
         --title-out t.txt --body-out b.md
     python scripts/bot_apply.py pending-ids --base-path . --oauth oauth2.json      (TR2, read-only)
+    python scripts/bot_apply.py check --out-dir DIR      (12-31: is the bot signed in? botcheck.yml, on any day)
 """
 
 from __future__ import annotations
@@ -445,6 +446,37 @@ def trade_context(base, cfg: dict, cl: dict, lines: list, amode: str, pairs) -> 
     return ctx, notes
 
 
+def check(base, *, session=None, launcher=None, now=None, out_dir, key_managers=None, out=print) -> int:
+    """12-31 (Nick: a way to test the sign-in before a window): open the commissioner's three pages as the bot and say
+    whether Yahoo let it in. ALWAYS dry_run, whatever roster_moves.auto_apply says: nothing is touched, every write is
+    blocked, no checklist is read and no result file is written, so the window's own run is never affected. 0: signed in and
+    the pages are the ones the bot knows. 1: not signed in, or a page isn't what it expects (the words say which)."""
+    from modules.data_loader import team_key_managers
+    who = read_config(base)["commissioner"]
+    keys = yb.team_keys_from(team_key_managers(base_path=base) if key_managers is None else key_managers, managers=[who])
+    bot = None
+    try:
+        st = yb.storage_state_from_env() if session is None else session
+        bot = yb.YahooBot(mode="dry_run", team_keys=keys, out_dir=out_dir, launcher=launcher,
+                          window_date=_now(now).date().isoformat())
+        bot.open_session(st)
+        shots = bot.page_check(who)
+    except yb.BotSessionExpired:
+        out(f"NOT SIGNED IN. {yb.FRESH_SIGNIN_TEXT}, then paste it into the {yb.SECRET_NAME} secret.")
+        return 1
+    except yb.PageMismatch as e:
+        out(f"SIGNED IN, but a page isn't what the bot expects: {e}")
+        return 1
+    except Exception as e:                           # the browser or the network: says nothing about the sign-in
+        out(f"NOT CHECKED: {type(e).__name__}: {e}")
+        return 1
+    finally:
+        if bot is not None:
+            bot.close()
+    out(f"SIGNED IN. The bot opened its {len(shots)} pages in Yahoo with today's date. Nothing was changed.")
+    return 0
+
+
 def pending_ids(base, oauth, *, lg=None, out=print) -> int:
     """TR2, read-only: what the read-only API lists as pending trades (yahoo_bot.make_pending_trade_ids)
     and the View Trade page the bot would open for each. For Nick, while a trade is pending, before
@@ -641,6 +673,9 @@ def main(argv=None) -> int:
                                            "the View Trade page the bot would open for each")
     a.add_argument("--base-path", default=".")
     a.add_argument("--oauth", required=True, help="the read-only API's oauth2.json")
+    a = sub.add_parser("check", help="read-only, any day: is the bot signed in, from here?")
+    a.add_argument("--base-path", default=".")
+    a.add_argument("--out-dir", required=True, help="a scratch folder for the screenshots (never the state)")
     a = sub.add_parser("issue", help="write the window's issue title and body")
     a.add_argument("--base-path", default=".")
     a.add_argument("--week", type=int, required=True)
@@ -658,6 +693,8 @@ def main(argv=None) -> int:
     if args.cmd == "run":
         run(args.base_path, args.week, oauth=args.oauth, phase=args.phase)
         return 0
+    if args.cmd == "check":
+        return check(args.base_path, out_dir=args.out_dir)
     if args.cmd == "pending-ids":
         return pending_ids(args.base_path, args.oauth)
     write_issue(args.base_path, args.week, run_url=args.run_url, repo_url=args.repo_url,

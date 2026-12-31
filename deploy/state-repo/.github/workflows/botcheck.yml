@@ -1,0 +1,96 @@
+# Is the Yahoo bot signed in? A button for Nick, any day (12-31).
+#
+# Lives in the ENGINE at deploy/state-repo/.github/workflows/botcheck.yml and is
+# installed into the private repo by `python scripts\state.py install-workflows`.
+# Edit it in the engine, never in the private repo.
+#
+# Actions > Bot check > Run workflow, after a new sign-in (scripts/bot_login.py)
+# and before a window. It opens the commissioner's three pages as the bot, from the
+# same kind of runner the window uses, and says SIGNED IN or NOT SIGNED IN on the
+# run's page. Green is signed in.
+#
+# READ-ONLY (scripts/bot_apply.py check): always the bot's dry run, whatever the
+# config says; every write to Yahoo is blocked; nothing is copied back, committed
+# or pushed, so it takes no part in the runs' queue. The screenshots stay on the
+# runner and go with it.
+name: Bot check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TZ: America/Los_Angeles
+  ENGINE_REPO: nickrolen/fantasy-newsletter-engine
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the private repo (state)
+        uses: actions/checkout@v6
+        with:
+          path: state
+          persist-credentials: false
+
+      - name: ENGINE_COMMIT
+        id: pin
+        run: |
+          c="$(tr -d '[:space:]' < state/ENGINE_COMMIT)"
+          if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ENGINE_COMMIT is not a full commit SHA: '$c'"
+            exit 1
+          fi
+          echo "commit=$c" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the engine at ENGINE_COMMIT
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.ENGINE_REPO }}
+          ref: ${{ steps.pin.outputs.commit }}
+          path: engine
+          persist-credentials: false
+
+      - name: Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # the same cache as run.yml (the same key: an exact Python and requirements.txt)
+      - name: The installed requirements (cache)
+        uses: actions/cache@v4
+        with:
+          path: ~/venv
+          key: venv-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('engine/requirements.txt', 'engine/deploy/state-repo/constraints.txt') }}
+
+      - name: Requirements
+        run: |
+          if [ ! -x "$HOME/venv/bin/python" ]; then python -m venv "$HOME/venv" || exit 1; fi
+          "$HOME/venv/bin/python" -m pip install -q -r engine/requirements.txt -c engine/deploy/state-repo/constraints.txt || exit 1
+          echo "$HOME/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Overlay the state onto the engine (read only from here on)
+        working-directory: engine
+        run: python scripts/state_overlay.py in --state-dir ../state
+
+      - name: Playwright and Chromium
+        timeout-minutes: 10
+        run: |
+          {
+            python -m pip install -q "playwright>=1.40,<2" && python -m playwright install --with-deps chromium
+          } 2>&1 | tail -n 5
+          exit "${PIPESTATUS[0]}"
+
+      - name: Is the bot signed in?
+        working-directory: engine
+        env:
+          YAHOO_BOT_SESSION: ${{ secrets.YAHOO_BOT_SESSION }}
+        run: |
+          python scripts/bot_apply.py check --base-path . --out-dir "$RUNNER_TEMP/bot-check" 2>&1 | tee "$RUNNER_TEMP/bot-check.log"
+          rc="${PIPESTATUS[0]}"
+          grep -E '^(SIGNED IN|NOT )' "$RUNNER_TEMP/bot-check.log" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$rc"
