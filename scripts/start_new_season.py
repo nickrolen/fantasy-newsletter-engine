@@ -131,6 +131,7 @@ STATE_CLASSES = {
     "data/LEAGUE_HISTORY_DETAILED.json": ("carry", "an optional legacy all-time file"),
     "data/player_actuals.json": ("move", "this season's daily points, games and minutes, by date"),
     "data/projection_log.jsonl": ("move", "PC2: this season's projection for each tracked player's games, by date"),
+    "data/yahoo_daily.jsonl": ("move", "YD1: Yahoo's own projections this season, by the day they were read"),
     "output/fa_value_ranges.json": ("move", "VTY1: the nightly's Value to you record; next season's first nightly writes its own (a record from another league day is never used)"),
     "output/week_ahead_monday.json": ("move", "HD1: one week's Monday-close numbers for the week-ahead card; next season's first window writes its own"),
     "output/injury_ledger.jsonl": ("carry", "IS1: how long each injury kept a player out, by its shape: every season adds to it; each episode names its season"),

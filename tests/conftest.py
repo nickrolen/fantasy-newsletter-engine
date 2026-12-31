@@ -26,6 +26,17 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _no_yahoo_pages(monkeypatch):
+    """YD1: a run's step reads Yahoo's website once a day; no test ever does."""
+    from modules import yahoo_daily
+
+    def refuse(url):
+        raise RuntimeError("no network in the tests")
+    monkeypatch.setattr(yahoo_daily, "fetch_page", refuse)
+    monkeypatch.setattr(yahoo_daily, "pause", lambda s: None)
+
+
+@pytest.fixture(autouse=True)
 def _prices_unlocked_unless_marked(request, monkeypatch):
     if request.node.get_closest_marker("real_price_lock"):
         return

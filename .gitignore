@@ -360,6 +360,8 @@ data/newsletter_usage.jsonl
 
 # PC2 (12-09): the daily projection log (modules/projection_log): league state
 data/projection_log.jsonl
+# YD1 (12-31): Yahoo's own daily projections (modules/yahoo_daily): league state
+data/yahoo_daily.jsonl
 
 # VTY1 (12-09): the nightly's Value to you by range (modules/hub_v2/team_value): league state
 output/fa_value_ranges.json

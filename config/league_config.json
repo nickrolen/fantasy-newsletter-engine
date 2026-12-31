@@ -953,7 +953,18 @@
   "playerlist": {
     "_comment": "PL1 (claude/HANDOFF_PL1_INJURY_PLAYERS_IN_THE_LIST_2026-12-19.md; Nick 12-18): every player with an injury or rest entry in INJURY_OVERRIDES.json is in data/PLAYERLIST.xlsx, whatever his rank. scripts/fetch_playerlist.py finds one outside the pool by paging Yahoo's free-agent list (status=A, the S_PSR view) on from the pool's last free agent, and stops as soon as all are found.",
     "entry_depth": 500,
-    "_entry_depth": "How deep in Yahoo's free-agent list (by rest-of-season projection) the entry pass pages, at most: 25 a page, a second's pause between pages. 12-19 (the reviewer, live): Leonard was free agent 145, J. Williams 202, Wallace 245, Sharpe 246; Porzingis was not in the first 500. A player past it is printed and left out. Required: missing, or below 25, raises."
+    "_entry_depth": "How deep in Yahoo's free-agent list (by rest-of-season projection) the entry pass pages, at most: 25 a page, a second's pause between pages. 12-19 (the reviewer, live): Leonard was free agent 145, J. Williams 202, Wallace 245, Sharpe 246; Porzingis was not in the first 500. A player past it is printed and left out. Required: missing, or below 25, raises.",
+    "daily_projections": {
+      "_comment": "YD1 (Nick, 12-31): Yahoo's own projection for each game, saved once a day to data/yahoo_daily.jsonl (modules/yahoo_daily) so it can be tested against ours in 3-4 weeks. Nothing reads it: no line, odds or advice. mode: on or off. start_hour: Pacific; the day's first run from then, before the first tip. days: how far ahead each team's page is read (Yahoo shows 14 with today; the 15th is blank, 12-31). average_players: how many players' next-7 and next-14-day averages, by points. What could be read is always saved. missing_max: more than this share of the pages unread opens the soft-failure issue. zero_alert: so does this many players with no injury tag projected for 0. budget_seconds: the most it may take of a run. Every key required.",
+      "mode": "on",
+      "start_hour": 6,
+      "days": 14,
+      "average_players": 150,
+      "pause_seconds": 0.5,
+      "budget_seconds": 240,
+      "missing_max": 0.1,
+      "zero_alert": 3
+    }
   },
   "injury_history": {
     "min_cases": 5,

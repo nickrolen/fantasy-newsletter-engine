@@ -158,6 +158,9 @@ s.2.4 and s.4 the design. The nightly run:
                    first run's kept), and once the weekly captures' for the
                    weeks before the log began. Soft: a failure is the run's
                    "projlog" block and PROJECTION LOG FAILED, never a stop.
+                   Beside it, once a day (YD1): Yahoo's own projection for each
+                   game, saved for a later test (modules/yahoo_daily); nothing
+                   reads it. Soft too: YAHOO DAILY PROJECTIONS FAILED.
   10 the record    output/nightly_runs.jsonl: one row per run
 
 SOFT FAILURES (12-23, bug hunt A10): a part that fails softly says so in capitals
@@ -1741,10 +1744,13 @@ class Run:
         weekly captures for every week before the log began. SOFT: it feeds
         only the player cards' game log, so a failure is recorded (the run's
         "projlog" block, PROJECTION LOG FAILED in the summary) and the run
-        goes on."""
+        goes on. YD1: Yahoo's own daily projections first, whether or not
+        anything changed (the 8:30 AM Pacific check is most days' only morning run)."""
         from . import projection_log as PL
+        yahoo = self._yahoo_daily()
         if self._afternoon_unchanged():
-            return "skipped: nothing changed since the last line (the nightly logged today)"
+            return ("skipped: nothing changed since the last line (the nightly logged today); "
+                    f"Yahoo's daily projections: {yahoo}")
         t0 = time.perf_counter()
         try:
             out = PL.step(self.base, now=self.now, run_id=self.run_id, mode=self.mode)
@@ -1753,10 +1759,29 @@ class Run:
             self.ctx["projlog"] = {"error": err, "seconds": round(time.perf_counter() - t0, 2)}
             self.ctx.setdefault("cards_lines", []).append(
                 f"PROJECTION LOG FAILED: {err} -- the game log's vs proj for today's games will show a dash")
-            return f"FAILED (recorded, the run goes on): {err}"
+            return f"FAILED (recorded, the run goes on): {err}; Yahoo's daily projections: {yahoo}"
         self.ctx["projlog"] = {"error": None, "written": out["written"], "day_rows": out["day_rows"],
                                "week_rows": out["week_rows"], "seconds": round(time.perf_counter() - t0, 2)}
-        return PL.summary(out)
+        return f"{PL.summary(out)}; Yahoo's daily projections: {yahoo}"
+
+    def _yahoo_daily(self) -> str:
+        """YD1 (12-31): yahoo_daily.step, softly. The run's "yahoo_daily" block: {"said",
+        "error", "seconds"}. It feeds nothing yet, so a failure never stops the run."""
+        from . import price_lock, yahoo_daily as YD
+        from .data_loader import load_all_data
+        t0, err = time.perf_counter(), None
+        try:
+            tip = price_lock.first_tip(self.today, load_all_data(self.base, current_week=None).nba_schedule)
+            out = YD.step(self.base, now=self.now, run_id=self.run_id, first_tip=tip)
+            said = out["said"]
+            self.ctx.setdefault("cards_lines", []).extend(out["flags"])
+        except Exception as e:                       # noqa: BLE001 -- recorded loudly, never stops the run
+            err = f"{type(e).__name__}: {e}".splitlines()[0][:500]
+            said = f"FAILED (recorded, the run goes on): {err}"
+            self.ctx.setdefault("cards_lines", []).append(
+                f"YAHOO DAILY PROJECTIONS FAILED: {err} -- today's aren't saved; nothing else uses them")
+        self.ctx["yahoo_daily"] = {"said": said, "error": err, "seconds": round(time.perf_counter() - t0, 2)}
+        return said
 
     # -- 9
     def step_hub(self):
@@ -2131,6 +2156,8 @@ class Run:
             row["actuals"] = self.ctx["actuals"]
         if self.ctx.get("projlog") is not None:                  # PC2
             row["projlog"] = self.ctx["projlog"]
+        if self.ctx.get("yahoo_daily") is not None:              # YD1
+            row["yahoo_daily"] = self.ctx["yahoo_daily"]
         if self.ctx.get("coverage") is not None:                 # CV1
             row["coverage"] = self.ctx["coverage"]
         if self.ctx.get("keeper_watch") is not None:
