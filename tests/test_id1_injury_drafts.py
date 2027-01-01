@@ -58,6 +58,14 @@ DRAFTS = {"mode": "on", "model": "claude-sonnet-5-5", "per_night": 6, "parallel_
           "min_searches": 2, "fresh_hours": 0, "escalate_model": "claude-fable-5-2", "escalate_max_uses": 4}
 
 
+@pytest.fixture(autouse=True)
+def _a_no_date_card_on_the_first_night(monkeypatch):
+    """IC1 (1-01) holds a new player's "no date" card until he has missed 3 games (tests/test_ic1_new_news.py); these
+    tests are about what came before it."""
+    monkeypatch.setattr(idr, "NO_DATE_GAMES", 0)
+
+
+
 def cfg_full(**over):
     c = copy.deepcopy(_LEAGUE_CONFIG)
     c["injury_drafts"] = {**DRAFTS, **over}
@@ -309,8 +317,8 @@ def test_a_range_becomes_its_later_end_marked_estimate_and_at_least_uses_its_flo
     least = copy.deepcopy(rng)
     least["return"].update(low=10, high=None, unit="days")
     ck = idr.check_answer(least, {idr.norm_url(ATH): {"url": ATH, "title": "t"}}, NOW.date(),
-                          trusted_domains=DRAFTS["trusted_domains"])
-    assert ck["date"] == "2026-11-20" and ck["estimate"] == "at least" and ck["basis"] == "at least 10 days from 11-10"
+                          reeval_buffer_days=7, trusted_domains=DRAFTS["trusted_domains"])
+    assert ck["date"] == "2026-11-27" and ck["estimate"] == "at least" and ck["basis"] == "at least 10 days from 11-10"
     assert "Do NOT turn a duration into a date yourself" in idr.RULES                     # the model never computes it
 
 

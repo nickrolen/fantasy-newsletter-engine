@@ -38,6 +38,14 @@ TODAY = date(2026, 12, 16)
 WHY = "No trusted source gives a date yet (only statz.ai)."
 
 
+@pytest.fixture(autouse=True)
+def _a_no_date_card_on_the_first_night(monkeypatch):
+    """IC1 (1-01) holds a new player's "no date" card until he has missed 3 games (tests/test_ic1_new_news.py); these
+    tests are about what came before it."""
+    monkeypatch.setattr(idr, "NO_DATE_GAMES", 0)
+
+
+
 def src(n, url, outlet="x"):
     return {"n": n, "title": "Update", "outlet": outlet, "date": "2026-12-15", "url": url}
 
@@ -217,7 +225,7 @@ def test_the_prompt_names_the_configs_list_and_leaves_the_call_to_the_engine():
               "Never cite an outlet for a timeline it doesn't give"):
         assert s in flat, s
     assert idr.RULES.count("<TRUSTED>") == 1 and "nba.com" not in idr.RULES         # one definition: the config's
-    assert [i for i in range(1, 11) if f"\n{i}. " in idr.RULES] == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert [i for i in range(1, 12) if f"\n{i}. " in idr.RULES] == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
 
 
 def test_the_key_is_required_and_checked():
@@ -269,7 +277,8 @@ def test_the_stored_answers_read_only():
         ck, host = replay(d, trusted), idr.url_host(d["checked"]["cited"])
         (refused if ck["no_trusted_source"] else kept)[host] += 1
         assert ck["no_trusted_source"] is not idr.trusted_host(d["checked"]["cited"], trusted)
-        assert ck["date"] == (None if ck["no_trusted_source"] or ck.get("status_only") else d["checked"]["date"])
+        assert ck["date"] == (None if ck["no_trusted_source"] or ck.get("status_only") or ck.get("listing_only")
+                              else d["checked"]["date"])                # IC1: a list's "Est. return" is no date
         assert idr.by_trust(d, trusted)["checked"].get("no_trusted_source", False) is ck["no_trusted_source"]
     print(f"\n{len(dated)} cited timelines: {sum(refused.values())} refused {dict(refused)}; "
           f"{sum(kept.values())} kept {dict(kept)}")

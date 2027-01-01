@@ -36,6 +36,14 @@ D0 = datetime(2026, 12, 14, 0, 10, tzinfo=LA)            # the first night (a ni
 P = "Alpha Player"                                       # rostered (Nick)
 
 
+@pytest.fixture(autouse=True)
+def _a_no_date_card_on_the_first_night(monkeypatch):
+    """IC1 (1-01) holds a new player's "no date" card until he has missed 3 games (tests/test_ic1_new_news.py); these
+    tests are about what came before it."""
+    monkeypatch.setattr(idr, "NO_DATE_GAMES", 0)
+
+
+
 def at(n: float) -> datetime:
     return D0 + timedelta(days=n)
 

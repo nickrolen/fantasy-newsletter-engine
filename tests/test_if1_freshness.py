@@ -111,7 +111,8 @@ def head(w):
 # the five cases (made-up players)
 # =============================================================================
 
-def test_fresh_passes_with_one_call_and_its_card_says_how_new(tmp_path, worker):
+def test_fresh_passes_with_one_call_and_its_card_says_how_new(tmp_path, worker, monkeypatch):
+    monkeypatch.setattr(idr, "NO_DATE_GAMES", 0)         # IC1: a no-date card on the first night (tests/test_ic1_new_news.py)
     base = league(tmp_path, entries=[])
     fake = FakeG(lambda p, m: (ans((ESPN, "2026-11-11", None)), [(ESPN, "November 11, 2026")], 2))
     out = run(base, fake, recs=o_since_today(), cfg=on())

@@ -42,6 +42,14 @@ from test_id2_flag_cards import cards_of, flagged_league, no_date, night as id2_
 STATZ = "https://www.statz.ai/x"
 
 
+@pytest.fixture(autouse=True)
+def _a_no_date_card_on_the_first_night(monkeypatch):
+    """IC1 (1-01) holds a new player's "no date" card until he has missed 3 games (tests/test_ic1_new_news.py); these
+    tests are about what came before it."""
+    monkeypatch.setattr(idr, "NO_DATE_GAMES", 0)
+
+
+
 def back(d, quote="returned from a 23-game absence in Wednesday night's loss."):
     return ans("back", date=d, quote=quote)
 

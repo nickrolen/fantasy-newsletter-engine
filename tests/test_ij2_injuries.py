@@ -243,7 +243,7 @@ def test_only_a_q_who_sat_both_with_no_entry_is_checked():
     today = DAYS[3]
     kind, code, why = idr.trigger_of(_q(q_sat=True), today, 2)
     assert (kind, code) == ("new", "tag-q") and "sat his team's last 2 games" in why
-    for c in (_q(q_sat=False), _q(q_sat=None), _q(), _q(q_sat=True, plays=True), _q(q_sat=True, tag="D"),
+    for c in (_q(q_sat=False), _q(q_sat=None), _q(), _q(q_sat=True, plays=True),
               _q(q_sat=True, tag="HEALTHY")):
         assert idr.trigger_of(c, today, 2) is None
     # with an entry he stays on the entry's own rules
