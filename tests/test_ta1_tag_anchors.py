@@ -16,7 +16,7 @@ A. THE EQUALITY (s.2): on a synthetic league -- tags anchored a week before the
    and marginal_value's availability equals tag_blocks + baseline_blocks +
    entry_available game for game. Without the chain they differ (not vacuous).
 B. THE RECOUNT: the chain's P(plays) per remaining game by hand from Nick's
-   table (LEAGUE_RULES / the brief: O 0/.5/.75, Q .6/.55/.75) and the anchor,
+   table (LEAGUE_RULES / the brief: O 0/.5/.4, Q .6/.55/.45 since 12-31) and the anchor,
    on crn's keyed uniforms -- never through absence's distribution code.
 C. The claim and far inputs carry the chain; a far week normally sees none of it.
 D. The refusals.
@@ -49,7 +49,7 @@ FETCH = S.day(1, 6)                 # Sunday of week 1: the tags' fetch date and
 NOW = S.at(1, 6, 15)                # after week 1's close: a chat move, horizon weeks 2-3
 MON1 = S.day(1, 0)                  # the line's anchor: a week before the fetch
 # Nick's stated table (LEAGUE_RULES / the brief, s.9): P(plays game k | missed every earlier one)
-TABLE = {"O": (0.00, 0.50, 0.75), "Q": (0.60, 0.55, 0.75)}
+TABLE = {"O": (0.00, 0.50, 0.40), "Q": (0.60, 0.55, 0.45)}
 REST = [(w, d) for w in (2, 3, 4) for d in (1, 3)]          # Tue and Thu of weeks 2-4
 
 
@@ -193,8 +193,8 @@ def test_the_tables_are_nicks():
 def test_recount_late_o_anchored_a_week_before_the_fetch():
     """Late O: O on Monday of week 1 (the line's anchor), missed Monday and
     Wednesday (logged). His team's games from the anchor: Mon, Wed, then
-    week 2's Tuesday -- the chain's THIRD game, P(plays) = .75 by the table,
-    so he misses it exactly when his keyed uniform u >= .75, and he plays
+    week 2's Tuesday -- the chain's THIRD game, P(plays) = .40 by the table,
+    so he misses it exactly when his keyed uniform u >= .40, and he plays
     every game after (a chain is three games). Under the old fetch-date
     anchor that Tuesday was the chain's FIRST game: P(plays) = 0."""
     inp = inputs()
@@ -218,8 +218,8 @@ def test_recount_fresh_q_from_the_fetch_date():
     """Fresh Q: the line anchored him on the fetch date (Sunday, no game);
     nothing observed. Games Tue, Thu of week 2 and Tue of week 3. By hand from
     the table: he misses game 1 iff u >= .6, game 2 iff u >= .6 + .4 x .55, game
-    3 iff u >= that + .4 x .45 x .75; P(plays) .6, .82 (= 1 - .4 x .45),
-    .955 (= 1 - .4 x .45 x .25)."""
+    3 iff u >= that + .4 x .45 x .45; P(plays) .6, .82 (= 1 - .4 x .45),
+    .901 (= 1 - .4 x .45 x .55)."""
     p1, p2, p3 = TABLE["Q"]
     t1 = p1
     t2 = t1 + (1 - p1) * p2
@@ -230,7 +230,7 @@ def test_recount_fresh_q_from_the_fetch_date():
     got = mv.tag_missed(ctx, ctx.player("Fresh Q"))
     for d, t in ((S.day(2, 1), t1), (S.day(2, 3), t2), (S.day(3, 1), t3)):
         assert np.array_equal(got[d], u >= t), d
-    assert (t1, 1 - t2, 1 - t3) == pytest.approx((0.6, 0.4 * 0.45, 0.4 * 0.45 * 0.25))   # P(miss) by hand
+    assert (t1, 1 - t2, 1 - t3) == pytest.approx((0.6, 0.4 * 0.45, 0.4 * 0.45 * 0.55))   # P(miss) by hand
 
 
 # =============================================================================

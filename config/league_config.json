@@ -440,11 +440,11 @@
     },
     "absence_chain": {
         "_comment": "Yahoo injury designations that drive the absence chain (modules/absence.py): P(he plays game k of his team's games from the tag's anchor | he missed every earlier one), for k = 1, 2, 3. The 2026-27 vocabulary is P, Q, D, O, OFS. P is healthy, OFS is a season-long out carried by absence_baseline (projected GP 0), and these three drive the chain.",
-        "O": [0.00, 0.50, 0.75],
-        "Q": [0.60, 0.55, 0.75],
-        "D": [0.25, 0.45, 0.70],
-        "_stated": "NICK'S STATED JUDGEMENT, NOT MEASURED. O and Q approved 2026-10-19 (as O and GTD, before Yahoo renamed GTD to Q); D added 2026-10-22, between Q and O at every game. Q's second game is deliberately LOWER than its first: a questionable player who then actually sat is in worse shape than the tag said.",
-        "_calibration": "Do not guess these from the historical log. It records is_injured, not the tag that was showing, and the tags it would have carried are the retired GTD/DTD vocabulary -- so measuring Q and D from it needs an assumption about how the old names map onto the new ones. That is a judgement for Nick, not a measurement (claude/HANDOFF_YAHOO_TAGS_2026-10-22.md sec.5)."
+        "O": [0.00, 0.50, 0.40],
+        "Q": [0.60, 0.55, 0.45],
+        "D": [0.00, 0.50, 0.40],
+        "_stated": "NICK'S JUDGEMENT, CHECKED AGAINST THIS SEASON. O and Q approved 2026-10-19 (as O and GTD, before Yahoo renamed GTD to Q) and D 2026-10-22, all before anything was measured. Changed 2026-12-31 by Nick after the season's own tags were measured (11-03 to 12-31): the third game was 0.75 for O and Q and 0.70 for D, and D was 0.25, 0.45. How often they really played, rostered players then everyone tracked: O's third 8 of 24 and 25 of 89; Q's third 9 of 22 and 29 of 73; D's first 0 of 14 and 1 of 35; D's second 7 of 12 and 17 of 29; D's third 0 of 4 and 2 of 10. D is now O: he sat that first game as surely, and a Doubtful player must never cost more than an Out one. Q's second game is LOWER than its first on purpose: a questionable player who then actually sat is in worse shape than the tag said.",
+        "_calibration": "claude/TAG_CHANCES_TEST_2026-12-31.md. Chosen after seeing the results, so not a held-out test: re-measure in late January, rostered players as the gate. Past seasons can't be used: their log records is_injured, not the tag that was showing."
     },
     "absence_baseline": {
         "_comment": "Untagged absences (modules/absence.py, the baseline hazard). Every player misses games he is not tagged for: Yahoo's player_proj_GP is his projected GP over his team's REMAINING games, so his per-game miss rate is (remaining team games - projected GP) / remaining team games. Those misses come in BLOCKS, persistent within a simulated season: an absence is short (mostly one-game rests) or long (a real injury), chosen per absence; a healthy spell between absences is memoryless. The rate is not a parameter -- it is the projection. Only the block SHAPE lives here.",

@@ -199,11 +199,13 @@ def test_a_monday_fetch_prices_exactly_as_before():
     at 1.0, and this test pins the tag chain, not the width of the persistent
     error, so it holds the scale at 1.0 (at 1.5 the pass is a different, equally
     deterministic one). B6 (12-29) moved k0, which that width also follows: held
-    at "off", k0 20, for the same reason."""
+    at "off", k0 20, for the same reason. So is the Q/D/O table itself, which Nick
+    changed on 12-31: held at the one these hashes were computed with."""
     import test_season_sim as T
-    from modules import data_loader
+    from modules import absence, data_loader
     mp = pytest.MonkeyPatch()
     mp.setattr(spo, "resolve_completed_week", lambda d, w: None)
+    mp.setattr(absence, "CHAIN_PLAY", {"O": (0.0, 0.5, 0.75), "Q": (0.6, 0.55, 0.75), "D": (0.25, 0.45, 0.7)})
     mp.setitem(data_loader._LEAGUE_CONFIG["projection_error"], "scale", 1.0)
     mp.setitem(data_loader._LEAGUE_CONFIG["projection_shrinkage"], "all_nba_games", "off")
     try:

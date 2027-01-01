@@ -20,8 +20,9 @@ given by P(play g_k | he missed every earlier game), k = 1, 2, 3:
 
     config/league_config.json absence_chain     Q (least severe), D, O
 
-The numbers live THERE, not here, with their provenance: they are NICK'S
-STATED JUDGEMENT (Q and O 2026-10-19, D 2026-10-22) and are NOT MEASURED.
+The numbers live THERE, not here, with their provenance: NICK'S JUDGEMENT
+(Q and O 2026-10-19, D 2026-10-22), checked against this season's own tags and
+changed by him 2026-12-31 (a lower third game; D the same as O).
 Q's g2 is LOWER than its g1 on purpose: a questionable player who then
 actually sat is in worse shape than the tag said. O's g1 is 0.00 by
 definition of the tag. See CALIBRATION.
@@ -103,7 +104,7 @@ P, Q, D, O, OFS, and only O or OFS may occupy an IL slot. Measured against
 the live API on 2026-10-22 (460 players): HEALTHY 390, O 37, Q 30, D 3, and
 no GTD, DTD, INJ, IL or IL+ anywhere. Nick ruled on the new set 2026-10-22:
 
-    Q, D, O   drive the chain (config absence_chain), least to most severe
+    Q, D, O   drive the chain (config absence_chain); D costs what O does (12-31)
     P         healthy
     OFS       out for season: not a chain at all. A hard out for every
               remaining game, applied by setting his REMAINING PROJECTED GP
@@ -148,15 +149,12 @@ and a long absence showing as Q is invisible to the engine without an
 INJURY_OVERRIDES entry. WEEKLY_WORKFLOW.md says so where that file is
 updated.
 
-CALIBRATION (not done; do not guess)
-------------------------------------
-The chain probabilities are Nick's stated judgement, in config
-absence_chain with their provenance. Measuring them from
-data/historical/HISTORICAL_PLAYERLOG.json is NOT a measurement waiting to
-be taken: the log records is_injured, not the tag that was showing, and the
-tags those seasons carried are the retired vocabulary -- so recovering Q and
-D from it needs an assumption about how GTD and DTD map onto them. That is
-a judgement for Nick (handoff 2026-10-22 sec.5), not this module's to make.
+CALIBRATION
+-----------
+This season's tags are saved (output/tag_records.jsonl, from 11-03), so the
+chain can be measured: claude/TAG_CHANCES_TEST_2026-12-31.md, and again in late
+January. Past seasons can't: HISTORICAL_PLAYERLOG records is_injured, not the
+tag that was showing, and those tags were the retired vocabulary.
 """
 
 from __future__ import annotations

@@ -56,11 +56,11 @@ def _missed_counts(ctx, name):
     return mat.sum(axis=1), mat
 
 
-# 6 -- the distribution is derived from the chain, and it is the brief's table
+# 6 -- the distribution is derived from the chain, worked by hand (Nick's table of 12-31)
 @pytest.mark.parametrize("tag,table", [
-    ("O", (0.0, 0.5, 0.375, 0.125)),
-    ("Q", (0.6, 0.22, 0.135, 0.045)),
-    ("D", (0.25, 0.3375, 0.28875, 0.12375)),
+    ("O", (0.0, 0.5, 0.2, 0.3)),
+    ("Q", (0.6, 0.22, 0.081, 0.099)),
+    ("D", (0.0, 0.5, 0.2, 0.3)),
 ])
 def test_derived_distribution_is_the_handoff_table_and_sums_to_one(tag, table):
     dist = absence.missed_distribution(tag)
@@ -86,9 +86,9 @@ def test_derived_distribution_matches_walking_the_chain(tag):
 
 
 def test_expected_games_missed():
-    assert absence.expected_missed("O") == pytest.approx(1.625)
-    assert absence.expected_missed("Q") == pytest.approx(0.625)
-    assert absence.expected_missed("D") == pytest.approx(1.28625)
+    assert absence.expected_missed("O") == pytest.approx(1.8)
+    assert absence.expected_missed("Q") == pytest.approx(0.679)
+    assert absence.expected_missed("D") == pytest.approx(1.8)
 
 
 def test_inverse_cdf_is_the_distribution():
@@ -251,12 +251,12 @@ def test_played_an_earlier_game_is_healthy_for_the_rest_of_the_week():
 
 
 def test_observed_misses_continue_the_chain_rather_than_restart_it():
-    # missed g1 and g2 -> g3 at 0.75, then certain
-    assert absence.missed_distribution("O", [False, False]) == pytest.approx((0.75, 0.25, 0, 0))
-    assert absence.missed_distribution("Q", [False, False]) == pytest.approx((0.75, 0.25, 0, 0))
-    # Q missed g1 -> g2 at 0.55, g3 at 0.75
+    # missed g1 and g2 -> g3 at 0.40 (O) or 0.45 (Q), then certain
+    assert absence.missed_distribution("O", [False, False]) == pytest.approx((0.4, 0.6, 0, 0))
+    assert absence.missed_distribution("Q", [False, False]) == pytest.approx((0.45, 0.55, 0, 0))
+    # Q missed g1 -> g2 at 0.55, g3 at 0.45
     assert absence.missed_distribution("Q", [False]) == pytest.approx(
-        (0.55, 0.45 * 0.75, 0.45 * 0.25, 0))
+        (0.55, 0.45 * 0.45, 0.45 * 0.55, 0))
     # three misses observed: the tag has nothing left to say
     assert absence.missed_distribution("O", [False] * 3) == (1.0, 0.0, 0.0, 0.0)
 

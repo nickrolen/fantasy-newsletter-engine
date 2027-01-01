@@ -259,11 +259,11 @@ def _rate(blk, d):
 
 def test_sat_monday_and_tuesday_is_not_charged_again_on_thursday():
     """BOS plays Mon, Tue, Thu, Sat. O anchored Monday, missed both: Thursday
-    is g3 at P(play)=0.75, Saturday is g4, certain. Re-anchoring at Thursday
+    is g3 at P(play)=0.40, Saturday is g4, certain. Re-anchoring at Thursday
     would make Thursday a certain miss and Saturday a coin flip."""
     blk, thu, sat = _thursday_miss_rate({("Nikola Jokić", MON): 0.0, ("Nikola Jokić", D[1]): 0.0})
     assert blk.start == 2 and "missed" in blk.basis
-    assert thu == pytest.approx(0.25, abs=0.03)
+    assert thu == pytest.approx(0.60, abs=0.03)
     assert sat == 0.0
 
 
@@ -285,7 +285,7 @@ def test_an_unobserved_player_keeps_his_unconditional_block():
                                      {"Nikola Jokić": MON})
     blk = res.tag_blocks["Nikola Jokić"]
     assert "not observed" in blk.basis and blk.start == 0
-    assert _rate(blk, D[3]) == pytest.approx(0.125, abs=0.03)
+    assert _rate(blk, D[3]) == pytest.approx(0.30, abs=0.03)
 
 
 def test_a_fresh_tag_restarts_the_chain_at_its_own_anchor():

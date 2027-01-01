@@ -54,7 +54,7 @@ def test_the_chain_lives_in_config_with_its_provenance():
     assert {k for k in chain if not k.startswith("_")} == {"Q", "D", "O"}
     for tag, probs in absence.CHAIN_PLAY.items():
         assert tuple(chain[tag]) == probs
-    assert "NOT MEASURED" in chain["_stated"] and "NICK" in chain["_stated"].upper()
+    assert "NICK" in chain["_stated"].upper() and "2026-12-31" in chain["_stated"]
     # not typed a second time in code
     src = (ROOT / "modules" / "absence.py").read_text(encoding="utf-8")
     assert "0.45" not in src and "0.55" not in src
@@ -63,19 +63,19 @@ def test_the_chain_lives_in_config_with_its_provenance():
 
 
 # =============================================================================
-# 2 -- D sits between Q and O
+# 2 -- D costs more than Q, and never more than O
 # =============================================================================
 
-def test_doubtful_costs_more_than_questionable_and_less_than_out():
+def test_doubtful_costs_more_than_questionable_and_no_more_than_out():
     q, d, o = (absence.expected_missed(t) for t in ("Q", "D", "O"))
-    assert q < d < o
-    assert (round(q, 3), round(d, 3), round(o, 3)) == (0.625, 1.286, 1.625)
+    assert q < d <= o
+    # Nick, 12-31 (0.625, 1.286, 1.625 before): the season's own tags
+    assert (round(q, 3), round(d, 3), round(o, 3)) == (0.679, 1.8, 1.8)
     # and at every game of the chain, not only on average
     for k in range(absence.MAX_TAG_GAMES):
-        assert absence.CHAIN_PLAY["Q"][k] > absence.CHAIN_PLAY["D"][k] > absence.CHAIN_PLAY["O"][k] \
-            or (k and absence.CHAIN_PLAY["O"][k] >= absence.CHAIN_PLAY["D"][k])
-    # P(plays his first game): Q 60%, D 25%, O never
-    assert [absence.CHAIN_PLAY[t][0] for t in ("Q", "D", "O")] == [0.60, 0.25, 0.00]
+        assert absence.CHAIN_PLAY["Q"][k] > absence.CHAIN_PLAY["D"][k] >= absence.CHAIN_PLAY["O"][k]
+    # P(plays his first game): Q 60%, D and O never
+    assert [absence.CHAIN_PLAY[t][0] for t in ("Q", "D", "O")] == [0.60, 0.00, 0.00]
 
 
 def test_the_doubtful_distribution_is_derived_not_typed():
