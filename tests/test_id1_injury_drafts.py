@@ -330,7 +330,8 @@ def test_unknown_drafts_no_date(tmp_path, worker):
     new = next(x for x in drafted(base) if x["player"] == "Alpha Player")
     upd = next(x for x in drafted(base) if x["player"] == "Coby White")
     assert new["status"] == "card" and new["line"] is None
-    assert new["why_not"] == "No return date in the news yet: nothing to save."
+    # NT1: O for 3+ games with no entry and no date: he is asked for one (tests/test_nt1_no_timeline.py)
+    assert new["why_not"] is None and [x["label"].split(":")[0] for x in new["choices"]][:1] == ["2 more games"]
     # AF3: Yahoo has him healthy, his entry keeps him out and the news has no date: he is asked (entry-check)
     assert upd["status"] == "card" and upd["line"] is None and [x["label"] for x in upd["choices"]] == [
         "Keep entry as is", "Remove entry"]
@@ -360,8 +361,9 @@ def test_the_prechecks_refusal_shows_its_words_and_cant_be_saved(tmp_path, worke
     assert d["why_not"] == "The news had him back Thu 11-05 and he's still out, so there is no date to save."    # AF3
     assert "is in the past" in idr.precheck(base, d["refused_line"], NOW)
     assert "Accepted forms" not in d["why_not"]
-    card = worker.pushed[0]["drafts"][0]
-    assert card["saveable"] is False and card["line"] is None and card["why_not"] == d["why_not"]
+    card = worker.pushed[0]["drafts"][0]                                                 # NT1: asked, the passed date said
+    assert card["card"] == "flag" and d["why_not"] in card["news"]["reason"]
+    assert not any("11/05" in x["line"] for x in card["choices"])
 
 
 def test_an_update_with_the_same_date_changes_nothing_and_a_new_date_is_set_return(tmp_path, worker):

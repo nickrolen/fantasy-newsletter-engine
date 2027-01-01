@@ -119,7 +119,7 @@ def test_fresh_passes_with_one_call_and_its_card_says_how_new(tmp_path, worker, 
     assert len(fake.to("Alpha Player")) == 1 and out["escalated"] == 0 and out["stale"] == 0
     d = draft_of(base, "Alpha Player")
     assert d["fresh"]["ok"] and not d.get("escalated") and d["searches"] == 2 and d["model"] == SONNET
-    assert card_of(worker, "Alpha Player")["return_text"].endswith(f"{DOT} newest news: Wed 11-11")
+    assert card_of(worker, "Alpha Player")["news"]["return_text"].endswith(f"{DOT} newest news: Wed 11-11")
     assert "re-checked" not in head(worker) and "stale" not in head(worker)
 
 

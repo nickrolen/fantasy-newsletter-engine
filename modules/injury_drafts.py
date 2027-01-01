@@ -111,6 +111,9 @@ THE LINE (entry_line), in the phone grammar (modules/phone_entries):
   reeval_buffer_days too; an injury list's "EST. Return date" is no date (listing_only); a new player with no date in the
   news is a card only after NO_DATE_GAMES missed games, or at once when he is D or a trusted outlet says he'll miss time
   (too_soon). tests/test_ic1_new_news.py.
+  NO TIMELINE (NT1, Nick 1-01): a player O or D with no entry who has missed NO_DATE_GAMES straight and has no date in the
+  news is a card with estimated dates to choose from, or "he plays" (ask_date): a flag card, so there is no Cancel and
+  he is waiting for Nick until he picks. tests/test_nt1_no_timeline.py.
   A saved update moves the date only (the phone grammar's set-return carries no notes): "re-eval" and "est." are
   then on the card, not in the entry's notes.
   Then PRE-CHECKED by overrides.py's own functions (precheck: scripts/apply_entry.injury_change, the same
@@ -232,7 +235,10 @@ DOMAIN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")         # a trusted domain: ba
 EPISODE_GAP_DAYS = 7                      # a player Yahoo doesn't have O: checks further apart are two absences
 ID1_FORMS = ("add", "season", "set-return", "remove", "minutes")  # a drafted entry (ID1); AF3: its removal; IS1: a limit
 CARD_FORMS = ("set-return", "remove", "rest", "rest-remove", "rest-no-entry", "rest-term", "minutes",
-              "minutes-remove")                                   # a flag card's choices (ID2; IS1: the last three)
+              "minutes-remove",                                   # a flag card's choices (ID2; IS1: the last three)
+              "add", "plays")                                     # NT1: a new entry with an estimated date; he plays
+NO_TIMELINE_SKIP = 2                      # NT1: the first choice's date: he misses this many more games (ask_date)
+NO_TIMELINE_DAYS = ((14, "About 2 weeks"), (28, "About a month"))  # NT1: the longer choices
 CALL_GRACE_S = 150                        # AF3: past step_budget_s, a call in flight is waited for this long, then left
 PUSH_MAX = 30                             # AF3: cards a POST (the Worker takes 40, 200 KB)
 EXPIRING = timedelta(hours=36)            # AF3: a card that would lapse before the next night is sent again
@@ -1831,6 +1837,55 @@ def too_soon(base, c: dict, ck: dict, s: dict, today: date, seen: dict) -> bool:
     return n is not None and n < NO_DATE_GAMES
 
 
+def ask_date(base, c: dict, ck: dict, s: dict, today: date, now: datetime, seen: dict) -> Optional[list]:
+    """NT1 (Nick 1-01, on Jusuf Nurkic, O for a fourth straight game and Advice's first add: "simply force a guy to have an
+    entry in the overrides file once he misses 3 or more games"): the choices of a card that only his answer closes, for a
+    player Yahoo has O or D, with no entry, who has missed NO_DATE_GAMES straight and has no date in the news that could be
+    saved. None: not such a player. The engine alone calls him healthy after three misses; such players really missed 2.2
+    of their next 4 games (claude/LONG_ABSENCES_TEST_2027-01-01.md).
+      the first choice   he misses NO_TIMELINE_SKIP more games: a date, which is all or nothing, set so the games he plays
+                         NEXT WEEK come out about right (2 of 4; really 1.8), not at the median return
+      the longer ones    the first game from NO_TIMELINE_DAYS on: Nick's own read of a long one
+      he plays           a "plays from" entry on his team's next game
+    Every date says it is an estimate, on the card and in the entry. Q is left out: a Q who sat two played his next game 24
+    of 33 times. No Keep and no Cancel: until he answers he is "waiting for you"."""
+    if c["kind"] != "new" or c["tag"] not in ("O", "D") or s["status"] != "card" or s["line"] or s["back"] \
+            or ck.get("kind") in ("season", "back"):
+        return None
+    n = games_out(base, c, today, seen)
+    if n is None or n < NO_DATE_GAMES:
+        return None
+    games = sorted(d for d in seen["dates"][str(c["nba_team"]).upper()] if d >= today)
+    if not games:
+        return None
+    days = [(f"{NO_TIMELINE_SKIP} more games", games[NO_TIMELINE_SKIP])] if len(games) > NO_TIMELINE_SKIP else []
+    days += [(lab, next((d for d in games if d >= today + timedelta(days=k)), None)) for k, lab in NO_TIMELINE_DAYS]
+    notes = f" {ck['injury']}" if ck.get("injury") else ""
+    out = []
+    for lab, d in days:
+        if d is None:
+            continue
+        line = f"Injury: {c['player']}{notes} (est. no timeline), back {d.month:02d}/{d.day:02d}"
+        if len(line) > LINE_CHARS:
+            line = f"Injury: {c['player']} (est. no timeline), back {d.month:02d}/{d.day:02d}"
+        out.append({"label": f"{lab}: back {d:%a} {_md(d)} (est.)", "line": line})
+    g = games[0]
+    out.append({"label": f"He plays {'today' if g == today else f'{g:%a} {_md(g)}'}",
+                "line": f"Injury: {c['player']} plays from {g.month:02d}/{g.day:02d}"})
+
+    def ok(line):
+        try:
+            return precheck(base, line, now, CARD_FORMS) is None
+        except Exception:                                # noqa: BLE001 -- that choice is left off, the card goes on
+            return False
+    return [x for x in out if ok(x["line"])] or None
+
+
+def said_why(ck: dict, s: dict) -> Optional[str]:
+    """NT1: what ask_date's card still says of the news: its date that has passed, or its missing source."""
+    return s.get("why_not") if s.get("refused_line") or ck.get("no_source") else None
+
+
 def asks(c: dict, status: str) -> bool:
     """Whether a check that changes nothing (entry_line's "no-date" or "unchanged") still needs his word. A routine
     re-check (recheck-entry) doesn't: the entry stands and is looked at again. One that something contradicts does
@@ -2336,6 +2391,7 @@ def keep_payload(d: dict) -> dict:
     news has him out for the season): a flag card to the Worker (one Save per choice, Keep's receipt), flag_kind
     "entry-check", its flag_key the draft's own key."""
     ck, e = d.get("checked") or {}, d.get("entry") or {}
+    asked = d.get("kind") == "new"                           # NT1: no entry; he is asked for a date
     dated = bool(d.get("line"))
     rd = _date(e.get("return_date"))
     why = d["why"][:1].upper() + d["why"][1:]
@@ -2345,9 +2401,12 @@ def keep_payload(d: dict) -> dict:
         lead = f'{by}: "{quote.rstrip(" .")}".'
         why, quote = _clean(lead if d.get("trigger") == "recheck-entry" else f"{lead} {why}", 299), None  # the Worker's 300
     return {"key": d["key"], "card": "flag", "flag_kind": "entry-check", "flag_key": d["key"], "subject": "injury",
-            "player": d["player"], "scope": d["scope"], "owner": d.get("owner"), "title": "Change his return date?" if dated else "Check his entry",
+            "player": d["player"], "scope": d["scope"], "owner": d.get("owner"),
+            "title": "Out, no timeline: pick a date" if asked else "Change his return date?" if dated else "Check his entry",
             "why": why + ("" if why.endswith(".") else "."),
-            "note": " ".join(x for x in (f"His entry: {f'back {rd:%a} {_md(rd)}' if rd else 'out for the season'}.",
+            "note": " ".join(x for x in (f"He has missed {NO_DATE_GAMES} or more straight. Without an entry the engine has him "
+                                         "healthy." if asked else
+                                         f"His entry: {f'back {rd:%a} {_md(rd)}' if rd else 'out for the season'}.",
                                          d.get("next_text")) if x),
             "news": {"status": "no-date", "return_text": with_fresh(d.get("return_text"), d), "quote": quote,
                      "reason": " ".join(x for x in (ck.get("reason"), d.get("why_not")) if x) or None,
@@ -2437,6 +2496,8 @@ def refresh(base, fx: dict, rec: dict, cfg: dict, now: datetime, *, skip=()) -> 
             s = settle(base, c, ck, today, now, stale=bool(d.get("stale")))
             if s["status"] != "card":
                 why = NO_LONGER + ("his entry stands." if d["kind"] == "update" else "his entry already says it.")
+            elif (pick := ask_date(base, c, ck, s, today, now, seen)):                        # NT1
+                s.update(choices=pick, why_not=said_why(ck, s))
             elif not d.get("stale") and too_soon(base, c, ck, s, today, seen):                   # IC1
                 why = NO_LONGER + "there is nothing to save yet. He's checked again every night."
         if why is not None:
@@ -2778,13 +2839,18 @@ def run(base, now: datetime, *, run_id: str, week: int = None, client=None, env=
             folded = _fold(c["player"]) in flagged       # ID2: his news goes on his flag's card
             c = {**c, "word_at": word_at(c, rec, now) if cfg["fresh_hours"] else None}   # IC1
             s = settle(base, c, ck, fx["today"], now, stale=stale)
-            early = False
-            if not stale and not folded:
+            early, pick = False, None
+            if not folded:
                 try:
-                    early = too_soon(base, c, ck, s, fx["today"], counted)
+                    pick = ask_date(base, c, ck, s, fx["today"], now, counted)                # NT1
+                    if pick:
+                        s.update(choices=pick, why_not=said_why(ck, s))
+                    early = not stale and not pick and too_soon(base, c, ck, s, fx["today"], counted)
                 except Exception as e:                   # noqa: BLE001 -- named; he gets his card
                     out["notes"].append(f"{c['player']}'s missed games couldn't be counted ({type(e).__name__}: {e})")
-            if stale:                                    # IF1: stale news is never silent
+            if pick:                                     # NT1: only his answer ends it
+                quiet = False
+            elif stale:                                  # IF1: stale news is never silent
                 quiet = False
             elif folded:                                 # AF1: the card he has already says this
                 prev = fc.news_for(rec, c["player"], (c["entry"] or {}).get("return_date"), but=d)

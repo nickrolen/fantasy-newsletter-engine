@@ -413,8 +413,8 @@ def test_a_choice_the_checks_refuse_at_the_save_is_refused_in_their_words(tmp_pa
     before = (base / "config" / "INJURY_OVERRIDES.json").read_bytes()
     res = gm_moves.apply_receipt(base, flag_receipt("Injury: Coby White back 11/10", "a" * 12), NOW)
     assert res["verdict"] == "refused" and "is in the past" in res["reason"]
-    res = gm_moves.apply_receipt(base, flag_receipt("Injury: Alpha Player knee, back 11/20", "a" * 12), NOW)
-    assert res["verdict"] == "refused" and "a flag card's choice" in res["reason"]   # a new entry is ID1's form only
+    res = gm_moves.apply_receipt(base, flag_receipt("Injury: Alpha Player knee, out for season", "a" * 12), NOW)
+    assert res["verdict"] == "refused" and "a flag card's choice" in res["reason"]   # NT1: a dated new entry is a choice now
     d1 = {**flag_receipt("Rest: Alpha Player b2b", "a" * 12), "card": "draft"}
     assert gm_moves.apply_receipt(base, d1, NOW)["verdict"] == "refused"            # a draft is never a rest entry
     res = gm_moves.apply_receipt(base, flag_receipt("Rest: Alpha Player b2b", "a" * 12, manager="Hayden"), NOW)
@@ -455,7 +455,7 @@ def test_the_cards_lines_are_the_flags_own_entries():
     assert "of.entries(issue)" in src and "Injury: {" not in src and "Rest: {" not in src   # no second copy
     assert src.isascii() and "LEAGUE_LORE" not in src
     assert set(idr.CARD_FORMS) == {"set-return", "remove", "rest", "rest-remove", "rest-no-entry", "rest-term",
-                                   "minutes", "minutes-remove"}      # IS1: the last three
+                                   "minutes", "minutes-remove", "add", "plays"}      # IS1's three, NT1's two
 
 
 def test_the_flag_cards_key_is_required_and_checked(tmp_path):
