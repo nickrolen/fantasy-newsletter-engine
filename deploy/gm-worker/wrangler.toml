@@ -28,14 +28,14 @@ GITHUB_WORKFLOW = "ask.yml"
 GITHUB_REF = "main"
 # GM4 (LEAGUE_RULES rule 17): moves through the GM. "false" until Nick announces rule 17; then "true" and
 # `npx wrangler deploy` (the GM offers propose_move, the move routes open). entry.yml applies a confirmed move.
-# A comma list of managers turns it on for them only: Nick alone since 12-24 (the trade test passed), the others when he
-# has set them up.
-MOVES_LIVE = "Nick"
+# A comma list of managers turns it on for them only. Everyone since 1-01 (Nick: "take training wheels off"); Nick alone
+# from 12-24.
+MOVES_LIVE = "true"
 GITHUB_MOVE_WORKFLOW = "entry.yml"
-# T2: trade offers between managers through their GMs (Send / Accept / Decline / Counter; private until accepted). "false"
-# until Nick turns it on; "true" for everyone; a comma list for a test (both sides of an offer must be on it):
+# T2: trade offers between managers through their GMs (Send / Accept / Decline / Counter; private until accepted). On for
+# everyone since 1-01 (Nick; his two-sided test passed 12-24); "false" turns it off; a comma list for a test (both sides of an offer must be on it):
 # `npx wrangler deploy --var TRADES_LIVE:Nick,Hayden`. Run migrations/0006_offers.sql once before the first deploy.
-TRADES_LIVE = "false"
+TRADES_LIVE = "true"
 # BT1: bets on the lines between managers (record keeping only: nothing is paid through the app). "false" until Nick
 # announces them (every bet route answers "Bets aren't on yet"); "true" for everyone; a comma list for a test:
 # `npx wrangler deploy --var BETS_LIVE:Nick,Garrett`. Keep league_config.json bets.live (the hub's Bet links) in step.

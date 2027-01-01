@@ -198,8 +198,8 @@ result card keeps up to 8 move lines (`card.drops`: drops, adds, "≈" runner-up
 
 ## GM4: moves through the GM (LEAGUE_RULES rule 17)
 
-`claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md`. Off until Nick announces rule 17: `MOVES_LIVE = "false"`
-in `wrangler.toml` (the GM isn't offered `propose_move`, the move routes refuse, and the GM says "Moves through the GM
+`claude/HANDOFF_GM4_MOVES_THROUGH_THE_GM_2026-12-07.md`. On for everyone since 2027-01-01: `MOVES_LIVE = "true"`
+in `wrangler.toml`. `"false"` turns it off (the GM isn't offered `propose_move`, the move routes refuse, and the GM says "Moves through the GM
 start soon; for now, post it in the group chat as usual.").
 
 - **The check:** the GM calls `propose_move`; the Worker stores a row in `moves` (state `checking`) and dispatches
@@ -335,7 +335,7 @@ and the line saying what it changes in `check_json`).
 
 Nick, 12-10: "A proposes in his GM; B gets it in his GM, priced from his side, and taps Accept, Decline or Counter."
 Accept is a record only; private until accepted; free for B (only a counter costs its sender a pricing); no approval;
-unlimited counters. Switched by **`TRADES_LIVE`** (`wrangler.toml`: `"false"`; `"true"`; or a comma list, both sides of
+unlimited counters. Switched by **`TRADES_LIVE`** (`wrangler.toml`: `"true"` since 2027-01-01; `"false"`; or a comma list, both sides of
 an offer on it). **D1: `migrations/0006_offers.sql`, once, before the first deploy** (a new table `offers`; idempotent).
 
 - **Send** (`POST /offer_send {job}`): his tap on "Send to <B>" under his own trade result card. The Worker takes the

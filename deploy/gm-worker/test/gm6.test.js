@@ -306,10 +306,10 @@ test("the prompt: the rule, the league's rules, and the tool are the same for ev
   assert.ok(!JSON.stringify(newsRequest(env, { player: "X Y", about: "news", domains: ["a.com"] })).includes("Marcus"));
 });
 
-test("the switches ship off", () => {
+test("the switches as shipped: moves and trade offers on for everyone (Nick, 2027-01-01), bets off", () => {
   const t = rd("../wrangler.toml");
-  for (const k of ["TRADES_LIVE", "BETS_LIVE"]) assert.match(t, new RegExp(`^${k} = "false"$`, "m"));
-  assert.match(t, /^MOVES_LIVE = "Nick"$/m);                 // 12-24: on for the commissioner alone
+  assert.match(t, /^BETS_LIVE = "false"$/m);
+  for (const k of ["TRADES_LIVE", "MOVES_LIVE"]) assert.match(t, new RegExp(`^${k} = "true"$`, "m"));
 });
 
 // ================================================================== s.3 the chip, and T2's two sides again

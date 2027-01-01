@@ -251,11 +251,11 @@ def test_the_trade_phase_never_presses_more_than_either_switch():
         ["on", "dry_run", "dry_run", "off", "off"]
 
 
-def test_the_shipped_config_has_the_key_dry_run_with_the_pages_filled():
+def test_the_shipped_config_has_the_key_on_with_the_pages_filled():
     """TR2 (12-21): TRADE_PAGES filled from Nick's recon; approve_trades dry_run for the 12-28 window
-    (TR1 shipped it off, with placeholder pages)."""
+    (TR1 shipped it off, with placeholder pages); on since 2027-01-01 (Nick)."""
     c = json.loads((ROOT / "config" / "league_config.json").read_text(encoding="utf-8"))
-    assert yb.approve_trades_mode(c) == "dry_run" and "_approve_trades" in c["roster_moves"]
+    assert yb.approve_trades_mode(c) == "on" and "_approve_trades" in c["roster_moves"]
     assert yb.BotPages().trades_ready()
     assert not any(isinstance(v, yb.Placeholder) for v in yb.TRADE_PAGES.values())
 
