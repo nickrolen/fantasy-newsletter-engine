@@ -450,17 +450,24 @@ def check(base, *, session=None, launcher=None, now=None, out_dir, key_managers=
     """12-31 (Nick: a way to test the sign-in before a window): open the commissioner's three pages as the bot and say
     whether Yahoo let it in. ALWAYS dry_run, whatever roster_moves.auto_apply says: nothing is touched, every write is
     blocked, no checklist is read and no result file is written, so the window's own run is never affected. 0: signed in and
-    the pages are the ones the bot knows. 1: not signed in, or a page isn't what it expects (the words say which)."""
+    the pages are the ones the bot knows. 1: not signed in, or a page isn't what it expects (the words say which).
+    TF1 B: then one "TRADES:" line for each thing it can see about pending trades (check_trades); they never change the
+    answer above."""
     from modules.data_loader import team_key_managers
     who = read_config(base)["commissioner"]
     keys = yb.team_keys_from(team_key_managers(base_path=base) if key_managers is None else key_managers, managers=[who])
+    trades = []
     bot = None
     try:
         st = yb.storage_state_from_env() if session is None else session
         bot = yb.YahooBot(mode="dry_run", team_keys=keys, out_dir=out_dir, launcher=launcher,
-                          window_date=_now(now).date().isoformat())
+                          window_date=_now(now).date().isoformat(), trade_mode="dry_run", trade_team=who)
         bot.open_session(st)
         shots = bot.page_check(who)
+        try:
+            trades = check_trades(base, bot, keys, now=now)
+        except Exception as e:                       # noqa: BLE001 -- the sign-in's answer stands
+            trades = [f"not checked ({type(e).__name__}: {e})"]
     except yb.BotSessionExpired:
         out(f"NOT SIGNED IN. {yb.FRESH_SIGNIN_TEXT}, then paste it into the {yb.SECRET_NAME} secret.")
         return 1
@@ -474,7 +481,44 @@ def check(base, *, session=None, launcher=None, now=None, out_dir, key_managers=
         if bot is not None:
             bot.close()
     out(f"SIGNED IN. The bot opened its {len(shots)} pages in Yahoo with today's date. Nothing was changed.")
+    for x in trades:
+        out(f"TRADES: {x}")
     return 0
+
+
+def check_trades(base, bot, keys: dict, *, now=None, pairs=None) -> list:
+    """TF1 B, read-only: what the bot will find at the window, in words. The accepted trades Yahoo shows it on My
+    Team (find_trades), and for each pending trade entry in the move ledger for today's window or later, whether one
+    matches it exactly. An offer Yahoo doesn't let the commissioner allow is counted, never described."""
+    from modules import move_ledger as ml
+    found = bot.find_trades()
+    ready = [p for p in found if p.allowable]
+    names = {k: m for m, k in keys.items()}
+    out = [f"{len(ready)} on My Team the bot could approve"
+           + (": " + ", ".join(f"trade {p.trade_id} ({' and '.join(names[k] for k in p.teams)})" for p in ready)
+              if ready else "")]
+    rest = len(found) - len(ready) + len(bot.unread_trades)
+    if rest:
+        out.append(f"{rest} more there that it can't (not accepted yet, a player in it has started today, or a page "
+                   "it couldn't read)")
+    if not (Path(base) / "config" / "MOVE_LEDGER.json").is_file():
+        return out
+    states, today = ml.read_states(base), _now(now).date().isoformat()
+    cfg = read_config(base)
+    pairs = _id_pairs(base) if pairs is None else pairs
+    for e in ml.entries(ml.read_rows(base)):
+        if e["kind"] != "trade" or e["window"] < today or ml.state_of(e, states) != "pending":
+            continue
+        ctx, _notes = trade_context(base, cfg, {"window": e["window"]}, [{"phase": "trade", "entry": e["id"]}],
+                                    "dry_run", pairs)
+        exp, why = yb.expected_trade(e, bot.allow.team_keys, ctx)
+        match = None
+        if exp is not None:
+            match, why = yb.match_pending(exp, yb.shown_found(exp, found))
+        out.append(f"entry {e['id']} " + (f"matches trade {match.trade_id}"
+                                         + ("" if match.allowable else ", but Yahoo shows no Allow on it yet")
+                                         if match is not None else f"has no match: {why}"))
+    return out
 
 
 def pending_ids(base, oauth, *, lg=None, out=print) -> int:

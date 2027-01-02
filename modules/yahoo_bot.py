@@ -57,7 +57,9 @@ Nick's recon of the four Commissioner pages (_to_delete/g3/recon), and wired the
 
 TR2 (2026-12-21; claude/HANDOFF_TR2_TRADES_AND_BOT_2026-12-21.md):
     - TRADE_PAGES filled from Nick's recon of Yahoo's View Trade page, opened straight by its trade
-      id (the read-only API's pending trades, make_pending_trade_ids), never through My Team;
+      id (the read-only API's pending trades, make_pending_trade_ids). TF1 B (2027-01-02): a trade
+      between two other teams isn't in that API, so an entry with no match has its link read off My
+      Team (find_trades; read, never clicked) and its own page opened the same way;
       read_view_trade reads it; only its Allow form is ever touched. A drop attached to the
       Yahoo trade matches only the entry's own drop that rides with the trade;
     - a fifth action, il_swap: one Edit Roster save of the player sent down and the one brought up;
@@ -519,12 +521,18 @@ BOT_PAGES = {
 # processed is transaction tr.195: trid is the pending-trade counter, not the transaction id. NOT
 # verified against the live API (TR2 makes no live call): the 12-28 dry run reads both and walks
 # the page; `python scripts\bot_apply.py pending-ids` shows the API's keys while a trade is pending.
-# Pages and selectors use {league_id}, {team_id} (the commissioner's team, YahooBot.trade_team) and
-# {trade_id}.
+# TF1 B (2027-01-02): the API never lists a trade between two OTHER teams (12-23), but Yahoo shows the
+# commissioner an accepted one in a banner on My Team (Nick, 1-01). find_page is My Team: find_trades
+# READS the View Trade links out of its HTML (trade_links) and never clicks there, so a popup over the
+# banner doesn't matter. Each trade is then opened on its own page, as above.
+# Pages and selectors use {league_id}, {team_id} (the commissioner's team, YahooBot.trade_team, or the
+# team in a found link's address) and {trade_id}.
 _TRADE_PAGE = "https://basketball.fantasysports.yahoo.com/nba/{league_id}/{team_id}/viewtrade?trid={trade_id}"
 _ALLOW_FORM = 'form[action="/nba/{league_id}/{team_id}/allowtrade"]'
 TRADE_PAGES = {
-    "allowed_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/viewtrade\?trid=\d+"],
+    "allowed_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/viewtrade\?trid=\d+",
+                             _HOST + r"/nba/{league_id}/{team_id}/?(?:\?[^#\s]*)?"],     # TF1 B: My Team, read only
+    "find_page": "https://basketball.fantasysports.yahoo.com/nba/{league_id}/{team_id}",
     "landing_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}(?:/viewtrade)?(?:\?[^#\s]*)?",
                              _HOST + r"/nba/{league_id}(?:/(?:transactions|commishhome))?/?(?:\?[^#\s]*)?"],
     "write_url_patterns": [_HOST + r"/nba/{league_id}/{team_id}/allowtrade"],
@@ -1108,6 +1116,7 @@ class YahooBot:
         self._raw = None
         self.page: Optional[GuardedPage] = None
         self.team: Optional[str] = None
+        self.found_at: dict = {}                    # TF1 B: {trade id: the manager whose address its link had}
         self.unread_trades: dict = {}               # C19: pending trades whose page couldn't be read {id: why}
         self._shots = 0
 
@@ -1343,10 +1352,53 @@ class YahooBot:
         f.pop("team_id"), f.pop("team_key")
         return f
 
-    def _trade_fields(self) -> dict:
+    def _trade_fields(self, trade_id=None) -> dict:
         """TR2: the trade pages' fields: the commissioner's team's (the pages sit under his team's
-        address), else the league's alone (a table that uses no {team_id})."""
-        return dict(self.allow.fields[self.trade_team]) if self.trade_team else self._league_fields()
+        address), else the league's alone (a table that uses no {team_id}). TF1 B: a trade found on
+        My Team keeps the team its own link had."""
+        who = self.found_at.get(str(trade_id), self.trade_team)
+        return dict(self.allow.fields[who]) if who else self._league_fields()
+
+    def _read_trade(self, t: dict, tid) -> Optional[list]:
+        """One trade's own page, read ([PendingTrade]); None when it can't be (C19: that trade's alone,
+        named in self.unread_trades)."""
+        ff = {**self._trade_fields(tid), "trade_id": str(tid)}
+        self._need_open().goto(_fill(t["pending_page"], ff))
+        try:
+            if not self._raw.has(_fill(t["pending_marker"], ff)):
+                raise PageMismatch(f"the page is not pending trade {tid}'s (its marker is missing)")
+            one = t["reader"](self._raw.content(), dict(self.allow.team_keys))
+        except PageMismatch as e:
+            self.unread_trades[str(tid)] = str(e)
+            log.warning("pending trade %s couldn't be read: %s", tid, e)
+            return None
+        if not isinstance(one, list) or any(not isinstance(x, PendingTrade) for x in one) \
+                or any(str(x.trade_id) != str(tid) for x in one):
+            raise BotNotConfigured(f"TRADE_PAGES['reader'] must return trade {tid}'s PendingTrade")
+        return one
+
+    def find_trades(self, known=()) -> list:
+        """TF1 B, read-only: the pending trades Yahoo shows the commissioner on My Team and the API
+        doesn't list, each read from its own page into [PendingTrade]; `known` ids are left out. []
+        when the table has no find_page or the page has no such link. Nothing is clicked, and nothing
+        is screenshotted: such a page can hold an offer that is none of the league's business yet."""
+        gp = self._need_open()
+        if self.trade_mode == "off":
+            raise BotError("the trade phase is off: no trade page is opened")
+        t = self.pages.trades()
+        if not t.get("find_page") or not self.trade_team:
+            return []
+        f = self.allow.fields[self.trade_team]
+        gp.goto(_fill(t["find_page"], f))
+        by_id = {x["team_id"]: m for m, x in self.allow.fields.items()}
+        links = [(tid, by_id[team]) for tid, team in trade_links(self._raw.content(), f["league_id"])
+                 if team in by_id and tid not in {str(k) for k in known}]
+        got = []
+        for tid, who in links:
+            self.found_at[tid] = who
+            got += self._read_trade(t, tid) or []
+        log.info("pending trades found on My Team: %d link(s), %d read", len(links), len(got))
+        return got
 
     def pending_trades(self, trade_ids=None) -> list:
         """TR1, read-only: read Yahoo's pending trades into [PendingTrade] (TRADE_PAGES['reader'] on
@@ -1366,19 +1418,9 @@ class YahooBot:
                 raise BotError("no pending trade ids to open (the read-only API lists them)")
             got = []
             for tid in trade_ids:
-                ff = {**f, "trade_id": str(tid)}
-                gp.goto(_fill(t["pending_page"], ff))
-                try:                                 # C19: a trade whose page won't read is that trade's alone
-                    if not self._raw.has(_fill(t["pending_marker"], ff)):
-                        raise PageMismatch(f"the page is not pending trade {tid}'s (its marker is missing)")
-                    one = t["reader"](self._raw.content(), dict(self.allow.team_keys))
-                except PageMismatch as e:
-                    self.unread_trades[str(tid)] = str(e)
-                    log.warning("pending trade %s couldn't be read: %s", tid, e)
+                one = self._read_trade(t, tid)
+                if one is None:
                     continue
-                if not isinstance(one, list) or any(not isinstance(x, PendingTrade) for x in one) \
-                        or any(str(x.trade_id) != str(tid) for x in one):
-                    raise BotNotConfigured(f"TRADE_PAGES['reader'] must return trade {tid}'s PendingTrade")
                 got += one
                 if self.mode == "dry_run":
                     self.screenshot(f"trade_{tid}_view")
@@ -1404,7 +1446,7 @@ class YahooBot:
         if self.trade_mode == "off":
             raise BotError("the trade phase is off: no trade is approved")
         t = self.pages.trades()
-        f = {**self._trade_fields(), "trade_id": str(pending.trade_id), "date": self.window_date}
+        f = {**self._trade_fields(pending.trade_id), "trade_id": str(pending.trade_id), "date": self.window_date}
         gp.goto(_fill(t["approve_page"], f))
         if not self._raw.has(_fill(t["approve_marker"], f)):
             raise PageMismatch(f"the page is not pending trade {pending.trade_id}'s (its marker is missing)")
@@ -1600,6 +1642,13 @@ def match_pending(exp: dict, pendings: list) -> tuple:
     return None, "Yahoo's pending trade doesn't match the entry: " + " | ".join(diffs)
 
 
+def shown_found(exp: dict, found: list) -> list:
+    """TF1 B: of the trades found on My Team, the ones an entry may be held against, and so named in a
+    reason: those Yahoo lets the commissioner allow, and the entry's own exact trade (approve_trade says
+    why it can't be allowed yet). Any other may be an offer nobody has accepted: it stays unnamed."""
+    return [p for p in found if p.allowable or match_pending(exp, [p])[0] is not None]
+
+
 def trade_shows(exp: dict, rosters: dict) -> str:
     """Through the read-only API: "all" when every player each side gets is on his roster
     and off the giver's, "none" when none has moved, else "part". rosters: {team key:
@@ -1697,6 +1746,21 @@ def read_view_trade(html: str, team_keys: dict) -> list:
 
 
 TRADE_PAGES["reader"] = read_view_trade
+
+_LINK_RE = re.compile(r"""href\s*=\s*["']([^"'<>]*/viewtrade\?[^"'<>]*)["']""", re.I)
+
+
+def trade_links(html: str, league_id: str) -> list:
+    """TF1 B: every View Trade link of this league in a page's HTML, [(trade id, team id)], once per
+    trade, in the page's order. An address of another league, or without a trade id, is left out."""
+    out = {}
+    for h in _LINK_RE.findall(str(html)):
+        u = urlsplit(_html.unescape(h))
+        m = re.fullmatch(r"/nba/(\d+)/(\d+)/viewtrade", u.path)
+        tid = re.search(r"(?:^|&)trid=(\d+)(?:&|$)", u.query)
+        if m and tid and m.group(1) == str(league_id) and u.hostname in (None, "basketball.fantasysports.yahoo.com"):
+            out.setdefault(tid.group(1), m.group(2))
+    return list(out.items())
 
 PENDING_TRADE_KEY_RE = re.compile(r"^\d+\.l\.\d+\.pt\.(?P<id>\d+)$")
 
@@ -2047,6 +2111,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
     drop_lines = [y for y in lines if y["phase"] in DROP_PHASES]
     trade_done = {}                  # TR1: entry id -> {"status", "reason"} once approved or seen done
     pend_cache = None                # TR1: Yahoo's pending trades, read once (again after an approval)
+    found_cache = None               # TF1 B: the ones only My Team shows, looked for when an entry has no match
     matched_ids = set()              # TR1: the pending trades an entry matched exactly
 
     held = {}                        # FX2: group -> why the rest of its lines aren't tried
@@ -2233,6 +2298,13 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 if pend_cache is None:
                     pend_cache = driver.pending_trades(tids)
                 match, mwhy = match_pending(exp, pend_cache)
+                if match is None:                    # TF1 B: a trade the API can't list (not Nick's)
+                    try:
+                        if found_cache is None:
+                            found_cache = driver.find_trades({p.trade_id for p in pend_cache})
+                        match, mwhy = match_pending(exp, pend_cache + shown_found(exp, found_cache))
+                    except PageMismatch as e:        # these two teams, never the run
+                        mwhy += f"; My Team couldn't be read for more ({e})"
                 if match is None and driver.unread_trades:       # C19
                     mwhy += "; " + "; ".join(f"pending trade {i_} couldn't be read ({w_})"
                                              for i_, w_ in sorted(driver.unread_trades.items()))
@@ -2268,7 +2340,7 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
                 stop_trade(f"dry run: Yahoo's pending trade {match.trade_id} matches entry {eid}; the approve was "
                            "walked, not pressed: a person approves it in Yahoo", shots)
                 continue
-            pend_cache = None                        # the page has changed: read again if needed
+            pend_cache = found_cache = None          # the page has changed: read again if needed
             confirmed, read_error = False, ""
             for i in range(max(1, int(confirm_reads))):
                 if i:
@@ -2507,6 +2579,9 @@ def apply_lines(lines: list, mode: str, read_roster: Callable, driver: Optional[
         for p in pend_cache or []:
             if p.trade_id not in matched_ids:
                 res.pending.append(f"pending in Yahoo, matched to no entry: {_say(p, names)}")
+        more = [p for p in found_cache or [] if p.allowable and p.trade_id not in matched_ids]
+        if more:                                     # TF1 B: how many, never what
+            res.pending.append(f"{len(more)} more accepted trade(s) on My Team in Yahoo, matched to no entry")
     for n_, (found, pshots) in checked.items():      # G3d: what the add-before-drop check found
         r = by_n.get(n_)
         if r is not None:
