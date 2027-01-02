@@ -116,10 +116,10 @@ THE RULES IT ENFORCES (LEAGUE_RULES rules 1-15):
     Yahoo's IL now minus the IL- parts recorded for that window (Nick, 12-01:
     "recorded slots only"); a returner the plan would activate does NOT count
     until his activation is entered (the refusal names him and the entry to
-    post first). Rule 2 at entry: a claim's stash must be out for the whole
-    joining week under an injury entry (roster_plan.out_all_week, the plan's
-    rule, the one advice_v2.stash_eligible uses for a claim); at the window
-    (checklist, re-check) his Yahoo tag alone (tag_il_eligible). It uses one
+    post first). Rule 2 is IL+X's
+    own (IL2, Nick 2027-01-01: the tag is the only test): at entry an eligible
+    tag now, or an injury entry covering the window day, accepted with the same
+    warning; at the window (checklist, re-check) his Yahoo tag alone. It uses one
     add like any claim and reserves him like any claim;
   - a claim cannot be cancelled (12); a claimed player may be dropped before
     he joins: the add, then the drop, in the same window, and the add counts;
@@ -979,12 +979,15 @@ class World:
                        f"only {' or '.join(self.eligible_tags)} may go into an IL slot ({day:%a %m-%d}; "
                        "rule 2: Yahoo enforces its own tag)")
 
-    def il_entry_check(self, name: str, day: date) -> tuple:
+    def il_entry_check(self, name: str, day: date, stash: bool = False) -> tuple:
         """(accepted, why, warning) when an entry is MADE, for the window on
         `day`: an eligible tag -> accepted; no eligible tag but a live injury
         entry keeping him out on `day` -> accepted with the warning (he must be
         tagged by then); neither -> refused. The only place an injury entry is
-        read for IL eligibility (task 47)."""
+        read for IL eligibility (task 47). stash: a free agent straight into an
+        IL slot ("+X to IL"), the same test (IL2; Nick, 2027-01-01: one of the
+        tags "should be the one only prerequisite to moving a guy into an IL
+        slot, either from your roster or picking up a FA")."""
         ok, why = self.il_eligible(name, day)
         if ok:
             return True, why, None
@@ -994,7 +997,7 @@ class World:
         w = self.week_of(day)
         if e is not None and w is not None and override_out_on(e, day, w, self.weeks[w][0]):
             return True, f"out under an injury entry on {day:%a %m-%d}", (
-                f"IL+{name}: not tagged {'/'.join(self.eligible_tags)} in Yahoo now: he must be by "
+                f"{f'+{name} to IL' if stash else f'IL+{name}'}: not tagged {'/'.join(self.eligible_tags)} in Yahoo now: he must be by "
                 f"Monday's window ({day:%a %m-%d}) or the move fails")
         return False, why[:-1] + f"; no injury entry covers {day:%a %m-%d} either)", None
 
@@ -1010,25 +1013,6 @@ class World:
             return None
         return SimpleNamespace(player_name=e["player_name"], out_weeks=list(e.get("out_weeks") or []),
                                return_date=e.get("return_date") if e.get("return_week") else None)
-
-    def stash_entry_check(self, name: str, week: int) -> tuple:
-        """(eligible, why) for a stash CLAIM when it is made (S5, rule 2 on the
-        joining Monday): the plan's rule, roster_plan.out_all_week -- an
-        injury entry out for the whole of `week` (entry-as-O) -- the rule
-        advice_v2.stash_eligible applies to a chat move and chat_il_eligible to
-        rostered players. A tag today is not enough: Monday's tag is unknown
-        (AR3 decision 4). At the window the tag alone decides (il_eligible)."""
-        from . import absence
-        from .roster_plan import out_all_week
-        if out_all_week(self.entry_projection(name), int(week)):
-            return True, f"out all of week {int(week)} under his injury entry"
-        tag = self.tag(name)
-        now = (f"; his {absence.normalised_tag(tag)} tag now counts only at the window itself"
-               if tag_il_eligible(tag, self.eligible_tags) else "")
-        return False, (f"{name} can't go straight into an IL slot as a claim: on the joining Monday "
-                       f"(week {int(week)}) a claim's stash must be out for that whole week under an "
-                       f"injury entry (rule 2, the plan's rule){now}. Enter his injury first, or write "
-                       f"`+{name} -<drop>`")
 
     def stash_full_text(self, manager: str, name: str, team, week: int, day: date) -> str:
         """The refusal when a stash finds the IL full at its window (S5, Nick
@@ -1363,8 +1347,7 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
 
     at_entry: an entry being made (make_entry): IL eligibility by
     World.il_entry_check (an injury entry is accepted with a warning), a
-    stash's by World.stash_entry_check (out the whole joining week under an
-    injury entry); otherwise by the tag alone, World.il_eligible (task 47).
+    stash's the same (IL2); otherwise by the tag alone, World.il_eligible (task 47).
 
     Returns {"teams": {m: _Team}, "lines": {week: [line]}, "problems":
     [(entry id, manager, reason)], "notes": [...], "warnings": [(entry id,
@@ -1583,8 +1566,10 @@ def simulate(world: World, ents: list, upto_week: int, *, strict: set, check_day
                         problem(x, f"{n} is already on {m}'s roster", "on_roster")
                     continue
                 if x["strict"]:
-                    if at_entry:
-                        ok, why = world.stash_entry_check(n, w)
+                    if at_entry:                      # IL2: IL+X's own test (Nick, 1-01: the tag is the only one)
+                        ok, why, warn = world.il_entry_check(n, check_day or day, stash=True)
+                        if ok and warn:
+                            warnings.append((x["entry"], m, warn))
                     else:
                         ok, why = world.il_eligible(n, check_day or day)
                     if not ok:
@@ -2012,7 +1997,7 @@ def _make_entry(world: World, text: str, rows: list, states: list, *, claimed_at
                           "at the window")
     if full["kind"] == "move" and full.get("add_il"):
         for n in full["add_il"]:
-            checks.append(f"+{n} to IL: {world.stash_entry_check(n, ww)[1]} (rule 2 for a claim); an IL "
+            checks.append(f"+{n} to IL: {world.il_entry_check(n, wday, stash=True)[1]} now; an IL "
                           f"slot is open after the {wday:%m-%d} window's recorded activations; only his "
                           "Yahoo tag counts at the window")
     new["checks"] = checks + [f"WARNING: {w_}" for w_ in warns]
@@ -2333,7 +2318,7 @@ def _queue_check(world: World, rows: list, states: list, lv: list, prior: list, 
             checks.append(f"IL+{n}: {world.il_entry_check(n, wday)[1]} now; only his Yahoo tag counts at "
                           "the window, where this move is checked again")
         for n in full.get("add_il") or []:
-            checks.append(f"+{n} to IL: {world.stash_entry_check(n, ww)[1]}; a person makes a stash at the "
+            checks.append(f"+{n} to IL: {world.il_entry_check(n, wday, stash=True)[1]} now; a person makes a stash at the "
                           "window (the bot never does)")
     return {"full": full, "checks": checks, "warnings": warns, "entry": new}
 

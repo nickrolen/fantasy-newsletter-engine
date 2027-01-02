@@ -177,33 +177,33 @@ def test_a_claim_with_an_entry_out_all_of_the_joining_week_passes():
     w, rows = make_world(), []
     row = enter(w, rows, "Nick move: +Hurt Star to IL")
     assert row["parsed"] == {k: v for k, v in STASH.items() if k != "kind"} and row["claim_week"] == 3 and row["window"] == "2026-11-09"
-    assert any("+Hurt Star to IL: out all of week 4 under his injury entry" in c for c in row["checks"])
+    assert any("+Hurt Star to IL: tagged O now" in c for c in row["checks"])
     assert any("Nick after the 11-09 window: 15 active, 2 IL" in c for c in row["checks"])
 
 
-def test_a_q_tagged_free_agent_refuses_as_a_claim_but_passes_at_the_window():
-    w = make_world()
-    s = refused(w, [], "Nick move: +Q Guy to IL", "can't go straight into an IL slot as a claim",
-                "out for that whole week under an injury entry")
-    assert "his Q tag now counts only at the window itself" in s
-    # the same player with an injury entry is a legal claim; at the window (the checklist and
-    # ledger.py check) his tag alone decides, and Q is IL-eligible (rule 2, since 11-16)
-    ENTRIES["Q Guy"] = {"player_name": "Q Guy", "out_weeks": [4], "return_date": "2026-11-16",
-                        "return_week": 5}
-    try:
-        rows = []
-        enter(make_world(entries=("Q Guy", "Long Out")), rows, "Nick move: +Q Guy to IL")
-    finally:
-        del ENTRIES["Q Guy"]
-    win = make_world(now=at("2026-11-09", 10), entries=("Long Out",))        # no entry, tag Q
+@pytest.mark.parametrize("tag", ["O", "Q", "D", "OFS"])
+def test_the_tag_is_the_only_test_at_entry_and_at_the_window(tag):
+    """IL2 (Nick, 2027-01-01): "O, Q, D, and OFS tags are all valid IL tags, having one of those tags should be the one only
+    prerequisite to moving a guy into an IL slot, either from your roster or picking up a FA". No injury entry at all."""
+    rows = []
+    row = enter(make_world(tags={"Q Guy": tag}, entries=("Long Out",)), rows, "Nick move: +Q Guy to IL")
+    assert any(f"+Q Guy to IL: tagged {tag} now" in c for c in row["checks"]) and not row.get("warnings")
+    win = make_world(now=at("2026-11-09", 10), tags={"Q Guy": tag}, entries=("Long Out",))
     assert ml.recheck(win, rows, []) == [(1, "ok")]
     cl = ml.checklist(win, rows, [], 4)
     assert [x["text"] for x in cl["lines"]] == ["Nick: add Q Guy straight into an open IL slot (no drop)"]
-    assert cl["stopped"] == []
+    gone = make_world(now=at("2026-11-09", 10), tags={"Q Guy": "P"}, entries=("Long Out",))
+    assert ml.checklist(gone, rows, [], 4)["lines"] == []          # the tag gone by Monday: not made
+
+
+def test_an_entry_over_the_window_with_no_tag_is_taken_with_il_plus_s_warning():
+    row = enter(make_world(tags={"Hurt Star": "HEALTHY"}), [], "Nick move: +Hurt Star to IL")
+    assert any("+Hurt Star to IL: not tagged O/OFS/Q/D in Yahoo now: he must be by Monday's window" in w
+               for w in row["warnings"])
 
 
 def test_a_healthy_free_agent_refuses_both_ways():
-    refused(make_world(), [], "Nick move: +Fit Guy to IL", "can't go straight into an IL slot as a claim")
+    refused(make_world(), [], "Nick move: +Fit Guy to IL", "Fit Guy is tagged HEALTHY in Yahoo", "may go into an IL slot")
     rows = []
     enter(make_world(), rows, "Nick move: +Hurt Star to IL")
     win = make_world(now=at("2026-11-09", 10), tags={"Hurt Star": "HEALTHY"})

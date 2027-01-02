@@ -97,6 +97,18 @@ def test_a_chat_moves_eligibility_is_the_plans_rule_on_the_joining_monday():
     assert not av.stash_eligible(late, "Hurt Star")                   # back for week 3: not out that week
 
 
+def test_a_claim_he_asks_for_needs_the_tag_only_and_advice_stays_stricter():
+    """IL2 (Nick, 2027-01-01). gm_price's two checks: a tagged player whose entry doesn't cover the joining week."""
+    base = dict(kind=av.CHAT, horizon=(3, None), locked={}, managers={"Nick": NS(il_capacity=2)})
+    for tag in ("O", "Q", "D", "OFS"):
+        cur = NS(statuses={"Hurt Star": tag}, status=lambda n, t=tag: t, projection=_league()[1].projection, **base)
+        assert not av.stash_eligible(cur, "Hurt Star")               # what Advice would suggest: still out by then
+        assert gp._resolve_stash(cur, "Nick", "Hurt Star", [], ["A"], None, window="11-09", chat=True).kind == "il_stash"
+    cur.statuses["Hurt Star"] = "HEALTHY"
+    with pytest.raises(gp.PriceRefused, match="he needs an O, OFS, Q or D tag now, or an injury entry"):
+        gp._resolve_stash(cur, "Nick", "Hurt Star", [], ["A"], None, window="11-09", chat=True)
+
+
 # =============================================================================
 # 2. the honest stash changes nothing before his return
 # =============================================================================

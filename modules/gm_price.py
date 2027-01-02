@@ -454,11 +454,9 @@ def resolve_move(cur, manager: str, spec: StepSpec, done: Sequence[dict], checks
             raise _refuse(f"{who} is not on {manager}'s active roster as of the {window} window.") from None
         if to_il == drop:
             raise _refuse(f"{to_il} is both dropped and placed in IL.")
-        if not cur.il_ok(to_il):
-            tag = cur.status(to_il)
-            rule = ("his Yahoo tag now decides (O, OFS, Q or D)" if not chat else
-                    "the plan's rule for a chat move: an injury entry out for that whole week")
-            raise _refuse(f"{to_il} is not IL-eligible at the {window} window (tag {tag}; rule 2: {rule}).")
+        if not (cur.il_ok(to_il) or chat and _tagged(cur, to_il)):
+            raise _refuse(f"{to_il} is not IL-eligible at the {window} window (tag {cur.status(to_il)}; rule 2: "
+                          f"{_rule2(chat)}).")
     # -- capacity (rules 1 and 15) and the move's kind
     active_after = len(R) + 1 - (1 if drop in R else 0) - (1 if to_il else 0)
     il_after = len(IL) + (1 if to_il else 0) - (1 if drop in IL else 0)
@@ -483,11 +481,22 @@ def resolve_move(cur, manager: str, spec: StepSpec, done: Sequence[dict], checks
     return av.Move(manager, kind, add, drop=drop, to_il=to_il), notes
 
 
+def _tagged(cur, name: str) -> bool:
+    """IL2 (Nick, 2027-01-01): an IL-eligible tag now is enough for a claim the manager asks for, a roster player's or a
+    free agent's. What Advice suggests by itself stays stricter (av.stash_eligible, av.chat_il_eligible: still out then)."""
+    from .move_ledger import tag_il_eligible
+    return tag_il_eligible(cur.statuses.get(name, "HEALTHY"))
+
+
+def _rule2(chat: bool) -> str:
+    return "he needs an O, OFS, Q or D tag now" + (", or an injury entry out for that whole week" if chat else "")
+
+
 def _resolve_stash(cur, manager: str, add: str, R, IL, step, *, window: str, chat: bool):
     """AR3: "+X to IL" -- the add straight into an IL slot open at the window
     (after the plan's activation step), no drop. Refused when no slot is open,
-    when he is not IL-eligible there (rule 2: av.stash_eligible, his tag now
-    for a Monday move, the plan's rule on the joining Monday for a claim), and
+    when he is not IL-eligible (rule 2, IL2: his tag now; for a claim an injury
+    entry out for the whole joining week does too, as the ledger takes it), and
     for a Monday move while a healthy player sits in an IL slot (rule 3)."""
     from . import advice_v2 as av
     st = cur.managers[manager]
@@ -496,10 +505,8 @@ def _resolve_stash(cur, manager: str, add: str, R, IL, step, *, window: str, cha
         raise _refuse(f"{manager} has no IL slot open at the {window} window (IL: {', '.join(IL) or 'none'}"
                       + (f"; after {', '.join(back)} come back" if back else "") + f"; {st.il_capacity} slots): "
                       f"a stash with no drop needs an open slot. Write `+{add} -<drop>` instead.")
-    if not av.stash_eligible(cur, add):
-        rule = ("his Yahoo tag now decides (O, OFS, Q or D)" if not chat else
-                "a claim must be eligible on the joining Monday: an injury entry out for that whole week")
-        raise _refuse(f"{add} is not IL-eligible at the {window} window (tag {cur.status(add)}; rule 2: {rule}), "
+    if not (av.stash_eligible(cur, add) or chat and _tagged(cur, add)):
+        raise _refuse(f"{add} is not IL-eligible at the {window} window (tag {cur.status(add)}; rule 2: {_rule2(chat)}), "
                       "so he cannot go straight into an IL slot.")
     if not chat:
         from .move_ledger import tag_il_eligible
